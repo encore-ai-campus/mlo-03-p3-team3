@@ -1,34 +1,13 @@
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
-from app.db.session import get_db
-from app.main import app
 from app.modules.posts import router as posts_router
-from app.modules.posts.models import Base, Post
+from app.modules.posts.models import Post
 
 
-@pytest.fixture
-def posts_api(monkeypatch):
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    Base.metadata.create_all(engine)
-
-    def get_test_db():
-        with Session(engine) as session:
-            yield session
-
-    monkeypatch.setitem(app.dependency_overrides, get_db, get_test_db)
+@pytest.fixture(autouse=True)
+def enable_post_update(monkeypatch):
     monkeypatch.setattr(posts_router, "POST_UPDATE_TEST_ENABLED", True)
-
-    try:
-        with TestClient(app) as client:
-            yield client, engine
-    finally:
-        engine.dispose()
 
 
 def test_update_saves_only_submitted_fields(posts_api):
