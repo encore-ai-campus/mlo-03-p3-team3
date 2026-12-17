@@ -6,13 +6,11 @@
 - **서비스 주소** [www.asoi.kro.kr](https://www.asoi.kro.kr)
 - **팀명** 미정
 
-*시스템 아키텍처 1차 구성 (이미지 추가 예정)*
-
 ## 현재 진행 상태 (2026-12-17 기준)
 
 | 영역 | 상태 | 내용 |
 | --- | --- | --- |
-| 인프라 | ✅ 완료  | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정 |
+| 인프라 | ✅ 완료  | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정. [브라우저에서 FastAPI로 직접 접속하는 설계 채택](#2-1-전체-아키텍처) |
 | Backend | 🚧 진행 중 | 패키지 구조 설계 완료, `GET /health` 구현 |
 | Frontend | 🚧 진행 중 | Vue 3 패키지 구조 설정, 홈(`/`) 화면 구현 |
 | Database | ⏳ 예정 | 테이블·제약 조건·인덱스·초기 데이터 SQL 파일 자리만 생성 |
@@ -63,6 +61,14 @@
 ## 설계와 구현
 
 ### 2-1 전체 아키텍처
+
+![HAProxy와 Nginx가 Vue 정적 파일을 제공하고 브라우저가 FastAPI에 직접 접속하는 구성도](docs/web-service-architecture.png)
+
+12월 17일 회의에서 채택한 직접 API 접속 설계입니다. HAProxy는 Vue 정적 파일 요청을 Nginx 2대로 분산합니다. 브라우저에서 실행되는 Vue 앱은 각 Nginx에 대응하는 FastAPI로 HTTP와 WebSocket 요청을 보냅니다. FastAPI 2대는 MariaDB 한 대를 공유합니다.
+
+현재 저장소의 Vue 코드는 같은 출처의 `/api` 상대 경로를 사용합니다. 직접 접속 구성을 적용할 때는 API 주소, HTTP CORS 허용 출처, WebSocket 연결의 Origin 검증을 함께 설정해야 합니다.
+
+아키텍처 선정 기록과 상세 흐름도는 [12월 17일 회의록](meetings/2026-12-17.md#안건-2-시스템-아키텍처-선정)을 참고하세요.
 
 ### 2-2 기술 스택과 선택 이유
 
