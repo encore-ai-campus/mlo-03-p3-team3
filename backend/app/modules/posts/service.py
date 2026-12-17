@@ -1,3 +1,4 @@
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.modules.posts.models import Post
@@ -24,3 +25,9 @@ def update_post(db: Session, post_id: int, payload: PostUpdate) -> PostResponse 
             post.content = payload["content"]
 
         return PostResponse(id=post.id, title=post.title, content=post.content)
+
+
+def delete_post(db: Session, post_id: int) -> bool:
+    with db.begin():
+        result = db.execute(delete(Post).where(Post.id == post_id))
+        return result.rowcount == 1
