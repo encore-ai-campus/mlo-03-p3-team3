@@ -3,11 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>웹·WAS 연결 테스트</title>
+    <title>게시글 작성</title>
   </head>
   <body>
-    <h1>Nginx 연결 성공</h1>
-    <p id="api-status" role="status">FastAPI 연결 확인 중…</p>
+    <main id="app"></main>
+    <footer>
+      <p id="api-status" role="status">FastAPI 연결 확인 중…</p>
+    </footer>
+    <script type="module" src="/src/main.js"></script>
     <script>
       const output = document.getElementById('api-status');
 
