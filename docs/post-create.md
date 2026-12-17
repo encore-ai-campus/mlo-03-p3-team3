@@ -18,6 +18,24 @@
 
 유효하지 않은 입력에는 `422`, 저장소를 사용할 수 없거나 저장에 실패하면 `503`을 반환합니다.
 
+### 게시글 수정 테스트
+
+작성자 권한 검증이 추가되기 전에는 로컬 테스트 DB를 연결하고 `POST_UPDATE_TEST_ENABLED=1`을 설정한 경우에만 수정 API를 사용합니다. 아래 명령은 `DATABASE_URL`을 설정한 뒤 `backend/`에서 실행합니다.
+
+```bash
+POST_UPDATE_TEST_ENABLED=1 .venv/bin/python -m uvicorn app.main:app --reload
+```
+
+`POST /api/posts`로 만든 테스트 게시글의 ID를 경로에 넣고 바꿀 필드를 전송합니다.
+
+```bash
+curl -fsS -X PATCH http://127.0.0.1:8000/api/posts/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"수정한 제목"}'
+```
+
+`title`과 `content` 중 보낸 값만 바뀌고, 수정된 게시글이 `200`으로 반환됩니다. 게시글이 없으면 `404`, 빈 요청이나 유효하지 않은 값은 `422`, DB를 사용할 수 없으면 `503`을 반환합니다.
+
 ## 로컬 실행
 
 1. 로컬 MariaDB에 개발 데이터베이스를 준비하고, 저장소 루트에서 마이그레이션을 한 번 실행합니다.
