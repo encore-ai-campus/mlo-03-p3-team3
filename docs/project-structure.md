@@ -47,4 +47,4 @@ backend/
 
 예를 들어 게시글 기능을 만들면 화면은 `frontend/src/views/`, API 호출 코드는 `frontend/src/api/`, 서버 로직은 `backend/app/modules/posts/`에 둡니다.
 
-`frontend/src/features/`와 `backend/src/modules/`는 초기 폴더 구성에 있었던 경로로, 현재 `.gitkeep`만 들어 있습니다.
+`frontend/src/features/`는 초기 폴더 구성에 있었던 경로로, 현재 `.gitkeep`만 들어 있습니다.
