@@ -6,9 +6,11 @@
 
 ```text
 frontend/
-├── index.html       # 현재 Nginx·FastAPI 연결 확인용 페이지
+├── index.html       # Vue 앱을 불러오는 HTML
 ├── public/          # 그대로 제공하는 정적 파일
 └── src/
+    ├── main.js      # Vue 앱 생성과 마운트
+    ├── App.vue      # 앱의 루트 컴포넌트
     ├── views/       # 로그인, 피드처럼 URL에 연결되는 화면
     ├── components/  # 게시글 카드, 버튼 같은 화면 구성 요소
     ├── router/      # URL과 화면 연결
