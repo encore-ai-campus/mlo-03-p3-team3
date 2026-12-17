@@ -3,26 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>게시글 작성</title>
+    <link rel="icon" href="data:,">
+    <title>배포 연결 확인</title>
   </head>
   <body>
     <main id="app"></main>
-    <footer>
-      <p id="api-status" role="status">FastAPI 연결 확인 중…</p>
-    </footer>
     <script type="module" src="/src/main.js"></script>
-    <script>
-      const output = document.getElementById('api-status');
-
-      fetch('/api/health', { cache: 'no-store' })
-        .then(async (response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const { server } = await response.json();
-          output.textContent = `FastAPI 연결 성공 (${server})`;
-        })
-        .catch((error) => {
-          output.textContent = `FastAPI 연결 실패 (${error.message})`;
-        });
-    </script>
   </body>
 </html>

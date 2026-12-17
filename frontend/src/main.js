@@ -1,4 +1,4 @@
 import { createApp } from 'vue'
-import PostCreateView from './views/PostCreateView.vue'
+import App from './App.vue'
 
-createApp(PostCreateView).mount('#app')
+createApp(App).mount('#app')
