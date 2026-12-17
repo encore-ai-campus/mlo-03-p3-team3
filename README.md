@@ -12,7 +12,7 @@
 
 | 영역 | 상태 | 내용 |
 | --- | --- | --- |
-| 인프라 | 🚧 진행 중 | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정 |
+| 인프라 | ✅ 완료  | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정 |
 | Backend | 🚧 진행 중 | 패키지 구조 설계 완료, `GET /health` 구현 |
 | Frontend | 🚧 진행 중 | Vue 3 패키지 구조 설정, 홈(`/`) 화면 구현 |
 | Database | ⏳ 예정 | 테이블·제약 조건·인덱스·초기 데이터 SQL 파일 자리만 생성 |
