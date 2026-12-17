@@ -48,3 +48,5 @@ backend/
 예를 들어 게시글 기능을 만들면 화면은 `frontend/src/views/`, API 호출 코드는 `frontend/src/api/`, 서버 로직은 `backend/app/modules/posts/`에 둡니다.
 
 `frontend/src/features/`는 초기 폴더 구성에 있었던 경로로, 현재 `.gitkeep`만 들어 있습니다.
+
+게시글 작성 화면, API와 MariaDB 마이그레이션 실행 방법은 [게시글 작성](post-create.md)을 참고합니다.
