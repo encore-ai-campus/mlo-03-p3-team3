@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>검색 트렌드 · PRO_3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#142b3e;font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all}main{max-width:1060px;margin:auto;padding:32px 20px}header,nav,.row,.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header{font-weight:bold;color:#006a65}header span{padding:4px 12px;background:#dfefeb;border-radius:16px;font-size:13px}h1{font-size:32px;letter-spacing:-1px;margin:26px 0 4px}p{margin:4px 0 15px}small,footer{color:#516578}section,article{background:white;border:1px solid #dbe3e9;border-radius:16px;padding:22px;margin-top:16px}aside{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}b{display:block;font-size:24px;margin:4px 0}article span{color:#006a65;font-weight:bold}h2{font-size:19px;margin:0}button,select{font:inherit;color:inherit;cursor:pointer;background:#edf2f6;border:0;border-radius:8px;padding:8px 12px}button[aria-pressed=true]{background:#153a54;color:white}button:focus-visible,select:focus-visible{outline:3px solid #df7c00}nav{gap:4px;font-size:14px}.row{display:grid;grid-template-columns:95px 1fr;gap:10px;margin:20px 0}.bar{height:13px;border-radius:4px;background:#087c74}.old{background:#a7bacb}.track{display:grid;grid-template-columns:1fr 80px;align-items:center;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}.track span{text-align:right}.legend{font-size:14px;margin:12px 0}.legend i{display:inline-block;width:12px;height:12px;margin-right:5px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{padding:12px 8px;border-bottom:1px solid #e1e6ea;text-align:right}th{font-size:14px;color:#526476}td:first-child,th:first-child{text-align:left}tr.on{background:#ebf7f5}td button{background:none;color:#00625e;text-decoration:underline;font-weight:bold;padding:3px}#note{border-left:4px solid #00847a;padding:12px 15px;background:#eff8f6;margin:16px 0 0}footer{margin:18px 0;font-size:14px}@media(max-width:650px){aside{grid-template-columns:1fr;gap:0}article{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px}b{font-size:18px}section{padding:15px}main{padding:18px 12px}.row{grid-template-columns:70px 1fr}.track{grid-template-columns:1fr 59px}h1{font-size:27px}}
+</style><main>
+<header>PRO_3　/　운영 분석<span>합성 데이터 · 시연용</span></header>
+<h1>검색 트렌드</h1><p>가장 많이 찾은 말과 결과를 찾기 어려웠던 말을 비교합니다.</p>
+<small>예시일 09–10시 → 10–11시 KST　·　전체 검색 1,000건 → 2,000건　·　선택한 세 검색어만 표시</small>
+<aside><article><small>검색량 1위</small><b>축구</b><span>300건</span></article><article><small>급상승 1위</small><b>야간버스</b><span>+500%</span></article><article><small>신규 진입</small><b>첫눈</b><span>80건</span></article></aside>
+<section><div class="head"><h2>두 시간대 비교</h2><nav aria-label="그래프 단위"><button id="count" aria-pressed="true">검색 건수</button><button id="index" aria-pressed="false">관심도 지수</button></nav></div>
+<div class="legend"><i class="bar old"></i>09–10시　<i class="bar"></i>10–11시</div>
+<div id="bars" aria-live="polite"></div><small id="caption"></small></section>
+<section><div class="head"><h2>검색 결과 품질</h2><label>정렬 <select id="sort"><option value="zero">무결과율순</option><option value="now">검색량순</option><option value="rise">증가율순</option></select></label></div>
+<p><small>검색어를 선택하면 운영자가 확인할 항목을 볼 수 있습니다.</small></p>
+<div class="scroll"><table><thead><tr><th>검색어</th><th>현재 건수</th><th>증가율</th><th>검색자</th><th>결과 0건</th><th>무결과율</th><th>결과 클릭률</th></tr></thead><tbody id="rows"></tbody></table></div><div id="note" aria-live="polite"></div></section>
+<footer>무결과율은 전체 유효 검색 중 결과가 없었던 비율입니다. 결과 클릭률은 결과가 있었던 검색 중 10분 내 한 번 이상 클릭한 비율입니다. 신규 키워드는 증가율순에서 마지막에 표시합니다. 실제 서비스에는 연결하지 않습니다.</footer>
+</main><script>
+const data=[['축구',200,300,180,15,228,'검색 건수는 늘었지만 전체에서 차지하는 비중은 20%에서 15%로 줄었습니다. 관심도 지수에서 차이를 확인하세요.'],['야간버스',20,120,85,60,24,'검색 120건 중 60건은 결과가 없었습니다. 심야버스 태그와 검색 결과를 비교한 뒤 동의어 추가가 필요한지 확인하세요.'],['첫눈',0,80,63,8,54,'이전 시간대의 검색이 0건이므로 신규로 표시합니다. 다음 시간에도 여러 사람이 검색하는지 확인하세요.']].map(([name,old,now,people,empty,click,msg])=>({name,old,now,people,empty,click,msg,zero:empty/now,rise:old?now/old-1:-Infinity}))
+const el=id=>document.getElementById(id),pct=n=>+(n*100).toFixed(1)+'%'
+let selected='야간버스'
+function chart(relative){
+ const peak=Math.max(...data.flatMap(d=>[d.old/1000,d.now/2000]))
+ el('count').setAttribute('aria-pressed',!relative);el('index').setAttribute('aria-pressed',relative)
+ el('bars').innerHTML=data.map(d=>'<div class="row"><strong>'+d.name+'</strong><div>'+[d.old,d.now].map((v,i)=>{
+ let n=relative?Math.round(v/(i?2000:1000)/peak*100):v
+ return '<div class="track"><div class="bar '+(i?'':'old')+'" style="width:'+n/(relative?100:300)*100+'%"></div><span>'+(i?'현재 ':'이전 ')+n+'</span></div>'
+ }).join('')+'</div></div>').join('')
+ el('caption').textContent=relative?'각 시간대의 전체 검색 대비 점유율을 비교합니다. 최고 점유율 20%가 100점입니다.':'한 시간 동안의 검색 횟수입니다. 전체 검색 규모가 달라지면 관심도 지수와 방향이 다를 수 있습니다.'
+}
+function table(){
+ const key=el('sort').value
+ el('rows').innerHTML=[...data].sort((a,b)=>b[key]-a[key]).map(d=>'<tr class="'+(selected===d.name?'on':'')+'"><td><button aria-pressed="'+(selected===d.name)+'">'+d.name+'</button></td>'+[d.now,d.old?'+'+pct(d.rise):'신규',d.people,d.empty,pct(d.zero),pct(d.click/(d.now-d.empty))].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')
+ el('note').textContent=selected+' · '+data.find(d=>d.name===selected).msg
+}
+el('rows').onclick=e=>{if(e.target.tagName==='BUTTON'){selected=e.target.textContent;table();el('rows').querySelector('[aria-pressed=true]').focus()}}
+el('count').onclick=()=>chart(false);el('index').onclick=()=>chart(true);el('sort').onchange=table;chart(false);table()
+</script></html>
