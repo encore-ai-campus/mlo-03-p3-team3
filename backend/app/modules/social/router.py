@@ -3,6 +3,8 @@ from fastapi import APIRouter, Response, status
 from app.common.deps import ActiveUser, CurrentUser, Db, OptionalUser
 from app.core.errors import AppError
 from app.core.pagination import DEFAULT_LIMIT, Limit
+from app.modules.posts import service as posts_service
+from app.modules.posts.schemas import PostPage
 from app.modules.social import service
 from app.modules.social.schemas import ProfileResponse, ProfileUpdate, UserPage
 
@@ -33,6 +35,18 @@ def follow(handle: str, user: ActiveUser, db: Db) -> None:
 def unfollow(handle: str, user: CurrentUser, db: Db) -> None:
     # 관계를 끊는 쪽은 정지 회원에게도 허용한다.
     service.unfollow(db, user, handle)
+
+
+@router.get("/users/{handle}/posts", response_model=PostPage)
+def list_user_posts(
+    handle: str,
+    viewer: OptionalUser,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> PostPage:
+    author = service.visible_user(db, handle, viewer)
+    return posts_service.posts_by_author(db, author, viewer, limit, cursor)
 
 
 @router.get("/users/{handle}/followers", response_model=UserPage)

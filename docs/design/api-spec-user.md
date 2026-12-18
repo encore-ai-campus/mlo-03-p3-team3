@@ -15,7 +15,7 @@
 | DELETE | /api/me | 회원 | P0 | 탈퇴 요청(U03) |
 | GET | /api/users/{handle} | - | P0 | 공개 프로필(U04) |
 | PATCH | /api/me/profile | 회원 | P0 | 내 프로필 수정 |
-| GET | /api/users/{handle}/posts | - | P0 | 작성 글 목록 |
+| GET | /api/users/{handle}/posts | - | P0 | 작성 글 목록. 본인에게는 숨김 글도 `status: "hidden"`으로 보임, 내가 차단한 상대는 빈 목록 |
 | GET | /api/users/{handle}/followers · /following | - | P0 | 팔로워·팔로잉 목록(U05) |
 | PUT · DELETE | /api/users/{handle}/follow | 회원 | P0 | 팔로우·해제 |
 | PUT · DELETE | /api/users/{handle}/block | 회원 | P0 | 차단·해제(U16) |
@@ -187,6 +187,7 @@
   "items": [ /* PostSummary */ ], "next_cursor": "…" }
 ```
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
+- 구현: `scope=all`이면 `items`는 빈 배열이고 `sections: { posts: [PostSummary], users: [UserSummary], tags: [{name, post_count}] }`(각 최대 5개)를 줍니다. `scope=tags`는 글 수 순 상위 `limit`개이며 커서가 없습니다. 게시물은 제목·본문 부분 일치, 회원은 handle 접두·닉네임 부분 일치, 태그는 접두 일치이고 `%`·`_`는 문자 그대로 찾습니다. 회원·IP별 1분 60회까지입니다.
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
 - 서버는 `search.completed`를 수집합니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
 - (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
