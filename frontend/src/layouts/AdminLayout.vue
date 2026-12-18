@@ -41,7 +41,7 @@ watch(page, value => { document.title = sections[value][0] + ' · TMI Admin' }, 
       </header>
       <div class="page">
         <h1>{{ sections[page][0] }}</h1>
-        <component :is="view" v-if="view" :session="session" />
+        <component :is="view" v-if="view" />
         <p v-else class="panel">아직 연결된 화면이 없습니다.</p>
       </div>
     </div>

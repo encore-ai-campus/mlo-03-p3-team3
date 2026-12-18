@@ -5,7 +5,7 @@ import { label, when } from '../../views/admin/format'
 import ActionForm from './ActionForm.vue'
 
 const props = defineProps({ report:{ type:Object, required:true } })
-const emit = defineEmits(['changed', 'refresh'])
+const emit = defineEmits(['changed', 'refresh', 'assigned'])
 const incident = ref(null)
 const busy = ref(false)
 const error = ref('')
@@ -18,6 +18,7 @@ async function load(url, options) {
   error.value = ''
   try {
     incident.value = await api(url, options)
+    if (options?.method) emit('assigned')
   } catch (err) {
     error.value = err.message
   } finally {
