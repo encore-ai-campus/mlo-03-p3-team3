@@ -32,8 +32,13 @@ def test_seed_does_not_promote_existing_member(engine):
         assert db.scalar(select(User.role)) == "member"
 
 
-def test_seed_rejects_other_databases():
+def test_seed_rejects_other_databases(monkeypatch):
     from scripts.seed_admin import is_local
 
-    assert not is_local("mysql+pymysql://sns_user@remote:3306/sns_dev")
+    local_url = "mysql+pymysql://sns_user@db:3306/tmi"
+    monkeypatch.delenv("TMI_LOCAL_COMPOSE", raising=False)
+    assert not is_local(local_url)
+    monkeypatch.setenv("TMI_LOCAL_COMPOSE", "1")
+    assert is_local(local_url)
+    assert not is_local("mysql+pymysql://sns_user@remote:3306/tmi")
     assert not is_local("mysql+pymysql://sns_user@db:3306/production")

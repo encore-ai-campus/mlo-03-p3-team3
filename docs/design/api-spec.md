@@ -35,7 +35,7 @@
 - 본문은 `application/json; charset=utf-8`이고, 필드 이름은 snake_case입니다.
 - 시각은 ISO 8601 UTC(`2026-12-18T05:00:00Z`)입니다.
 - ID는 정수입니다. 사용자는 경로에서 `handle`로 식별합니다.
-- 응답 헤더 `X-Request-ID`: 요청에 있으면 그 값을 그대로 쓰고, 없으면 서버가 만듭니다. 이 값은 Loki 로그와 감사 로그(`admin_audit_logs.request_id`)를 잇는 데 씁니다.
+- 응답 헤더 `X-Request-ID`: 영문·숫자·점·밑줄·하이픈으로 구성된 1~36자 값만 그대로 사용합니다. 누락되거나 형식이 다르면 서버가 새 값을 만듭니다. 이 값은 Loki 로그와 감사 로그(`admin_audit_logs.request_id`)를 잇는 데 씁니다.
 
 ### 1.2 인증 (제안, 결정 사항 Q-1)
 

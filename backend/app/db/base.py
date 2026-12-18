@@ -5,12 +5,17 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, DateTime, Integer
+from sqlalchemy import BigInteger, DateTime, Integer, SmallInteger
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# MariaDB는 BIGINT, 테스트용 SQLite는 자동 증가가 되도록 INTEGER로 만든다.
-BigId = BigInteger().with_variant(Integer(), "sqlite")
+# MariaDB는 BIGINT UNSIGNED, 테스트용 SQLite는 자동 증가가 되도록 INTEGER로 만든다.
+BigId = (
+    BigInteger()
+    .with_variant(mysql.BIGINT(unsigned=True), "mysql", "mariadb")
+    .with_variant(Integer(), "sqlite")
+)
+TinyInt = SmallInteger().with_variant(mysql.TINYINT(), "mysql", "mariadb")
 UtcDateTime = DateTime().with_variant(mysql.DATETIME(fsp=3), "mysql", "mariadb")
 
 

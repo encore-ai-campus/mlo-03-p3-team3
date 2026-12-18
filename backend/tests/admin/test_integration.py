@@ -63,8 +63,10 @@ def check_local_compose():
     from pathlib import Path
 
     from fastapi.testclient import TestClient
+    from sqlalchemy import inspect
 
     from app.core.config import settings
+    from app.db.base import Base
     from app.db.session import engine, get_db
     from app.main import app
     from scripts.seed_admin import is_local
@@ -75,9 +77,14 @@ def check_local_compose():
         or not is_local(settings.database_url)
         or settings.cookie_secure
     ):
-        raise SystemExit("개인용 Compose의 sns_dev에서 실행하세요.")
+        raise SystemExit("개인용 Compose의 tmi에서 실행하세요.")
     if not __debug__:
         raise SystemExit("검증에는 기본 Python 실행 모드가 필요합니다.")
+    # SQLite에서 드러나지 않는 설치 SQL과 ORM의 컬럼 불일치를 먼저 확인한다.
+    inspector = inspect(engine)
+    for table in Base.metadata.tables.values():
+        columns = {c["name"]: c["nullable"] for c in inspector.get_columns(table.name)}
+        assert columns == {c.name: c.nullable for c in table.columns}, table.name
     password = getpass("로컬 관리자 비밀번호: ")
     with engine.connect() as connection:
         outer = connection.begin()

@@ -1,6 +1,6 @@
-# TMI ERD 초안 (v0.2)
+# TMI ERD (v0.2)
 
-> 상태: **초안**. 팀 검토 후 마이그레이션 번호를 예약하고(가이드라인 §3) 테이블별로 나눠 구현한다.
+> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../backend/schema/README.md)를 참고한다.
 > 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
 > API 계약은 [API 명세서 공통 규칙](api-spec.md), [사용자 서비스 API](api-spec-user.md), [관리자 API](api-spec-admin.md)를 본다.
 >
@@ -10,7 +10,7 @@
 
 | 항목 | 확인 내용 | 근거 |
 |---|---|---|
-| DB | **MariaDB**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `backend/.env.example`의 `mysql+pymysql://…/sns_dev?charset=utf8mb4`, `backend/migrations/001_create_posts.sql` |
+| DB | **MariaDB**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `backend/schema/install.sql` |
 | 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `backend/requirements.txt`, `backend/app/main.py` |
 | 마이그레이션 | 번호 붙인 SQL 파일(`backend/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
 | 테스트 DB | SQLite 메모리(`backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
@@ -235,12 +235,7 @@ erDiagram
 | media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
 | bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
 
-**기존 `posts` 테이블에서 옮기는 방법** (`001_create_posts.sql`: id·title·content만 있음). Blue/Green 순서를 따릅니다.
-
-1. `002_create_users.sql`: users·profiles·user_sessions를 만듭니다.
-2. `003_add_posts_author_status.sql`: `author_id`(NULL 허용)·`status DEFAULT 'active'`·`version DEFAULT 1`·카운터·시각 컬럼을 추가합니다.
-3. 기존 글은 시드 계정(예: `system`)의 글로 보완합니다. 새 코드가 `author_id`를 채우기 시작합니다.
-4. 구버전이 사라진 뒤 별도 PR에서 `author_id`를 `NOT NULL`로 바꾸고 FK를 겁니다.
+신규 설치 시 `posts.author_id`는 필수이며 `users.id`를 참조한다. 작성자 없는 게시글은 저장할 수 없다.
 
 ## 5. 탐색·소통 (discovery)
 

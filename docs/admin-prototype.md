@@ -14,7 +14,7 @@
 프로토타입의 로컬 테스트 계정과 데이터는 공유 환경에 배포하지 않는다.
 
 ## MariaDB
-기존 로컬 DB는 002 이후에 `010_create_moderation.sql`을 한 번 적용한다. 새 볼륨에서는 자동 실행된다. 신고(reports)와 검토 사건(moderation_incidents)을 연결하며, 조치(moderation_actions)의 중복 방지 키는 유일하다. 감사 로그(admin_audit_logs)는 추가만 한다. 공유 DB에는 실행하지 않는다. 기존 DB에서는 먼저 백업하고 테이블이 이미 있거나 부분 적용됐다면 중지한다. 되돌릴 때에는 이전 앱으로 전환하고 신규 테이블은 보존한다.
+[공용 설치 SQL](../backend/schema/install.sql)이 관리자 테이블과 중복 신고 방지 제약을 생성한다. 로컬 계정은 감사 로그를 조회하고 추가할 수 있다.
 
 ## 로컬 시연 데이터
 
@@ -61,7 +61,8 @@
 
 ## 실행과 검증 순서
 
-1. [로컬 실행 안내](../infra/local/README.md)에 따라 각자 `infra/local/.env`를 준비하고 같은 폴더에서 `docker compose up -d`를 실행한다. 신규 볼륨에서는 현재 마이그레이션이 순서대로 적용된다. 기존 볼륨은 백업 후 010, 015(이의제기), 016(진행 중 중복 신고 방지)을 포함해 누락된 파일만 순서대로 적용한다. 016 적용 전 파일 상단의 중복 조회를 먼저 실행한다.
+1. [로컬 실행 안내](../infra/local/README.md)에 따라 각자 `infra/local/.env`를 준비하고 같은 폴더에서 `docker compose up -d`를 실행한다. 새 DB 볼륨에 확정 ERD가 자동 적용된다.
+
 2. `docker compose exec backend python -m scripts.seed_admin`을 한 번 실행하고 로컬 전용 비밀번호를 정한다. 이미 생성한 계정의 비밀번호는 바뀌지 않는다. 이 계정은 개발 DB에만 두고 공유 서버에 복사하지 않는다.
 3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 개요는 전체 신고를 집계하고 검토 화면은 게시글 신고만 처리한다.
 4. 시연 데이터가 있는 Compose에서 `docker compose exec backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
