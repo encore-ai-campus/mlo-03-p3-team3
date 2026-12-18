@@ -14,6 +14,9 @@ export async function api(path, { method = 'GET', body, key, signal } = {}) {
   const response = await fetch('/api/' + path, {
     method, credentials: 'same-origin', headers, body: JSON.stringify(body), signal, cache: 'no-store',
   })
+  if(response.ok && method!=='GET' && path.startsWith('admin/')){
+    window.dispatchEvent(new Event('admin-changed'))
+  }
   if (response.status === 204) return null
   const data = await response.json().catch(() => null)
   if (!response.ok) {

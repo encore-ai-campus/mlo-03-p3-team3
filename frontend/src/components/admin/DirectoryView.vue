@@ -8,6 +8,7 @@ import RequestStatus from './RequestStatus.vue'
 const props = defineProps({
   path:{type:String,required:true}, columns:{type:Object,required:true},
   statuses:Array, placeholder:String, keyField:{type:String,default:'id'},
+  queryField:{type:String,default:'q'},
   title:{type:String,required:true}, filter:{type:String,default:'status'},
   inline:Boolean,
 })
@@ -18,16 +19,24 @@ const history = ref([])
 const selected = ref(null)
 const detailError = ref('')
 const notice = ref('')
-const dialog = ref(null)
+const detail = ref(null)
+const loading = ref(false)
+function clear() {
+  revision++
+  selected.value=null
+  loading.value=false
+  detailError.value=''
+}
 const params = computed(() => {
   const values = new URLSearchParams({limit:'12'})
-  if (applied.value) values.set('q', applied.value)
+  if (applied.value) values.set(props.queryField, applied.value)
   if (status.value) values.set(props.filter, status.value)
   if (history.value.length) values.set('cursor', history.value.at(-1))
   return 'admin/' + props.path + '?' + values
 })
 const {data,error,busy,reload} = useResource(() => params.value)
 function search() {
+  clear()
   applied.value = query.value.trim()
   history.value = []
   notice.value = ''
@@ -43,17 +52,19 @@ async function open(row) {
   detailError.value = ''
   selected.value = null
   notice.value = ''
-  dialog.value.showModal()
+  loading.value=true
+  detail.value?.focus()
+  if (window.innerWidth<=1050) detail.value?.scrollIntoView({block:'start'})
   try {
     const item = props.inline ? row : await api('admin/' + props.path + '/' + encodeURIComponent(row[props.keyField]))
     if (current === revision) selected.value = item
   } catch (err) {
     if (current === revision) detailError.value = err.message
-  }
+  } finally { if (current === revision) loading.value=false }
 }
 async function changed(message) {
   notice.value = message
-  dialog.value.close()
+  clear()
   history.value = []
   await nextTick()
   await reload()
@@ -72,36 +83,51 @@ async function changed(message) {
     </form>
     <div v-if="notice" role="status" class="panel">{{ notice }}</div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
+    <div class="split">
     <div v-if="data" class="panel stack">
       <p v-if="!data.items.length" class="muted">조건에 맞는 결과가 없습니다.</p>
       <div v-else class="scroll"><table>
         <thead><tr><th v-for="name in columns" :key="name">{{ name }}</th><th>상세</th></tr></thead>
-        <tbody><tr v-for="row in data.items" :key="row.id">
-          <td v-for="(name,field) in columns" :key="field">
+        <tbody><tr v-for="row in data.items" :key="row.id" :class="{picked:row.id===selected?.id}">
+          <td v-for="(name,field) in columns" :key="field" :data-title="name">
             <span :class="field==='status' ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
           </td>
           <td><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
         </tr></tbody>
       </table></div>
       <div class="line"><small>{{ history.length+1 }} 페이지</small><div class="tools">
-        <button :disabled="!history.length" @click="history.pop()">이전</button>
-        <button :disabled="!data.next_cursor" @click="history.push(data.next_cursor)">다음</button>
+        <button :disabled="!history.length" @click="clear(); history.pop()">이전</button>
+        <button :disabled="!data.next_cursor" @click="clear(); history.push(data.next_cursor)">다음</button>
       </div></div>
     </div>
-    <dialog ref="dialog" aria-labelledby="detail-title" @close="revision++">
-      <div class="stack">
-        <div class="line"><h2 id="detail-title">{{ title }} 상세</h2>
-          <button autofocus @click="dialog.close()">닫기</button></div>
-        <p v-if="detailError" role="alert">{{ detailError }}</p>
-        <slot v-else-if="selected" :item="selected" :changed="changed" />
-        <p v-else role="status">상세 정보 확인 중…</p>
-      </div>
-    </dialog>
+    <article ref="detail" class="panel stack side" tabindex="-1" aria-labelledby="detail-title">
+      <div class="line"><h2 id="detail-title">{{ title }} 상세</h2>
+        <button v-if="selected || detailError" @click="clear">닫기</button></div>
+      <p v-if="detailError" role="alert">{{ detailError }}</p>
+      <slot v-else-if="selected" :key="selected.id" :item="selected" :changed="changed" :reload="reload" />
+      <p v-else class="muted" role="status">{{ loading?'상세 정보 확인 중…':'목록에서 확인할 항목을 선택하세요.' }}</p>
+    </article>
+    </div>
   </section>
 </template>
 <style scoped>
 td {max-width:320px;overflow:hidden;text-overflow:ellipsis}
-dialog {width:min(500px,93vw);max-height:88dvh;color:inherit;border:0;border-radius:16px;padding:24px;overflow-wrap:anywhere}
-dialog::backdrop {background:#0d203e66}
+.picked {background:#f0f5ff}
+.side {overflow-wrap:anywhere}
+@media(min-width:1051px){.side{position:sticky;top:16px;max-height:94vh;overflow:auto}}
+@media(max-width:1050px){.side:focus-within{scroll-margin-top:16px}}
 input {flex:1;min-width:150px}
+@media (max-width:660px) {
+  form input {flex-basis:100%}
+  thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  table,tbody {display:block}
+  tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 0}
+  tr + tr {border-top:1px solid var(--line)}
+  tr:first-child {padding-top:0}
+  .ops td {display:block;max-width:none;padding:0;border:0}
+  td::before {content:attr(data-title);display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+  td:last-child {justify-self:end;align-self:center}
+  td:last-child::before {display:none}
+  td:last-child button {min-width:84px}
+}
 </style>

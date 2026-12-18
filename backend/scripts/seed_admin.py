@@ -1,5 +1,6 @@
 """팀 로컬 Compose 내부에서 명시적으로 실행하는 시연용 데이터 생성기."""
 
+import os
 import secrets
 from datetime import timedelta
 from getpass import getpass
@@ -39,10 +40,11 @@ REASONS = ("spam", "abuse", "hate", "privacy", "etc")
 def is_local(url: str) -> bool:
     db = make_url(url)
     return (
-        db.drivername == "mysql+pymysql"
+        os.getenv("TMI_LOCAL_COMPOSE") == "1"
+        and db.drivername == "mysql+pymysql"
         and db.host == "db"
         and db.port == 3306
-        and db.database == "sns_dev"
+        and db.database == "tmi"
         and db.username == "sns_user"
         and not db.query.keys() - {"charset"}
     )
@@ -179,7 +181,7 @@ if __name__ == "__main__":
         or settings.cookie_secure
         or not is_local(settings.database_url)
     ):
-        raise SystemExit("로컬 Compose backend의 sns_dev에서만 실행하세요.")
+        raise SystemExit("로컬 Compose backend의 tmi에서만 실행하세요.")
     with Session(engine) as db:
         created = seed(db, getpass("로컬 관리자 비밀번호: "))
         print(

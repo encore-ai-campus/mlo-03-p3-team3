@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
@@ -219,10 +220,8 @@ def test_list_limit_is_bounded(client):
     assert client.get("/api/posts", params={"limit": 51}).status_code == 422
 
 
-def test_legacy_post_without_author_is_listed(client, engine):
+def test_post_requires_author(engine):
     with Session(engine) as session:
-        session.add(Post(title="예전 글", content="작성자 없음"))
-        session.commit()
-
-    [item] = client.get("/api/posts").json()["items"]
-    assert item["author"] is None
+        session.add(Post(title="글", content="작성자 없음"))
+        with pytest.raises(IntegrityError):
+            session.flush()

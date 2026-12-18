@@ -213,7 +213,7 @@
 ### 대화방·메시지 (P1, 구현)
 
 - `POST /api/rooms`: 1:1 `{ "kind": "direct", "handles": ["상대"] }`, 그룹 `{ "kind": "group", "title": "선택 ≤50", "handles": [...] }`. 1:1은 같은 상대와의 방이 있으면 `200`으로 그 방을 다시 열고, 새로 만들면 `201`입니다. 그룹은 만든 사람만 `joined`, 나머지는 `invited`(초대 알림)이고 최대 20명(422 `ROOM_FULL`)입니다. 자기 자신은 422 `SELF_TARGET`, 차단 관계는 403입니다.
-- `RoomResponse`: `{ id, kind, title, state, members: [{ user, state }], last_seq, unread_count, last_message, updated_at }`. 읽지 않은 수는 `last_seq - last_read_seq`입니다.
+- `RoomResponse`: `{ id, kind, title, state, members: [{ user, state }], last_seq, unread_count, last_message, last_activity_at }`. `last_activity_at`은 마지막 메시지 시각(없으면 방 생성 시각)이고 목록은 이 순서입니다. 읽지 않은 수는 `last_seq - last_read_seq`입니다.
 - `GET /api/rooms`: 참여·초대 중인 방을 최근 대화 순으로(최대 100개). 차단 관계인 상대와의 1:1 방은 숨깁니다. `GET /api/rooms/{id}`: 방 하나.
 - `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
 - `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.

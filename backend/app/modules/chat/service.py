@@ -97,7 +97,7 @@ def to_message(message: ChatMessage) -> MessageResponse:
         seq=message.seq,
         sender=summary(sender) if sender.status != "withdrawn" else None,
         message_type=message.message_type,
-        body=message.body,
+        body=message.body or "",
         ref_id=message.ref_id,
         created_at=message.created_at,
     )
@@ -120,7 +120,7 @@ def _room_response(room: ChatRoom, user: User, last: ChatMessage | None) -> Room
         last_seq=room.last_seq,
         unread_count=max(unread, 0),
         last_message=to_message(last) if last is not None and mine.state == "joined" else None,
-        updated_at=room.updated_at,
+        last_activity_at=last.created_at if last is not None else room.created_at,
     )
 
 
@@ -190,13 +190,16 @@ def create_room(db: Session, user: User, payload: RoomCreate) -> tuple[ChatRoom,
 
 
 def list_rooms(db: Session, user: User) -> RoomList:
-    """참여·초대 중인 방을 최근 대화 순으로. 차단 관계인 상대와의 1:1 방은 숨긴다."""
+    """참여·초대 중인 방을 최근 대화 순으로. 차단 관계인 상대와의 1:1 방은 숨긴다.
+
+    chat_rooms에는 갱신 시각 컬럼이 없어 마지막 메시지(last_seq) 시각으로 정렬한다.
+    """
     rooms = list(
         db.scalars(
             select(ChatRoom)
             .join(ChatRoomMember, ChatRoomMember.room_id == ChatRoom.id)
             .where(ChatRoomMember.user_id == user.id, ChatRoomMember.state.in_(OPEN_STATES))
-            .order_by(ChatRoom.updated_at.desc(), ChatRoom.id.desc())
+            .order_by(ChatRoom.id.desc())
             .limit(ROOM_LIST_LIMIT)
         )
     )
@@ -207,7 +210,9 @@ def list_rooms(db: Session, user: User) -> RoomList:
         if room.kind != "direct" or not any(member.user_id in hidden for member in room.members)
     ]
     last = _last_messages(db, rooms)
-    return RoomList(items=[_room_response(room, user, last.get(room.id)) for room in rooms])
+    items = [_room_response(room, user, last.get(room.id)) for room in rooms]
+    items.sort(key=lambda item: (item.last_activity_at, item.id), reverse=True)
+    return RoomList(items=items)
 
 
 def get_room(db: Session, room_id: int, user: User) -> RoomResponse:
@@ -321,7 +326,6 @@ def send_message(
             raise invalid_state("숨김 처리된 글은 공유할 수 없습니다.")
 
     room.last_seq += 1
-    room.updated_at = now
     member.last_read_seq = max(member.last_read_seq, room.last_seq)
     message = ChatMessage(
         room_id=room.id,

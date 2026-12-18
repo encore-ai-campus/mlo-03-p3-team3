@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Query, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.common.deps import ActiveUser, CurrentUser, Db, connection_user
 from app.common.middleware import origin_allowed
@@ -146,14 +147,15 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
         await socket.close(code=close_code)
         return
 
-    def handle(kind: str, data: dict) -> tuple[MessageResponse | None, bool]:
+    def handle(kind: str, data: dict) -> tuple[MessageResponse | dict, bool]:
         with sessions() as db:
             user = db.get(User, user_id)
             if user is None or user.status == "withdrawn":
                 raise AppError(401, "AUTH_REQUIRED", "로그인이 필요합니다.")
             if kind == "read":
-                service.mark_read(db, room_id, user, ReadMark(seq=data.get("seq", 0)).seq)
-                return None, False
+                seq = ReadMark(seq=data.get("seq", 0)).seq
+                service.mark_read(db, room_id, user, seq)
+                return {"type": "read", "seq": seq}, False
             if user.is_suspended(utcnow()):
                 raise AppError(
                     403, "ACCOUNT_SUSPENDED", "이용이 정지된 계정은 메시지를 보낼 수 없습니다."
@@ -179,13 +181,21 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
                     _error("VALIDATION_ERROR", "메시지 형식을 확인해 주세요.", request_id)
                 )
                 continue
+            except SQLAlchemyError:
+                # SQL 내용은 보내지 않는다. 연결은 유지하고 클라이언트가 다시 보내게 한다.
+                await socket.send_json(
+                    _error("SERVICE_UNAVAILABLE", "잠시 후 다시 시도해 주세요.", request_id)
+                )
+                continue
             except AppError as error:
                 await socket.send_json(_error(error.code, error.detail, request_id))
                 if error.status_code in (401, 404) or error.code == "NOT_JOINED":
                     await socket.close(code=4401 if error.status_code == 401 else 4403)
                     return
                 continue
-            if message is None:
+            if isinstance(message, dict):
+                # 읽음 처리 확인. 클라이언트는 이 응답으로 반영 완료를 안다.
+                await socket.send_json(message)
                 continue
             if created:
                 await hub.broadcast(room_id, _message_event(message))

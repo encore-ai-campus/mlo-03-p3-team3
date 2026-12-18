@@ -90,7 +90,7 @@ class RoomResponse(BaseModel):
     last_seq: int
     unread_count: int
     last_message: MessageResponse | None
-    updated_at: UtcTimestamp
+    last_activity_at: UtcTimestamp
 
 
 class RoomList(BaseModel):
