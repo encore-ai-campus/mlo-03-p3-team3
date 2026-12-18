@@ -43,7 +43,8 @@ backend/
 │       ├── analytics/      # [데이터·통계] 통계 조회 API
 │       ├── moderation/     # [안전·운영] 신고·탐지 사건·조치·이의제기
 │       └── admin/          # [안전·운영] 회원 관리·권한·감사·시스템 상태
-├── migrations/             # 번호순 SQL(하위 폴더로 나누지 않음)
+├── schema/                 # 신규 설치 및 검증 SQL
+├── migrations/             # 최초 설치 이후 승인된 변경 SQL을 번호순으로 관리
 └── tests/
     ├── conftest.py         # 공용 픽스처(SQLite 메모리 DB)
     └── posts/              # 모듈별 테스트: tests/<모듈>/test_*.py

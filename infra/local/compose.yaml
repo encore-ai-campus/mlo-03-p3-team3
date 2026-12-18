@@ -2,20 +2,25 @@ name: mlo-03-p3-team-dev
 
 services:
   db:
-    image: mariadb:11.4
+    image: mariadb:10.11.14
     environment:
-      MARIADB_DATABASE: sns_dev
       MARIADB_USER: sns_user
       MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
       TZ: UTC
     volumes:
-      - db_data:/var/lib/mysql
-      - ../../backend/migrations:/docker-entrypoint-initdb.d:ro
+      - erd_v02_data:/var/lib/mysql
+      - ../../backend/schema/install.sql:/docker-entrypoint-initdb.d/01-install.sql:ro
+      - ./grants.sql:/docker-entrypoint-initdb.d/02-grants.sql:ro
     ports:
       - "127.0.0.1:${DB_PORT:-3306}:3306"
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test:
+        - CMD-SHELL
+        - >-
+          healthcheck.sh --connect --innodb_initialized &&
+          MYSQL_PWD="$$MARIADB_PASSWORD" mariadb -h 127.0.0.1 -u sns_user
+          -e 'SELECT 1 FROM tmi.data_assets LIMIT 1; SELECT 1 FROM tmi_analytics.activity_hourly LIMIT 1'
       interval: 3s
       timeout: 5s
       retries: 30
@@ -27,8 +32,9 @@ services:
       - ../../backend:/app:ro
       - pip_cache:/root/.cache/pip
     environment:
-      DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/sns_dev?charset=utf8mb4
+      DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/tmi?charset=utf8mb4
       PYTHONDONTWRITEBYTECODE: "1"
+      TMI_LOCAL_COMPOSE: "1"
       COOKIE_SECURE: "0"
       ALLOWED_ORIGINS: "http://localhost:${FRONTEND_PORT:-15173},http://127.0.0.1:${FRONTEND_PORT:-15173}"
     command: sh -c "pip install -q -r requirements.txt && exec uvicorn app.main:app --host 0.0.0.0 --reload --reload-dir app"
@@ -75,6 +81,6 @@ configs:
       })
 
 volumes:
-  db_data:
+  erd_v02_data:
   pip_cache:
   npm_cache:

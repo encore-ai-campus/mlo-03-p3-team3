@@ -1,6 +1,6 @@
 # 팀 로컬 개발 환경
 
-Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB는 컨테이너에서 실행한다.
+Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB 10.11.14는 컨테이너에서 실행한다.
 
 ## 처음 실행할 때
 
@@ -28,7 +28,7 @@ docker compose ps
 | --- | --- |
 | Vue | http://localhost:15173 |
 | FastAPI 문서 | http://localhost:18000/docs |
-| MariaDB | `127.0.0.1:3306` · DB `sns_dev` · 사용자 `sns_user` |
+| MariaDB | `127.0.0.1:3306` · DB `tmi` · 사용자 `sns_user` |
 
 [연결 확인](http://localhost:15173/api/health)에서 `"status":"ok"`가 나오면 Vue 개발 서버에서 FastAPI까지 연결된 상태다. 포트를 변경했다면 주소에도 변경한 값을 사용한다.
 
@@ -41,15 +41,26 @@ docker compose ps
 | 최근 로그와 실시간 로그 확인 | `docker compose logs --tail 100 -f` |
 | 백엔드 의존성 재설치 | `docker compose restart backend` |
 | 프론트엔드 의존성 재설치 | `docker compose restart frontend` |
-| DB 접속 | `docker compose exec db mariadb -u sns_user -p sns_dev` |
+| DB 접속 | `docker compose exec db mariadb -u sns_user -p tmi` |
 | 종료하고 DB 데이터 유지 | `docker compose down` |
 
 Vue와 FastAPI 소스 수정은 자동 반영된다. 로그 확인은 Ctrl+C로 끝낸다.
 
 ## DB 초기화와 변경 사항
 
-빈 DB 볼륨으로 처음 시작할 때 `backend/migrations/`의 SQL 파일이 파일명 순서대로 실행된다. DB 접속 시 `DB_PASSWORD`를 입력하고 `SHOW TABLES;`로 결과를 확인한다.
+처음 실행할 때 새 볼륨 `erd_v02_data`에 [install.sql](../../backend/schema/install.sql)을 적용하고 [grants.sql](grants.sql)로 로컬 계정 권한을 설정한다. 업무 DB는 `tmi`, 분석 DB는 `tmi_analytics`다. 앱 계정은 분석 DB를 읽을 수 있고 감사 로그에는 조회와 추가만 가능하다.
 
-기존 볼륨에는 새 SQL 파일이나 변경한 비밀번호가 자동 적용되지 않는다. 팀에서 새 마이그레이션을 추가하면 적용 내역을 확인하고 누락된 파일만 번호 순으로 실행한다. 예를 들어 DB에 접속한 뒤 `SOURCE /docker-entrypoint-initdb.d/파일명.sql;`에서 파일명을 실제 이름으로 바꿔 실행한다.
+이전 Compose 사용자는 같은 폴더에서 `docker compose up -d`를 실행한다. 이전 `db_data` 볼륨은 보존되며 새 DB는 빈 업무 데이터로 시작한다. 기존에 실행 중인 개인용 Compose와 포트가 겹치면 `.env`의 포트를 바꾼다.
+
+DB에 접속해 `DB_PASSWORD`를 입력한 뒤 아래 명령으로 설치 결과를 확인한다.
+
+```sql
+SELECT TABLE_SCHEMA, COUNT(*) FROM information_schema.TABLES
+WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
+```
+
+업무 테이블 39개, 분석 테이블 15개가 나오면 정상이다. [상세 검증 방법](../../backend/schema/README.md)도 참고한다.
+
+기존 볼륨에는 설치 SQL이나 비밀번호 변경이 자동 반영되지 않는다. 이후 스키마 변경은 담당자가 적용 이력을 확인하고 누락된 마이그레이션만 별도 실행한다. 신규 설치본에 이미 포함된 SQL을 다시 실행하지 않는다.
 
 **`docker compose down -v`는 로컬 DB 데이터와 패키지 캐시까지 삭제한다.** 데이터를 보존하려면 `-v` 없이 종료한다.
