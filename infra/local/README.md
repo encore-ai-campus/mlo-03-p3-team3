@@ -64,3 +64,7 @@ WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
 기존 볼륨에는 설치 SQL이나 비밀번호 변경이 자동 반영되지 않는다. 이후 스키마 변경은 담당자가 적용 이력을 확인하고 누락된 마이그레이션만 별도 실행한다. 신규 설치본에 이미 포함된 SQL을 다시 실행하지 않는다.
 
 **`docker compose down -v`는 로컬 DB 데이터와 패키지 캐시까지 삭제한다.** 데이터를 보존하려면 `-v` 없이 종료한다.
+
+### 관제 환경 확인
+
+시연 데이터 생성 후 `docker compose exec backend python -m scripts.check_console`로 두 DB의 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.
