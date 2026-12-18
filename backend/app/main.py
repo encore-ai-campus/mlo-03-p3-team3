@@ -2,9 +2,16 @@ from socket import gethostname
 
 from fastapi import FastAPI
 
+from app.common.middleware import register_middleware
+from app.core.errors import register_error_handlers
+from app.modules.accounts.router import router as accounts_router
 from app.modules.posts.router import router as posts_router
 
-app = FastAPI()
+app = FastAPI(title="TMI API")
+register_error_handlers(app)
+register_middleware(app)
+
+app.include_router(accounts_router)
 app.include_router(posts_router)
 
 
