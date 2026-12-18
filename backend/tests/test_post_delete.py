@@ -13,7 +13,7 @@ def enable_post_delete(monkeypatch):
 
 
 def create_test_post(client):
-    response = client.post("/api/posts", json={"title": "테스트 제목", "content": "테스트 본문"})
+    response = client.post("/api/posts1", json={"title": "테스트 제목", "content": "테스트 본문"})
     assert response.status_code == 201
     return response.json()["id"]
 
@@ -23,7 +23,7 @@ def test_delete_removes_only_requested_post(posts_api):
     other_id = create_test_post(client)
     post_id = create_test_post(client)
 
-    response = client.delete(f"/api/posts/{post_id}")
+    response = client.delete(f"/api/posts1/{post_id}")
 
     assert response.status_code == 204
     assert response.content == b""
@@ -35,9 +35,9 @@ def test_delete_removes_only_requested_post(posts_api):
 def test_delete_returns_not_found_for_already_deleted_post(posts_api):
     client, _ = posts_api
     post_id = create_test_post(client)
-    assert client.delete(f"/api/posts/{post_id}").status_code == 204
+    assert client.delete(f"/api/posts1/{post_id}").status_code == 204
 
-    response = client.delete(f"/api/posts/{post_id}")
+    response = client.delete(f"/api/posts1/{post_id}")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "게시글을 찾을 수 없습니다."}
@@ -48,7 +48,7 @@ def test_delete_preserves_post_when_disabled(posts_api, monkeypatch):
     post_id = create_test_post(client)
     monkeypatch.setattr(posts_router, "POST_DELETE_TEST_ENABLED", False)
 
-    response = client.delete(f"/api/posts/{post_id}")
+    response = client.delete(f"/api/posts1/{post_id}")
 
     assert response.status_code == 404
     with Session(engine) as session:
@@ -59,7 +59,7 @@ def test_delete_returns_unavailable_without_database(posts_api, monkeypatch):
     client, _ = posts_api
     monkeypatch.setitem(app.dependency_overrides, get_db, lambda: None)
 
-    response = client.delete("/api/posts/1")
+    response = client.delete("/api/posts1/1")
 
     assert response.status_code == 503
 
@@ -70,7 +70,7 @@ def test_delete_preserves_post_on_database_error(posts_api):
     with engine.connect() as connection:
         connection.exec_driver_sql("PRAGMA query_only = ON")
 
-    response = client.delete(f"/api/posts/{post_id}")
+    response = client.delete(f"/api/posts1/{post_id}")
 
     assert response.status_code == 503
     with Session(engine) as session:
