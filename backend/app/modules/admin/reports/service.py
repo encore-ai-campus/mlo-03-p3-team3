@@ -1,16 +1,18 @@
 from sqlalchemy import select, update
 
 from app.core.errors import not_found
+from app.modules.accounts.models import User
 from app.modules.admin.actions.service import audit, conflict, get_incident
 from app.modules.admin.service import page, timestamp
 from app.modules.moderation.models import Action, Incident, Report
-from app.modules.posts.models import Post
+from app.modules.posts.models import Comment, Post
 
 
 def summary(report):
     return {
         "id": report.id,
         "target_id": report.target_id,
+        "target_type": report.target_type,
         "reason_code": report.reason_code,
         "status": report.status,
         "incident_id": report.incident_id,
@@ -19,7 +21,7 @@ def summary(report):
 
 
 def reports(db, limit, cursor, status):
-    stmt = select(Report).where(Report.target_type == "post")
+    stmt = select(Report)
     if status:
         stmt = stmt.where(Report.status == status)
     return page(db, stmt, Report, limit, cursor, summary)
@@ -27,16 +29,37 @@ def reports(db, limit, cursor, status):
 
 def detail(db, user, incident_id, reveal=False):
     case = get_incident(db, incident_id)
-    post = db.get(Post, case.target_id)
-    available = post and post.status != "deleted" and post.deleted_at is None
+    model = {"post": Post, "comment": Comment, "user": User}[case.target_type]
+    post = db.get(model, case.target_id)
+    available = (
+        post
+        and post.status not in ("deleted", "withdrawn")
+        and not getattr(post, "deleted_at", None)
+    )
+    if available and model is Comment:
+        parent = db.get(Post, post.post_id)
+        available = parent and parent.status != "deleted"
     preview = {"masked": True, "status": post.status if available else "deleted"}
     if reveal and available:
-        preview.update(masked=False, title=post.title, content=post.content)
-        audit(db, user, "reveal", "post", post.id, post.status, post.status, "신고 검토 원문 확인")
+        if model is User:
+            preview.update(masked=False, title="@" + post.handle, content=post.profile.nickname)
+        else:
+            preview.update(masked=False, title=getattr(post, "title", "댓글"), content=post.content)
+        audit(
+            db,
+            user,
+            "reveal",
+            case.target_type,
+            post.id,
+            post.status,
+            post.status,
+            "신고 검토 원문 확인",
+        )
     linked = db.scalars(select(Report).where(Report.incident_id == case.id).order_by(Report.id))
     actions = db.scalars(select(Action).where(Action.incident_id == case.id).order_by(Action.id))
     result = {
         "id": case.id,
+        "target_type": case.target_type,
         "target_id": case.target_id,
         "status": case.status,
         "mine": case.assignee_id == user.id,
@@ -71,14 +94,36 @@ def assign(db, user, incident_id):
 
 
 def start_review(db, user, report_id):
-    report = db.get(Report, report_id, with_for_update=True, populate_existing=True)
-    if not report or report.target_type != "post":
+    report = db.get(Report, report_id)
+    if not report or report.target_type not in ("post", "comment", "user"):
         raise not_found()
     if report.incident_id is not None or report.status not in ("received", "pending"):
         raise conflict()
-    case = Incident(target_type="post", target_id=report.target_id, detected_at=report.created_at)
+    batch = list(
+        db.scalars(
+            select(Report)
+            .where(
+                Report.incident_id.is_(None),
+                Report.target_type == report.target_type,
+                Report.target_id == report.target_id,
+                Report.status.in_(("received", "pending")),
+            )
+            .order_by(Report.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if report not in batch:
+        raise conflict()
+    case = Incident(
+        target_type=report.target_type,
+        target_id=report.target_id,
+        hit_count=len(batch),
+        detected_at=min(row.created_at for row in batch),
+    )
     db.add(case)
     db.flush()
-    report.incident_id = case.id
+    for row in batch:
+        row.incident_id = case.id
     db.flush()
     return assign(db, user, case.id)
