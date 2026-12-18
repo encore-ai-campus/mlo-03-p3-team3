@@ -22,8 +22,10 @@ def write_post(payload: PostCreate, user: ActiveUser, db: Db) -> PostCreated:
 
 
 @router.get("", response_model=PostPage)
-def list_posts(db: Db, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None) -> PostPage:
-    return service.list_latest(db, limit, cursor)
+def list_posts(
+    viewer: OptionalUser, db: Db, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None
+) -> PostPage:
+    return service.list_latest(db, viewer, limit, cursor)
 
 
 @router.get("/{post_id}", response_model=PostDetail)

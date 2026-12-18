@@ -85,3 +85,11 @@ def change_password(
     service.change_password(
         db, user, payload.current_password, payload.new_password, request.state.session_id
     )
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def withdraw(user: CurrentUser, db: Db) -> Response:
+    service.withdraw(db, user)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_session_cookie(response)
+    return response
