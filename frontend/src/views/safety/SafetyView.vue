@@ -1,12 +1,51 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { me, state, toggle } from '../../stores/demo'
+import { ref } from 'vue'
+import { people, safety, REPORT_REASONS } from '../../api/user'
 import UserIcon from '../../components/common/UserIcon.vue'
 
+const ACTIONS = { warn: '경고', hide: '숨김', suspend: '이용 정지', restore: '복원', unsuspend: '정지 해제' }
+const TARGETS = { post: '게시물', comment: '댓글', user: '계정' }
+const STATUS = { received: '접수됨', pending: '검토 대기', in_review: '검토 중', actioned: '조치 완료', dismissed: '조치 없음', upheld: '원래 조치 유지', reversed: '조치 취소' }
+const reasons = Object.fromEntries(REPORT_REASONS)
 const tab = ref('내 조치')
-const appeal = ref(false)
+const actions = ref(null)
+const reports = ref(null)
+const blocks = ref(null)
+const appealing = ref(null)
 const reason = ref('')
-const reports = computed(() => state.reports.filter(item => item.by === state.current))
+const error = ref('')
+
+async function load(label) {
+  tab.value = label
+  error.value = ''
+  try {
+    if (label === '내 조치') actions.value = (await safety.myActions()).items
+    else if (label === '신고 내역') reports.value = (await safety.myReports()).items
+    else blocks.value = (await people.blocks()).items
+  } catch (err) {
+    error.value = err.message
+  }
+}
+async function submitAppeal(action) {
+  try {
+    await safety.appeal(action.action_id, reason.value.trim())
+    appealing.value = null
+    reason.value = ''
+    await load('내 조치')
+  } catch (err) {
+    error.value = err.message
+  }
+}
+async function unblock(handle) {
+  try {
+    await people.block(handle, false)
+    blocks.value = blocks.value.filter(item => item.handle !== handle)
+  } catch (err) {
+    error.value = err.message
+  }
+}
+const date = value => new Date(value).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+load('내 조치')
 </script>
 <template>
   <section class="center stack">
@@ -17,33 +56,34 @@ const reports = computed(() => state.reports.filter(item => item.by === state.cu
       </div>
     </header>
     <div class="tabs">
-      <button v-for="label in ['내 조치','신고 내역','차단한 계정']" :key="label" :aria-pressed="tab === label" @click="tab = label">{{ label }}</button>
+      <button v-for="label in ['내 조치','신고 내역','차단한 계정']" :key="label" :aria-pressed="tab === label" @click="load(label)">{{ label }}</button>
     </div>
+    <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="tab === '내 조치'">
-      <div v-if="state.current === 'jimin_tmi'" class="stack action">
-        <small><b>댓글 숨김</b> 12월 17일 21:14 · 정책 v1.2 · 비방 표현</small>
-        <h2>회원님의 댓글 1개가 숨김 처리됐어요.</h2>
-        <blockquote>“그 팀 응원하는 사람들은 다 생각이 없나 봐요”</blockquote>
-        <p>특정 집단을 깎아내리는 표현으로 판단했어요. 판단이 잘못됐다고 생각하면 30일 안에 이의를 제기할 수 있어요.</p>
-        <p v-if="me.appeal" role="status">이의제기를 접수했어요. · 미리보기</p>
-        <form v-else-if="appeal" class="stack" @submit.prevent="me.appeal = reason.trim()">
-          <label>이의제기 사유<textarea v-model="reason" maxlength="500" required></textarea></label>
+      <div v-for="action in actions || []" :key="action.action_id" class="stack action">
+        <small><b>{{ TARGETS[action.target_type] }} {{ ACTIONS[action.action_type] || action.action_type }}</b> {{ date(action.created_at) }}{{ action.expires_at ? ' · ' + date(action.expires_at) + '까지' : '' }}</small>
+        <p>{{ action.reason }}</p>
+        <p v-if="action.appeal_status" role="status">이의제기 {{ STATUS[action.appeal_status] || action.appeal_status }}</p>
+        <form v-else-if="appealing === action.action_id" class="stack" @submit.prevent="submitAppeal(action)">
+          <label>이의제기 사유<textarea v-model="reason" maxlength="1000" required></textarea></label>
           <button class="primary" :disabled="!reason.trim()">제출</button>
-          <button type="button" @click="appeal = false">취소</button>
+          <button type="button" @click="appealing = null">취소</button>
         </form>
-        <button v-else class="primary" @click="appeal = true">이의제기</button>
+        <button v-else-if="action.appealable" class="primary" @click="appealing = action.action_id; reason = ''">이의제기</button>
       </div>
-      <p v-else>내 계정에 내려진 조치가 없어요.</p>
+      <p v-if="actions && !actions.length">내 계정에 내려진 조치가 없어요.</p>
     </template>
     <template v-else-if="tab === '신고 내역'">
-      <p v-for="item in reports" :key="item.key">{{ item.title }} · {{ item.reason }} · 접수됨 (미리보기)</p>
-      <p v-if="!reports.length">아직 신고한 내역이 없어요.</p>
+      <p v-for="item in reports || []" :key="item.id">
+        {{ TARGETS[item.target_type] }} · {{ reasons[item.reason_code] || item.reason_code }} · {{ STATUS[item.status] || item.status }} <small>{{ date(item.created_at) }}</small>
+      </p>
+      <p v-if="reports && !reports.length">아직 신고한 내역이 없어요.</p>
     </template>
     <template v-else>
-      <div v-for="handle in me.blocked" :key="handle" class="row">
-        <b class="grow">{{ handle }}</b><button class="secondary" @click="toggle(me.blocked, handle)">차단 해제</button>
+      <div v-for="user in blocks || []" :key="user.handle" class="row">
+        <b class="grow">{{ user.handle }} · {{ user.nickname }}</b><button class="secondary" @click="unblock(user.handle)">차단 해제</button>
       </div>
-      <p v-if="!me.blocked.length">차단한 계정이 없어요.</p>
+      <p v-if="blocks && !blocks.length">차단한 계정이 없어요.</p>
     </template>
   </section>
 </template>

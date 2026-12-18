@@ -1,170 +1,358 @@
 <script setup>
-import { computed, onUnmounted, ref, watch, watchEffect, watchPostEffect } from 'vue'
-import { people, state, inbox, me, posts } from '../../stores/demo'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { chat, discovery, posts } from '../../api/user'
+import { session } from '../../stores/session'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 
+// contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
 const query = ref('')
-const drafts = ref({})
+const found = ref([])
+const rooms = ref([])
+const room = ref(null)
+const messages = ref([])
+const hasMore = ref(false)
+const text = ref('')
+const info = ref(false)
+const error = ref('')
 const log = ref(null)
 const search = ref(null)
-const info = ref(false)
-const contacts = computed(() => people.value.filter(user => user !== me.value))
-const conversations = computed(() => {
-  const summaries = new Map(contacts.value.map(user => [user.handle, { user, unread: 0, order: -1 }]))
-  inbox.value.forEach((message, order) => {
-    const incoming = message.recipient === state.current
-    const entry = summaries.get(incoming ? message.sender : message.recipient)
-    if (!entry) return
-    if (incoming && !message.read) entry.unread++
-    entry.last = message
-    entry.order = order
-  })
-  return [...summaries.values()].sort((a, b) => b.order - a.order)
-})
-const filtered = computed(() => conversations.value.filter(({ user }) =>
-  (user.nickname + ' ' + user.handle).toLowerCase().includes(query.value.trim().toLowerCase())))
-const partner = computed(() => props.contact
-  ? contacts.value.find(user => user.handle === props.contact)
-  : conversations.value[0]?.user)
-const thread = computed(() => inbox.value.filter(item =>
-  item.sender === partner.value?.handle || item.recipient === partner.value?.handle))
-const shared = computed(() => new Map(posts.value.map(post => [post.id, post])))
-const text = computed({
-  get: () => drafts.value[partner.value?.handle] || '',
-  set: value => { drafts.value[partner.value.handle] = value },
-})
-const mobile = window.matchMedia?.('(max-width: 720px)')
-const narrow = ref(mobile?.matches)
-function resize(event) {
-  narrow.value = event.matches
+const shared = reactive({})
+let socket = null
+let retry = null
+let delay = 1000
+let closed = false
+
+const me = computed(() => session.user.handle)
+const others = target => target.members.filter(member => member.user.handle !== me.value)
+function title(target) {
+  if (target.kind === 'group') return target.title || others(target).map(m => m.user.nickname).join(', ') || '그룹 대화'
+  return others(target)[0]?.user.nickname || '알 수 없는 회원'
 }
-mobile?.addEventListener('change', resize)
-onUnmounted(() => mobile?.removeEventListener('change', resize))
-watch(() => props.contact, () => { info.value = false })
-watchEffect(() => {
-  if (narrow.value && !props.contact) return
-  for (const message of thread.value) {
-    if (message.recipient === state.current) message.read = true
+function lead(target) {
+  return others(target)[0]?.user || { handle: me.value, nickname: session.user.nickname }
+}
+const filtered = computed(() => rooms.value.filter(item =>
+  (title(item) + ' ' + others(item).map(m => m.user.handle).join(' ')).toLowerCase()
+    .includes(query.value.trim().toLowerCase())))
+
+async function loadRooms() {
+  try {
+    rooms.value = (await chat.rooms()).items
+    session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
+  } catch (err) {
+    error.value = err.message
   }
-})
-watchPostEffect(() => {
-  if (narrow.value && !props.contact) return
-  if (log.value && thread.value.length) log.value.scrollTop = log.value.scrollHeight
-})
-function send() {
-  if (!text.value.trim() || !partner.value) return
-  state.messages.push({
-    id: crypto.randomUUID(), sender: state.current, recipient: partner.value.handle,
-    content: text.value.trim(), read: false, created_at: new Date().toISOString(),
-  })
+}
+async function findPeople() {
+  const q = query.value.trim()
+  if (!q) {
+    found.value = []
+    return
+  }
+  try {
+    found.value = (await discovery.search(q, 'users')).items.filter(user => user.handle !== me.value)
+  } catch {
+    found.value = []
+  }
+}
+
+function scrollDown() {
+  nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
+}
+function add(message) {
+  if (messages.value.some(item => item.seq === message.seq)) return
+  messages.value.push(message)
+  messages.value.sort((a, b) => a.seq - b.seq)
+  if (message.message_type === 'post_share') loadShared(message.ref_id)
+  scrollDown()
+}
+async function loadShared(id) {
+  if (id in shared) return
+  shared[id] = null
+  try {
+    shared[id] = await posts.get(id)
+  } catch {
+    shared[id] = false
+  }
+}
+function markRead() {
+  const last = messages.value.at(-1)
+  if (!room.value || !last || room.value.state !== 'joined') return
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'read', seq: last.seq }))
+  else chat.read(room.value.id, last.seq).catch(() => {})
+  const listed = rooms.value.find(item => item.id === room.value.id)
+  if (listed) listed.unread_count = 0
+  // 서버 읽음 처리와 경쟁하지 않게 배지는 화면의 목록으로 다시 센다.
+  session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
+}
+
+function disconnect() {
+  clearTimeout(retry)
+  if (socket) {
+    socket.onclose = null
+    socket.close()
+    socket = null
+  }
+}
+function connect(id) {
+  disconnect()
+  if (closed) return
+  socket = new WebSocket(chat.socketUrl(id))
+  socket.onopen = async () => {
+    delay = 1000
+    // 끊긴 사이에 온 메시지를 seq로 복구한다.
+    const last = messages.value.at(-1)?.seq ?? 0
+    try {
+      const missed = await chat.messages(id, { after_seq: last, limit: 50 })
+      missed.items.forEach(add)
+      markRead()
+    } catch {
+      // 다음 재접속에서 다시 받는다.
+    }
+  }
+  socket.onmessage = event => {
+    const data = JSON.parse(event.data)
+    if (data.type === 'message' && data.room_id === id) {
+      add(data)
+      if (data.sender?.handle !== me.value) markRead()
+      loadRooms()
+    } else if (data.type === 'error') {
+      error.value = data.detail
+    }
+  }
+  socket.onclose = event => {
+    socket = null
+    if (closed || event.code === 4401 || event.code === 4403) return
+    // 서버가 내려가 있을 때 계속 두드리지 않도록 간격을 30초까지 늘린다.
+    delay = Math.min(delay * 2, 30000)
+    retry = setTimeout(() => connect(id), delay)
+  }
+}
+
+async function openRoom(id) {
+  error.value = ''
+  info.value = false
+  disconnect()
+  messages.value = []
+  try {
+    room.value = await chat.room(id)
+  } catch (err) {
+    room.value = null
+    error.value = err.message
+    return
+  }
+  if (room.value.state !== 'joined') return
+  try {
+    const page = await chat.messages(id, { limit: 30 })
+    page.items.forEach(add)
+    hasMore.value = page.has_more
+    markRead()
+  } catch (err) {
+    error.value = err.message
+  }
+  connect(id)
+}
+async function older() {
+  const first = messages.value[0]
+  if (!first) return
+  const page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
+  const height = log.value?.scrollHeight || 0
+  messages.value = [...page.items, ...messages.value]
+  page.items.filter(item => item.message_type === 'post_share').forEach(item => loadShared(item.ref_id))
+  hasMore.value = page.has_more
+  nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight - height })
+}
+
+async function route(contact) {
+  const match = /^room-(\d+)$/.exec(contact)
+  if (match) return openRoom(Number(match[1]))
+  if (contact) {
+    try {
+      const opened = await chat.open([contact])
+      location.replace('#/messages/room-' + opened.id)
+    } catch (err) {
+      error.value = err.status === 403 ? '차단 관계인 회원과는 대화할 수 없어요.' : err.message
+    }
+    return
+  }
+  disconnect()
+  room.value = null
+  if (!window.matchMedia?.('(max-width: 720px)').matches && rooms.value[0]) {
+    location.replace('#/messages/room-' + rooms.value[0].id)
+  }
+}
+
+async function send() {
+  const body = text.value.trim()
+  if (!body || !room.value) return
+  const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body }
   text.value = ''
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'send', ...payload }))
+    return
+  }
+  try {
+    add(await chat.send(room.value.id, payload))
+    loadRooms()
+  } catch (err) {
+    text.value = body
+    error.value = err.message
+  }
 }
-function time(item) {
-  return item.created_at
-    ? new Date(item.created_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
-    : '어제'
+async function accept() {
+  await chat.accept(room.value.id)
+  await loadRooms()
+  await openRoom(room.value.id)
 }
+async function leave() {
+  if (!window.confirm('이 대화방에서 나갈까요?')) return
+  await chat.leave(room.value.id)
+  disconnect()
+  room.value = null
+  await loadRooms()
+  location.hash = '/messages'
+}
+
+const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
+const day = value => new Date(value).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+const mine = message => message.sender?.handle === me.value
+
+watch(() => props.contact, contact => route(contact))
+loadRooms().then(() => route(props.contact))
+const timer = setInterval(loadRooms, 15000)
+onUnmounted(() => {
+  closed = true
+  clearInterval(timer)
+  disconnect()
+})
 </script>
 
 <template>
-  <section class="messenger" :class="{ opened: contact && partner }">
+  <section class="messenger" :class="{ opened: contact && room }">
     <aside>
       <header class="row">
-        <a href="#/profile" class="row grow"><UserAvatar :handle="state.current" /><b>{{ state.current }}</b></a>
+        <a href="#/profile" class="row grow"><UserAvatar :handle="me" :name="session.user.nickname" /><b>{{ me }}</b></a>
         <button aria-label="새 메시지 상대 찾기" @click="query = ''; search.focus()"><UserIcon name="compose" /></button>
       </header>
       <label class="row finder">
-        <UserIcon name="search" /><input ref="search" v-model="query" type="search" aria-label="대화 상대 검색" placeholder="검색">
+        <UserIcon name="search" /><input ref="search" v-model="query" type="search" aria-label="대화 상대 검색" placeholder="대화 또는 사람 검색" @input="findPeople">
       </label>
       <h1>메시지</h1>
       <div class="contacts">
-        <a v-for="{ user, last, unread } in filtered" :key="user.handle" :href="'#/messages/' + user.handle"
-          :aria-current="partner === user ? 'page' : null" class="row person">
-          <UserAvatar :handle="user.handle" />
+        <a v-for="item in filtered" :key="item.id" :href="'#/messages/room-' + item.id"
+          :aria-current="room?.id === item.id ? 'page' : null" class="row person">
+          <UserAvatar :handle="lead(item).handle" :name="lead(item).nickname" />
           <div class="grow">
-            <b>{{ user.nickname }}</b>
-            <p>{{ last ? (last.sender === state.current ? '나: ' : '') + last.content : '@' + user.handle }}</p>
+            <b>{{ title(item) }}</b>
+            <p v-if="item.state === 'invited'">그룹 대화 초대</p>
+            <p v-else-if="item.last_message">{{ (item.last_message.sender?.handle === me ? '나: ' : '') + (item.last_message.message_type === 'post_share' ? '게시물을 공유했어요' : item.last_message.body) }}</p>
+            <p v-else>@{{ others(item).map(m => m.user.handle).join(', @') }}</p>
           </div>
-          <small v-if="last">{{ time(last) }}</small>
-          <span v-if="unread" class="badge" :aria-label="'읽지 않은 메시지 ' + unread + '개'">{{ unread }}</span>
+          <small v-if="item.last_message">{{ day(item.last_message.created_at) }}</small>
+          <span v-if="item.unread_count" class="badge" :aria-label="'읽지 않은 메시지 ' + item.unread_count + '개'">{{ item.unread_count }}</span>
         </a>
-        <p v-if="!filtered.length" class="empty">대화 상대가 없어요.</p>
+        <template v-if="found.length">
+          <h2 class="found">새 대화 시작</h2>
+          <a v-for="user in found" :key="user.handle" :href="'#/messages/' + user.handle" class="row person">
+            <UserAvatar :handle="user.handle" :name="user.nickname" />
+            <div class="grow"><b>{{ user.nickname }}</b><p>@{{ user.handle }}</p></div>
+          </a>
+        </template>
+        <p v-if="!filtered.length && !found.length" class="empty">{{ query ? '찾는 대화나 사람이 없어요.' : '아직 대화가 없어요. 위에서 사람을 찾아 대화를 시작해 보세요.' }}</p>
       </div>
     </aside>
-    <div v-if="partner" class="chat">
+    <div v-if="room" class="chat">
       <header class="row">
         <a class="back" href="#/messages" aria-label="대화 목록으로"><UserIcon name="back" /></a>
-        <a class="row grow" :href="'#/profile/' + partner.handle">
-          <UserAvatar :handle="partner.handle" />
-          <div><b>{{ partner.nickname }}</b><p>{{ partner.handle }}</p></div>
+        <a class="row grow" :href="room.kind === 'direct' ? '#/profile/' + lead(room).handle : null">
+          <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" />
+          <div><b>{{ title(room) }}</b><p>{{ room.kind === 'direct' ? lead(room).handle : room.members.length + '명' }}</p></div>
         </a>
-        <button aria-label="대화 상대 정보" :aria-expanded="info" @click="info = !info"><UserIcon name="info" /></button>
+        <button aria-label="대화방 정보" :aria-expanded="info" @click="info = !info"><UserIcon name="info" /></button>
       </header>
       <div v-if="info" class="identity">
-        <UserAvatar :handle="partner.handle" /><h2>{{ partner.nickname }}</h2>
-        <p>{{ partner.bio }}</p><a class="secondary" :href="'#/profile/' + partner.handle">프로필 보기</a>
+        <h2>{{ title(room) }}</h2>
+        <a v-for="member in room.members" :key="member.user.handle" class="row" :href="'#/profile/' + member.user.handle">
+          <UserAvatar :handle="member.user.handle" :name="member.user.nickname" />{{ member.user.nickname }} @{{ member.user.handle }}{{ member.state === 'invited' ? ' · 초대됨' : '' }}
+        </a>
+        <button class="secondary" @click="leave">대화방 나가기</button>
       </div>
-      <div ref="log" class="messages" role="log" aria-label="대화 내용">
-        <div v-if="!thread.length" class="identity">
-          <UserAvatar :handle="partner.handle" /><h2>{{ partner.nickname }}</h2>
-          <p>@{{ partner.handle }}</p>
-          <a class="secondary" :href="'#/profile/' + partner.handle">프로필 보기</a>
+      <div v-if="room.state === 'invited'" class="identity">
+        <h2>{{ title(room) }}</h2>
+        <p>그룹 대화에 초대받았어요. 수락하면 대화를 볼 수 있어요.</p>
+        <button class="primary" @click="accept">수락</button>
+        <button class="secondary" @click="leave">거절</button>
+      </div>
+      <div v-else ref="log" class="messages" role="log" aria-label="대화 내용">
+        <button v-if="hasMore" class="secondary older" @click="older">이전 메시지 보기</button>
+        <div v-if="!messages.length" class="identity">
+          <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" /><h2>{{ title(room) }}</h2>
+          <p>첫 메시지를 보내 보세요.</p>
         </div>
-        <template v-for="(item, index) in thread" :key="item.id">
-          <small v-if="!index || time(thread[index - 1]) !== time(item)" class="stamp">{{ time(item) }}</small>
-          <a v-if="shared.has(item.post)" class="shared" :href="'#/post/' + item.post">
-            <div class="row"><UserAvatar :handle="shared.get(item.post).author" /><b>{{ shared.get(item.post).author }}</b></div>
-            <PostMedia :post="shared.get(item.post)" thumbnail />
-            <p>{{ shared.get(item.post).title }}</p>
+        <template v-for="(item, index) in messages" :key="item.seq">
+          <small v-if="!index || day(messages[index - 1].created_at) !== day(item.created_at)" class="stamp">{{ day(item.created_at) }}</small>
+          <a v-if="item.message_type === 'post_share' && shared[item.ref_id]" class="shared" :class="{ theirs: !mine(item) }" :href="'#/post/' + item.ref_id">
+            <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
+            <PostMedia :post="shared[item.ref_id]" thumbnail />
+            <p>{{ shared[item.ref_id].title }}</p>
           </a>
-          <div class="bubble" :class="{ out: item.sender === state.current }">
-            <a v-if="item.sender !== state.current" :href="'#/profile/' + item.sender" :aria-label="item.sender + ' 프로필'"><UserAvatar :handle="item.sender" /></a>
-            <p>{{ item.content }}</p>
+          <p v-else-if="item.message_type === 'post_share'" class="stamp">볼 수 없는 게시물이에요.</p>
+          <div v-if="item.body" class="bubble" :class="{ out: mine(item) }" :title="time(item.created_at)">
+            <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" /></a>
+            <p>{{ item.body }}</p>
           </div>
         </template>
       </div>
-      <form class="row" @submit.prevent="send">
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <form v-if="room.state === 'joined'" class="row" @submit.prevent="send">
         <input v-model="text" placeholder="메시지 입력…" aria-label="메시지 입력" maxlength="1000" required>
         <button class="row" :disabled="!text.trim()"><UserIcon name="messages" />보내기</button>
       </form>
     </div>
-    <p v-else class="empty">대화 상대를 선택해 주세요.</p>
+    <div v-else class="empty">
+      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-else>대화를 선택하거나 새 대화를 시작해 주세요.</p>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.messenger { height: 100dvh; display: grid; grid-template-columns: clamp(300px,26vw,390px) minmax(0,1fr); color: #f7f8fa; background: #101318; --edge: #292e36; }
+.messenger { height: 100dvh; display: grid; grid-template-columns: clamp(300px,26vw,390px) minmax(0,1fr); color: #000; background: white; --edge: var(--line); }
 aside, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 aside { border-right: 1px solid var(--edge); }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
 aside header { font-size: 19px; }
 .chat header { border-bottom: 1px solid var(--edge); }
 .finder, form { padding: 0 16px; margin: 0 16px; border-radius: 26px; }
-.finder { background: #242930; color: #afb6c1; }
+.finder { background: #efefef; color: var(--muted); }
 .finder svg { width: 18px; }
-.messenger input { padding: 0; flex: 1; color: white; background: transparent; border: 0; min-height: 44px; }
-.messenger input::placeholder, small, .person p, header p, .identity p { color: #aeb6c2; }
+.messenger input { padding: 0; flex: 1; color: inherit; background: transparent; border: 0; min-height: 44px; }
+.messenger input::placeholder, small, .person p, header p, .identity p { color: var(--muted); }
 h1 { font-size: 16px; margin: 26px 22px 12px; }
 .contacts, .messages { overflow-y: auto; flex: 1; padding: 0 10px; }
 .person { padding: 12px; border-radius: 14px; --size: 50px; }
-.person[aria-current], .person:hover { background: #272e39; }
+.person[aria-current], .person:hover { background: #efefef; }
 .person p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .identity { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; --size: 88px; text-align: center; }
-.secondary { background: #303742; }
 .messages { padding: 20px; min-height: 0; }
 .chat form { flex: none; }
-.shared { display: block; width: min(244px, 75%); background: #282e37; border-radius: 18px; overflow: hidden; margin: 0 0 8px auto; --size: 30px; }
+.shared { display: block; width: min(244px, 75%); background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin: 0 0 8px auto; --size: 30px; }
 .shared .row, .shared p { padding: 10px 14px; font-size: 13px; }
+.found { font-size: 14px; margin: 16px 12px 6px; }
+.older { display: flex; margin: 0 auto 12px; }
+.shared.theirs { margin: 0 auto 8px 38px; }
+.chat .error { margin: 0 16px 8px; }
+.identity .row { justify-content: center; --size: 28px; }
 .stamp { display: block; text-align: center; margin: 18px auto; }
 .bubble { display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
-.bubble p { padding: 10px 16px; background: #282e37; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
+.bubble p { padding: 10px 16px; background: #efefef; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
 .out { justify-content: flex-end; }
-.out p { background: #315fed; }
-form { border: 1px solid #49505b; margin-bottom: 16px; }
-form button { color: #9bbcff; font-weight: 700; min-height: 44px; gap: 6px; }
+.out p { background: var(--blue); color: white; }
+form { border: 1px solid var(--line); margin-bottom: 16px; }
+form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }
 .chat .back { display: none; }
 @media(max-width: 720px) {

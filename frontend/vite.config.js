@@ -5,7 +5,8 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
+      // ws: 채팅 WebSocket(/api/ws/...)도 같은 백엔드로 넘긴다.
+      '/api': { target: 'http://127.0.0.1:8000', ws: true },
     },
   },
 })
