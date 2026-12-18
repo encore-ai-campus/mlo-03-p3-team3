@@ -4,7 +4,7 @@ from app.common.deps import ActiveUser, CurrentUser, Db, OptionalUser
 from app.common.ratelimit import limiter
 from app.core.errors import AppError
 from app.core.pagination import DEFAULT_LIMIT, Limit
-from app.modules.posts import comments, service
+from app.modules.posts import bookmarks, comments, service
 from app.modules.posts.schemas import (
     CommentCreate,
     CommentPage,
@@ -20,6 +20,7 @@ from app.modules.posts.schemas import (
 router = APIRouter(prefix="/api/posts", tags=["posts"])
 comments_router = APIRouter(prefix="/api/comments", tags=["comments"])
 tags_router = APIRouter(prefix="/api/tags", tags=["tags"])
+bookmarks_router = APIRouter(prefix="/api/me", tags=["bookmarks"])
 
 NO_CONTENT = {"status_code": status.HTTP_204_NO_CONTENT, "response_class": Response}
 
@@ -75,6 +76,26 @@ def like_post(post_id: int, user: ActiveUser, db: Db) -> None:
 def unlike_post(post_id: int, user: CurrentUser, db: Db) -> None:
     # 취소는 정지 회원에게도 허용한다.
     service.unlike(db, post_id, user)
+
+
+# ---- 북마크 (BE-BMK-01) ----
+
+
+@router.put("/{post_id}/bookmark", **NO_CONTENT)
+def bookmark_post(post_id: int, user: CurrentUser, db: Db) -> None:
+    bookmarks.add(db, post_id, user)
+
+
+@router.delete("/{post_id}/bookmark", **NO_CONTENT)
+def unbookmark_post(post_id: int, user: CurrentUser, db: Db) -> None:
+    bookmarks.remove(db, post_id, user)
+
+
+@bookmarks_router.get("/bookmarks", response_model=PostPage)
+def list_my_bookmarks(
+    user: CurrentUser, db: Db, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None
+) -> PostPage:
+    return bookmarks.my_bookmarks(db, user, limit, cursor)
 
 
 # ---- 댓글 ----

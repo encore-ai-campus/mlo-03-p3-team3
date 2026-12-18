@@ -56,5 +56,7 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(SQLAlchemyError)
     async def handle_db_error(request: Request, error: SQLAlchemyError) -> JSONResponse:
         # SQL·스택 트레이스는 응답에 넣지 않고 서버 로그에만 남긴다.
-        logger.error("DB 오류 %s %s: %s", request.method, request.url.path, type(error).__name__)
+        # WebSocket 연결에는 method가 없다.
+        method = getattr(request, "method", "WS")
+        logger.error("DB 오류 %s %s: %s", method, request.url.path, type(error).__name__)
         return error_response(service_unavailable())

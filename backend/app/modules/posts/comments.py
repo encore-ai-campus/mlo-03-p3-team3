@@ -8,6 +8,7 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import newer_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
+from app.modules.notifications.service import notify
 from app.modules.posts.models import Comment, Post
 from app.modules.posts.schemas import CommentPage, CommentResponse
 from app.modules.posts.service import author_summary, invalid_state, visible_post
@@ -48,6 +49,15 @@ def create_comment(db: Session, post_id: int, user: User, content: str) -> Comme
         "comment",
         comment.id,
         {"comment_id": comment.id, "post_id": post.id, "author_id": user.id},
+    )
+    notify(
+        db,
+        recipient_id=post.author_id,
+        actor_id=user.id,
+        type_="comment",
+        target_type="post",
+        target_id=post.id,
+        group_key=f"comment:post:{post.id}",
     )
     db.commit()
     db.refresh(comment)

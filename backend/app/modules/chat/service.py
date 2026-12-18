@@ -1,0 +1,366 @@
+"""대화방·메시지 (BE-CHAT-01·02). WebSocket(BE-CHAT-03)과 REST가 같은 함수를 쓴다.
+
+채팅 본문은 이벤트·로그에 남기지 않는다(ERD §5.3).
+"""
+
+from sqlalchemy import and_, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, aliased
+
+from app.core.errors import AppError, forbidden, not_found
+from app.db.base import utcnow
+from app.modules.accounts.models import User
+from app.modules.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.modules.chat.schemas import (
+    Invite,
+    MemberResponse,
+    MessageCreate,
+    MessageList,
+    MessageResponse,
+    RoomCreate,
+    RoomList,
+    RoomResponse,
+)
+from app.modules.notifications.service import notify
+from app.modules.posts.service import invalid_state, visible_post
+from app.modules.social.service import blocked_user_ids, is_blocked_between, summary, visible_user
+
+MAX_MEMBERS = 20
+OPEN_STATES = ("invited", "joined")
+ROOM_LIST_LIMIT = 100
+
+
+def room_not_found() -> AppError:
+    return not_found("대화방을 찾을 수 없습니다.")
+
+
+def _blocked() -> AppError:
+    return forbidden("차단 관계인 회원과는 대화할 수 없습니다.")
+
+
+def _room_full() -> AppError:
+    return AppError(422, "ROOM_FULL", f"대화방 인원은 최대 {MAX_MEMBERS}명입니다.")
+
+
+def _targets(db: Session, user: User, handles: list[str]) -> list[User]:
+    targets = []
+    for handle in dict.fromkeys(handles):
+        target = visible_user(db, handle, user)
+        if target.id == user.id:
+            raise AppError(422, "SELF_TARGET", "자기 자신은 대화 상대로 지정할 수 없습니다.")
+        if is_blocked_between(db, user.id, target.id):
+            raise _blocked()
+        targets.append(target)
+    return targets
+
+
+def _membership(
+    db: Session, room_id: int, user: User, lock: bool = False
+) -> tuple[ChatRoom, ChatRoomMember]:
+    """나간 방·남의 방은 존재를 드러내지 않고 404."""
+    room = db.get(ChatRoom, room_id, with_for_update=lock)
+    member = db.get(ChatRoomMember, (room_id, user.id)) if room is not None else None
+    if room is None or member is None or member.state == "left":
+        raise room_not_found()
+    return room, member
+
+
+def joined_room(
+    db: Session, room_id: int, user: User, lock: bool = False
+) -> tuple[ChatRoom, ChatRoomMember]:
+    room, member = _membership(db, room_id, user, lock)
+    if member.state != "joined":
+        raise AppError(403, "NOT_JOINED", "초대를 수락한 뒤 대화를 볼 수 있습니다.")
+    return room, member
+
+
+def _invite_notice(db: Session, room: ChatRoom, inviter: User, target: User) -> None:
+    notify(
+        db,
+        recipient_id=target.id,
+        actor_id=inviter.id,
+        type_="invite",
+        target_type="room",
+        target_id=room.id,
+        group_key=f"invite:room:{room.id}",
+    )
+
+
+# ---- 응답 변환 ----
+
+
+def to_message(message: ChatMessage) -> MessageResponse:
+    sender = message.sender
+    return MessageResponse(
+        id=message.id,
+        room_id=message.room_id,
+        seq=message.seq,
+        sender=summary(sender) if sender.status != "withdrawn" else None,
+        message_type=message.message_type,
+        body=message.body or "",
+        ref_id=message.ref_id,
+        created_at=message.created_at,
+    )
+
+
+def _room_response(room: ChatRoom, user: User, last: ChatMessage | None) -> RoomResponse:
+    mine = next(member for member in room.members if member.user_id == user.id)
+    members = [
+        MemberResponse(user=summary(member.user), state=member.state)
+        for member in room.members
+        if member.state != "left" and member.user.status != "withdrawn"
+    ]
+    unread = room.last_seq - mine.last_read_seq if mine.state == "joined" else 0
+    return RoomResponse(
+        id=room.id,
+        kind=room.kind,
+        title=room.title,
+        state=mine.state,
+        members=members,
+        last_seq=room.last_seq,
+        unread_count=max(unread, 0),
+        last_message=to_message(last) if last is not None and mine.state == "joined" else None,
+        last_activity_at=last.created_at if last is not None else room.created_at,
+    )
+
+
+def _last_messages(db: Session, rooms: list[ChatRoom]) -> dict[int, ChatMessage]:
+    pairs = [
+        and_(ChatMessage.room_id == room.id, ChatMessage.seq == room.last_seq) for room in rooms
+    ]
+    if not pairs:
+        return {}
+    rows = db.scalars(select(ChatMessage).where(or_(*pairs)))
+    return {message.room_id: message for message in rows}
+
+
+def room_detail(db: Session, room: ChatRoom, user: User) -> RoomResponse:
+    return _room_response(room, user, _last_messages(db, [room]).get(room.id))
+
+
+# ---- 대화방 (BE-CHAT-01) ----
+
+
+def find_direct(db: Session, user_id: int, other_id: int) -> ChatRoom | None:
+    mine, theirs = aliased(ChatRoomMember), aliased(ChatRoomMember)
+    return db.scalar(
+        select(ChatRoom)
+        .join(mine, mine.room_id == ChatRoom.id)
+        .join(theirs, theirs.room_id == ChatRoom.id)
+        .where(ChatRoom.kind == "direct", mine.user_id == user_id, theirs.user_id == other_id)
+        .limit(1)
+    )
+
+
+def create_room(db: Session, user: User, payload: RoomCreate) -> tuple[ChatRoom, bool]:
+    """1:1은 같은 상대와의 방이 있으면 그 방을 다시 연다(created=False)."""
+    targets = _targets(db, user, payload.handles)
+    now = utcnow()
+
+    if payload.kind == "direct":
+        other = targets[0]
+        room = find_direct(db, user.id, other.id)
+        if room is not None:
+            member = db.get(ChatRoomMember, (room.id, user.id))
+            if member.state != "joined":
+                member.state, member.joined_at, member.left_at = "joined", now, None
+                member.last_read_seq = room.last_seq
+                db.commit()
+            return room, False
+        room = ChatRoom(kind="direct", created_by=user.id)
+        db.add(room)
+        db.flush()
+        for member_id in (user.id, other.id):
+            db.add(
+                ChatRoomMember(room_id=room.id, user_id=member_id, state="joined", joined_at=now)
+            )
+    else:
+        if len(targets) + 1 > MAX_MEMBERS:
+            raise _room_full()
+        room = ChatRoom(kind="group", title=payload.title, created_by=user.id)
+        db.add(room)
+        db.flush()
+        db.add(ChatRoomMember(room_id=room.id, user_id=user.id, state="joined", joined_at=now))
+        for target in targets:
+            db.add(ChatRoomMember(room_id=room.id, user_id=target.id, state="invited"))
+            _invite_notice(db, room, user, target)
+    db.commit()
+    db.refresh(room)
+    return room, True
+
+
+def list_rooms(db: Session, user: User) -> RoomList:
+    """참여·초대 중인 방을 최근 대화 순으로. 차단 관계인 상대와의 1:1 방은 숨긴다.
+
+    chat_rooms에는 갱신 시각 컬럼이 없어 마지막 메시지(last_seq) 시각으로 정렬한다.
+    """
+    rooms = list(
+        db.scalars(
+            select(ChatRoom)
+            .join(ChatRoomMember, ChatRoomMember.room_id == ChatRoom.id)
+            .where(ChatRoomMember.user_id == user.id, ChatRoomMember.state.in_(OPEN_STATES))
+            .order_by(ChatRoom.id.desc())
+            .limit(ROOM_LIST_LIMIT)
+        )
+    )
+    hidden = blocked_user_ids(db, user.id)
+    rooms = [
+        room
+        for room in rooms
+        if room.kind != "direct" or not any(member.user_id in hidden for member in room.members)
+    ]
+    last = _last_messages(db, rooms)
+    items = [_room_response(room, user, last.get(room.id)) for room in rooms]
+    items.sort(key=lambda item: (item.last_activity_at, item.id), reverse=True)
+    return RoomList(items=items)
+
+
+def get_room(db: Session, room_id: int, user: User) -> RoomResponse:
+    room, _ = _membership(db, room_id, user)
+    return room_detail(db, room, user)
+
+
+def invite(db: Session, room_id: int, user: User, payload: Invite) -> None:
+    room, _ = joined_room(db, room_id, user, lock=True)
+    if room.kind != "group":
+        raise invalid_state("1:1 대화방에는 초대할 수 없습니다.")
+    targets = _targets(db, user, payload.handles)
+    count = sum(1 for member in room.members if member.state in OPEN_STATES)
+    for target in targets:
+        existing = db.get(ChatRoomMember, (room.id, target.id))
+        if existing is not None and existing.state in OPEN_STATES:
+            continue
+        count += 1
+        if count > MAX_MEMBERS:
+            raise _room_full()
+        if existing is None:
+            db.add(ChatRoomMember(room_id=room.id, user_id=target.id, state="invited"))
+        else:
+            existing.state, existing.left_at = "invited", None
+        _invite_notice(db, room, user, target)
+    db.commit()
+
+
+def accept(db: Session, room_id: int, user: User) -> None:
+    room, member = _membership(db, room_id, user)
+    if member.state == "joined":
+        return
+    member.state, member.joined_at = "joined", utcnow()
+    member.last_read_seq = room.last_seq
+    db.commit()
+
+
+def leave(db: Session, room_id: int, user: User) -> None:
+    _, member = _membership(db, room_id, user)
+    member.state, member.left_at = "left", utcnow()
+    db.commit()
+
+
+# ---- 메시지 (BE-CHAT-02) ----
+
+
+def list_messages(
+    db: Session,
+    room_id: int,
+    user: User,
+    limit: int,
+    after_seq: int | None = None,
+    before_seq: int | None = None,
+) -> MessageList:
+    """after_seq가 있으면 그 뒤를 오래된 순으로(재접속 복구), 없으면 최근 limit개(위로 넘기기)."""
+    room, _ = joined_room(db, room_id, user)
+    stmt = select(ChatMessage).where(ChatMessage.room_id == room.id)
+    hidden = blocked_user_ids(db, user.id)
+    if hidden:
+        stmt = stmt.where(ChatMessage.sender_id.notin_(hidden))
+    if after_seq is not None:
+        rows = list(
+            db.scalars(
+                stmt.where(ChatMessage.seq > after_seq).order_by(ChatMessage.seq).limit(limit + 1)
+            )
+        )
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+    else:
+        if before_seq is not None:
+            stmt = stmt.where(ChatMessage.seq < before_seq)
+        rows = list(db.scalars(stmt.order_by(ChatMessage.seq.desc()).limit(limit + 1)))
+        has_more = len(rows) > limit
+        rows = rows[:limit][::-1]
+    return MessageList(
+        items=[to_message(row) for row in rows], last_seq=room.last_seq, has_more=has_more
+    )
+
+
+def _existing_request(db: Session, user: User, client_request_id: str) -> ChatMessage | None:
+    return db.scalar(
+        select(ChatMessage).where(
+            ChatMessage.sender_id == user.id, ChatMessage.client_request_id == client_request_id
+        )
+    )
+
+
+def send_message(
+    db: Session, room_id: int, user: User, payload: MessageCreate
+) -> tuple[MessageResponse, bool]:
+    """저장한 뒤에 전송한다. 같은 client_request_id는 처음 저장한 메시지를 그대로 돌려준다."""
+    existing = _existing_request(db, user, payload.client_request_id)
+    if existing is not None:
+        if existing.room_id != room_id:
+            raise AppError(409, "DUPLICATE_REQUEST", "이미 다른 대화방에 쓴 요청 번호입니다.")
+        return to_message(existing), False
+
+    room, member = joined_room(db, room_id, user, lock=True)
+    now = utcnow()
+    if room.kind == "direct":
+        other = next((m for m in room.members if m.user_id != user.id), None)
+        if other is not None:
+            if is_blocked_between(db, user.id, other.user_id):
+                raise _blocked()
+            if other.state == "left":
+                # 상대가 나간 1:1 방에 새 메시지가 오면 상대 목록에 다시 보이게 한다.
+                other.state, other.joined_at, other.left_at = "joined", now, None
+    if payload.message_type == "post_share":
+        post = visible_post(db, payload.ref_id, user)
+        if post.status != "active":
+            raise invalid_state("숨김 처리된 글은 공유할 수 없습니다.")
+
+    room.last_seq += 1
+    member.last_read_seq = max(member.last_read_seq, room.last_seq)
+    message = ChatMessage(
+        room_id=room.id,
+        seq=room.last_seq,
+        sender_id=user.id,
+        client_request_id=payload.client_request_id,
+        message_type=payload.message_type,
+        body=payload.body,
+        ref_id=payload.ref_id,
+        created_at=now,
+    )
+    db.add(message)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = _existing_request(db, user, payload.client_request_id)
+        if existing is None:
+            raise
+        return to_message(existing), False
+    db.refresh(message)
+    return to_message(message), True
+
+
+def mark_read(db: Session, room_id: int, user: User, seq: int) -> None:
+    room, _ = joined_room(db, room_id, user)
+    # 읽음 위치는 앞으로만 간다. 보내기와 겹쳐도 덮어쓰지 않게 조건부 UPDATE 한 번으로 바꾼다.
+    target = min(seq, room.last_seq)
+    db.execute(
+        update(ChatRoomMember)
+        .where(
+            ChatRoomMember.room_id == room.id,
+            ChatRoomMember.user_id == user.id,
+            ChatRoomMember.last_read_seq < target,
+        )
+        .values(last_read_seq=target)
+    )
+    db.commit()

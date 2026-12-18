@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from app.core.config import settings
 from app.core.errors import AppError, auth_required, forbidden
@@ -25,14 +26,14 @@ _TOUCH_INTERVAL = timedelta(minutes=5)
 Db = Annotated[Session, Depends(get_db)]
 
 
-def _session_from_cookie(request: Request, db: Session) -> UserSession | None:
+def _session_from_cookie(request: HTTPConnection, db: Session) -> UserSession | None:
     token = request.cookies.get(settings.session_cookie_name)
     if not token:
         return None
     return db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(token)))
 
 
-def _resolve_user(request: Request, db: Session, required: bool) -> User | None:
+def _resolve_user(request: HTTPConnection, db: Session, required: bool) -> User | None:
     session = _session_from_cookie(request, db)
     if session is None or session.revoked_at is not None:
         if required:
@@ -70,6 +71,11 @@ def get_current_user(request: Request, db: Db) -> User:
 def get_optional_user(request: Request, db: Db) -> User | None:
     """비회원도 호출할 수 있는 API용. 세션이 잘못돼도 오류 대신 비회원으로 본다."""
     return _resolve_user(request, db, required=False)
+
+
+def connection_user(connection: HTTPConnection, db: Session) -> User | None:
+    """WebSocket처럼 Depends 밖에서 세션 쿠키로 회원을 찾을 때 쓴다. 없거나 만료면 None."""
+    return _resolve_user(connection, db, required=False)
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
