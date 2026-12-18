@@ -1,3 +1,4 @@
+body:has(.ops) { margin:0 }
 .ops {
   --accent:#2559da; --line:#e1e6ef; --muted:#61718a;
   display:grid; grid-template-columns:224px minmax(0,1fr); min-height:100dvh;
@@ -55,4 +56,14 @@
   .ops .page {padding-top:20px}
   .ops .panel {padding:15px}
   .ops h1 {font-size:23px;margin-bottom:16px}
+}
+@media (max-width:660px) {
+  .ops nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .ops nav a {padding:9px 2px;justify-content:center;gap:4px}
+  .ops nav svg {width:16px;height:16px}
+  .ops input,.ops textarea,.ops select {font-size:16px}
+}
+@media (max-width:359px) {
+  .ops nav a {font-size:12px}
+  .ops nav svg {display:none}
 }

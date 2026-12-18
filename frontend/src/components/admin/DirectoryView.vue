@@ -78,7 +78,7 @@ async function changed(message) {
       <div v-else class="scroll"><table>
         <thead><tr><th v-for="name in columns" :key="name">{{ name }}</th><th>상세</th></tr></thead>
         <tbody><tr v-for="row in data.items" :key="row.id">
-          <td v-for="(name,field) in columns" :key="field">
+          <td v-for="(name,field) in columns" :key="field" :data-title="name">
             <span :class="field==='status' ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
           </td>
           <td><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
@@ -89,12 +89,12 @@ async function changed(message) {
         <button :disabled="!data.next_cursor" @click="history.push(data.next_cursor)">다음</button>
       </div></div>
     </div>
-    <dialog ref="dialog" aria-labelledby="detail-title" @close="revision++">
+    <dialog ref="dialog" aria-labelledby="detail-title" @close="revision++; selected=null">
       <div class="stack">
         <div class="line"><h2 id="detail-title">{{ title }} 상세</h2>
           <button autofocus @click="dialog.close()">닫기</button></div>
         <p v-if="detailError" role="alert">{{ detailError }}</p>
-        <slot v-else-if="selected" :item="selected" :changed="changed" />
+        <slot v-else-if="selected" :item="selected" :changed="changed" :reload="reload" />
         <p v-else role="status">상세 정보 확인 중…</p>
       </div>
     </dialog>
@@ -105,4 +105,17 @@ td {max-width:320px;overflow:hidden;text-overflow:ellipsis}
 dialog {width:min(500px,93vw);max-height:88dvh;color:inherit;border:0;border-radius:16px;padding:24px;overflow-wrap:anywhere}
 dialog::backdrop {background:#0d203e66}
 input {flex:1;min-width:150px}
+@media (max-width:660px) {
+  form input {flex-basis:100%}
+  thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  table,tbody {display:block}
+  tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 0}
+  tr + tr {border-top:1px solid var(--line)}
+  tr:first-child {padding-top:0}
+  .ops td {display:block;max-width:none;padding:0;border:0}
+  td::before {content:attr(data-title);display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+  td:last-child {justify-self:end;align-self:center}
+  td:last-child::before {display:none}
+  td:last-child button {min-width:84px}
+}
 </style>

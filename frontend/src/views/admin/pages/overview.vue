@@ -29,7 +29,7 @@ const { data, busy, error, reload } = useResource(() => 'admin/overview')
       <TrendChart metric="posts" title="게시글 작성 추이" />
     </div>
     <section v-if="data.recent" class="panel stack">
-      <div class="line"><h2>최근 신고</h2><a href="#reports">전체 보기 →</a></div>
+      <div class="line"><h2>최근 신고</h2><a href="#reports">게시글 신고 보기 →</a></div>
       <p v-if="!data.recent.length" class="muted">접수된 신고가 없습니다.</p>
       <div v-else class="scroll"><table>
         <thead><tr><th>번호</th><th>신고 대상</th><th>사유</th><th>접수 일시</th><th>상태</th></tr></thead>

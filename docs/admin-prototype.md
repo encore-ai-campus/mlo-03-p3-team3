@@ -58,3 +58,11 @@
 ## 운영 기록
 
 `GET /api/admin/audit`에서 관리자는 전체, 운영자는 본인 기록만 최신순으로 조회한다. 분석가는 조회할 수 없다. actor(담당자 아이디 부분 일치), action, target_type, target_id, from(이상), to(미만), limit, cursor 필터를 지원한다. 시각에는 시간대를 포함한다. 화면은 담당자와 조치를 필터링하며 상세에서 사유, 전후 상태, 요청 ID를 보여 준다. 수정·삭제 API는 제공하지 않는다.
+
+## 실행과 검증 순서
+
+1. [로컬 실행 안내](../infra/local/README.md)에 따라 각자 `infra/local/.env`를 준비하고 같은 폴더에서 `docker compose up -d`를 실행한다. 신규 볼륨에서는 현재 마이그레이션이 순서대로 적용된다. 기존 볼륨은 백업 후 010, 015(이의제기), 016(진행 중 중복 신고 방지)을 포함해 누락된 파일만 순서대로 적용한다. 016 적용 전 파일 상단의 중복 조회를 먼저 실행한다.
+2. `docker compose exec backend python -m scripts.seed_admin`을 한 번 실행하고 로컬 전용 비밀번호를 정한다. 이미 생성한 계정의 비밀번호는 바뀌지 않는다. 이 계정은 개발 DB에만 두고 공유 서버에 복사하지 않는다.
+3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 개요는 전체 신고를 집계하고 검토 화면은 게시글 신고만 처리한다.
+4. 시연 데이터가 있는 Compose에서 `docker compose exec backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
+5. 저장소 루트에서 `python3 scripts/verify.py`로 로컬 검사를 실행한다. 실행 후 `infra/local`에서 `docker compose stop`으로 종료하면 로컬 DB 볼륨과 계정이 유지된다.
