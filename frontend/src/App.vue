@@ -61,7 +61,7 @@ function registered() {
   </AuthView>
   <div v-else class="shell" :class="{ compact: searching || page === 'messages', messaging: page === 'messages' }">
     <nav aria-label="주 메뉴" class="sidebar">
-      <a class="logo" href="#/home" aria-label="tmi 홈"><UserIcon name="comment" /><span>tmi<i>.</i></span></a>
+      <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="searching && id === 'search' ? '#/home' : '#/' + id" :aria-label="label" :title="label" :class="id" :aria-current="id === page ? 'page' : null">
         <UserAvatar v-if="id === 'profile'" :handle="state.current" />
         <UserIcon v-else :name="id" />
