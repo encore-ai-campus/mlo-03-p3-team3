@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../../api/admin/session'
+import AdminLayout from '../../layouts/AdminLayout.vue'
 
 const session = ref(null)
 const error = ref('')
@@ -45,5 +46,5 @@ onUnmounted(() => window.removeEventListener('admin-expired', expired))
     <a href="/">홈으로</a>
   </section>
   <p v-else-if="!ready" role="status">접근 권한 확인 중…</p>
-  <div v-else-if="session"><h1>운영 대시보드</h1><button @click="logout">로그아웃</button></div>
+  <AdminLayout v-else-if="session" :session="session" @logout="logout" />
 </template>
