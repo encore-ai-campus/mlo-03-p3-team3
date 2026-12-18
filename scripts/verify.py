@@ -42,7 +42,14 @@ def steps(target: str) -> list[tuple[str, list[str], Path]]:
         ("vitest", [npm(), "test"], FRONTEND),
         ("vite build", [npm(), "run", "build"], FRONTEND),
     ]
-    repo = [("team skills", [sys.executable, "scripts/verify_team_skills.py"], ROOT)]
+    repo = [
+        ("team skills", [sys.executable, "scripts/verify_team_skills.py"], ROOT),
+        (
+            "release script tests",
+            [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"],
+            ROOT,
+        ),
+    ]
     groups = {"backend": backend, "frontend": frontend, "repo": repo}
     if target == "all":
         return backend + frontend + repo
