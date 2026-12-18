@@ -209,3 +209,21 @@ def test_websocket_rejects_anonymous_outsider_and_foreign_origin(
             with pytest.raises(WebSocketDisconnect) as closed:
                 socket.receive_json()
             assert closed.value.code == code
+
+
+def test_websocket_closes_with_4503_when_db_unavailable(auth_client, other_client):
+    from app.core.errors import service_unavailable
+    from app.db.session import get_db
+    from app.main import app
+
+    room = direct(auth_client)
+
+    def broken_db():
+        raise service_unavailable()
+        yield  # pragma: no cover - 제너레이터 형태 유지
+
+    app.dependency_overrides[get_db] = broken_db
+    with auth_client.websocket_connect(f"/api/ws/rooms/{room['id']}") as socket:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+    assert closed.value.code == 4503
