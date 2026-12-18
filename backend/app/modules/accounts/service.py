@@ -17,6 +17,7 @@ from app.core.security import (
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, TermsAgreement, User, UserSession
 from app.modules.accounts.schemas import MeResponse, SignupRequest
+from app.modules.social.service import remove_follows_of
 
 
 def invalid_credentials() -> AppError:
@@ -119,6 +120,24 @@ def change_password(
         )
         .values(revoked_at=utcnow())
     )
+    db.commit()
+
+
+def withdraw(db: Session, user: User) -> None:
+    """탈퇴: 상태 변경, 모든 세션 폐기, 팔로우 관계 삭제(BE-ACC-06).
+
+    email·handle 익명화는 보존 정책(ERD D-5)이 정해진 뒤 추가한다.
+    """
+    now = utcnow()
+    user.status = "withdrawn"
+    user.withdrawn_at = now
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    remove_follows_of(db, user.id)
+    write_event(db, "account.withdrawn", "user", user.id, {"user_id": user.id})
     db.commit()
 
 

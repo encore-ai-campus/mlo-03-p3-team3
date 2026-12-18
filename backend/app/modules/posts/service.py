@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.common.outbox import write_event
@@ -9,6 +9,7 @@ from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.posts.models import Post
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
+from app.modules.social.service import blocked_user_ids, is_blocked_between
 
 EXCERPT_LENGTH = 120
 
@@ -55,14 +56,19 @@ def to_summary(post: Post) -> PostSummary:
 
 
 def _visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = False) -> Post:
-    """deleted는 누구에게나, hidden은 작성자 외에게 404.
-
-    차단 관계 검사는 차단 기능(BE-SOC-07)에서 추가한다.
-    """
+    """deleted는 누구에게나, hidden은 작성자 외에게, 차단 관계면 서로에게 404."""
     post = db.get(Post, post_id, with_for_update=lock)
     if post is None or post.status == "deleted":
         raise post_not_found()
-    if post.status == "hidden" and (viewer is None or post.author_id != viewer.id):
+    is_author = viewer is not None and post.author_id == viewer.id
+    if post.status == "hidden" and not is_author:
+        raise post_not_found()
+    if (
+        viewer is not None
+        and post.author_id is not None
+        and not is_author
+        and is_blocked_between(db, viewer.id, post.author_id)
+    ):
         raise post_not_found()
     return post
 
@@ -113,9 +119,13 @@ def delete_post(db: Session, post_id: int, user: User) -> None:
     db.commit()
 
 
-def list_latest(db: Session, limit: int, cursor: str | None) -> PostPage:
-    """공개(active) 글 최신순. 차단 필터는 BE-SOC-07에서 추가."""
+def list_latest(db: Session, viewer: User | None, limit: int, cursor: str | None) -> PostPage:
+    """공개(active) 글 최신순. 차단 관계인 작성자의 글은 뺀다."""
     stmt = select(Post).where(Post.status == "active")
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
+    if hidden:
+        # NOT IN은 NULL을 거르므로, 작성자가 없는 예전 글은 따로 남긴다.
+        stmt = stmt.where(or_(Post.author_id.is_(None), Post.author_id.notin_(hidden)))
     condition = older_than(Post.created_at, Post.id, cursor)
     if condition is not None:
         stmt = stmt.where(condition)
