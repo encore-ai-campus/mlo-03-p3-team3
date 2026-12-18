@@ -43,3 +43,7 @@
 ## 게시글 조회
 
 `GET /api/admin/posts`는 q(제목·작성자), status, limit, cursor를 지원한다. `GET /api/admin/posts/{id}`로 상세를 본다. 삭제된 글은 원문·제목을 제외하고 검색어로 찾을 수 없도록 처리한다.
+
+### 게시글 숨김·복원
+
+`POST /api/admin/actions`에서 `target_type=post`와 게시글 번호, 사유, `Idempotency-Key`를 사용한다. `hide`는 정상 글을 숨기고 `restore`는 숨김 글을 복원한다. 삭제 글이나 상태가 이미 바뀐 글은 409로 거절한다. 작성자는 숨김 상태의 글을 확인할 수 있다.
