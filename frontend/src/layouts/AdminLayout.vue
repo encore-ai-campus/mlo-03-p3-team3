@@ -1,49 +1,55 @@
 <script setup>
-import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
-import { sections, sectionFor } from '../views/admin/sections'
+import { computed,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
+import { sections,groups,permitted,sectionFor } from '../views/admin/sections'
 import '../assets/admin.css'
 
-const props = defineProps({ session: { type: Object, required: true } })
+const props = defineProps({session:{type:Object,required:true}})
 defineEmits(['logout'])
 const hash = ref(location.hash)
-const page = computed(() => sectionFor(hash.value, props.session.sections))
-const views = import.meta.glob('../views/admin/pages/*.vue')
-const view = computed(() => {
-  const load = views['../views/admin/pages/' + page.value + '.vue']
-  return load ? defineAsyncComponent(load) : null
-})
-const roles = {admin: '관리자', operator: '운영자', analyst: '분석가'}
+const expanded = ref(false)
+const roles = {admin:'관리자',operator:'운영자',analyst:'분석가'}
+const pages = import.meta.glob('../views/admin/pages/*.vue')
+const views = Object.fromEntries(Object.entries(pages).map(([url,load]) =>
+  [url.split('/').at(-1).split('.')[0],defineAsyncComponent(load)]))
+const page = computed(()=>sectionFor(hash.value,props.session.sections,props.session.role))
+const can = key => permitted(key,props.session.sections,props.session.role)
 function navigate() {
   hash.value = location.hash
-  window.scrollTo(0, 0)
+  expanded.value = false
+  window.scrollTo(0,0)
 }
-window.addEventListener('hashchange', navigate)
-onUnmounted(() => window.removeEventListener('hashchange', navigate))
-watch(page, value => { document.title = sections[value][0] + ' · TMI Admin' }, {immediate:true})
+window.addEventListener('hashchange',navigate)
+onUnmounted(()=>window.removeEventListener('hashchange',navigate))
+watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immediate:true})
 </script>
 <template>
-  <div class="ops">
+  <div class="ops" @keydown.esc="expanded=false">
     <aside>
-      <div class="brand">tmi<span>.</span><small>ADMIN</small></div>
-      <nav aria-label="관리자 메뉴">
-        <template v-for="([title, path], key) in sections" :key="key">
-          <a v-if="session.sections.includes(key)" :href="'#' + key" :aria-current="page === key ? 'page' : undefined">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="path"/></svg>
-            {{ title }}
-          </a>
-        </template>
+      <div class="brand">tmi<span>.</span><small>통합 관제</small></div>
+      <button class="toggle" :aria-expanded="expanded" aria-controls="console-nav" @click="expanded=!expanded">
+        {{ expanded ? '닫기' : '메뉴' }}
+      </button>
+      <nav id="console-nav" aria-label="관리자 메뉴" :class="{expanded}">
+        <section v-for="(keys,group) in groups" :key="group">
+          <h2>{{ group }}</h2>
+          <template v-for="key in keys" :key="key">
+            <component :is="can(key)?'a':'span'" v-if="views[key]" :aria-disabled="!can(key)"
+              :href="can(key)?'#'+key:undefined" :aria-current="page===key?'page':undefined" @click="expanded=false">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                <path :d="can(key)?sections[key][1]:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4'" />
+              </svg>
+              {{ sections[key][0] }}<small v-if="!can(key)">권한 없음</small>
+            </component>
+          </template>
+        </section>
       </nav>
-      <button class="exit" @click="$emit('logout')">로그아웃</button>
+      <div class="account"><i>{{ roles[session.role][0] }}</i>{{ roles[session.role] }}
+        <button class="exit" @click="$emit('logout')">로그아웃</button></div>
     </aside>
     <div class="workspace">
-      <header><span>서비스 운영 / <b>{{ sections[page][0] }}</b></span>
-        <span class="account"><i>{{ roles[session.role][0] }}</i>{{ roles[session.role] }}</span>
-      </header>
-      <div class="page">
-        <h1>{{ sections[page][0] }}</h1>
-        <component :is="view" v-if="view" />
-        <p v-else class="panel">아직 연결된 화면이 없습니다.</p>
-      </div>
+      <header><h1>{{ sections[page][0] }}</h1></header>
+      <div class="page"><component :is="views[page] || views.overview" /></div>
     </div>
   </div>
 </template>
