@@ -404,7 +404,7 @@ flowchart TD
 | 모니터링 | Prometheus(메트릭)·Loki(로그). Grafana에서 조회, 관리자 페이지와 별도 |
 | 공유 미디어 | NFS 또는 객체 저장소(팀 결정) |
 
-MariaDB 업무 DB와 분석 서빙 DB는 초기에는 논리적으로 분리하고 부하 확인 후 물리 분리 여부 결정. 테이블명은 설계 제안이며 기존 마이그레이션과 합의한다.
+테이블·컬럼 초안은 [ERD 초안](../design/erd.md)에 있다. MariaDB 업무 DB와 분석 서빙 DB는 초기에는 논리적으로 분리하고 부하 확인 후 물리 분리 여부 결정. 테이블명은 설계 제안이며 기존 마이그레이션과 합의한다.
 
 ### 5.5 API 계약 (제안)
 
@@ -421,7 +421,7 @@ MariaDB 업무 DB와 분석 서빙 DB는 초기에는 논리적으로 분리하�
 | 데이터·통계 | POST /api/events, GET /api/admin/stats/{metric}, GET /api/admin/freshness | 열람·클릭만 수집, actor는 서버가 채움. 응답에 집계 시각·잠정 여부 |
 | 안전·운영 | POST /api/reports, GET·PATCH /api/admin/incidents/{id}, POST /api/admin/actions, POST /api/appeals, GET /api/admin/audit | 역할 검사, 사유·만료·감사 ID, 중복 조치 방지 |
 
-공통 규칙: 오류 `{"detail": …}`(필요 시 `code` 추가), 401·403·404·409·422·429·503 구분, 시각은 ISO 8601 UTC, 목록 기본 20건 커서 페이지. 세부 규칙은 [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙).
+공통 규칙: 오류 `{"detail": …}`(필요 시 `code` 추가), 401·403·404·409·422·429·503 구분, 시각은 ISO 8601 UTC, 목록 기본 20건 커서 페이지. 세부 규칙은 [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), 엔드포인트별 요청·응답 초안은 [API 명세서 초안](../design/api-spec.md).
 
 ## 6. 관리자 공통 UX 및 경보 정책
 

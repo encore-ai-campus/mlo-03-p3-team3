@@ -108,7 +108,9 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [TMI 기획서](docs/planning/tmi-service-spec.md) | 기준 기획서(v0.4) |
+| [TMI 기획서](docs/planning/tmi-service-spec.md) | 기준 기획서(v0.5) |
+| [ERD 초안](docs/design/erd.md) | MariaDB 테이블·관계 설계(초안) |
+| [API 명세서 초안](docs/design/api-spec.md) | FastAPI 엔드포인트 요청·응답 계약(초안) |
 | [v0.3 검토와 CI 결정](docs/planning/tmi-spec-review.md) | 기획 검토, CI·린트·테스트 도구 선택 근거 |
 | [서비스 분담](docs/team/service-roles.md) | 5개 서비스 소유 경로와 단계별 작업 |
 | [팀 추가 가이드라인](docs/team/guideline.md) | API·DB·테스트·배포 규칙 |
