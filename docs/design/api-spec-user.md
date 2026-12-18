@@ -242,10 +242,13 @@
 - 같은 신고자가 같은 대상에 진행 중인 신고를 또 보내면 409 `DUPLICATE_REPORT`를 보냅니다. 빈도를 넘으면 429입니다.
 - 자기 자신이나 자기 글을 신고하면 422입니다.
 - 신고자 신원은 신고 대상자에게 절대 보이지 않습니다(R04).
+- 구현: 회원 신고는 `target_id` 대신 `"target_handle": "tmi_kim"`을 보냅니다(경로에서 회원은 handle로 식별). 대상이 신고자에게 보이지 않으면(삭제·차단·탈퇴) 404, 자기 대상은 422 `SELF_REPORT`, 회원별 1시간 20건입니다. 정지 회원도 신고할 수 있습니다. 진행 중 중복은 앱 검사와 DB 유일 제약(`active_marker`, 마이그레이션 016)으로 막습니다.
+- `GET /api/me/reports`: 내 신고 `{ id, target_type, target_id, reason_code, status, created_at, resolved_at }` 커서 목록.
+- `GET /api/me/moderation`: 내 계정·글·댓글에 적용된 조치 `{ action_id, action_type, target_type, target_id, reason, expires_at, created_at, appealable, appeal_status }`. 처리자·신고자 신원은 넣지 않습니다. `warn`·`hide`·`suspend`이고 이의제기 전이면 `appealable: true`입니다.
 
 ### POST /api/appeals
 
-`{ "action_id": 55, "reason": "1–1000자" }`. 본인에게 적용된 조치만 받습니다. 이미 이의제기한 조치면 409입니다.
+`{ "action_id": 55, "reason": "1–1000자" }`. 본인에게 적용된 조치만 받습니다(남의 조치·없는 조치는 404). 이미 이의제기한 조치면 409 `DUPLICATE_APPEAL`, 이의제기 대상이 아닌 조치(`restore`·`unsuspend`·`dismiss`)는 409 `INVALID_STATE`입니다. 정지 회원도 이의제기할 수 있습니다.
 처리 결과는 `GET /api/me/appeals`로 확인합니다. 운영자의 처리 API는 [관리자 API §2](api-spec-admin.md#2-운영-신고탐지조치-ops)에 있습니다.
 
 ## 6. 광고 노출 (ads, P1)
