@@ -1,6 +1,6 @@
 from datetime import UTC
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import not_found
@@ -8,6 +8,7 @@ from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, User
 from app.modules.admin.models import AuditLog
+from app.modules.moderation.models import Report
 from app.modules.posts.models import Post
 
 
@@ -68,7 +69,31 @@ def user_detail(db, handle):
     user = db.scalar(select(User).where(User.handle == handle))
     if user is None:
         raise not_found()
-    return user_data(user)
+    posts = db.scalar(select(func.count(Post.id)).where(Post.author_id == user.id))
+    reports = db.scalar(
+        select(func.count(Report.id)).where(
+            Report.target_type == "user", Report.target_id == user.id
+        )
+    )
+    history = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.target_type == "user",
+            AuditLog.target_id == user.id,
+            AuditLog.action.in_(("suspend", "unsuspend", "warn")),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(10)
+    )
+    return {
+        **user_data(user),
+        "post_count": posts,
+        "report_count": reports,
+        "history": [
+            {"id": row.id, "action": row.action, "created_at": timestamp(row.created_at)}
+            for row in history
+        ],
+    }
 
 
 def post_data(post: Post):
