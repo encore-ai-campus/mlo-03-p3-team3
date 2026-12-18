@@ -117,7 +117,9 @@ def resolve_incident(db, incident, user, payload):
     )
 
 
-def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> dict:
+def apply_action(
+    db: Session, user: User, payload: ActionRequest, key: str, *, reverts_id: int | None = None
+) -> dict:
     previous = select(Action).where(Action.idempotency_key == key)
     if existing := db.scalar(previous):
         return replay(existing, user, payload)
@@ -128,7 +130,12 @@ def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> d
         if existing := db.scalar(previous.with_for_update()):
             return replay(existing, user, payload)
         resolve_incident(db, incident, user, payload)
-    action = Action(operator_id=user.id, idempotency_key=key, **payload.model_dump())
+    action = Action(
+        reverts_action_id=reverts_id,
+        operator_id=user.id,
+        idempotency_key=key,
+        **payload.model_dump(),
+    )
     db.add(action)
     try:
         db.flush()
