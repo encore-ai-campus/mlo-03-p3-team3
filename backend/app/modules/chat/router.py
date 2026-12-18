@@ -164,6 +164,8 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
             return service.send_message(db, room_id, user, payload)
 
     hub.add(room_id, socket)
+    # 인증·멤버십 확인이 끝났음을 알린다. 클라이언트는 이 신호 뒤에 보내기를 시작한다.
+    await socket.send_json({"type": "ready"})
     try:
         while True:
             data = await socket.receive_json()

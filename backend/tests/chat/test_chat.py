@@ -167,6 +167,8 @@ def test_websocket_delivers_saved_message_to_room(auth_client, other_client):
         auth_client.websocket_connect(path) as mine,
         other_client.websocket_connect(path) as theirs,
     ):
+        for socket in (mine, theirs):
+            assert socket.receive_json() == {"type": "ready"}
         mine.send_json({"type": "send", "client_request_id": "ws-1", "body": "실시간"})
         for socket in (mine, theirs):
             event = socket.receive_json()
