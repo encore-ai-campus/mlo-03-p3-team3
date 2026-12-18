@@ -87,3 +87,7 @@
 ### 검색·트렌드
 
 `GET /api/admin/keywords`에 관제 공통 기간 조건을 전달한다. 공개 승인과 시간당 고유 5명 기준을 만족한 검색어 상위 100개를 제공합니다. 이전 기간에 공개 집계가 없으면 비교값은 null입니다. 급상승은 비교 기간 10건 이상, 순증 5건 이상입니다.
+
+### 전환·리텐션
+
+`GET /api/admin/retention`에 관제 공통 기간 조건을 전달한다. 가입 후 기간 내 첫 글 작성 전환은 업무 DB에서 집계한다. KST 가입일별 D1·D7·D30은 retention_cohort의 확정값만 표시한다. activity_hourly의 dimension=all인 마지막 동일 구간의 funnel_signup, funnel_view, funnel_create, funnel_react 고유 인원만 함께 표시한다. GET /api/admin/stats/{metric}/export는 관리자·분석가에게만 joins, posts, comments, retention, traffic, search 집계 CSV를 제공한다. 검색어 원문과 사용자 정보는 제외한다.

@@ -3,7 +3,9 @@ import {onUnmounted} from 'vue'
 import {filters as f,query,refresh,selectPeriod} from '../../api/admin/filters'
 import {useResource} from '../../api/admin/resource'
 import {when} from '../../views/admin/format'
-defineProps({title:String,stats:Boolean})
+defineProps({title:String,stats:Boolean,page:String})
+const downloads = {statistics:[['joins','가입']],traffic:[['traffic','활동']],content:[['posts','게시글'],['comments','댓글']],
+  retention:[['retention','재방문']],search:[['search','검색 순위']]}
 const periods = [[1,'1시간'],[24,'24시간'],[168,'7일'],[720,'30일'],[0,'직접 지정']]
 const {data,error} = useResource(()=>'admin/freshness?t='+f.now)
 const timer = setInterval(()=>{if(f.auto && !document.hidden) refresh()},60000)
@@ -31,6 +33,8 @@ onUnmounted(()=>clearInterval(timer))
         <option value="day_ago">전일</option><option value="week_ago">전주</option></select></label>
       <label>단위 <select v-model="f.unit"><option value="hour">시간별</option><option value="day">일별</option></select></label>
       <small>기준 {{ when(f.now) }} KST</small>
+      <template v-if="query"><a v-for="[metric,label] in downloads[page]" :key="metric" download
+        :href="'/api/admin/stats/'+metric+'/export?'+query">{{ label }} CSV ↓</a></template>
       <slot />
       <p v-if="!query" role="alert">시작일과 종료일을 31일 이내로 선택하세요.</p>
     </div>
