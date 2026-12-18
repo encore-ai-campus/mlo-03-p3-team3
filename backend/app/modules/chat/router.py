@@ -1,3 +1,4 @@
+import logging
 from contextlib import contextmanager
 
 from fastapi import APIRouter, Query, Response, WebSocket, WebSocketDisconnect, status
@@ -26,8 +27,13 @@ from app.modules.chat.schemas import (
     RoomResponse,
 )
 
+logger = logging.getLogger("app.chat")
+
 router = APIRouter(prefix="/api/rooms", tags=["chat"])
 ws_router = APIRouter(tags=["chat"])
+
+# WebSocket 종료 코드: 4401 로그인 필요, 4403 권한 없음, 4503 DB 일시 장애
+DB_UNAVAILABLE = 4503
 
 NO_CONTENT = {"status_code": status.HTTP_204_NO_CONTENT, "response_class": Response}
 
@@ -142,7 +148,12 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
     if origin is not None and not origin_allowed(origin, socket.headers.get("host")):
         await socket.close(code=4403)
         return
-    user_id, close_code = await run_in_threadpool(authenticate)
+    try:
+        user_id, close_code = await run_in_threadpool(authenticate)
+    except (AppError, SQLAlchemyError) as error:
+        # DB에 연결할 수 없으면 종료 코드 없이 끊기지 않게 4503으로 닫는다(원인은 로그에만).
+        logger.error("채팅 연결 확인 실패 room=%s: %s", room_id, type(error).__name__)
+        user_id, close_code = None, DB_UNAVAILABLE
     if close_code is not None:
         await socket.close(code=close_code)
         return
