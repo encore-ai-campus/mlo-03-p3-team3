@@ -2,7 +2,7 @@
 
 > 상태: **초안**. 팀 검토 후 마이그레이션 번호를 예약하고(가이드라인 §3) 테이블별로 나눠 구현한다.
 > 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
-> API 계약은 [API 명세서 초안](api-spec.md)을 본다.
+> API 계약은 [API 명세서 공통 규칙](api-spec.md), [사용자 서비스 API](api-spec-user.md), [관리자 API](api-spec-admin.md)를 본다.
 >
 > v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드·데이터 품질·지표 정의(§10)를 추가하고 `users`에 `ad_manager` 역할과 맞춤형 광고 설정을 넣었다.
 

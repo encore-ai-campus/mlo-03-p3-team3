@@ -503,7 +503,7 @@ flowchart TD
 | 실험(v0.6) | GET /api/me/experiments, /api/admin/experiments…, GET /api/admin/experiments/{key}/results | 결정적 배정, SRM 경고 |
 | 광고(v0.6) | 피드·검색 응답 `ads`, PUT /api/ads/{creative_id}/hide, GET /api/ads/why, /api/admin/ads/…, GET /api/admin/ads/reports | impression_token 검증, ad_manager 역할 |
 
-공통 규칙: 오류 `{"detail": …}`(필요 시 `code` 추가), 401·403·404·409·422·429·503 구분, 시각은 ISO 8601 UTC, 목록 기본 20건 커서 페이지. 세부 규칙은 [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), 엔드포인트별 요청·응답 초안은 [API 명세서 초안](../design/api-spec.md).
+공통 규칙: 오류 `{"detail": …}`(필요 시 `code` 추가), 401·403·404·409·422·429·503 구분, 시각은 ISO 8601 UTC, 목록 기본 20건 커서 페이지. 세부 규칙은 [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), 엔드포인트별 요청·응답 초안은 API 명세서([공통 규칙](../design/api-spec.md)·[사용자 서비스](../design/api-spec-user.md)·[관리자](../design/api-spec-admin.md)).
 
 ### 5.6 데이터 레이크와 배치 (v0.6)
 
@@ -547,7 +547,7 @@ Kafka(이벤트·CDC) ─▶ raw (원본 그대로, 수신 시각 dt)
 | 트렌드 분석 | TR01–TR08 | §4.13, U29 | §10 | §10 |
 | 광고 | AD01–AD10 | §4.15·§4.16, U27·U28, N09 | §8 | §8 |
 
-ERD·API 절 번호는 [ERD 초안](../design/erd.md)·[API 명세서 초안](../design/api-spec.md) 기준이다. 공고 조사 근거와 구현 순서, 강사 추천 공고(에코마케팅 Data Engineer(Platform) 신입)와의 비교는 [채용 공고 기반 추가 요구사항](job-market-requirements.md)에 있다. DE09·DE10·TR08·BA07과 DE08 상향은 그 비교에서 나왔다.
+ERD·API 절 번호는 [ERD 초안](../design/erd.md)과 API 명세서([사용자 서비스](../design/api-spec-user.md)·[관리자](../design/api-spec-admin.md)) 기준이다. 공고 조사 근거와 구현 순서, 강사 추천 공고(에코마케팅 Data Engineer(Platform) 신입)와의 비교는 [채용 공고 기반 추가 요구사항](job-market-requirements.md)에 있다. DE09·DE10·TR08·BA07과 DE08 상향은 그 비교에서 나왔다.
 
 ## 6. 관리자 공통 UX 및 경보 정책
 

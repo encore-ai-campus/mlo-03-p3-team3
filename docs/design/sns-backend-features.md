@@ -1,7 +1,7 @@
 # SNS 서비스 백엔드 기능 분할 (v0.2)
 
 > 상태: **초안**. 사용자 SNS 기능의 백엔드를 개발 단위(기능 ID)로 나눈 작업 목록입니다. 팀 검토를 거쳐 기능 ID 하나를 GitHub 이슈 하나로 만들어 진행합니다.
-> 근거: [ERD 초안 v0.2](erd.md), [API 명세서 초안 v0.2](api-spec.md), [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3, [서비스 분담](../team/service-roles.md), [팀 가이드라인 §2·§3](../team/guideline.md).
+> 근거: [ERD 초안 v0.2](erd.md), [API 명세서 v0.3: 공통 규칙](api-spec.md)·[사용자 서비스 API](api-spec-user.md), [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3, [서비스 분담](../team/service-roles.md), [팀 가이드라인 §2·§3](../team/guideline.md).
 > 스택: FastAPI 0.168 · SQLAlchemy 2.1 · PyMySQL → MariaDB(InnoDB, utf8mb4), 테스트는 SQLite 메모리 + pytest.
 
 ## 0. 범위
