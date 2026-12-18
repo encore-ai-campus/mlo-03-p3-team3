@@ -1,5 +1,7 @@
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Select
 
 from app.common.outbox import write_event
 from app.common.schemas import UserSummary
@@ -7,31 +9,55 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
-from app.modules.posts.models import Post
+from app.modules.posts.models import Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
+from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
 from app.modules.social.service import blocked_user_ids, is_blocked_between
 
 EXCERPT_LENGTH = 120
+NEW_COUNT_MAX = 99
 
 
 def post_not_found() -> AppError:
     return not_found("게시글을 찾을 수 없습니다.")
 
 
-def _author(post: Post) -> UserSummary | None:
-    if post.author is None:
+def invalid_state(detail: str) -> AppError:
+    return AppError(409, "INVALID_STATE", detail)
+
+
+def author_summary(user: User | None) -> UserSummary | None:
+    if user is None:
         return None
-    return UserSummary(handle=post.author.handle, nickname=post.author.profile.nickname)
+    return UserSummary(handle=user.handle, nickname=user.profile.nickname)
 
 
-def to_detail(post: Post, viewer: User | None) -> PostDetail:
+# ---- 응답 변환 ----
+
+
+def liked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -> set[int]:
+    """목록의 liked_by_me를 IN 쿼리 한 번으로 구한다(BE-FEED-04)."""
+    if viewer is None or not post_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(PostLike.post_id).where(
+                PostLike.user_id == viewer.id, PostLike.post_id.in_(post_ids)
+            )
+        )
+    )
+
+
+def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
     return PostDetail(
         id=post.id,
         title=post.title,
         content=post.content,
-        author=_author(post),
+        author=author_summary(post.author),
+        tags=tags_by_post(db, [post.id]).get(post.id, []),
         like_count=post.like_count,
         comment_count=post.comment_count,
+        liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
         created_at=post.created_at,
@@ -39,23 +65,36 @@ def to_detail(post: Post, viewer: User | None) -> PostDetail:
     )
 
 
-def to_summary(post: Post) -> PostSummary:
-    excerpt = post.content
-    if len(excerpt) > EXCERPT_LENGTH:
-        excerpt = excerpt[:EXCERPT_LENGTH] + "…"
-    return PostSummary(
-        id=post.id,
-        title=post.title,
-        excerpt=excerpt,
-        author=_author(post),
-        like_count=post.like_count,
-        comment_count=post.comment_count,
-        created_at=post.created_at,
-        updated_at=post.updated_at,
-    )
+def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[PostSummary]:
+    ids = [post.id for post in posts]
+    tags = tags_by_post(db, ids)
+    liked = liked_post_ids(db, viewer, ids)
+    items = []
+    for post in posts:
+        excerpt = post.content
+        if len(excerpt) > EXCERPT_LENGTH:
+            excerpt = excerpt[:EXCERPT_LENGTH] + "…"
+        items.append(
+            PostSummary(
+                id=post.id,
+                title=post.title,
+                excerpt=excerpt,
+                author=author_summary(post.author),
+                tags=tags.get(post.id, []),
+                like_count=post.like_count,
+                comment_count=post.comment_count,
+                liked_by_me=post.id in liked,
+                created_at=post.created_at,
+                updated_at=post.updated_at,
+            )
+        )
+    return items
 
 
-def _visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = False) -> Post:
+# ---- 볼 수 있는 글 ----
+
+
+def visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = False) -> Post:
     """deleted는 누구에게나, hidden은 작성자 외에게, 차단 관계면 서로에게 404."""
     post = db.get(Post, post_id, with_for_update=lock)
     if post is None or post.status == "deleted":
@@ -74,35 +113,71 @@ def _visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = F
 
 
 def _owned_post(db: Session, post_id: int, user: User) -> Post:
-    post = _visible_post(db, post_id, user, lock=True)
+    post = visible_post(db, post_id, user, lock=True)
     if post.author_id != user.id:
         raise forbidden("본인이 쓴 글만 바꿀 수 있습니다.")
     return post
+
+
+def public_posts(viewer: User | None, hidden_authors: set[int]) -> Select:
+    """공개(active) 글 조회의 출발점. 차단 관계 작성자를 뺀다."""
+    stmt = select(Post).where(Post.status == "active")
+    if hidden_authors:
+        # NOT IN은 NULL을 거르므로, 작성자가 없는 예전 글은 따로 남긴다.
+        stmt = stmt.where(or_(Post.author_id.is_(None), Post.author_id.notin_(hidden_authors)))
+    return stmt
+
+
+def page_of(
+    db: Session, stmt: Select, viewer: User | None, limit: int, cursor: str | None
+) -> PostPage:
+    """최신순 커서 페이지. 피드·태그·작성 글 목록이 같이 쓴다."""
+    condition = older_than(Post.created_at, Post.id, cursor)
+    if condition is not None:
+        stmt = stmt.where(condition)
+    rows = list(
+        db.scalars(stmt.order_by(Post.created_at.desc(), Post.id.desc()).limit(limit + 1)).unique()
+    )
+    page, next_cursor = split_page(rows, limit, key=lambda post: (post.created_at, post.id))
+    return PostPage(items=to_summaries(db, page, viewer), next_cursor=next_cursor)
+
+
+# ---- 작성·조회·수정·삭제 ----
 
 
 def create_post(db: Session, author: User, payload: PostCreate) -> Post:
     post = Post(author_id=author.id, title=payload.title, content=payload.content)
     db.add(post)
     db.flush()
-    write_event(db, "post.created", "post", post.id, {"post_id": post.id, "author_id": author.id})
+    tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
+    write_event(
+        db,
+        "post.created",
+        "post",
+        post.id,
+        {"post_id": post.id, "author_id": author.id, "tags": tags},
+    )
     db.commit()
     db.refresh(post)
     return post
 
 
 def get_post(db: Session, post_id: int, viewer: User | None) -> Post:
-    return _visible_post(db, post_id, viewer)
+    return visible_post(db, post_id, viewer)
 
 
 def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> Post:
     post = _owned_post(db, post_id, user)
     if post.status == "hidden":
-        raise AppError(409, "INVALID_STATE", "숨김 처리된 글은 수정할 수 없습니다.")
+        raise invalid_state("숨김 처리된 글은 수정할 수 없습니다.")
 
     if "title" in payload:
         post.title = payload["title"]
     if "content" in payload:
         post.content = payload["content"]
+    if "content" in payload or "tags" in payload:
+        # 수정 화면은 태그 입력값을 함께 보낸다. 보내지 않으면 본문의 #태그만으로 다시 계산한다.
+        replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
     post.version += 1
     write_event(db, "post.updated", "post", post.id, {"post_id": post.id, "version": post.version})
     db.commit()
@@ -120,17 +195,69 @@ def delete_post(db: Session, post_id: int, user: User) -> None:
 
 
 def list_latest(db: Session, viewer: User | None, limit: int, cursor: str | None) -> PostPage:
-    """공개(active) 글 최신순. 차단 관계인 작성자의 글은 뺀다."""
-    stmt = select(Post).where(Post.status == "active")
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
-    if hidden:
-        # NOT IN은 NULL을 거르므로, 작성자가 없는 예전 글은 따로 남긴다.
-        stmt = stmt.where(or_(Post.author_id.is_(None), Post.author_id.notin_(hidden)))
-    condition = older_than(Post.created_at, Post.id, cursor)
-    if condition is not None:
-        stmt = stmt.where(condition)
-    rows = list(
-        db.scalars(stmt.order_by(Post.created_at.desc(), Post.id.desc()).limit(limit + 1)).unique()
+    return page_of(db, public_posts(viewer, hidden), viewer, limit, cursor)
+
+
+# ---- 좋아요 (BE-LIKE-01) ----
+
+
+def _likeable_post(db: Session, post_id: int, user: User) -> Post:
+    post = visible_post(db, post_id, user)
+    if post.status != "active":
+        raise invalid_state("숨김 처리된 글에는 좋아요를 누를 수 없습니다.")
+    return post
+
+
+def like(db: Session, post_id: int, user: User) -> None:
+    post = _likeable_post(db, post_id, user)
+    if db.get(PostLike, (post.id, user.id)) is not None:
+        return
+    db.add(PostLike(post_id=post.id, user_id=user.id))
+    # 카운터는 DB에서 증감해서 동시 요청에도 값이 맞게 한다.
+    db.execute(update(Post).where(Post.id == post.id).values(like_count=Post.like_count + 1))
+    write_event(db, "like.added", "post", post.id, {"post_id": post.id, "user_id": user.id})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+
+def unlike(db: Session, post_id: int, user: User) -> None:
+    post = visible_post(db, post_id, user)
+    result = db.execute(
+        delete(PostLike).where(PostLike.post_id == post.id, PostLike.user_id == user.id)
     )
-    page, next_cursor = split_page(rows, limit, key=lambda post: (post.created_at, post.id))
-    return PostPage(items=[to_summary(post) for post in page], next_cursor=next_cursor)
+    if result.rowcount:
+        db.execute(update(Post).where(Post.id == post.id).values(like_count=Post.like_count - 1))
+        write_event(db, "like.removed", "post", post.id, {"post_id": post.id, "user_id": user.id})
+    db.commit()
+
+
+# ---- 태그별 글 (BE-TAG-02) ----
+
+
+def posts_by_tag(
+    db: Session, name: str, viewer: User | None, limit: int, cursor: str | None
+) -> PostPage:
+    normalized = normalize_tag(name)
+    if normalized is None:
+        return PostPage(items=[], next_cursor=None)
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
+    stmt = (
+        public_posts(viewer, hidden)
+        .join(PostHashtag, PostHashtag.post_id == Post.id)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .where(Hashtag.name == normalized)
+    )
+    return page_of(db, stmt, viewer, limit, cursor)
+
+
+def count_newer(db: Session, viewer: User | None, since_id: int, author_ids=None) -> int:
+    """since_id보다 새 공개 글 수(최대 99). author_ids가 있으면 그 작성자 글만 센다."""
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
+    stmt = public_posts(viewer, hidden).where(Post.id > since_id)
+    if author_ids is not None:
+        stmt = stmt.where(Post.author_id.in_(author_ids))
+    limited = stmt.with_only_columns(Post.id).limit(NEW_COUNT_MAX).subquery()
+    return db.scalar(select(func.count()).select_from(limited)) or 0

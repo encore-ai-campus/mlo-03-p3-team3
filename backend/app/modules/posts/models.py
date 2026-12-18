@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, BigId, TimestampMixin, UtcDateTime
+from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
 from app.modules.accounts.models import User
 
 # 기존 테스트·코드가 posts.models에서 Base를 가져오던 경로를 유지한다.
-__all__ = ["Base", "Post"]
+__all__ = ["Base", "Comment", "Hashtag", "Post", "PostHashtag", "PostLike"]
 
 
 class Post(TimestampMixin, Base):
@@ -33,3 +33,55 @@ class Post(TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
 
     author: Mapped[User | None] = relationship(lazy="joined")
+
+
+class Comment(TimestampMixin, Base):
+    """댓글 (ERD §4, 마이그레이션 005)."""
+
+    __tablename__ = "comments"
+    __table_args__ = (
+        Index("ix_comments_post_status_created", "post_id", "status", "created_at", "id"),
+        Index("ix_comments_author_created", "author_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"))
+    author_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))
+    content: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+
+    author: Mapped[User] = relationship(lazy="joined")
+
+
+class PostLike(Base):
+    """좋아요 (마이그레이션 005). 복합 PK라 회원당 글 하나에 1행뿐이다."""
+
+    __tablename__ = "post_likes"
+    __table_args__ = (Index("ix_post_likes_user_created", "user_id", "created_at"),)
+
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class Hashtag(Base):
+    """해시태그 사전 (마이그레이션 006). name은 정규화한 소문자."""
+
+    __tablename__ = "hashtags"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True)
+    display_name: Mapped[str] = mapped_column(String(50))
+    review_status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class PostHashtag(Base):
+    __tablename__ = "post_hashtags"
+    __table_args__ = (Index("ix_post_hashtags_hashtag_post", "hashtag_id", "post_id"),)
+
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
+    hashtag_id: Mapped[int] = mapped_column(BigId, ForeignKey("hashtags.id"), primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, default=0)

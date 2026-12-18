@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, with_config
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_config
 from typing_extensions import TypedDict
 
 from app.common.schemas import UserSummary, UtcTimestamp
@@ -9,17 +9,25 @@ PostTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 PostContent = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
 ]
+# 태그는 서비스에서 NFKC·소문자로 정규화한다. 여기서는 길이와 개수만 막는다.
+TagInput = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=51)]
+TagList = Annotated[list[TagInput], Field(max_length=5)]
+CommentContent = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
 
 
 class PostCreate(BaseModel):
     title: PostTitle
     content: PostContent
+    tags: TagList = []
 
 
 @with_config(ConfigDict(extra="forbid"))
 class PostUpdate(TypedDict, total=False):
     title: PostTitle
     content: PostContent
+    tags: TagList
 
 
 class PostResponse(BaseModel):
@@ -31,7 +39,7 @@ class PostResponse(BaseModel):
 
 
 class PostDetail(PostResponse):
-    """API 공통 스키마 §2 PostDetail. tags·media는 해시태그·미디어 기능에서 채운다."""
+    """API 공통 스키마 §2 PostDetail. media는 미디어 기능(BE-MED)에서 채운다."""
 
     author: UserSummary | None
     tags: list[str] = []
@@ -67,3 +75,34 @@ class PostSummary(BaseModel):
 class PostPage(BaseModel):
     items: list[PostSummary]
     next_cursor: str | None
+
+
+class CommentCreate(BaseModel):
+    content: CommentContent
+
+
+class CommentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: CommentContent
+
+
+class CommentResponse(BaseModel):
+    """삭제·숨김 댓글은 자리만 남긴다: content·author가 null이고 status로 구분한다(API Q-7)."""
+
+    id: int
+    status: str
+    content: str | None
+    author: UserSummary | None
+    is_mine: bool
+    created_at: UtcTimestamp
+    updated_at: UtcTimestamp
+
+
+class CommentPage(BaseModel):
+    items: list[CommentResponse]
+    next_cursor: str | None
+
+
+class NewCount(BaseModel):
+    count: int
