@@ -80,9 +80,9 @@ erDiagram
     bigint id PK
     varchar email UK "255, 타인에게 비공개"
     varchar password_hash "255"
-    varchar handle UK "3~20, a-z0-9_"
-    varchar role "member|operator|analyst|admin"
-    varchar status "active|suspended|withdrawn"
+    varchar handle UK "3-20, a-z0-9_"
+    varchar role "member/operator/analyst/admin"
+    varchar status "active/suspended/withdrawn"
     datetime suspended_until "NULL 가능"
     datetime last_active_at "NULL 가능"
     datetime withdrawn_at "NULL 가능"
@@ -108,7 +108,7 @@ erDiagram
   terms_agreements {
     bigint id PK
     bigint user_id FK
-    varchar terms_type "terms|privacy"
+    varchar terms_type "terms/privacy"
     varchar terms_version "20"
     datetime agreed_at
   }
@@ -154,8 +154,8 @@ erDiagram
     bigint author_id FK
     varchar title "100"
     text content "2000자"
-    varchar status "active|deleted|hidden"
-    int version "수정마다 +1, 탐지 버전"
+    varchar status "active/deleted/hidden"
+    int version "수정마다 1 증가, 탐지 버전"
     int like_count
     int comment_count
     datetime created_at
@@ -167,7 +167,7 @@ erDiagram
     bigint post_id FK
     bigint author_id FK
     varchar content "500"
-    varchar status "active|deleted|hidden"
+    varchar status "active/deleted/hidden"
     int version
     datetime created_at
     datetime updated_at
@@ -182,26 +182,26 @@ erDiagram
     bigint id PK
     varchar name UK "50, 정규화 소문자"
     varchar display_name "50"
-    varchar review_status "pending|approved|rejected"
+    varchar review_status "pending/approved/rejected"
     datetime created_at
   }
   post_hashtags {
     bigint post_id PK,FK
     bigint hashtag_id PK,FK
-    tinyint position "0~4"
+    tinyint position "0-4"
   }
   media_assets {
     bigint id PK
     bigint owner_id FK
-    bigint post_id FK "NULL=첨부 전"
-    varchar kind "image|video"
+    bigint post_id FK "NULL 첨부 전"
+    varchar kind "image/video"
     varchar storage_key UK "255"
     varchar mime_type "50"
     int byte_size
     smallint width
     smallint height
     int duration_ms "영상만"
-    varchar status "uploaded|attached|processing|failed|deleted"
+    varchar status "uploaded/attached/processing/failed/deleted"
     tinyint sort_order
     datetime created_at
   }
@@ -244,7 +244,7 @@ erDiagram
   search_keywords {
     bigint id PK
     varchar normalized UK "50, NFKC·소문자·공백정리"
-    varchar review_status "pending|approved|rejected|excluded"
+    varchar review_status "pending/approved/rejected/excluded"
     bigint reviewed_by FK "NULL 가능"
     datetime reviewed_at
     datetime first_seen_at
@@ -253,8 +253,8 @@ erDiagram
     bigint id PK
     bigint recipient_id FK
     bigint actor_id FK "NULL 가능"
-    varchar type "comment|like|follow|invite|moderation"
-    varchar target_type "post|comment|user|room|action"
+    varchar type "comment/like/follow/invite/moderation"
+    varchar target_type "post/comment/user/room/action"
     bigint target_id
     varchar group_key "중복 묶기"
     int group_count
@@ -268,7 +268,7 @@ erDiagram
   }
   chat_rooms {
     bigint id PK
-    varchar kind "direct|group"
+    varchar kind "direct/group"
     varchar title "50, 그룹만"
     bigint created_by FK
     bigint last_seq
@@ -277,7 +277,7 @@ erDiagram
   chat_room_members {
     bigint room_id PK,FK
     bigint user_id PK,FK
-    varchar state "invited|joined|left"
+    varchar state "invited/joined/left"
     bigint last_read_seq
     datetime joined_at
     datetime left_at
@@ -288,7 +288,7 @@ erDiagram
     bigint seq "방 안 순번"
     bigint sender_id FK
     varchar client_request_id "36, 중복 방지"
-    varchar message_type "text|post_share|image|video"
+    varchar message_type "text/post_share/image/video"
     varchar body "1000"
     bigint ref_id "공유 글·미디어"
     datetime created_at
@@ -323,24 +323,24 @@ erDiagram
   reports {
     bigint id PK
     bigint reporter_id FK
-    varchar target_type "post|comment|user"
+    varchar target_type "post/comment/user"
     bigint target_id
-    varchar reason_code "spam|abuse|hate|sexual|privacy|etc"
+    varchar reason_code "spam/abuse/hate/sexual/privacy/etc"
     varchar detail "500"
-    varchar status "received|pending|in_review|actioned|dismissed"
+    varchar status "received/pending/in_review/actioned/dismissed"
     bigint incident_id FK "NULL 가능"
-    tinyint active_marker "생성열: 미종결=1 아니면 NULL"
+    tinyint active_marker "생성열: 미종결 1 아니면 NULL"
     datetime created_at
     datetime resolved_at
   }
   detection_policies {
     bigint id PK
-    varchar rule_code "M02|M03|N01|N02|N03|N05|N07"
+    varchar rule_code "M02/M03/N01/N02/N03/N05/N07"
     int version
-    varchar target "post|comment|user|search|report"
+    varchar target "post/comment/user/search/report"
     int window_seconds
     int threshold
-    varchar severity "low|medium|high|critical"
+    varchar severity "low/medium/high/critical"
     boolean is_active
     json config "금칙어 목록 등"
     bigint created_by FK
@@ -348,14 +348,14 @@ erDiagram
   }
   moderation_incidents {
     bigint id PK
-    varchar source "content_rule|anomaly_rule|report"
-    bigint policy_id FK "NULL=신고만"
-    varchar target_type "post|comment|user"
+    varchar source "content_rule/anomaly_rule/report"
+    bigint policy_id FK "NULL 신고만"
+    varchar target_type "post/comment/user"
     bigint target_id
     int target_version
     varchar severity
-    varchar status "open|in_review|actioned|dismissed"
-    varchar dedup_key UK "규칙+대상+창"
+    varchar status "open/in_review/actioned/dismissed"
+    varchar dedup_key UK "규칙 plus 대상 plus 창"
     int hit_count
     decimal observed_value
     decimal threshold_value
@@ -368,7 +368,7 @@ erDiagram
   moderation_actions {
     bigint id PK
     bigint incident_id FK "NULL 가능"
-    varchar action_type "warn|hide|restore|suspend|unsuspend|dismiss"
+    varchar action_type "warn/hide/restore/suspend/unsuspend/dismiss"
     varchar target_type
     bigint target_id
     varchar reason "500"
@@ -383,7 +383,7 @@ erDiagram
     bigint action_id FK,UK
     bigint user_id FK
     varchar reason "1000"
-    varchar status "received|in_review|upheld|reversed"
+    varchar status "received/in_review/upheld/reversed"
     bigint reviewer_id FK
     varchar decision_note "500"
     datetime decided_at
@@ -392,7 +392,7 @@ erDiagram
   admin_audit_logs {
     bigint id PK
     bigint actor_id FK
-    varchar action "action.apply|policy.update|role.change 등"
+    varchar action "action.apply/policy.update/role.change 등"
     varchar target_type
     bigint target_id
     json before_state
@@ -419,20 +419,20 @@ erDiagram
   event_outbox {
     bigint id PK
     char event_id UK "UUID 36"
-    varchar event_type "post.created 등 §5.2"
+    varchar event_type "post.created 등 5.2"
     smallint schema_version
     varchar aggregate_type
     bigint aggregate_id
     json payload "개인정보 제외"
     datetime occurred_at
-    datetime published_at "NULL=미발행"
+    datetime published_at "NULL 미발행"
     int attempts
     varchar last_error "255"
   }
   activity_hourly {
     datetime bucket_start PK
-    varchar metric PK "dau|posts_created 등"
-    varchar dimension PK "all|new|existing 등"
+    varchar metric PK "dau/posts_created 등"
+    varchar dimension PK "all/new/existing 등"
     bigint value
     boolean is_provisional
     datetime computed_at
@@ -448,7 +448,7 @@ erDiagram
   }
   content_hourly {
     datetime bucket_start PK
-    varchar content_type PK "text|image|video"
+    varchar content_type PK "text/image/video"
     int posts_created
     int posts_deleted
     int posts_hidden
@@ -458,7 +458,7 @@ erDiagram
   }
   retention_cohort {
     date cohort_date PK
-    smallint day_n PK "1|7|30"
+    smallint day_n PK "1/7/30"
     int cohort_size
     int retained
     boolean is_final
