@@ -14,7 +14,7 @@ from app.core.errors import error_response, forbidden
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 logger = logging.getLogger("app.access")
 
-_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,36}$")
 _STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -30,7 +30,7 @@ def register_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         incoming = request.headers.get("x-request-id", "")
-        request_id = incoming if _SAFE_REQUEST_ID.match(incoming) else uuid.uuid4().hex
+        request_id = incoming if _SAFE_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
         try:
             origin = request.headers.get("origin")

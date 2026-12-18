@@ -1,7 +1,9 @@
 # SNS 서비스 백엔드 기능 분할 (v0.2)
 
+> **DB 설치 기준** — 아래 번호별 SQL은 초기 계획이며 실행 순서로 사용하지 않습니다. 신규 환경에는 [공용 설치 SQL](../../backend/schema/README.md)을 사용하고 이미 포함된 테이블을 다시 만들지 않습니다.
+>
 > 상태: **초안**. 사용자 SNS 기능의 백엔드를 개발 단위(기능 ID)로 나눈 작업 목록입니다. 팀 검토를 거쳐 기능 ID 하나를 GitHub 이슈 하나로 만들어 진행합니다.
-> 근거: [ERD 초안 v0.2](erd.md), [API 명세서 v0.3: 공통 규칙](api-spec.md)·[사용자 서비스 API](api-spec-user.md), [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3, [서비스 분담](../team/service-roles.md), [팀 가이드라인 §2·§3](../team/guideline.md).
+> 근거: [확정 ERD v0.2](erd.md), [API 명세서 v0.3: 공통 규칙](api-spec.md)·[사용자 서비스 API](api-spec-user.md), [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3, [서비스 분담](../team/service-roles.md), [팀 가이드라인 §2·§3](../team/guideline.md).
 > 스택: FastAPI 0.168 · SQLAlchemy 2.1 · PyMySQL → MariaDB(InnoDB, utf8mb4), 테스트는 SQLite 메모리 + pytest.
 
 ## 0. 범위
@@ -59,7 +61,7 @@ backend/app/
 - 상태를 바꾸는 서비스 함수는 한 트랜잭션 안에서 업무 테이블 변경과 outbox 기록을 함께 합니다(BE-CORE-06).
 - 응답에 비밀번호 해시, 타인 이메일, 내부 플래그를 넣지 않습니다.
 
-## 3. 마이그레이션 순서
+## 3. 이전 마이그레이션 계획 (참고용)
 
 번호는 작성 전에 팀 채널에서 예약합니다(가이드라인 §3). 아래는 제안 순서이고, 같은 줄의 테이블은 한 파일로 묶을 수 있습니다.
 

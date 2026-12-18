@@ -182,6 +182,7 @@ def test_websocket_delivers_saved_message_to_room(auth_client, other_client):
         assert mine.receive_json()["code"] == "INVALID_MESSAGE"
 
         theirs.send_json({"type": "read", "seq": 1})
+        assert theirs.receive_json() == {"type": "read", "seq": 1}
         # REST로 보낸 메시지도 연결된 사람에게 전달된다.
         send(other_client, room["id"], "REST에서", "rest-1")
         assert mine.receive_json()["body"] == "REST에서"

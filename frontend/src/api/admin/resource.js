@@ -12,9 +12,11 @@ export function useResource(path) {
     const { signal } = request
     data.value = null
     error.value = ''
+    const url=path()
+    if (!url) { busy.value=false; return }
     busy.value = true
     try {
-      const response = await api(path(), {signal})
+      const response = await api(url, {signal})
       if (!signal.aborted) data.value = response
     } catch (err) {
       if (!signal.aborted) error.value = err.message

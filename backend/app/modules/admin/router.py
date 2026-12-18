@@ -1,17 +1,26 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from pydantic import AwareDatetime
 
 from app.common.deps import Db
 from app.core.pagination import DEFAULT_LIMIT, Limit
-from app.modules.admin import models as audit_models  # noqa: F401
 from app.modules.admin import service
 from app.modules.admin.access import ANALYTICS, OPERATIONS, Operator, Staff
+from app.modules.admin.actions.router import router as actions_router
+from app.modules.admin.appeals.router import router as appeals_router
+from app.modules.admin.detection.router import router as detection_router
+from app.modules.admin.policies.router import router as policies_router
+from app.modules.admin.reports.router import router as reports_router
 from app.modules.analytics.router import router as analytics_router
-from app.modules.moderation import models as moderation_models  # noqa: F401
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 router.include_router(analytics_router)
+router.include_router(actions_router)
+router.include_router(reports_router)
+router.include_router(policies_router)
+router.include_router(detection_router)
+router.include_router(appeals_router)
 
 
 @router.get("/access")
@@ -39,3 +48,38 @@ def list_users(
 @router.get("/users/{handle}")
 def get_user(handle: str, user: Operator, db: Db) -> dict:
     return service.user_detail(db, handle)
+
+
+@router.get("/posts")
+def list_posts(
+    user: Operator,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    q: Annotated[str, Query(max_length=80)] = "",
+    status: Literal["active", "hidden", "deleted"] | None = None,
+) -> dict:
+    return service.posts(db, limit, cursor, q.strip(), status)
+
+
+@router.get("/posts/{post_id}")
+def get_post(post_id: int, user: Operator, db: Db) -> dict:
+    return service.post_detail(db, post_id)
+
+
+@router.get("/audit")
+def audit_history(
+    user: Operator,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    actor: Annotated[str, Query(max_length=80)] = "",
+    action: Annotated[str | None, Query(max_length=32)] = None,
+    target_type: Literal["user", "post", "incident", "comment", "policy", "appeal"] | None = None,
+    target_id: Annotated[int | None, Query(gt=0)] = None,
+    start: Annotated[AwareDatetime | None, Query(alias="from")] = None,
+    end: Annotated[AwareDatetime | None, Query(alias="to")] = None,
+) -> dict:
+    return service.audit_history(
+        db, user, limit, cursor, actor.strip(), action, target_type, target_id, start, end
+    )

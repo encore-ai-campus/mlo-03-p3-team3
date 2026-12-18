@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, String
+from sqlalchemy import CHAR, Boolean, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
 
 
 class User(TimestampMixin, Base):
-    """회원 (ERD §3, 마이그레이션 002). email·password_hash는 본인 외에 내보내지 않는다."""
+    """회원 (ERD §3). email·password_hash는 본인 외에 내보내지 않는다."""
 
     __tablename__ = "users"
 
@@ -37,7 +37,7 @@ class Profile(Base):
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
     nickname: Mapped[str] = mapped_column(String(30))
     bio: Mapped[str] = mapped_column(String(160), default="")
-    # avatar_media_id는 미디어 테이블(마이그레이션 007)과 함께 추가한다.
+    avatar_media_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("media_assets.id"))
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="profile")
@@ -48,7 +48,7 @@ class UserSession(Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), index=True)
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
