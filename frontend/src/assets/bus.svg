@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="밤 정류장에 들어오는 야간버스" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="400" height="400" fill="#1B2440"></rect>
+<rect y="250" width="400" height="150" fill="#10162A"></rect>
+<circle cx="320" cy="80" r="22" fill="#F2E3B3"></circle>
+<rect x="30" y="120" width="70" height="130" fill="#26304F"></rect><rect x="40" y="135" width="12" height="16" fill="#C9A85B"></rect><rect x="70" y="160" width="12" height="16" fill="#C9A85B"></rect>
+<rect x="300" y="140" width="80" height="110" fill="#222B48"></rect><rect x="315" y="155" width="12" height="16" fill="#C9A85B"></rect>
+<rect x="60" y="200" width="300" height="92" rx="14" fill="#2E5BBA"></rect>
+<rect x="76" y="214" width="46" height="34" rx="5" fill="#F4D98A"></rect><rect x="132" y="214" width="46" height="34" rx="5" fill="#F4D98A"></rect><rect x="188" y="214" width="46" height="34" rx="5" fill="#3B4F86"></rect><rect x="244" y="214" width="46" height="34" rx="5" fill="#F4D98A"></rect>
+<rect x="300" y="214" width="44" height="64" rx="5" fill="#9CB8E8"></rect>
+<circle cx="110" cy="294" r="15" fill="#0B0E1A"></circle><circle cx="300" cy="294" r="15" fill="#0B0E1A"></circle>
+<rect x="0" y="310" width="400" height="3" fill="#3A4466"></rect>
+<rect x="20" y="170" width="6" height="140" fill="#7B86A8"></rect><rect x="8" y="150" width="30" height="24" rx="4" fill="#ED4956"></rect>
+</svg>

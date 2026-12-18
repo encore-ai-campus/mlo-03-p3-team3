@@ -1,62 +1,126 @@
-from typing import Annotated
+from fastapi import APIRouter, Response, status
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
-
-from app.core.config import POST_DELETE_TEST_ENABLED, POST_UPDATE_TEST_ENABLED
-from app.db.session import get_db
-from app.modules.posts.schemas import PostCreate, PostCreated, PostResponse, PostUpdate
-from app.modules.posts.service import create_post, delete_post, update_post
+from app.common.deps import ActiveUser, CurrentUser, Db, OptionalUser
+from app.common.ratelimit import limiter
+from app.core.errors import AppError
+from app.core.pagination import DEFAULT_LIMIT, Limit
+from app.modules.posts import comments, service
+from app.modules.posts.schemas import (
+    CommentCreate,
+    CommentPage,
+    CommentResponse,
+    CommentUpdate,
+    PostCreate,
+    PostCreated,
+    PostDetail,
+    PostPage,
+    PostUpdate,
+)
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
+comments_router = APIRouter(prefix="/api/comments", tags=["comments"])
+tags_router = APIRouter(prefix="/api/tags", tags=["tags"])
+
+NO_CONTENT = {"status_code": status.HTTP_204_NO_CONTENT, "response_class": Response}
+
+# 빈도 제한 (API 공통 규칙 §1.6): 게시물 회원별 1분 5건, 댓글 1분 20건
+POST_CREATE_LIMIT = 5
+COMMENT_CREATE_LIMIT = 20
+CREATE_WINDOW = 60
+
+
+# ---- 게시물 ----
 
 
 @router.post("", response_model=PostCreated, status_code=status.HTTP_201_CREATED)
-def write_post(payload: PostCreate, db: Annotated[Session | None, Depends(get_db)]) -> PostCreated:
-    if db is None:
-        raise HTTPException(status_code=503, detail="게시글 저장을 사용할 수 없습니다.")
-
-    try:
-        return create_post(db, payload)
-    except SQLAlchemyError as error:
-        raise HTTPException(status_code=503, detail="게시글을 저장하지 못했습니다.") from error
+def write_post(payload: PostCreate, user: ActiveUser, db: Db) -> PostCreated:
+    limiter.consume(f"post-create:{user.id}", POST_CREATE_LIMIT, CREATE_WINDOW)
+    post = service.create_post(db, user, payload)
+    return PostCreated(**service.to_detail(db, post, user).model_dump())
 
 
-@router.patch("/{post_id}", response_model=PostResponse)
-def edit_post(
-    post_id: int,
-    payload: PostUpdate,
-    db: Annotated[Session | None, Depends(get_db)],
-) -> PostResponse:
-    if not POST_UPDATE_TEST_ENABLED:
-        raise HTTPException(status_code=404, detail="게시글 수정 테스트가 비활성화되어 있습니다.")
+@router.get("", response_model=PostPage)
+def list_posts(
+    viewer: OptionalUser, db: Db, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None
+) -> PostPage:
+    return service.list_latest(db, viewer, limit, cursor)
+
+
+@router.get("/{post_id}", response_model=PostDetail)
+def read_post(post_id: int, viewer: OptionalUser, db: Db) -> PostDetail:
+    return service.to_detail(db, service.get_post(db, post_id, viewer), viewer)
+
+
+@router.patch("/{post_id}", response_model=PostDetail)
+def edit_post(post_id: int, payload: PostUpdate, user: ActiveUser, db: Db) -> PostDetail:
     if not payload:
-        raise HTTPException(status_code=422, detail="수정할 제목이나 본문을 입력해 주세요.")
-    if db is None:
-        raise HTTPException(status_code=503, detail="게시글 수정을 사용할 수 없습니다.")
-
-    try:
-        post = update_post(db, post_id, payload)
-    except SQLAlchemyError as error:
-        raise HTTPException(status_code=503, detail="게시글을 수정하지 못했습니다.") from error
-
-    if post is None:
-        raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
-    return post
+        raise AppError(422, "VALIDATION_ERROR", "수정할 제목·본문·태그를 입력해 주세요.")
+    return service.to_detail(db, service.update_post(db, post_id, user, payload), user)
 
 
-@router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
-def remove_post(post_id: int, db: Annotated[Session | None, Depends(get_db)]) -> None:
-    if not POST_DELETE_TEST_ENABLED:
-        raise HTTPException(status_code=404, detail="게시글 삭제 테스트가 비활성화되어 있습니다.")
-    if db is None:
-        raise HTTPException(status_code=503, detail="게시글 삭제를 사용할 수 없습니다.")
+@router.delete("/{post_id}", **NO_CONTENT)
+def remove_post(post_id: int, user: ActiveUser, db: Db) -> None:
+    service.delete_post(db, post_id, user)
 
-    try:
-        deleted = delete_post(db, post_id)
-    except SQLAlchemyError as error:
-        raise HTTPException(status_code=503, detail="게시글을 삭제하지 못했습니다.") from error
 
-    if not deleted:
-        raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
+# ---- 좋아요 ----
+
+
+@router.put("/{post_id}/like", **NO_CONTENT)
+def like_post(post_id: int, user: ActiveUser, db: Db) -> None:
+    service.like(db, post_id, user)
+
+
+@router.delete("/{post_id}/like", **NO_CONTENT)
+def unlike_post(post_id: int, user: CurrentUser, db: Db) -> None:
+    # 취소는 정지 회원에게도 허용한다.
+    service.unlike(db, post_id, user)
+
+
+# ---- 댓글 ----
+
+
+@router.post(
+    "/{post_id}/comments", response_model=CommentResponse, status_code=status.HTTP_201_CREATED
+)
+def write_comment(post_id: int, payload: CommentCreate, user: ActiveUser, db: Db):
+    limiter.consume(f"comment-create:{user.id}", COMMENT_CREATE_LIMIT, CREATE_WINDOW)
+    comment = comments.create_comment(db, post_id, user, payload.content)
+    return comments.to_response(comment, user)
+
+
+@router.get("/{post_id}/comments", response_model=CommentPage)
+def list_comments(
+    post_id: int,
+    viewer: OptionalUser,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> CommentPage:
+    return comments.list_comments(db, post_id, viewer, limit, cursor)
+
+
+@comments_router.patch("/{comment_id}", response_model=CommentResponse)
+def edit_comment(comment_id: int, payload: CommentUpdate, user: ActiveUser, db: Db):
+    return comments.to_response(
+        comments.update_comment(db, comment_id, user, payload.content), user
+    )
+
+
+@comments_router.delete("/{comment_id}", **NO_CONTENT)
+def remove_comment(comment_id: int, user: ActiveUser, db: Db) -> None:
+    comments.delete_comment(db, comment_id, user)
+
+
+# ---- 태그 ----
+
+
+@tags_router.get("/{name}/posts", response_model=PostPage)
+def list_tag_posts(
+    name: str,
+    viewer: OptionalUser,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> PostPage:
+    return service.posts_by_tag(db, name, viewer, limit, cursor)

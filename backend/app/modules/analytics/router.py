@@ -1,0 +1,24 @@
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query
+
+from app.common.deps import Db
+from app.modules.admin.access import Analyst, Staff
+from app.modules.analytics.service import overview, trend
+
+router = APIRouter()
+
+
+@router.get("/overview")
+def get_overview(user: Staff, db: Db) -> dict:
+    return overview(db, user.role)
+
+
+@router.get("/stats/{metric}")
+def statistics(
+    metric: Literal["joins", "posts"],
+    user: Analyst,
+    db: Db,
+    days: Annotated[int, Query(ge=1, le=30)] = 7,
+) -> dict:
+    return trend(db, metric, days)

@@ -1,0 +1,55 @@
+# 팀 로컬 개발 환경
+
+Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB는 컨테이너에서 실행한다.
+
+## 처음 실행할 때
+
+프로젝트 루트에서 다음 명령을 실행한다. 이미 `.env`가 있다면 복사 단계를 건너뛴다.
+
+```bash
+cd infra/local
+cp .env.example .env
+```
+
+Windows PowerShell에서는 `Copy-Item .env.example .env`로 복사할 수 있다.
+
+1. `.env`의 `DB_PASSWORD`와 `DB_ROOT_PASSWORD`에 서로 다른 임의의 영문·숫자 조합을 입력한다. `openssl rand -hex 24`를 두 번 실행하면 각각 생성할 수 있다. 실제 `.env`는 Git에 올리지 않는다.
+2. 다른 서비스가 같은 포트를 쓰고 있다면 `.env`에서 해당 포트만 변경한다. 개인용 `.local-dev`도 실행 중이면 세 포트를 모두 변경한다.
+3. 아래 명령으로 실행한다. 처음에는 이미지 다운로드와 패키지 설치에 몇 분 걸릴 수 있다.
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+이후에도 `infra/local`에서 명령을 실행한다.
+
+| 서비스 | 기본 접속 주소 |
+| --- | --- |
+| Vue | http://localhost:15173 |
+| FastAPI 문서 | http://localhost:18000/docs |
+| MariaDB | `127.0.0.1:3306` · DB `sns_dev` · 사용자 `sns_user` |
+
+[연결 확인](http://localhost:15173/api/health)에서 `"status":"ok"`가 나오면 Vue 개발 서버에서 FastAPI까지 연결된 상태다. 포트를 변경했다면 주소에도 변경한 값을 사용한다.
+
+## 자주 쓰는 명령
+
+| 작업 | 명령어 |
+| --- | --- |
+| 시작 또는 설정 변경 반영 | `docker compose up -d` |
+| 실행이 중단된 컨테이너까지 확인 | `docker compose ps -a` |
+| 최근 로그와 실시간 로그 확인 | `docker compose logs --tail 100 -f` |
+| 백엔드 의존성 재설치 | `docker compose restart backend` |
+| 프론트엔드 의존성 재설치 | `docker compose restart frontend` |
+| DB 접속 | `docker compose exec db mariadb -u sns_user -p sns_dev` |
+| 종료하고 DB 데이터 유지 | `docker compose down` |
+
+Vue와 FastAPI 소스 수정은 자동 반영된다. 로그 확인은 Ctrl+C로 끝낸다.
+
+## DB 초기화와 변경 사항
+
+빈 DB 볼륨으로 처음 시작할 때 `backend/migrations/`의 SQL 파일이 파일명 순서대로 실행된다. DB 접속 시 `DB_PASSWORD`를 입력하고 `SHOW TABLES;`로 결과를 확인한다.
+
+기존 볼륨에는 새 SQL 파일이나 변경한 비밀번호가 자동 적용되지 않는다. 팀에서 새 마이그레이션을 추가하면 적용 내역을 확인하고 누락된 파일만 번호 순으로 실행한다. 예를 들어 DB에 접속한 뒤 `SOURCE /docker-entrypoint-initdb.d/파일명.sql;`에서 파일명을 실제 이름으로 바꿔 실행한다.
+
+**`docker compose down -v`는 로컬 DB 데이터와 패키지 캐시까지 삭제한다.** 데이터를 보존하려면 `-v` 없이 종료한다.

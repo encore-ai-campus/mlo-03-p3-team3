@@ -1,0 +1,80 @@
+name: mlo-03-p3-team-dev
+
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: sns_dev
+      MARIADB_USER: sns_user
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+      TZ: UTC
+    volumes:
+      - db_data:/var/lib/mysql
+      - ../../backend/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${DB_PORT:-3306}:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    image: python:3.13-slim
+    working_dir: /app
+    volumes:
+      - ../../backend:/app:ro
+      - pip_cache:/root/.cache/pip
+    environment:
+      DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/sns_dev?charset=utf8mb4
+      PYTHONDONTWRITEBYTECODE: "1"
+      COOKIE_SECURE: "0"
+      ALLOWED_ORIGINS: "http://localhost:${FRONTEND_PORT:-15173},http://127.0.0.1:${FRONTEND_PORT:-15173}"
+    command: sh -c "pip install -q -r requirements.txt && exec uvicorn app.main:app --host 0.0.0.0 --reload --reload-dir app"
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-18000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 2m
+      retries: 12
+
+  frontend:
+    image: node:24-slim
+    working_dir: /app
+    volumes:
+      - ../../frontend/src:/app/src:ro
+      - ../../frontend/public:/app/public:ro
+      - ../../frontend/index.html:/app/index.html:ro
+      - ../../frontend/package.json:/app/package.json:ro
+      - ../../frontend/package-lock.json:/app/package-lock.json:ro
+      - ../../frontend/vite.config.js:/app/vite.config.js:ro
+      - npm_cache:/root/.npm
+    configs:
+      - source: vite_local
+        target: /app/vite.local.js
+    command: sh -c "npm ci --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0 --strictPort --config vite.local.js"
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-15173}:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+configs:
+  vite_local:
+    content: |
+      import { mergeConfig } from 'vite'
+      import config from './vite.config.js'
+      export default mergeConfig(config, {
+        server: { proxy: { '/api': 'http://backend:8000' } },
+      })
+
+volumes:
+  db_data:
+  pip_cache:
+  npm_cache:
