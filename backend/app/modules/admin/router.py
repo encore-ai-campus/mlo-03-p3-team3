@@ -1,6 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from pydantic import AwareDatetime
 
 from app.common.deps import Db
 from app.core.pagination import DEFAULT_LIMIT, Limit
@@ -58,3 +59,21 @@ def list_posts(
 @router.get("/posts/{post_id}")
 def get_post(post_id: int, user: Operator, db: Db) -> dict:
     return service.post_detail(db, post_id)
+
+
+@router.get("/audit")
+def audit_history(
+    user: Operator,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    actor: Annotated[str, Query(max_length=80)] = "",
+    action: Annotated[str | None, Query(max_length=32)] = None,
+    target_type: Literal["user", "post", "incident", "comment"] | None = None,
+    target_id: Annotated[int | None, Query(gt=0)] = None,
+    start: Annotated[AwareDatetime | None, Query(alias="from")] = None,
+    end: Annotated[AwareDatetime | None, Query(alias="to")] = None,
+) -> dict:
+    return service.audit_history(
+        db, user, limit, cursor, actor.strip(), action, target_type, target_id, start, end
+    )
