@@ -31,3 +31,7 @@
 ## 일별 통계
 
 `GET /api/admin/stats/{metric}?days=7`은 관리자와 분석가에게 가입(joins) 또는 작성(posts) 수를 반환한다. 한국 시각 오늘을 포함한 1~30일 동안의 값이며 빈 날짜는 0이다. 전체 명세 중 기간별 일 단위 집계만 우선 제공한다.
+
+## 회원 조회
+
+`GET /api/admin/users`는 q(핸들·닉네임), status, limit, cursor로 필터링한다. `GET /api/admin/users/{handle}`은 이메일과 비밀번호를 제외한 운영 정보만 반환한다. 운영자와 관리자에게만 허용한다.
