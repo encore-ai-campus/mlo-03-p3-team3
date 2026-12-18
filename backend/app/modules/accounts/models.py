@@ -1,0 +1,65 @@
+from datetime import datetime
+
+from sqlalchemy import Boolean, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
+
+
+class User(TimestampMixin, Base):
+    """회원 (ERD §3, 마이그레이션 002). email·password_hash는 본인 외에 내보내지 않는다."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    handle: Mapped[str] = mapped_column(String(20), unique=True)
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    personalized_ads: Mapped[bool] = mapped_column(Boolean, default=True)
+    suspended_until: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    last_active_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+
+    profile: Mapped["Profile"] = relationship(back_populates="user", lazy="joined")
+
+    def is_suspended(self, now: datetime) -> bool:
+        """정지 기간이 지나면 별도 작업 없이 활성으로 본다(BE-ACC-07)."""
+        if self.status != "suspended":
+            return False
+        return self.suspended_until is None or self.suspended_until > now
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    nickname: Mapped[str] = mapped_column(String(30))
+    bio: Mapped[str] = mapped_column(String(160), default="")
+    # avatar_media_id는 미디어 테이블(마이그레이션 007)과 함께 추가한다.
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="profile")
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class TermsAgreement(Base):
+    __tablename__ = "terms_agreements"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), index=True)
+    terms_type: Mapped[str] = mapped_column(String(20))
+    terms_version: Mapped[str] = mapped_column(String(20))
+    agreed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

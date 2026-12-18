@@ -1,5 +1,56 @@
+"""환경 설정. 비밀값은 환경 변수로만 받는다(BE-CORE-02)."""
+
+from dataclasses import dataclass, field
 from os import getenv
 
-DATABASE_URL = getenv("DATABASE_URL")
-POST_UPDATE_TEST_ENABLED = getenv("POST_UPDATE_TEST_ENABLED") == "1"
-POST_DELETE_TEST_ENABLED = getenv("POST_DELETE_TEST_ENABLED") == "1"
+
+def _bool(name: str, default: bool) -> bool:
+    value = getenv(name)
+    if value is None or value == "":
+        return default
+    if value.lower() in {"1", "true", "yes", "on"}:
+        return True
+    if value.lower() in {"0", "false", "no", "off"}:
+        return False
+    raise RuntimeError(f"환경 변수 {name}는 1 또는 0이어야 합니다: {value!r}")
+
+
+def _int(name: str, default: int) -> int:
+    value = getenv(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError as error:
+        raise RuntimeError(f"환경 변수 {name}는 정수여야 합니다: {value!r}") from error
+
+
+def _list(name: str) -> list[str]:
+    return [item.strip().rstrip("/") for item in getenv(name, "").split(",") if item.strip()]
+
+
+@dataclass
+class Settings:
+    # DB가 없으면 /api/health만 동작하고 DB를 쓰는 API는 503을 보낸다.
+    database_url: str | None = None
+    session_cookie_name: str = "tmi_session"
+    session_ttl_days: int = 14
+    # 로컬 http 개발에서만 0으로 끈다. 운영은 HTTPS라 기본값 1을 유지한다.
+    cookie_secure: bool = True
+    # 같은 출처(Origin의 호스트 == Host 헤더)는 항상 허용하고, 그 밖의 출처만 이 목록으로 허용한다.
+    allowed_origins: list[str] = field(default_factory=list)
+
+
+def load_settings() -> Settings:
+    settings = Settings(
+        database_url=getenv("DATABASE_URL") or None,
+        session_ttl_days=_int("SESSION_TTL_DAYS", 14),
+        cookie_secure=_bool("COOKIE_SECURE", True),
+        allowed_origins=_list("ALLOWED_ORIGINS"),
+    )
+    if settings.session_ttl_days < 1:
+        raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    return settings
+
+
+settings = load_settings()
