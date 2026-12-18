@@ -4,7 +4,7 @@
 
 ## API
 
-`POST /api/posts`에 JSON을 전송합니다.
+`POST /api/posts1`에 JSON을 전송합니다.
 
 ```json
 {"title": "첫 게시글", "content": "안녕하세요!"}
@@ -26,10 +26,10 @@
 POST_UPDATE_TEST_ENABLED=1 .venv/bin/python -m uvicorn app.main:app --reload
 ```
 
-`POST /api/posts`로 만든 테스트 게시글의 ID를 경로에 넣고 바꿀 필드를 전송합니다.
+`POST /api/posts1`로 만든 테스트 게시글의 ID를 경로에 넣고 바꿀 필드를 전송합니다.
 
 ```bash
-curl -fsS -X PATCH http://127.0.0.1:8000/api/posts/1 \
+curl -fsS -X PATCH http://127.0.0.1:8000/api/posts1/1 \
   -H 'Content-Type: application/json' \
   -d '{"title":"수정한 제목"}'
 ```
@@ -48,12 +48,12 @@ curl -fsS -X PATCH http://127.0.0.1:8000/api/posts/1 \
    POST_DELETE_TEST_ENABLED=1 .venv/bin/python -m uvicorn app.main:app --reload
    ```
 
-2. 글쓰기 화면이나 `POST /api/posts`로 삭제할 테스트 글을 새로 만듭니다.
+2. 글쓰기 화면이나 `POST /api/posts1`로 삭제할 테스트 글을 새로 만듭니다.
    다른 터미널에서 해당 글 번호를 입력하고 삭제합니다.
 
    ```bash
    read -r POST_ID
-   curl -i -X DELETE "http://127.0.0.1:8000/api/posts/${POST_ID}"
+   curl -i -X DELETE "http://127.0.0.1:8000/api/posts1/${POST_ID}"
    ```
 
 | 상황 | 응답 |

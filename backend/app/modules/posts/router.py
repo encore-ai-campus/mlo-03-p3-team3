@@ -9,7 +9,7 @@ from app.db.session import get_db
 from app.modules.posts.schemas import PostCreate, PostCreated, PostResponse, PostUpdate
 from app.modules.posts.service import create_post, delete_post, update_post
 
-router = APIRouter(prefix="/api/posts", tags=["posts"])
+router = APIRouter(prefix="/api/posts1", tags=["posts"])
 
 
 @router.post("", response_model=PostCreated, status_code=status.HTTP_201_CREATED)

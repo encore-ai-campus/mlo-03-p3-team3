@@ -21,7 +21,7 @@ onMounted(checkConnection)
 </script>
 
 <template>
-  <h1>배포 연결 확인</h1>
+  <h1>배포 연결 확인1</h1>
 
   <dl class="checks">
     <div>
