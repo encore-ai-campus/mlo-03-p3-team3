@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -5,6 +7,7 @@ from app.core.errors import not_found
 from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, User
+from app.modules.admin.models import AuditLog
 from app.modules.posts.models import Post
 
 
@@ -98,3 +101,45 @@ def post_detail(db, post_id):
     if not post:
         raise not_found()
     return {**post_data(post), "content": post.content if post.status != "deleted" else None}
+
+
+def audit_data(row):
+    return {
+        "id": row.id,
+        "actor_id": row.actor_id,
+        "action": row.action,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "before_state": row.before_state,
+        "after_state": row.after_state,
+        "reason": row.reason,
+        "request_id": row.request_id,
+        "created_at": timestamp(row.created_at),
+    }
+
+
+def audit_history(db, user, limit, cursor, actor, action, target_type, target_id, start, end):
+    stmt = select(AuditLog)
+    if user.role != "admin":
+        stmt = stmt.where(AuditLog.actor_id == user.id)
+    if actor:
+        stmt = stmt.join(User, User.id == AuditLog.actor_id).where(
+            User.handle.contains(actor, autoescape=True)
+        )
+    for column, value in (
+        (AuditLog.action, action),
+        (AuditLog.target_type, target_type),
+        (AuditLog.target_id, target_id),
+    ):
+        if value is not None:
+            stmt = stmt.where(column == value)
+    if start:
+        stmt = stmt.where(AuditLog.created_at >= start.astimezone(UTC).replace(tzinfo=None))
+    if end:
+        stmt = stmt.where(AuditLog.created_at < end.astimezone(UTC).replace(tzinfo=None))
+    result = page(db, stmt, AuditLog, limit, cursor, audit_data)
+    ids = {row["actor_id"] for row in result["items"]}
+    handles = dict(db.execute(select(User.id, User.handle).where(User.id.in_(ids))).all())
+    for row in result["items"]:
+        row["actor"] = handles.get(row.pop("actor_id"))
+    return result

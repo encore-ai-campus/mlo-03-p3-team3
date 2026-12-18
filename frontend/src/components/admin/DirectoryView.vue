@@ -8,6 +8,7 @@ import RequestStatus from './RequestStatus.vue'
 const props = defineProps({
   path:{type:String,required:true}, columns:{type:Object,required:true},
   statuses:Array, placeholder:String, keyField:{type:String,default:'id'},
+  queryField:{type:String,default:'q'},
   title:{type:String,required:true}, filter:{type:String,default:'status'},
   inline:Boolean,
 })
@@ -21,7 +22,7 @@ const notice = ref('')
 const dialog = ref(null)
 const params = computed(() => {
   const values = new URLSearchParams({limit:'12'})
-  if (applied.value) values.set('q', applied.value)
+  if (applied.value) values.set(props.queryField, applied.value)
   if (status.value) values.set(props.filter, status.value)
   if (history.value.length) values.set('cursor', history.value.at(-1))
   return 'admin/' + props.path + '?' + values

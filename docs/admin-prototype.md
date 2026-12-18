@@ -54,3 +54,7 @@
 - 기존 사건은 `PATCH /api/admin/incidents/{id}`에 `{"assignee":"me","status":"in_review"}`를 보낸다. 사건이 없는 사용자 신고는 `POST /api/admin/reports/{id}/review`로 사건을 생성하면서 맡는다.
 - `GET /api/admin/incidents/{id}`는 관련 신고와 처리 이력을 제공한다. 원문은 `?reveal=true`로 명시적으로 요청하면 감사 로그를 남기고 보여준다. 삭제한 원문은 제공하지 않는다.
 - 검토 담당자만 `POST /api/admin/actions`에 incident_id를 포함해 같은 글을 숨기거나(hide, post) 사건을 기각(dismiss, incident)한다. 연관 신고와 사건은 각각 actioned 또는 dismissed로 함께 종결된다.
+
+## 운영 기록
+
+`GET /api/admin/audit`에서 관리자는 전체, 운영자는 본인 기록만 최신순으로 조회한다. 분석가는 조회할 수 없다. actor(담당자 아이디 부분 일치), action, target_type, target_id, from(이상), to(미만), limit, cursor 필터를 지원한다. 시각에는 시간대를 포함한다. 화면은 담당자와 조치를 필터링하며 상세에서 사유, 전후 상태, 요청 ID를 보여 준다. 수정·삭제 API는 제공하지 않는다.
