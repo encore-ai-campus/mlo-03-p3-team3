@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="사무실 창밖으로 날리는 눈" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="400" height="400" fill="#E6E9EE"></rect>
+<rect x="40" y="40" width="320" height="260" fill="#AFC0D3"></rect>
+<rect x="60" y="180" width="60" height="120" fill="#93A6BC"></rect><rect x="130" y="140" width="80" height="160" fill="#8599B1"></rect><rect x="230" y="200" width="110" height="100" fill="#97A9BE"></rect>
+<path d="M200 40v260M40 170h320" stroke="#F7F8FA" stroke-width="10"></path>
+<rect x="40" y="40" width="320" height="260" fill="none" stroke="#F7F8FA" stroke-width="12"></rect>
+<g fill="#FFFFFF"><circle cx="90" cy="80" r="4"></circle><circle cx="150" cy="110" r="3"></circle><circle cx="250" cy="70" r="5"></circle><circle cx="300" cy="120" r="3"></circle><circle cx="110" cy="150" r="3"></circle><circle cx="270" cy="160" r="4"></circle><circle cx="170" cy="230" r="3"></circle><circle cx="320" cy="250" r="4"></circle></g>
+<rect y="300" width="400" height="100" fill="#D3D8DF"></rect>
+<rect x="250" y="270" width="60" height="44" rx="6" fill="#FFFFFF"></rect><path d="M310 280h10a8 8 0 0 1 0 16h-10" fill="none" stroke="#FFFFFF" stroke-width="5"></path>
+</svg>
