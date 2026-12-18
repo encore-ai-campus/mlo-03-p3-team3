@@ -1,11 +1,12 @@
 <script setup>
-import { computed,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
+import { computed,provide,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
 import { sections,groups,permitted,sectionFor } from '../views/admin/sections'
 import '../assets/admin.css'
 import ConsoleBar from '../components/admin/ConsoleBar.vue'
 
 const props = defineProps({session:{type:Object,required:true}})
 defineEmits(['logout'])
+provide('consoleRole',computed(()=>props.session.role))
 const hash = ref(location.hash)
 const expanded = ref(false)
 const roles = {admin:'관리자',operator:'운영자',analyst:'분석가'}
