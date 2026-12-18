@@ -7,6 +7,7 @@ from app.core.errors import register_error_handlers
 from app.modules.accounts.router import router as accounts_router
 from app.modules.admin.router import router as admin_router
 from app.modules.feed.router import router as feed_router
+from app.modules.moderation.router import router as moderation_router
 from app.modules.posts.router import comments_router, tags_router
 from app.modules.posts.router import router as posts_router
 from app.modules.search.router import router as search_router
@@ -18,6 +19,7 @@ register_middleware(app)
 
 app.include_router(accounts_router)
 app.include_router(admin_router)
+app.include_router(moderation_router)
 app.include_router(posts_router)
 app.include_router(social_router)
 app.include_router(comments_router)
