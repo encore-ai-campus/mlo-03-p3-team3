@@ -1,0 +1,15 @@
+<script setup>
+defineOptions({name:'AdminUsers'})
+import DirectoryView from '../../../components/admin/DirectoryView.vue'
+import { label, when } from '../format'
+const columns = {handle:'아이디',nickname:'이름',role:'역할',status:'상태',created_at:'가입일'}
+</script>
+<template>
+  <DirectoryView v-slot="{item}" path="users" key-field="handle" title="회원" :columns="columns"
+    placeholder="아이디 또는 이름 검색" :statuses="['active','suspended','withdrawn']">
+    <h3>{{ item.nickname }} · @{{ item.handle }}</h3>
+    <p>{{ label(item.role) }} · {{ label(item.status) }}</p>
+    <p>가입 {{ when(item.created_at) }} / 최근 활동 {{ when(item.last_active_at) }}</p>
+    <p v-if="item.suspended_until">정지 만료 {{ when(item.suspended_until) }}</p>
+  </DirectoryView>
+</template>
