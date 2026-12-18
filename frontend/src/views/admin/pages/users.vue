@@ -1,8 +1,11 @@
 <script setup>
 defineOptions({name:'AdminUsers'})
+import {inject} from 'vue'
+import RoleForm from '../../../components/admin/RoleForm.vue'
 import DirectoryView from '../../../components/admin/DirectoryView.vue'
 import ActionForm from '../../../components/admin/ActionForm.vue'
 import { label, when } from '../format'
+const role=inject('consoleRole',null)
 const columns = {handle:'아이디',nickname:'이름',role:'역할',status:'상태',created_at:'가입일'}
 </script>
 <template>
@@ -15,6 +18,8 @@ const columns = {handle:'아이디',nickname:'이름',role:'역할',status:'상�
     <p>작성 {{ item.post_count }}건 · 계정 신고 {{ item.report_count }}건</p>
     <ActionForm v-if="item.role === 'member' && item.status !== 'withdrawn'" target="user" :id="item.id"
       :action="item.status === 'suspended' ? 'unsuspend' : 'suspend'" @changed="changed" />
+    <RoleForm v-if="role==='admin' && item.status==='active' && ['member','operator','analyst'].includes(item.role)"
+      :key="item.id" :item="item" @changed="changed" />
     <h3>최근 조치 이력</h3>
     <small v-if="!item.history.length">계정 조치가 없습니다.</small>
     <div v-for="row in item.history" :key="row.id" class="line">
