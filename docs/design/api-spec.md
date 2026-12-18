@@ -352,6 +352,7 @@
 | GET | /api/me/reports | 회원 | P0 | 내 신고 상태 |
 | GET | /api/me/moderation | 회원 | P0 | 나에게 적용된 조치(U19) |
 | POST | /api/appeals | 회원 | P0 | 이의제기(R05) |
+| GET | /api/me/appeals | 회원 | P0 | 내 이의제기 상태 |
 | GET | /api/admin/incidents | 운영자·관리자 | P0 | 검토 대기열(M05) |
 | GET | /api/admin/incidents/{id} | 운영자·관리자 | P0 | 상세 근거(M06) |
 | PATCH | /api/admin/incidents/{id} | 운영자·관리자 | P0 | 배정·상태 변경(R02) |
@@ -618,6 +619,8 @@
 시스템 지표(`/metrics` 등)는 Alloy가 수집하는 경로로, 관리자 API에 넣지 않습니다(기획서 §4.11). 노출 방식은 인프라 담당 서비스가 정합니다.
 
 ## 13. 서비스별 담당 범위
+
+개발 단위(기능 ID)와 마이그레이션 순서는 [SNS 백엔드 기능 분할](sns-backend-features.md)에 있습니다.
 
 | 서비스 | 이 문서의 절 | 백엔드 모듈(`backend/app/modules/`) |
 |---|---|---|

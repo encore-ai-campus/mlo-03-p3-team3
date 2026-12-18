@@ -112,6 +112,7 @@
 | [채용 공고 기반 추가 요구사항](docs/planning/job-market-requirements.md) | 데이터 엔지니어링·광고·빅데이터 분석·트렌드 분석 공고 조사와 구현 순서 |
 | [ERD 초안](docs/design/erd.md) | MariaDB 테이블·관계 설계(초안) |
 | [API 명세서 초안](docs/design/api-spec.md) | FastAPI 엔드포인트 요청·응답 계약(초안) |
+| [SNS 백엔드 기능 분할](docs/design/sns-backend-features.md) | ERD 기준 기능 ID·마이그레이션 순서·개발 묶음(초안) |
 | [v0.3 검토와 CI 결정](docs/planning/tmi-spec-review.md) | 기획 검토, CI·린트·테스트 도구 선택 근거 |
 | [서비스 분담](docs/team/service-roles.md) | 5개 서비스 소유 경로와 단계별 작업 |
 | [팀 추가 가이드라인](docs/team/guideline.md) | API·DB·테스트·배포 규칙 |
