@@ -130,6 +130,7 @@
 ### PATCH /api/posts/{id}
 
 요청은 `title`·`content`·`tags`·`media_ids` 중 1개 이상입니다(구현: 빈 본문이면 422). 작성자가 아니면 403, 숨김 상태면 409 `INVALID_STATE`를 보냅니다. 수정하면 `version`이 1 오르고 `post.updated`가 기록되며 탐지를 다시 돌립니다.
+- 태그(구현): `content`나 `tags`가 요청에 있으면 새 본문의 `#태그`와 이번 요청의 `tags`로 다시 계산합니다. 수정 화면은 태그 입력값을 함께 보내야 합니다. 제목만 바꾸면 태그는 그대로입니다.
 
 ### DELETE /api/posts/{id}
 
@@ -137,9 +138,10 @@
 
 ### 댓글
 
-- `POST /api/posts/{id}/comments` `{ "content": "1–500자" }` → `201 { id, content, author, created_at, is_mine }`.
-- 게시물이 `active`가 아니면 409 `INVALID_STATE`를 보냅니다.
-- 목록은 오래된 순 커서입니다. 숨김·삭제 댓글은 자리만 남기고 `{"id": 9, "status": "deleted"}`로 표시합니다. 이 표시 방식은 화면과 맞춰야 합니다(Q-7).
+- `POST /api/posts/{id}/comments` `{ "content": "1–500자" }` → `201 { id, status, content, author, is_mine, created_at, updated_at }`.
+- 게시물이 `active`가 아니면 409 `INVALID_STATE`, 볼 수 없는 글(삭제·남의 숨김·차단 관계)이면 404를 보냅니다. 회원별 1분 20건까지입니다.
+- 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
+- `PATCH·DELETE /api/comments/{id}`: 작성자만(403), 숨김 댓글 수정은 409, 삭제하면 `comment_count`가 줄어듭니다(구현).
 
 ### POST /api/media
 
@@ -151,7 +153,7 @@
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
 | GET | /api/feed?tab=latest\|following | latest `-`, following `회원` | P0 | 홈 피드(U06) |
-| GET | /api/feed/new-count?since_id= | - | P0 | 새 글 배너 수 |
+| GET | /api/feed/new-count?since_id=&tab= | latest `-`, following `회원` | P0 | 새 글 배너 수 `{ "count": 0–99 }` |
 | GET | /api/search?q=&scope=all\|posts\|users\|tags | - | P0 | 통합 검색(U13·U14) |
 | GET | /api/trends/tags | - | P0 | 공개 인기 태그(U15) |
 | GET | /api/trends/rising | - | P1 | 급상승 주제 |

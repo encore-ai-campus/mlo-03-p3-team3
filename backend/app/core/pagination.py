@@ -47,6 +47,14 @@ def older_than(created_col, id_col, cursor: str | None) -> ColumnElement[bool] |
     return or_(created_col < created_at, and_(created_col == created_at, id_col < row_id))
 
 
+def newer_than(created_col, id_col, cursor: str | None) -> ColumnElement[bool] | None:
+    """오래된 순 목록(댓글)용. 커서 위치보다 뒤(더 새로운) 행만 남긴다."""
+    if cursor is None:
+        return None
+    created_at, row_id = decode_cursor(cursor)
+    return or_(created_col > created_at, and_(created_col == created_at, id_col > row_id))
+
+
 def split_page(rows: list, limit: int, key) -> tuple[list, str | None]:
     """limit + 1건을 조회한 결과를 자르고 다음 커서를 만든다. key(row) -> (created_at, id)."""
     if len(rows) <= limit:
