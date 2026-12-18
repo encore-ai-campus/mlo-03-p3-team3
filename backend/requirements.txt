@@ -4,6 +4,8 @@ fastapi==0.168.1
 pymysql==1.2.4
 sqlalchemy==2.1.10
 uvicorn==0.58.0
+# 채팅 WebSocket(BE-CHAT-03): uvicorn이 업그레이드 요청을 처리하려면 필요하다.
+websockets==17.4
 
 # Test dependencies
 httpx2==2.18.1
