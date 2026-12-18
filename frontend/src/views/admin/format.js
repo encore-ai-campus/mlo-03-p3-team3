@@ -15,6 +15,7 @@ const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month:'2
 export const when = value => value ? date.format(new Date(value)) : '—'
 
 const labels = {
+  sexual:'성적 콘텐츠',
   spam:'도배·광고', abuse:'욕설·비방', hate:'혐오 표현', privacy:'개인정보', etc:'기타',
   received:'접수', pending:'대기', in_review:'검토 중', dismissed:'기각', actioned:'조치 완료',
   active:'정상', suspended:'정지', withdrawn:'탈퇴', deleted:'삭제', hidden:'숨김', open:'접수',

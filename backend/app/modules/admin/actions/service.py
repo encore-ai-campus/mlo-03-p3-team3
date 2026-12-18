@@ -9,7 +9,7 @@ from app.db.base import utcnow
 from app.modules.accounts.models import User, UserSession
 from app.modules.admin.actions.schemas import ActionRequest
 from app.modules.admin.models import AuditLog
-from app.modules.moderation.models import Action
+from app.modules.moderation.models import OPEN_REPORT_STATUSES, Action, Incident, Report
 from app.modules.posts.models import Post
 
 
@@ -86,10 +86,40 @@ def replay(row, user, payload):
     return response(row)
 
 
+def get_incident(db, incident_id, *, lock=False):
+    incident = db.get(Incident, incident_id, with_for_update=lock, populate_existing=lock)
+    if not incident or incident.target_type != "post":
+        raise not_found()
+    return incident
+
+
+def resolve_incident(db, incident, user, payload):
+    if incident.status != "in_review":
+        raise conflict()
+    if incident.assignee_id != user.id:
+        raise forbidden()
+    if payload.action_type == "hide" and incident.target_id != payload.target_id:
+        raise conflict()
+    incident.status = "dismissed" if payload.action_type == "dismiss" else "actioned"
+    incident.resolved_at = utcnow()
+    db.execute(
+        update(Report)
+        .where(Report.incident_id == incident.id, Report.status.in_(OPEN_REPORT_STATUSES))
+        .values(status=incident.status, resolved_at=incident.resolved_at)
+    )
+
+
 def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> dict:
     previous = select(Action).where(Action.idempotency_key == key)
     if existing := db.scalar(previous):
         return replay(existing, user, payload)
+    incident = None
+    if payload.incident_id is not None:
+        incident = get_incident(db, payload.incident_id, lock=True)
+        # 다른 요청이 먼저 같은 키로 사건을 처리했다면 잠금 후 최신 결과를 반환한다.
+        if existing := db.scalar(previous.with_for_update()):
+            return replay(existing, user, payload)
+        resolve_incident(db, incident, user, payload)
     action = Action(operator_id=user.id, idempotency_key=key, **payload.model_dump())
     db.add(action)
     try:
@@ -99,8 +129,12 @@ def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> d
         if existing := db.scalar(previous):
             return replay(existing, user, payload)
         raise
-    change = change_account if payload.target_type == "user" else change_post
-    before, after = change(db, payload)
+    if payload.target_type == "incident":
+        before, after = "in_review", incident.status
+    elif payload.target_type == "user":
+        before, after = change_account(db, payload)
+    else:
+        before, after = change_post(db, payload)
     audit(
         db,
         user,
