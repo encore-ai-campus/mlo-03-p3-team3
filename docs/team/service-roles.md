@@ -18,8 +18,8 @@
 | 계정·관계 | `account` | U01~05, U16, U25, 인증·역할·계정 상태 | `modules/accounts`, `modules/social` | `views/auth`, `views/profile`, `router/`, `stores/`, `layouts/` | 인증 의존성 함수 |
 | 콘텐츠 | `content` | U07~12, U18 화면, P1 U21·U22 | `modules/posts`, `modules/media` | `views/posts` | 공유 미디어 저장소 사용 |
 | 탐색·소통 | `discovery` | U06, U13~15, P1 U20·U23·U24 | `modules/feed`, `modules/search`, `modules/notifications`, `modules/chat` | `views/feed`, `views/search` | WebSocket |
-| 데이터·통계 | `insight` | 이벤트 계약, S01~16, D01~07, N01~08 | `modules/events`, `modules/analytics` | 통계 화면 일부(`views/admin`) | `contracts/events`, `data-pipelines/*` |
-| 안전·운영 | `ops` | 관제 개요, M·R·A 메뉴, I01~08, U17·U19 | `modules/moderation`, `modules/admin` | `views/admin`, `views/safety`, `views/system`, `components/admin` | `infra/*`, 통합 시나리오 |
+| 데이터·통계 | `insight` | 이벤트 계약, S01~16, N01~08, 파이프라인 메트릭 노출 | `modules/events`, `modules/analytics` | 통계 화면 일부(`views/admin`) | `contracts/events`, `data-pipelines/*` |
+| 안전·운영 | `ops` | 관리자 페이지(관제 개요, M·R·A 메뉴), U17·U19, 모니터링 스택(Prometheus·Loki·Alloy·Grafana) | `modules/moderation`, `modules/admin` | `views/admin`, `views/safety`, `views/system`, `components/admin` | `infra/*`, 통합 시나리오 |
 
 부담당 짝 제안: 계정·관계 ↔ 안전·운영(권한), 콘텐츠 ↔ 안전·운영(탐지·조치), 탐색·소통 ↔ 데이터·통계(검색 이벤트).
 
@@ -34,7 +34,7 @@
 | `posts`에 author_id·created_at·updated_at·status 추가 | 콘텐츠 | 기존 테스트 유지 + 새 컬럼 테스트 |
 | PR #5 대체: `GET /api/posts` 커서 목록 | 탐색·소통 또는 콘텐츠(회의에서 결정) | `items`·`next_cursor` 응답 테스트 |
 | 이벤트 공통 필드 v1, 합성 데이터 생성기 | 데이터·통계 | `contracts/events/` 스키마, 로컬 시드 스크립트 |
-| Kafka·Spark·모니터링 환경 확인 | 데이터·통계 + 안전·운영 | 접근 가능 여부와 주소를 팀 문서에 기록(비밀값 제외) |
+| Kafka·Spark 환경 확인, Prometheus·Loki·Alloy·Grafana 설치 계획 | 데이터·통계 + 안전·운영 | 접근 가능 여부와 주소를 팀 문서에 기록(비밀값 제외) |
 | 공유 미디어 저장소, Blue/Green 배포 점검, CI 필수 검사 지정 요청 | 안전·운영 | 두 FastAPI에서 같은 파일 읽기, 배포 절차 문서화 |
 
 ### 1단계 · P0
@@ -45,7 +45,7 @@
 | 콘텐츠 | 게시물 CRUD(작성자 검사), 이미지(일정 부족 시 텍스트 우선), 댓글, 좋아요, 해시태그, 상세, 작성 경고 화면 |
 | 탐색·소통 | 최신·팔로잉 피드, 통합 검색·search_id, 무결과 화면, 검색어 사전, 인기 태그 |
 | 데이터·통계 | Outbox·수집 API, Kafka→Spark 기본 집계, SQL 기준값 대조, 도배·반응 이상·로그인 이상 규칙, 통계 조회 API |
-| 안전·운영 | 신고 접수·검토·조치·이의제기·감사, 관제 개요·안전 관제 화면, 시스템·파이프라인 상태 화면, 경보 기본 |
+| 안전·운영 | 신고 접수·검토·조치·이의제기·감사, 관제 개요·안전 관제 화면(관리자 페이지), Grafana 기본 대시보드(서버·HAProxy·FastAPI·MariaDB)와 경보 |
 
 ### 2단계 · P1
 
@@ -55,7 +55,7 @@
 | 콘텐츠 | 동영상, 북마크, 스팸 유사도 탐지 지원 |
 | 탐색·소통 | 채팅(1:1·그룹), 게시물 공유, 알림, 급상승 주제 |
 | 데이터·통계 | 리텐션·전환, 검색 비교·반응율, 검색 남용·신고 남용 규칙, CSV 다운로드 |
-| 안전·운영 | 탐지 품질 검토, 정책·경보 설정 UI, 배포 상태(I07), 최근 운영 활동 |
+| 안전·운영 | 탐지 품질 검토, 탐지 정책 설정 UI, Grafana 배포·파이프라인 대시보드 확장, 최근 운영 활동 |
 
 ### 3단계 · P2
 

@@ -96,7 +96,7 @@ infra/
 ├── nginx/                  # Nginx 설정 사본
 ├── jenkins/                # Jenkins Job·파이프라인 정의 사본, 배포 절차
 ├── systemd/                # sns-fastapi 등 서비스 유닛
-└── monitoring/             # 메트릭·경보 설정(도구 결정 후)
+└── monitoring/             # Prometheus·Loki·Alloy 설정, Grafana 대시보드 JSON·경보 규칙
 ```
 
 인프라 폴더에는 실제 서버 설정의 **비밀값을 제거한 사본**만 둔다. 실제 서버 변경은 AGENTS.md 9절의 승인 규칙을 따른다.
