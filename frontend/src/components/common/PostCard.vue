@@ -1,113 +1,181 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { state, me, account, toggle, visible, block, follow, notify, addComment, deleteComment } from '../../stores/demo'
+import { posts, people, safety, REPORT_REASONS, timeAgo } from '../../api/user'
+import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
 
 const props = defineProps({ post: { type: Object, required: true }, detail: Boolean })
+const emit = defineEmits(['removed'])
+const item = ref({ ...props.post })
 const comment = ref('')
 const menu = ref('')
 const target = ref(null)
 const editing = ref(null)
-const mine = computed(() => props.post.author === state.current)
-const comments = computed(() => props.post.comments.filter(item => visible(item.author)))
+const comments = ref([])
+const nextCursor = ref(null)
+const error = ref('')
+const busy = ref(false)
+const author = computed(() => item.value.author)
+const mine = computed(() => item.value.is_mine ?? author.value?.handle === session.user?.handle)
+const body = computed(() => item.value.content ?? item.value.excerpt)
 
-function like() {
-  toggle(props.post.likes, state.current)
-  if (props.post.likes.includes(state.current)) notify(props.post.author, '게시글을 좋아합니다.', props.post.id)
-}
-function submit() {
-  if (!comment.value.trim()) return
-  if (editing.value) {
-    editing.value.content = comment.value.trim()
-    editing.value = null
-  } else {
-    addComment(props.post, comment.value.trim())
+async function attempt(action) {
+  error.value = ''
+  try {
+    return await action()
+  } catch (err) {
+    error.value = err.message
   }
+}
+async function loadComments(more = false) {
+  const page = await attempt(() => posts.comments(item.value.id, more ? nextCursor.value : undefined))
+  if (!page) return
+  comments.value = more ? [...comments.value, ...page.items] : page.items
+  nextCursor.value = page.next_cursor
+}
+if (props.detail) loadComments()
+
+async function like() {
+  const on = !item.value.liked_by_me
+  item.value.liked_by_me = on
+  item.value.like_count += on ? 1 : -1
+  const ok = await attempt(() => posts.like(item.value.id, on).then(() => true))
+  if (!ok) {
+    item.value.liked_by_me = !on
+    item.value.like_count += on ? -1 : 1
+  }
+}
+async function bookmark() {
+  const on = !item.value.bookmarked_by_me
+  item.value.bookmarked_by_me = on
+  const ok = await attempt(() => posts.bookmark(item.value.id, on).then(() => true))
+  if (!ok) item.value.bookmarked_by_me = !on
+}
+async function submit() {
+  const text = comment.value.trim()
+  if (!text || busy.value) return
+  busy.value = true
+  const saved = await attempt(() => editing.value
+    ? posts.editComment(editing.value.id, text)
+    : posts.comment(item.value.id, text))
+  busy.value = false
+  if (!saved) return
+  if (editing.value) comments.value = comments.value.map(entry => entry.id === saved.id ? saved : entry)
+  else {
+    item.value.comment_count += 1
+    if (props.detail) comments.value.push(saved)
+  }
+  editing.value = null
   comment.value = ''
 }
-function report(reason) {
-  const key = target.value ? 'comment:' + target.value.id : 'post:' + props.post.id
-  if (state.reports.some(item => item.key === key && item.by === state.current)) {
-    menu.value = '이미 신고한 항목입니다.'
-    return
+async function removeComment(entry) {
+  if (await attempt(() => posts.removeComment(entry.id).then(() => true))) {
+    comments.value = comments.value.filter(other => other.id !== entry.id)
+    item.value.comment_count -= 1
+    editing.value = null
+    comment.value = ''
   }
-  state.reports.unshift({ key, by: state.current, reason, title: target.value?.content || props.post.title })
-  menu.value = '신고해 주셔서 감사합니다'
 }
-function removePost() {
-  state.posts.splice(state.posts.indexOf(props.post), 1)
-  if (props.detail) location.hash = '/home'
+async function report(reason) {
+  const body = target.value
+    ? { target_type: 'comment', target_id: target.value.id, reason_code: reason }
+    : { target_type: 'post', target_id: item.value.id, reason_code: reason }
+  try {
+    await safety.report(body)
+    menu.value = '신고해 주셔서 감사합니다'
+  } catch (err) {
+    menu.value = err.status === 409 ? '이미 신고한 항목입니다.' : err.message
+  }
+}
+async function block() {
+  if (await attempt(() => people.block(author.value.handle, true).then(() => true))) {
+    menu.value = ''
+    emit('removed', item.value.id)
+    if (props.detail) location.hash = '/home'
+  }
+}
+async function removePost() {
+  if (await attempt(() => posts.remove(item.value.id).then(() => true))) {
+    menu.value = ''
+    emit('removed', item.value.id)
+    if (props.detail) location.hash = '/home'
+  }
 }
 </script>
 
 <template>
   <article :class="{ detail }">
     <div class="row author">
-      <a class="row" :href="'#/profile/' + post.author"><UserAvatar :handle="post.author" /><b>{{ post.author }}</b></a>
-      <span class="muted">· {{ post.time }}</span>
-      <button v-if="!mine && !me.following.includes(post.author)" class="blue" @click="follow(account(post.author))">팔로우</button>
+      <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" /><b>{{ author.handle }}</b></a>
+      <b v-else class="muted">알 수 없는 작성자</b>
+      <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.updated_at !== item.created_at ? ' · 수정됨' : '' }}</span>
+      <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
       <button class="more" aria-label="게시물 옵션" @click="target = null; menu = '게시물 옵션'">•••</button>
     </div>
-    <PostMedia :post="post" class="photo" @dblclick="like" />
+    <PostMedia :post="item" class="photo" @dblclick="item.liked_by_me || like()" />
     <div class="copy">
-      <a :href="'#/profile/' + post.author"><b>{{ post.author }}</b></a>
-      <a :href="'#/post/' + post.id"><strong>{{ post.title }}</strong></a>
-      <p>{{ post.content }}</p>
-      <a v-for="tag in post.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
+      <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
+      <a :href="'#/post/' + item.id"><strong>{{ item.title }}</strong></a>
+      <p>{{ body }}</p>
+      <a v-for="tag in item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
     <div class="actions">
       <div class="row">
-        <button aria-label="좋아요" :aria-pressed="post.likes.includes(state.current)" @click="like"><UserIcon name="heart" /></button>
-        <a :href="'#/post/' + post.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
-        <button aria-label="저장" :aria-pressed="me.saved.includes(post.id)" @click="toggle(me.saved, post.id)"><UserIcon name="saved" /></button>
+        <button aria-label="좋아요" :aria-pressed="item.liked_by_me" :disabled="item.status !== 'active'" @click="like"><UserIcon name="heart" /></button>
+        <a :href="'#/post/' + item.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
+        <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
-      <b>좋아요 {{ post.count + post.likes.length }}개</b>
+      <b>좋아요 {{ item.like_count }}개</b>
     </div>
     <div class="comments">
-      <a v-if="!detail" class="muted" :href="'#/post/' + post.id">댓글 {{ comments.length }}개 모두 보기</a>
+      <a v-if="!detail" class="muted" :href="'#/post/' + item.id">댓글 {{ item.comment_count }}개 모두 보기</a>
       <template v-else>
-        <div v-for="item in comments" :key="item.id" class="row reply">
-          <UserAvatar :handle="item.author" />
-          <p>
-          <a :href="'#/profile/' + item.author"><b>{{ item.author }}</b></a> {{ item.content }}
-          <br><small>{{ item.time || '방금' }}</small>
-          <template v-if="item.author === state.current">
-            <button @click="editing = item; comment = item.content">수정</button>
-            <button @click="deleteComment(post, item); editing = null; comment = ''">삭제</button>
+        <div v-for="entry in comments" :key="entry.id" class="row reply">
+          <template v-if="entry.author">
+            <UserAvatar :handle="entry.author.handle" :name="entry.author.nickname" />
+            <p>
+              <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a> {{ entry.content }}
+              <br><small>{{ timeAgo(entry.created_at) }}</small>
+              <template v-if="entry.is_mine">
+                <button @click="editing = entry; comment = entry.content">수정</button>
+                <button @click="removeComment(entry)">삭제</button>
+              </template>
+              <button v-else @click="target = entry; menu = '신고'">신고</button>
+            </p>
           </template>
-          <button v-else @click="target = item; menu = '신고'">신고</button>
-          </p>
+          <p v-else class="muted">{{ entry.status === 'deleted' ? '삭제된 댓글입니다.' : '숨김 처리된 댓글입니다.' }}</p>
         </div>
+        <button v-if="nextCursor" class="muted" @click="loadComments(true)">댓글 더 보기</button>
       </template>
     </div>
     <form class="row" @submit.prevent="submit">
-      <input v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기">
-      <button class="blue" :disabled="!comment.trim()">{{ editing ? '수정' : '게시' }}</button>
+      <input v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
+      <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
     </form>
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc="menu = ''">
       <section class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
         <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
           <template v-if="mine">
-            <a :href="'#/edit/' + post.id">수정</a>
+            <a :href="'#/edit/' + item.id">수정</a>
             <button class="danger" @click="menu = '게시물을 삭제할까요?'">삭제</button>
           </template>
-          <template v-else>
+          <template v-else-if="author">
             <button class="danger" @click="menu = '신고'">신고</button>
             <button class="danger" @click="menu = '차단'">차단</button>
-            <button v-if="me.following.includes(post.author)" @click="follow(account(post.author)); menu = ''">팔로우 취소</button>
           </template>
-          <a :href="'#/post/' + post.id" @click="menu = ''">게시물로 이동</a>
+          <a :href="'#/post/' + item.id" @click="menu = ''">게시물로 이동</a>
         </template>
         <template v-else-if="menu === '신고'">
           <p>신고하는 이유를 선택해 주세요.</p>
-          <button v-for="reason in ['스팸', '괴롭힘 또는 비방', '사칭', '기타']" :key="reason" @click="report(reason)">{{ reason }}</button>
+          <button v-for="[code, label] in REPORT_REASONS" :key="code" @click="report(code)">{{ label }}</button>
         </template>
         <template v-else-if="menu === '차단'">
-          <p>{{ post.author }}님과 서로 팔로우가 해제되고 글과 프로필이 보이지 않아요.</p>
-          <button class="danger" @click="block(account(post.author))">차단하기</button>
+          <p>{{ author.handle }}님과 서로 팔로우가 해제되고 글과 프로필이 보이지 않아요.</p>
+          <button class="danger" @click="block">차단하기</button>
         </template>
         <button v-else-if="menu === '게시물을 삭제할까요?'" class="danger" @click="removePost">삭제</button>
         <button class="secondary" @click="menu = ''">{{ menu === '게시물 옵션' ? '취소' : '닫기' }}</button>
@@ -126,7 +194,7 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .actions button:last-child { margin-left: auto; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
-.copy, .comments, form { order: 2; }
+.copy, .comments, form, .error { order: 2; }
 .copy strong { margin-left: 8px; }
 .copy p { white-space: pre-wrap; }
 .tag { color: #00376b; }

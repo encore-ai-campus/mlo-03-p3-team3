@@ -1,0 +1,95 @@
+// 사용자 서비스 API (docs/design/api-spec-user.md). 오류는 api()가 Error(status, detail)로 던진다.
+import { api } from './admin/session'
+
+const query = params => {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, value)
+  }
+  const text = search.toString()
+  return text ? '?' + text : ''
+}
+const name = value => encodeURIComponent(value)
+
+export const auth = {
+  me: () => api('auth/me'),
+  login: (email, password) => api('auth/login', { method: 'POST', body: { email, password } }),
+  signup: body => api('auth/signup', { method: 'POST', body }),
+  logout: () => api('auth/logout', { method: 'POST' }),
+  changePassword: (current, next) =>
+    api('me/password', { method: 'PATCH', body: { current_password: current, new_password: next } }),
+  withdraw: () => api('me', { method: 'DELETE' }),
+}
+
+export const posts = {
+  feed: (tab, cursor) => api('feed' + query({ tab, cursor })),
+  newCount: (tab, sinceId) => api('feed/new-count' + query({ tab, since_id: sinceId })),
+  get: id => api('posts/' + id),
+  create: body => api('posts', { method: 'POST', body }),
+  update: (id, body) => api('posts/' + id, { method: 'PATCH', body }),
+  remove: id => api('posts/' + id, { method: 'DELETE' }),
+  like: (id, on) => api(`posts/${id}/like`, { method: on ? 'PUT' : 'DELETE' }),
+  bookmark: (id, on) => api(`posts/${id}/bookmark`, { method: on ? 'PUT' : 'DELETE' }),
+  bookmarks: cursor => api('me/bookmarks' + query({ cursor })),
+  byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
+  byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
+  comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
+  comment: (id, content) => api(`posts/${id}/comments`, { method: 'POST', body: { content } }),
+  editComment: (id, content) => api('comments/' + id, { method: 'PATCH', body: { content } }),
+  removeComment: id => api('comments/' + id, { method: 'DELETE' }),
+}
+
+export const people = {
+  profile: handle => api('users/' + name(handle)),
+  updateProfile: body => api('me/profile', { method: 'PATCH', body }),
+  follow: (handle, on) => api(`users/${name(handle)}/follow`, { method: on ? 'PUT' : 'DELETE' }),
+  block: (handle, on) => api(`users/${name(handle)}/block`, { method: on ? 'PUT' : 'DELETE' }),
+  followers: (handle, cursor) => api(`users/${name(handle)}/followers` + query({ cursor })),
+  following: (handle, cursor) => api(`users/${name(handle)}/following` + query({ cursor })),
+  blocks: cursor => api('me/blocks' + query({ cursor })),
+}
+
+export const discovery = {
+  search: (q, scope = 'all', cursor) => api('search' + query({ q, scope, cursor })),
+  trendingTags: () => api('trends/tags'),
+  notifications: cursor => api('me/notifications' + query({ cursor })),
+  readNotifications: body => api('me/notifications/read', { method: 'POST', body }),
+  notificationSettings: () => api('me/notification-settings'),
+  saveNotificationSettings: body => api('me/notification-settings', { method: 'PUT', body }),
+}
+
+export const chat = {
+  rooms: () => api('rooms'),
+  room: id => api('rooms/' + id),
+  open: handles => api('rooms', { method: 'POST', body: { kind: 'direct', handles } }),
+  group: (title, handles) => api('rooms', { method: 'POST', body: { kind: 'group', title, handles } }),
+  accept: id => api(`rooms/${id}/accept`, { method: 'POST' }),
+  leave: id => api(`rooms/${id}/leave`, { method: 'POST' }),
+  messages: (id, params = {}) => api(`rooms/${id}/messages` + query(params)),
+  send: (id, body) => api(`rooms/${id}/messages`, { method: 'POST', body }),
+  read: (id, seq) => api(`rooms/${id}/read`, { method: 'POST', body: { seq } }),
+  socketUrl: id => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/rooms/${id}`,
+}
+
+export const safety = {
+  report: body => api('reports', { method: 'POST', body }),
+  myReports: cursor => api('me/reports' + query({ cursor })),
+  myActions: cursor => api('me/moderation' + query({ cursor })),
+  appeal: (actionId, reason) => api('appeals', { method: 'POST', body: { action_id: actionId, reason } }),
+  myAppeals: cursor => api('me/appeals' + query({ cursor })),
+}
+
+export const REPORT_REASONS = [
+  ['spam', '스팸'], ['abuse', '괴롭힘 또는 비방'], ['hate', '혐오 표현'],
+  ['sexual', '성적인 내용'], ['privacy', '개인정보 노출'], ['etc', '기타'],
+]
+
+export function timeAgo(value) {
+  if (!value) return ''
+  const seconds = (Date.now() - new Date(value).getTime()) / 1000
+  if (seconds < 60) return '방금'
+  if (seconds < 3600) return Math.floor(seconds / 60) + '분'
+  if (seconds < 86400) return Math.floor(seconds / 3600) + '시간'
+  if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + '일'
+  return new Date(value).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+}

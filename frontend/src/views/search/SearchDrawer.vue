@@ -1,21 +1,22 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { account, me, topics, visible, search } from '../../stores/demo'
-import UserAvatar from '../../components/common/UserAvatar.vue'
+import { onMounted, ref } from 'vue'
+import { discovery } from '../../api/user'
+import { recentSearches, saveRecent, search } from '../../stores/session'
 
 const input = ref(null)
 const query = ref('')
-const popular = computed(() => [...new Set(['축구', '야간버스', '첫눈', '조기축구', '편의점', ...topics.value.map(([tag]) => tag)])].slice(0, 5))
-const recent = computed(() => me.value.recent.filter(item => !account(item) || visible(item)))
+const recent = ref(recentSearches())
+const popular = ref([])
 
-function open(entry) {
-  if (account(entry)) location.hash = '/profile/' + entry
-  else search(entry)
+function clear(entry) {
+  recent.value = entry ? recent.value.filter(value => value !== entry) : []
+  saveRecent(recent.value)
 }
 function close() {
   location.hash = '/home'
 }
 onMounted(() => input.value.focus())
+discovery.trendingTags().then(data => { popular.value = data.items.slice(0, 5) }).catch(() => {})
 </script>
 
 <template>
@@ -30,22 +31,18 @@ onMounted(() => input.value.focus())
         <button v-if="query" class="submit">↵ <b>{{ query }}</b> 검색하기 (Enter)</button>
       </form>
       <div class="history">
-        <div class="row"><h2 class="grow">최근 검색 항목</h2><button v-if="recent.length" class="blue" @click="me.recent = []">모두 지우기</button></div>
+        <div class="row"><h2 class="grow">최근 검색 항목</h2><button v-if="recent.length" class="blue" @click="clear()">모두 지우기</button></div>
         <p v-if="!recent.length" class="empty muted">최근 검색 내역 없음</p>
         <div v-for="entry in recent" :key="entry" class="row record">
-          <button class="row grow" @click="open(entry)">
-            <UserAvatar v-if="account(entry)" :handle="entry" />
-            <span v-else class="mark">{{ entry.startsWith('#') ? '#' : '검색' }}</span>
-            <span><b>{{ entry }}</b><br>
-              <small v-if="account(entry)">{{ account(entry).nickname }} {{ me.following.includes(entry) ? '· 팔로잉' : '' }}</small>
-              <small v-else-if="entry.startsWith('#')">게시물 {{ topics.find(([tag]) => tag === entry.slice(1))?.[1] || 0 }}개</small>
-              <small v-else>검색어</small>
-            </span>
+          <button class="row grow" @click="search(entry)">
+            <span class="mark">{{ entry.startsWith('#') ? '#' : '검색' }}</span>
+            <span><b>{{ entry }}</b><br><small>{{ entry.startsWith('#') ? '해시태그' : '검색어' }}</small></span>
           </button>
-          <button :aria-label="entry + ' 검색 기록 삭제'" @click="me.recent = me.recent.filter(value => value !== entry)">×</button>
+          <button :aria-label="entry + ' 검색 기록 삭제'" @click="clear(entry)">×</button>
         </div>
-        <h2>지금 많이 찾는 태그</h2>
-        <div class="tags"><button v-for="tag in popular" :key="tag" @click="search('#' + tag)">#{{ tag }}</button></div>
+        <h2>지금 많이 쓰는 태그</h2>
+        <p v-if="!popular.length" class="muted">아직 집계된 태그가 없어요.</p>
+        <div class="tags"><button v-for="tag in popular" :key="tag.name" @click="search('#' + tag.name)">#{{ tag.name }}</button></div>
       </div>
     </section>
   </div>
