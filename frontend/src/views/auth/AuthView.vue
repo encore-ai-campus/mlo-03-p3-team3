@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { account, login, signup } from '../../stores/demo'
+import { api, landing, login as loginStaff } from '../../api/admin/session'
 
 const props = defineProps({ registering: Boolean })
 const emit = defineEmits(['authenticated', 'registered'])
@@ -13,6 +14,9 @@ const busy = ref(false)
 const error = ref('')
 const alert = ref(null)
 const taken = computed(() => account(handle.value))
+const staff = ref(false)
+const localLogin = computed(() => import.meta.env.DEV && !props.registering)
+const localAdmin = computed(() => localLogin.value && email.value === 'admin')
 const info = ref('')
 const notes = {
   소개: '관심 있는 이야기를 나누는 안전한 클린 SNS, tmi.',
@@ -32,6 +36,13 @@ async function submit() {
       const agreements = ['terms', 'privacy'].map(type => ({ type, version: '2026-12' }))
       await signup({ ...data, handle: handle.value, nickname: nickname.value, agreements })
       emit('registered')
+    } else if (localAdmin.value || staff.value) {
+      const user = await loginStaff(email.value, password.value)
+      if (landing(user.role) !== '/admin') {
+        await api('auth/logout', { method: 'POST' })
+        throw new Error('운영 권한이 없는 계정입니다.')
+      }
+      location.assign('/admin')
     } else {
       emit('authenticated', await login(data))
     }
@@ -60,8 +71,8 @@ async function submit() {
           <p v-else>관심 있는 이야기를 나누는<br>안전한 클린 SNS</p>
           <slot />
           <div v-if="error" ref="alert" role="alert" tabindex="-1">{{ error }}</div>
-          <label for="email">이메일</label>
-          <input id="email" v-model.trim="email" type="email" autocomplete="email" maxlength="255" placeholder="jimin@example.com" required>
+          <label for="email">{{ localLogin ? '아이디 또는 이메일' : '이메일' }}</label>
+          <input id="email" v-model.trim="email" :type="localLogin ? 'text' : 'email'" autocomplete="username" maxlength="255" placeholder="jimin@example.com" required>
           <template v-if="registering">
             <label for="name">이름</label>
             <input id="name" v-model.trim="nickname" autocomplete="name" maxlength="30" pattern=".*\S.*" required>
@@ -72,7 +83,7 @@ async function submit() {
           </template>
           <label for="password">비밀번호</label>
           <div class="password">
-            <input id="password" v-model="password" :type="show ? 'text' : 'password'" :autocomplete="registering ? 'new-password' : 'current-password'" minlength="8" maxlength="64" required>
+            <input id="password" v-model="password" :type="show ? 'text' : 'password'" :autocomplete="registering ? 'new-password' : 'current-password'" :minlength="localAdmin ? 1 : 8" maxlength="64" required>
             <button type="button" @click="show = !show">{{ show ? '숨기기' : '보기' }}</button>
           </div>
           <template v-if="registering">
@@ -81,6 +92,10 @@ async function submit() {
               <button type="button" @click="info = '개인정보처리방침'">개인정보처리방침</button>에 동의하게 됩니다.</small>
           </template>
           <button class="primary" :disabled="busy || !!taken">{{ busy ? '처리 중…' : registering ? '가입' : '로그인' }}</button>
+          <button v-if="!registering" type="button" class="forgot" :aria-pressed="staff" :disabled="busy" @click="staff = !staff; error = ''; password = ''">
+            {{ staff ? '사용자 미리보기로 돌아가기' : '운영 계정으로 로그인' }}
+          </button>
+          <small v-if="staff || localAdmin">운영 계정은 서버에서 인증합니다.</small>
           <button v-if="!registering" type="button" class="forgot" @click="info = '비밀번호 찾기'">비밀번호를 잊으셨나요?</button>
         </form>
         <div class="switch">{{ registering ? '계정이 있으신가요?' : '계정이 없으신가요?' }}
