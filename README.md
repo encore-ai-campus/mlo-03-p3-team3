@@ -2,7 +2,7 @@
 
 ## TMI · 클린 SNS와 통합 관제 시스템
 
-- **설명** 사용자 행동·콘텐츠 데이터로 유해 콘텐츠와 비정상 활동을 감지하고, 운영자가 서비스·안전·시스템을 한 화면에서 관제하는 SNS ([기획서](docs/planning/tmi-service-spec.md))
+- **설명** 사용자 행동·콘텐츠 데이터로 유해 콘텐츠와 비정상 활동을 감지하고, 운영자가 서비스·안전 운영은 관리자 페이지에서, 시스템 상태는 Grafana에서 관제하는 SNS ([기획서](docs/planning/tmi-service-spec.md))
 - **서비스 주소** [www.asoi.kro.kr](https://www.asoi.kro.kr)
 - **팀명** tmi (12월 18일 회의 결정)
 
@@ -47,7 +47,7 @@
 
 ### 1-2 주요 기능
 
-사용자 SNS(계정·피드·게시글·검색·차단·신고), 통합 관제(서비스 통계·검색 트렌드·콘텐츠/이상 행동 관제·시스템·파이프라인 관제). 상세는 [TMI 기획서](docs/planning/tmi-service-spec.md) 3·4장.
+사용자 SNS(계정·피드·게시글·검색·차단·신고), 관리자 페이지(서비스 통계·검색 트렌드·신고·이상 행동 관제), 시스템 모니터링(Prometheus·Loki·Alloy·Grafana). 상세는 [TMI 기획서](docs/planning/tmi-service-spec.md) 3·4장.
 
 ### 1-3 팀 구성과 역할
 
