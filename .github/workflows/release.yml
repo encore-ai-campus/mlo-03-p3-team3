@@ -1,0 +1,51 @@
+# main 병합 시 release: 라벨로 다음 버전(vX.Y.Z)을 계산해 태그와 GitHub Release를 만든다.
+# 배포 자체는 Jenkins가 deploy: 라벨로 수행한다. 이 워크플로는 버전 기록만 담당한다.
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: version tag
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 태그와 릴리스 생성
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          VERSION=$(python scripts/release_version.py next --labels "$LABELS" --tags "$(git tag -l 'v*')")
+          TARGETS=$(echo "$LABELS" | jq -r '[.[] | select(. == "deploy: backend" or . == "deploy: frontend") | sub("deploy: "; "")] | join(", ")')
+          SLOT=$(echo "$LABELS" | jq -r '[.[] | select(. == "deploy: blue" or . == "deploy: green") | sub("deploy: "; "")] | join("")')
+          {
+            echo "## 배포 정보"
+            echo "- 배포 PR: #${PR_NUMBER} ${PR_TITLE}"
+            echo "- 커밋: ${MERGE_SHA}"
+            echo "- 배포 대상: ${TARGETS:-없음(문서·설정만)}"
+            echo "- 배포 슬롯: ${SLOT:-해당 없음}"
+            echo "- 라벨: $(echo "$LABELS" | jq -r 'join(", ")')"
+            echo
+            echo "Jenkins 배포 결과(빌드 번호·헬스 체크·활성 슬롯)는 배포 확인 후 이 릴리스 설명에 덧붙인다."
+          } > notes.md
+          gh release create "$VERSION" --target "$MERGE_SHA" --title "$VERSION" --notes-file notes.md
+          echo "### $VERSION 릴리스 생성" >> "$GITHUB_STEP_SUMMARY"

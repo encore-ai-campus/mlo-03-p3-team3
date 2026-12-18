@@ -470,7 +470,8 @@ MariaDB 업무 DB와 분석 서빙 DB는 초기에는 논리적으로 분리하�
 |---|---|---|
 | 로컬 | `python scripts/verify.py` | CI와 같은 검사를 같은 순서로 실행. 실패하면 이후 단계 중단 |
 | PR 검사(CI) | GitHub Actions `.github/workflows/ci.yml` | develop·main 대상 PR과 develop push에서 backend(ruff·pytest), frontend(ESLint·Vitest·build), repo(스킬 검증·공백) 실행 |
-| 배포(CD) | Jenkins `mlo-03/backend`, `mlo-03/frontend` | `develop → main` PR 병합 후 `deploy:` 라벨에 따라 Blue/Green 무중단 배포, 헬스 체크 후 전환 |
+| 배포(CD) | Jenkins `mlo-03/backend`, `mlo-03/frontend` | `develop → main` PR 병합 후 대상(`deploy: backend`·`frontend`)과 슬롯(`deploy: blue`·`green`) 라벨에 따라 대기 슬롯에 배포, 헬스 체크 후 전환 |
+| 버전(Release) | GitHub Actions `release.yml`, `deploy-labels.yml` | 배포 PR 라벨 조합 검사, 병합 시 `release:` 라벨로 `vX.Y.Z` 태그·릴리스 생성(대상·슬롯 기록) |
 
 - CI는 GitHub Actions, CD는 Jenkins로 나눈다. Jenkins는 main 병합 뒤에만 동작하므로 PR 단계의 검사가 따로 필요하고, 팀 규칙의 ‘필수 검사 통과 후 develop 머지’를 GitHub이 직접 확인할 수 있기 때문이다. 같은 검사를 Jenkins에서 다시 돌리지 않는다.
 - Blue/Green 전환 중에는 구·신 코드가 같은 DB를 함께 쓴다. DB 변경은 추가 → 데이터 보완 → 읽기 전환 → 정리의 순서로 나누고, API 경로·응답 필드를 지울 때도 구버전이 사라진 뒤 지운다([가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙)).

@@ -53,15 +53,41 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 
 ### GitHub 라벨
 
-- 이슈와 PR을 등록할 때 GitHub에 이미 있는 `type:` 라벨 하나와 작업 범위에 해당하는 `area:` 라벨을 붙입니다. 예를 들어 게시글 수정 API의 버그라면 `type: bug`와 `area: backend`를 사용합니다. 프론트엔드와 백엔드를 함께 바꾼 PR에는 해당 영역 라벨을 모두 붙입니다.
-- `deploy:` 라벨은 `develop → main` 배포 PR에만 붙입니다. PR이 `main`에 머지되면 Jenkins가 해당 라벨에 지정된 대상을 Blue/Green 방식으로 무중단 배포합니다.
+라벨은 GitHub 저장소 라벨 목록을 기준으로 하며, 이 표와 다르면 표를 고칩니다.
 
-| 배포 라벨 | Jenkins 배포 대상 |
-| --- | --- |
-| `deploy: backend` | FastAPI 백엔드 서버(WAS) |
-| `deploy: frontend` | Nginx 웹 서버의 Vue 빌드 파일 |
+| 분류 | 라벨 | 붙이는 곳 | 규칙 |
+| --- | --- | --- | --- |
+| 작업 유형 | `type: feature`·`bug`·`refactor`·`docs`·`test`·`chore` | 이슈·기능 PR | 정확히 하나 |
+| 코드 영역 | `area: frontend`·`backend`·`database`·`contracts`·`data-pipelines`·`infra`·`repo` | 이슈·기능 PR | 바꾼 영역 모두 |
+| 서비스 | `service: account`·`content`·`discovery`·`insight`·`ops` | 이슈·기능 PR | 소유 서비스([서비스 분담](team/service-roles.md)). 여러 서비스면 모두 |
+| 우선순위 | `priority: P0`·`P1`·`P2` | 이슈 | 기획서 우선순위와 같게 |
+| 상태 | `status: blocked`·`status: needs-decision` | 이슈·PR | 해당할 때만. 풀리면 뗀다 |
+| 배포 대상 | `deploy: backend`·`deploy: frontend` | `develop → main` PR | 배포할 대상 모두 |
+| 배포 슬롯 | `deploy: blue`·`deploy: green` | `develop → main` PR | 배포 대상이 있으면 **정확히 하나**. 현재 대기(비활성) 슬롯을 고른다 |
+| 릴리스 버전 | `release: major`·`minor`·`patch` | `develop → main` PR | **정확히 하나**. 병합 시 버전 태그 생성 |
 
-양쪽을 배포하는 PR에는 두 라벨을 함께 붙입니다. 머지하기 전에 PR의 대상 브랜치와 배포 라벨이 요청받은 배포 범위와 일치하는지 확인합니다.
+예: 게시글 수정 API 버그 → `type: bug`, `area: backend`, `service: content`, `priority: P0`.
+
+#### 배포와 버전 관리
+
+`develop → main` 배포 PR은 아래 순서를 따릅니다.
+
+1. 현재 활성 슬롯을 확인합니다. 최신 [GitHub Release](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) 설명의 ‘배포 슬롯’과 Jenkins·HAProxy 상태를 대조합니다. 처음 배포라면 팀이 정한 슬롯을 씁니다.
+2. 배포 대상(`deploy: backend`·`frontend`), **비활성 슬롯**(`deploy: blue` 또는 `deploy: green`), 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
+3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다.
+4. 팀 리뷰와 명시적 머지 요청 후 병합합니다. Jenkins가 대상·슬롯 라벨대로 대기 슬롯에 배포하고 헬스 체크 후 트래픽을 전환합니다.
+5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯을 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
+6. 문제가 생기면 이전 슬롯으로 되돌립니다. 되돌린 사실과 활성 슬롯을 릴리스 설명에 남깁니다.
+
+버전은 [SemVer](https://semver.org/lang/ko/)를 따르며 1.0 전까지는 `v0.x.y`입니다.
+
+| 라벨 | 버전 변화 | 언제 |
+| --- | --- | --- |
+| `release: major` | `v1.4.2 → v2.0.0` | 구버전 프론트·클라이언트가 깨지는 API·DB 변경(1.0 이후) |
+| `release: minor` | `v0.3.1 → v0.4.0` | 기능 추가, 하위 호환되는 API 추가 |
+| `release: patch` | `v0.3.1 → v0.3.2` | 버그 수정, 설정·문서 변경 |
+
+> Jenkins Job이 `deploy: blue`·`deploy: green` 라벨을 읽도록 바뀌기 전까지 슬롯 라벨은 기록용입니다. Job 설정 변경은 인프라 담당이 Jenkins에서 진행합니다.
 
 ### GitHub 이슈 작성 양식
 
