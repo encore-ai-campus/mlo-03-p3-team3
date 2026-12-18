@@ -34,6 +34,14 @@ def test_request_id_is_echoed_or_generated(client):
     assert generated.headers["x-request-id"] not in {"", "bad id\n"}
 
 
+def test_request_id_fits_audit_log(client):
+    for size in (36, 37):
+        value = "a" * size
+        stored = client.get("/api/health", headers={"X-Request-ID": value}).headers["x-request-id"]
+        assert 0 < len(stored) <= 36
+        assert (stored == value) == (size == 36)
+
+
 def test_foreign_origin_cannot_change_state(client):
     response = client.post(
         "/api/auth/logout", headers={"Origin": "https://evil.example", "X-Request-ID": "r1"}

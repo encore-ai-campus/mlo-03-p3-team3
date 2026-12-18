@@ -7,7 +7,7 @@ from app.db.base import Base, BigId, UtcDateTime, utcnow
 
 
 class Follow(Base):
-    """팔로우 (ERD §3, 마이그레이션 004). 쌍마다 1행."""
+    """팔로우 (ERD §3). 쌍마다 1행."""
 
     __tablename__ = "follows"
     __table_args__ = (Index("ix_follows_followee_created", "followee_id", "created_at"),)
@@ -18,7 +18,7 @@ class Follow(Base):
 
 
 class Block(Base):
-    """차단 (ERD §3, 마이그레이션 004). 한쪽이 차단하면 서로 보이지 않는다."""
+    """차단 (ERD §3). 한쪽이 차단하면 서로 보이지 않는다."""
 
     __tablename__ = "blocks"
     __table_args__ = (Index("ix_blocks_blocked", "blocked_id"),)
