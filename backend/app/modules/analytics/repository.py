@@ -10,12 +10,23 @@ def analytics(db, sql, **params):
 
 
 def freshness(db):
-    rows = analytics(db, "SELECT computed_at,lag_seconds FROM tmi_analytics.aggregation_freshness")
+    rows = analytics(
+        db,
+        """SELECT pipeline, computed_at, GREATEST(lag_seconds,
+       TIMESTAMPDIFF(SECOND,computed_at,UTC_TIMESTAMP())) AS lag_seconds
+       FROM tmi_analytics.aggregation_freshness""",
+    )
     if not rows:
         return {"state": "missing", "computed_at": None, "lag_seconds": None}
     lag = max(row["lag_seconds"] for row in rows)
     return {
-        "state": "delayed" if lag >= 300 else "ready",
+        "state": (
+            "demo"
+            if any(row["pipeline"] == "local_console_demo" for row in rows)
+            else "delayed"
+            if lag >= 300
+            else "ready"
+        ),
         "computed_at": min(row["computed_at"] for row in rows).isoformat() + "Z",
         "lag_seconds": lag,
     }

@@ -17,9 +17,10 @@ onUnmounted(()=>clearInterval(timer))
     <div class="tools">
       <span v-if="error" class="tag warn">집계 상태 확인 실패</span>
       <span v-else-if="data" class="tag" :class="data.state==='ready'?'ok':'warn'">
-        {{ data.state==='missing'?'미집계':(data.state==='delayed'?'집계 지연 ':'집계 완료 ')+when(data.computed_at)+' · '+data.lag_seconds+'초' }}
+        {{ data.state==='demo'?'로컬 시연 자료 · '+when(data.computed_at):data.state==='missing'?'미집계':(data.state==='delayed'?'집계 지연 ':'집계 완료 ')+when(data.computed_at)+' · '+data.lag_seconds+'초' }}
       </span>
-      <label v-if="stats"><input v-model="f.auto" type="checkbox"> 자동 갱신 1분</label>
+      <slot name="alerts" />
+      <label><input v-model="f.auto" type="checkbox"> 자동 갱신 1분</label>
       <button v-if="stats" @click="refresh">새로고침</button>
     </div>
     <div v-if="stats" class="tools filters">

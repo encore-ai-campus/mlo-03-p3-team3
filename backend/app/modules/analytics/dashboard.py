@@ -23,6 +23,15 @@ def report(db, w, role):
             end=w.end,
         )
         data["searches"] = rows[0]["volume"] if rows else None
+        latest = analytics(
+            db,
+            """SELECT value FROM tmi_analytics.activity_hourly
+            WHERE metric='dau' AND dimension='all' AND bucket_start>=:start AND bucket_start<:end
+            ORDER BY bucket_start DESC LIMIT 1""",
+            start=w.start,
+            end=w.end,
+        )
+        data["dau"] = latest[0]["value"] if latest else None
     if role in OPERATIONS:
         severity = db.execute(
             select(Incident.severity, func.count())

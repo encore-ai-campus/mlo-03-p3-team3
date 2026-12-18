@@ -65,3 +65,10 @@ body:has(.ops) {margin:0}
   .ops h1 {font-size:20px}
   .ops input,.ops select,.ops textarea {font-size:16px}
 }
+
+.ops .count {font-size:11px;font-weight:700;text-align:center;color:white;background:#d92343;border-radius:30px;padding:1px 6px;min-width:19px}
+.ops .alerts {position:relative}
+.ops .alerts summary {cursor:pointer;display:flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:9px;padding:7px}
+.ops .alerts summary::-webkit-details-marker {display:none}
+.ops .alerts article {position:absolute;right:0;top:calc(100% + 9px);z-index:3;box-shadow:0 12px 32px #11182714;width:245px}
+@media(max-width:720px){.ops .alerts article {right:auto;left:0}.ops .alerts {position:static}.ops header {position:relative}}

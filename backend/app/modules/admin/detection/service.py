@@ -7,7 +7,13 @@ from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.admin.actions.service import audit
 from app.modules.admin.service import timestamp
-from app.modules.moderation.models import DetectionPolicy, Incident
+from app.modules.moderation.models import (
+    OPEN_REPORT_STATUSES,
+    Appeal,
+    DetectionPolicy,
+    Incident,
+    Report,
+)
 from app.modules.posts.models import Comment, Post
 
 
@@ -128,3 +134,24 @@ def scan(db, user):
     audit(db, user, "scan", "user", user.id, {}, {"created": created}, "탐지 규칙 실행")
     db.commit()
     return {"created": created, "policies": len(policies)}
+
+
+def queue_counts(db):
+    rows = db.execute(
+        select(Incident.source, func.count(Incident.id))
+        .where(Incident.status.in_(("open", "in_review")))
+        .group_by(Incident.source)
+    )
+    groups = dict(rows.all())
+    reports = db.scalar(
+        select(func.count(Report.id)).where(Report.status.in_(OPEN_REPORT_STATUSES))
+    )
+    appeals = db.scalar(
+        select(func.count(Appeal.id)).where(Appeal.status.in_(("received", "in_review")))
+    )
+    return {
+        "posts": groups.get("content_rule", 0),
+        "anomaly": groups.get("anomaly_rule", 0),
+        "reports": reports,
+        "appeals": appeals,
+    }
