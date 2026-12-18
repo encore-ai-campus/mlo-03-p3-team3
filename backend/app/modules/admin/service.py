@@ -5,6 +5,7 @@ from app.core.errors import not_found
 from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, User
+from app.modules.posts.models import Post
 
 
 def timestamp(value):
@@ -65,3 +66,35 @@ def user_detail(db, handle):
     if user is None:
         raise not_found()
     return user_data(user)
+
+
+def post_data(post: Post):
+    return {
+        "id": post.id,
+        "title": post.title if post.status != "deleted" else "삭제된 게시글",
+        "author": post.author.handle if post.author else None,
+        "status": post.status,
+        "created_at": timestamp(post.created_at),
+    }
+
+
+def posts(db, limit, cursor, q, status):
+    stmt = select(Post)
+    if q:
+        stmt = stmt.where(
+            Post.status != "deleted",
+            or_(
+                Post.title.contains(q, autoescape=True),
+                Post.author.has(User.handle.contains(q, autoescape=True)),
+            ),
+        )
+    if status:
+        stmt = stmt.where(Post.status == status)
+    return page(db, stmt, Post, limit, cursor, post_data)
+
+
+def post_detail(db, post_id):
+    post = db.get(Post, post_id)
+    if not post:
+        raise not_found()
+    return {**post_data(post), "content": post.content if post.status != "deleted" else None}

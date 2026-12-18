@@ -39,3 +39,20 @@ def list_users(
 @router.get("/users/{handle}")
 def get_user(handle: str, user: Operator, db: Db) -> dict:
     return service.user_detail(db, handle)
+
+
+@router.get("/posts")
+def list_posts(
+    user: Operator,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    q: Annotated[str, Query(max_length=80)] = "",
+    status: Literal["active", "hidden", "deleted"] | None = None,
+) -> dict:
+    return service.posts(db, limit, cursor, q.strip(), status)
+
+
+@router.get("/posts/{post_id}")
+def get_post(post_id: int, user: Operator, db: Db) -> dict:
+    return service.post_detail(db, post_id)

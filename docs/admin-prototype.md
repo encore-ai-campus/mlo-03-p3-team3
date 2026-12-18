@@ -39,3 +39,7 @@
 ## 운영 조치
 
 `POST /api/admin/actions`는 운영자·관리자에게만 허용한다. UUID 형식의 `Idempotency-Key` 헤더와 target_type, target_id, action_type, reason을 보낸다. 일반 회원(user) 정지(suspend)는 시간대가 있는 미래 expires_at이 필요하고 기존 세션을 폐기한다. 해제는 unsuspend다. 상태 변경, 조치, 감사 이력과 Outbox 기록이 함께 커밋된다. 동일 키 재시도는 같은 201 응답을 돌려주고 다른 요청에 재사용하면 409를 반환한다.
+
+## 게시글 조회
+
+`GET /api/admin/posts`는 q(제목·작성자), status, limit, cursor를 지원한다. `GET /api/admin/posts/{id}`로 상세를 본다. 삭제된 글은 원문·제목을 제외하고 검색어로 찾을 수 없도록 처리한다.
