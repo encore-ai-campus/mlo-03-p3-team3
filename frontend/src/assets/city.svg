@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="해 질 녘 한강 다리" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="400" height="400" fill="#E9B48A"></rect>
+<rect y="140" width="400" height="120" fill="#E39F7C"></rect>
+<circle cx="280" cy="210" r="40" fill="#F7D6A6"></circle>
+<rect y="250" width="400" height="150" fill="#5B6E8C"></rect>
+<path d="M0 250h400" stroke="#3B475C" stroke-width="10"></path>
+<g fill="#3B475C"><rect x="40" y="250" width="10" height="60"></rect><rect x="140" y="250" width="10" height="60"></rect><rect x="240" y="250" width="10" height="60"></rect><rect x="340" y="250" width="10" height="60"></rect></g>
+<g fill="#7C6A80"><rect x="10" y="180" width="40" height="70"></rect><rect x="60" y="160" width="30" height="90"></rect><rect x="100" y="200" width="50" height="50"></rect></g>
+<path d="M0 330h400M0 360h400" stroke="#7387A6" stroke-width="3"></path>
+</svg>
