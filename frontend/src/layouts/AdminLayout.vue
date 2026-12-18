@@ -2,6 +2,7 @@
 import { computed,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
 import { sections,groups,permitted,sectionFor } from '../views/admin/sections'
 import '../assets/admin.css'
+import ConsoleBar from '../components/admin/ConsoleBar.vue'
 
 const props = defineProps({session:{type:Object,required:true}})
 defineEmits(['logout'])
@@ -48,7 +49,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
         <button class="exit" @click="$emit('logout')">로그아웃</button></div>
     </aside>
     <div class="workspace">
-      <header><h1>{{ sections[page][0] }}</h1></header>
+      <ConsoleBar :title="sections[page][0]" :stats="page==='overview'||groups['서비스 통계'].includes(page)" />
       <div class="page"><component :is="views[page] || views.overview" /></div>
     </div>
   </div>

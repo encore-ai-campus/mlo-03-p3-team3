@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query
 
 from app.common.deps import Db
 from app.modules.admin.access import Analyst, Staff
+from app.modules.analytics.repository import freshness
 from app.modules.analytics.service import overview, trend
 
 router = APIRouter()
@@ -22,3 +23,8 @@ def statistics(
     days: Annotated[int, Query(ge=1, le=30)] = 7,
 ) -> dict:
     return trend(db, metric, days)
+
+
+@router.get("/freshness")
+def get_freshness(user: Staff, db: Db) -> dict:
+    return freshness(db)

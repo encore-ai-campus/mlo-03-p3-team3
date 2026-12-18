@@ -67,3 +67,7 @@
 3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 개요는 전체 신고를 집계하고 검토 화면은 게시글 신고만 처리한다.
 4. 시연 데이터가 있는 Compose에서 `docker compose exec backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
 5. 저장소 루트에서 `python3 scripts/verify.py`로 로컬 검사를 실행한다. 실행 후 `infra/local`에서 `docker compose stop`으로 종료하면 로컬 DB 볼륨과 계정이 유지된다.
+
+## 통합 관제 공통 조건
+
+`GET /api/admin/freshness`는 집계 기준 시각과 최대 지연을 반환한다. 기록이 없으면 missing, 5분 이상 지연되면 delayed다. 통계 조회는 from(포함)·to(미포함)에 시간대가 있는 시각, granularity(hour/day), compare(previous/day_ago/week_ago)를 사용한다. 기간은 최대 31일이다.
