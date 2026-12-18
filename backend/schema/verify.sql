@@ -1,5 +1,7 @@
 -- 신규 설치 후 읽기 전용 점검. 결과가 README의 기대값과 다르면 전환을 중단한다.
-SELECT VERSION() AS server_version, @@session.time_zone AS session_time_zone;
+SELECT VERSION() AS server_version,
+       VERSION() LIKE '10.11.14-MariaDB%' AS matches_production,
+       @@session.time_zone AS session_time_zone;
 
 SELECT TABLE_SCHEMA, COUNT(DISTINCT TABLE_NAME) AS tables_total, COUNT(*) AS columns_total,
        COUNT(DISTINCT CASE WHEN COLUMN_KEY = 'PRI' THEN TABLE_NAME END) AS tables_with_pk

@@ -2,7 +2,7 @@ name: mlo-03-p3-team-dev
 
 services:
   db:
-    image: mariadb:11.4
+    image: mariadb:10.11.14
     environment:
       MARIADB_USER: sns_user
       MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}

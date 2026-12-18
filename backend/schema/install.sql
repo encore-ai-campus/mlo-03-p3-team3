@@ -1,4 +1,4 @@
--- MariaDB 11.4 / ERD v0.2. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
+-- MariaDB 10.11.14 / ERD v0.2. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
 -- 기존 설치와 병행 실행하지 않는다. DDL은 자동 커밋되므로 실패 시 README 참고.
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';

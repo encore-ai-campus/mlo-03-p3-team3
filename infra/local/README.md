@@ -1,6 +1,6 @@
 # 팀 로컬 개발 환경
 
-Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB는 컨테이너에서 실행한다.
+Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB 10.11.14는 컨테이너에서 실행한다.
 
 ## 처음 실행할 때
 
