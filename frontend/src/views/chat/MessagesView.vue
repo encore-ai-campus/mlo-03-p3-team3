@@ -136,35 +136,34 @@ function time(item) {
 </template>
 
 <style scoped>
-.messenger { height: 100dvh; display: grid; grid-template-columns: clamp(300px,26vw,390px) minmax(0,1fr); color: #f7f8fa; background: #101318; --edge: #292e36; }
+.messenger { height: 100dvh; display: grid; grid-template-columns: clamp(300px,26vw,390px) minmax(0,1fr); color: #000; background: white; --edge: var(--line); }
 aside, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 aside { border-right: 1px solid var(--edge); }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
 aside header { font-size: 19px; }
 .chat header { border-bottom: 1px solid var(--edge); }
 .finder, form { padding: 0 16px; margin: 0 16px; border-radius: 26px; }
-.finder { background: #242930; color: #afb6c1; }
+.finder { background: #efefef; color: var(--muted); }
 .finder svg { width: 18px; }
-.messenger input { padding: 0; flex: 1; color: white; background: transparent; border: 0; min-height: 44px; }
-.messenger input::placeholder, small, .person p, header p, .identity p { color: #aeb6c2; }
+.messenger input { padding: 0; flex: 1; color: inherit; background: transparent; border: 0; min-height: 44px; }
+.messenger input::placeholder, small, .person p, header p, .identity p { color: var(--muted); }
 h1 { font-size: 16px; margin: 26px 22px 12px; }
 .contacts, .messages { overflow-y: auto; flex: 1; padding: 0 10px; }
 .person { padding: 12px; border-radius: 14px; --size: 50px; }
-.person[aria-current], .person:hover { background: #272e39; }
+.person[aria-current], .person:hover { background: #efefef; }
 .person p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .identity { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; --size: 88px; text-align: center; }
-.secondary { background: #303742; }
 .messages { padding: 20px; min-height: 0; }
 .chat form { flex: none; }
-.shared { display: block; width: min(244px, 75%); background: #282e37; border-radius: 18px; overflow: hidden; margin: 0 0 8px auto; --size: 30px; }
+.shared { display: block; width: min(244px, 75%); background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin: 0 0 8px auto; --size: 30px; }
 .shared .row, .shared p { padding: 10px 14px; font-size: 13px; }
 .stamp { display: block; text-align: center; margin: 18px auto; }
 .bubble { display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
-.bubble p { padding: 10px 16px; background: #282e37; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
+.bubble p { padding: 10px 16px; background: #efefef; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
 .out { justify-content: flex-end; }
-.out p { background: #315fed; }
-form { border: 1px solid #49505b; margin-bottom: 16px; }
-form button { color: #9bbcff; font-weight: 700; min-height: 44px; gap: 6px; }
+.out p { background: var(--blue); color: white; }
+form { border: 1px solid var(--line); margin-bottom: 16px; }
+form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }
 .chat .back { display: none; }
 @media(max-width: 720px) {
