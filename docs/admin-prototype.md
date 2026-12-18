@@ -71,3 +71,7 @@
 ## 통합 관제 공통 조건
 
 `GET /api/admin/freshness`는 집계 기준 시각과 최대 지연을 반환한다. 기록이 없으면 missing, 5분 이상 지연되면 delayed다. 통계 조회는 from(포함)·to(미포함)에 시간대가 있는 시각, granularity(hour/day), compare(previous/day_ago/week_ago)를 사용한다. 기간은 최대 31일이다.
+
+### 운영 개요
+
+`GET /api/admin/dashboard`에 관제 공통 기간 조건을 전달한다. 역할별 카드에서 기간과 비교 조건을 유지한 채 통계 및 신고 화면으로 이동합니다. 회원·미처리 건수는 현재값이며 작성 건수는 기간별입니다.
