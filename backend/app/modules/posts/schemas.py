@@ -68,6 +68,8 @@ class PostSummary(BaseModel):
     like_count: int
     comment_count: int
     liked_by_me: bool = False
+    # 작성 글 목록에서 본인에게만 hidden이 보인다. 그 밖의 목록은 항상 active.
+    status: str = "active"
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 

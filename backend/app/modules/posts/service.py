@@ -84,6 +84,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
+                status=post.status,
                 created_at=post.created_at,
                 updated_at=post.updated_at,
             )
@@ -250,6 +251,21 @@ def posts_by_tag(
         .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
         .where(Hashtag.name == normalized)
     )
+    return page_of(db, stmt, viewer, limit, cursor)
+
+
+def posts_by_author(
+    db: Session, author: User, viewer: User | None, limit: int, cursor: str | None
+) -> PostPage:
+    """작성 글 목록(BE-SOC-08). 본인이면 숨김 글도, 내가 차단한 사람이면 빈 목록."""
+    if viewer is not None and viewer.id == author.id:
+        stmt = select(Post).where(
+            Post.author_id == author.id, Post.status.in_(("active", "hidden"))
+        )
+        return page_of(db, stmt, viewer, limit, cursor)
+    if author.id in blocked_user_ids(db, viewer.id if viewer else None):
+        return PostPage(items=[], next_cursor=None)
+    stmt = select(Post).where(Post.author_id == author.id, Post.status == "active")
     return page_of(db, stmt, viewer, limit, cursor)
 
 

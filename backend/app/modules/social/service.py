@@ -68,7 +68,7 @@ def _active_user(db: Session, handle: str) -> User:
     return user
 
 
-def _visible_user(db: Session, handle: str, viewer: User | None) -> User:
+def visible_user(db: Session, handle: str, viewer: User | None) -> User:
     """탈퇴했거나 상대가 나를 차단했으면 404. 내가 차단한 상대는 보인다(API 사용자 §1)."""
     user = _active_user(db, handle)
     if viewer is not None and _has_block(db, blocker_id=user.id, blocked_id=viewer.id):
@@ -84,7 +84,7 @@ def _has_block(db: Session, blocker_id: int, blocked_id: int) -> bool:
 
 
 def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
-    user = _visible_user(db, handle, viewer)
+    user = visible_user(db, handle, viewer)
 
     def count(stmt) -> int:
         return db.scalar(stmt) or 0
@@ -116,7 +116,7 @@ def update_profile(db: Session, user: User, payload: ProfileUpdate) -> None:
 
 
 def follow(db: Session, user: User, handle: str) -> None:
-    target = _visible_user(db, handle, user)
+    target = visible_user(db, handle, user)
     if target.id == user.id:
         raise AppError(422, "SELF_FOLLOW", "자기 자신은 팔로우할 수 없습니다.")
     if is_blocked_between(db, user.id, target.id):
@@ -167,7 +167,7 @@ def _user_page(db: Session, stmt, user_col, created_col, viewer: User | None, li
 
 
 def followers(db: Session, handle: str, viewer: User | None, limit: int, cursor: str | None):
-    target = _visible_user(db, handle, viewer)
+    target = visible_user(db, handle, viewer)
     stmt = (
         select(User, Follow.created_at)
         .join(Follow, Follow.follower_id == User.id)
@@ -177,7 +177,7 @@ def followers(db: Session, handle: str, viewer: User | None, limit: int, cursor:
 
 
 def following(db: Session, handle: str, viewer: User | None, limit: int, cursor: str | None):
-    target = _visible_user(db, handle, viewer)
+    target = visible_user(db, handle, viewer)
     stmt = (
         select(User, Follow.created_at)
         .join(Follow, Follow.followee_id == User.id)
