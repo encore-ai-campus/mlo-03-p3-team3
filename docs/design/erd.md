@@ -1,7 +1,7 @@
 # TMI ERD 초안 (v0.1)
 
 > 상태: **초안**. 팀 검토 후 마이그레이션 번호를 예약하고(가이드라인 §3) 테이블별로 나눠 구현한다.
-> 근거: [기능 기획서 v0.5](../planning/tmi-service-spec.md) §3(U01~U26), §4.7~4.12, §5.2~5.4, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
+> 근거: [기능 기획서 v0.5](../planning/tmi-service-spec.md) §3(U01–U26), §4.7–4.12, §5.2–5.4, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
 > API 계약은 [API 명세서 초안](api-spec.md)을 본다.
 
 ## 0. 기술 스택 확인 (2026-12-18)
@@ -28,7 +28,7 @@
 
 ## 2. 전체 관계 개요
 
-도메인 경계만 보여 주는 그림입니다. 테이블별 컬럼은 §3~§7에 있습니다.
+도메인 경계만 보여 주는 그림입니다. 테이블별 컬럼은 §3–§7에 있습니다.
 
 ```mermaid
 flowchart LR
@@ -406,8 +406,8 @@ erDiagram
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
 |---|---|---|---|
 | reports | U17·R01·S15 | UK(reporter_id, target_type, target_id, active_marker), IDX(status, created_at), IDX(target_type, target_id) | `active_marker`는 `STORED` 생성 열입니다. 미종결 신고에서만 1이고, 종결되면 NULL입니다. 그래서 진행 중인 중복 신고만 막고, 종결 뒤 다시 신고하는 것은 허용합니다. SQLite 테스트에서는 앱 검사로 같은 규칙을 확인합니다. |
-| detection_policies | A03·M02·N01~N07 | UK(rule_code, version) | 정책을 바꾸면 행을 고치지 않고 새 버전 행을 추가합니다. 사건에는 적용한 정책 버전이 남습니다. 초기값은 설정 파일로 시드합니다. |
-| moderation_incidents | M01·M05·M06·N01~N05·R02 | UK(dedup_key), IDX(status, severity, detected_at), IDX(target_type, target_id) | 탐지 결과(Spark·규칙 모듈)는 이 테이블에 upsert합니다. 같은 사건이면 `hit_count`를 올립니다. N06(API 트래픽)은 Grafana에서만 다루므로 여기에 넣지 않습니다. |
+| detection_policies | A03·M02·N01–N07 | UK(rule_code, version) | 정책을 바꾸면 행을 고치지 않고 새 버전 행을 추가합니다. 사건에는 적용한 정책 버전이 남습니다. 초기값은 설정 파일로 시드합니다. |
+| moderation_incidents | M01·M05·M06·N01–N05·R02 | UK(dedup_key), IDX(status, severity, detected_at), IDX(target_type, target_id) | 탐지 결과(Spark·규칙 모듈)는 이 테이블에 upsert합니다. 같은 사건이면 `hit_count`를 올립니다. N06(API 트래픽)은 Grafana에서만 다루므로 여기에 넣지 않습니다. |
 | moderation_actions | R03·R06·S15 | UK(idempotency_key), IDX(target_type, target_id, created_at) | 조치를 적용하면 대상 상태(`posts.status`·`users.status`·`suspended_until`)와 감사 로그를 같은 트랜잭션에서 바꿉니다. |
 | appeals | U19·R05 | UK(action_id) | 조치 하나에 이의제기는 한 번만 받습니다. `reversed`가 되면 `restore`·`unsuspend` 조치를 새로 기록합니다. |
 | admin_audit_logs | A05·O06 | IDX(created_at), IDX(actor_id, created_at), IDX(target_type, target_id) | 추가만 합니다. 앱 DB 계정에서 이 테이블의 UPDATE·DELETE 권한을 뺍니다(DB 관리자 작업). |
@@ -483,7 +483,7 @@ erDiagram
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
 | event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. IDX(published_at, id). |
-| activity_hourly 외 5개 | tmi_analytics | O01~O05·S01~S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
+| activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
 | aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 
 열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.

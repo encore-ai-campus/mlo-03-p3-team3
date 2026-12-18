@@ -74,7 +74,7 @@
 | 신고 | 회원별 1시간에 20건 |
 | 검색 | 회원·IP별 1분에 60회 |
 
-빈도 제한은 남용을 막는 장치입니다. 이상 행동 탐지(N01~N07)와는 따로 동작합니다. FastAPI 2대가 같은 카운터를 보려면 저장소가 필요합니다(Q-3).
+빈도 제한은 남용을 막는 장치입니다. 이상 행동 탐지(N01–N07)와는 따로 동작합니다. FastAPI 2대가 같은 카운터를 보려면 저장소가 필요합니다(Q-3).
 
 ## 2. 공통 스키마
 
@@ -129,9 +129,9 @@
 | 필드 | 규칙 |
 |---|---|
 | email | 이메일 형식, 최대 255자, 소문자로 정규화 |
-| password | 8~64자(제안). 응답·로그에 남기지 않음 |
+| password | 8–64자(제안). 응답·로그에 남기지 않음 |
 | handle | `^[a-z0-9_]{3,20}$` |
-| nickname | 1~30자, 앞뒤 공백 제거 |
+| nickname | 1–30자, 앞뒤 공백 제거 |
 | agreements | terms·privacy가 모두 있어야 함 |
 
 응답 `201`: `{ "handle": "tmi_kim", "nickname": "김티엠아이" }`. 가입하면 바로 로그인 상태로 할지는 Q-5에서 정합니다.
@@ -203,9 +203,9 @@
 
 | 필드 | 규칙 |
 |---|---|
-| title | 1~100자, 앞뒤 공백 제거(구현) |
-| content | 1~2000자(구현) |
-| tags | 선택, 최대 5개, 각 1~50자. 본문의 `#태그`와 합쳐 정규화(NFKC·소문자) |
+| title | 1–100자, 앞뒤 공백 제거(구현) |
+| content | 1–2000자(구현) |
+| tags | 선택, 최대 5개, 각 1–50자. 본문의 `#태그`와 합쳐 정규화(NFKC·소문자) |
 | media_ids | 선택, 최대 4개. 본인이 올린 `status=uploaded` 미디어만 |
 
 응답 `201`: `PostDetail`.
@@ -231,7 +231,7 @@
 
 ### 댓글
 
-- `POST /api/posts/{id}/comments` `{ "content": "1~500자" }` → `201 { id, content, author, created_at, is_mine }`.
+- `POST /api/posts/{id}/comments` `{ "content": "1–500자" }` → `201 { id, content, author, created_at, is_mine }`.
 - 게시물이 `active`가 아니면 409 `INVALID_STATE`를 보냅니다.
 - 목록은 오래된 순 커서입니다. 숨김·삭제 댓글은 자리만 남기고 `{"id": 9, "status": "deleted"}`로 표시합니다. 이 표시 방식은 화면과 맞춰야 합니다(Q-7).
 
@@ -269,7 +269,7 @@
 
 | 쿼리 | 규칙 |
 |---|---|
-| q | 1~50자, 공백·대소문자·유니코드 정규화 |
+| q | 1–50자, 공백·대소문자·유니코드 정규화 |
 | scope | `all`(각 범위에서 상위 5개) 또는 `posts`·`users`·`tags`(커서 목록) |
 
 ```json
@@ -299,7 +299,7 @@
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
 | POST | /api/events | - (회원이면 actor 기록) | P0 | 열람·클릭 이벤트 수집 |
-| GET | /api/admin/overview | 운영자·분석가·관리자 | P0 | 종합 대시보드 KPI(O01~O05) |
+| GET | /api/admin/overview | 운영자·분석가·관리자 | P0 | 종합 대시보드 KPI(O01–O05) |
 | GET | /api/admin/stats/{metric} | 분석가·관리자(운영자는 안전 지표만) | P0 | 지표 시계열 |
 | GET | /api/admin/stats/search/keywords | 분석가·관리자 | P0 | 인기·급상승·무결과 키워드(S10·S11) |
 | GET | /api/admin/stats/{metric}/export | 분석가·관리자 | P1 | CSV(C07) |
@@ -333,7 +333,7 @@
   "freshness": { "computed_at": "…", "lag_seconds": 42 } }
 ```
 - 분모가 0이면 `value: null`을 줍니다(N/A). 비교 데이터가 없으면 `change_pct: null`이며 0%로 표시하지 않습니다(§4.5).
-- `metric` 허용 값은 기획서 §4.4 S01~S15에 맞춰 지표 사전 상수로 관리합니다.
+- `metric` 허용 값은 기획서 §4.4 S01–S15에 맞춰 지표 사전 상수로 관리합니다.
 
 ## 7. 안전·운영 (ops)
 
@@ -407,7 +407,7 @@
 
 ### POST /api/appeals
 
-`{ "action_id": 55, "reason": "1~1000자" }`. 본인에게 적용된 조치만 받습니다. 이미 이의제기한 조치면 409입니다.
+`{ "action_id": 55, "reason": "1–1000자" }`. 본인에게 적용된 조치만 받습니다. 이미 이의제기한 조치면 409입니다.
 운영자는 `PATCH /api/admin/appeals/{id}`에 `{ "status": "upheld" | "reversed", "decision_note": "…" }`를 보냅니다. `reversed`이면 `restore`·`unsuspend` 조치를 자동으로 기록합니다.
 
 ### GET /api/admin/audit
