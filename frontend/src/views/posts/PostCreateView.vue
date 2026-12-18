@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { createPost } from '../api/posts'
+import { createPost } from '../../api/posts'
 
 const title = ref('')
 const content = ref('')

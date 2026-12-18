@@ -1,5 +1,5 @@
 export async function createPost(post) {
-  const response = await fetch('/api/posts1', {
+  const response = await fetch('/api/posts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(post),

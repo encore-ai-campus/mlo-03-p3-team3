@@ -1,5 +1,5 @@
 <script setup>
-import DeployHomeView from './views/DeployHomeView.vue'
+import DeployHomeView from './views/system/DeployHomeView.vue'
 </script>
 
 <template>
