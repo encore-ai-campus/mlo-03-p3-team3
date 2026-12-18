@@ -62,7 +62,8 @@
 
 ### 2-1 전체 아키텍처
 
-![HAProxy와 Nginx가 Vue 정적 파일을 제공하고 브라우저가 FastAPI에 직접 접속하는 구성도](docs/web-service-architecture.png)
+<img width="1674" height="884" alt="image" src="https://github.com/user-attachments/assets/f84b1243-1ae1-4333-ba69-9b9b50212a7e" />
+
 
 12월 17일 회의에서 채택한 직접 API 접속 설계입니다. HAProxy는 Vue 정적 파일 요청을 Nginx 2대로 분산합니다. 브라우저에서 실행되는 Vue 앱은 각 Nginx에 대응하는 FastAPI로 HTTP와 WebSocket 요청을 보냅니다. FastAPI 2대는 MariaDB 한 대를 공유합니다.
 
