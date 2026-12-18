@@ -13,6 +13,8 @@
 
 ## 2. 서비스와 소유 디렉터리
 
+> 2026-12-18: 관리자 페이지는 후순위로 정했습니다. 사용자 서비스 단계의 서비스별 백엔드 기능 ID와, 이미지(`modules/media`)를 콘텐츠에서 안전·운영으로 옮긴 제안은 [SNS 백엔드 기능 분할](../design/sns-backend-features.md)의 "서비스별 분리 한눈에 보기"에 있습니다.
+
 | 서비스 | 코드 | 기획서 기능 | 백엔드 | 프론트엔드 | 기타 |
 |---|---|---|---|---|---|
 | 계정·관계 | `account` | U01–05, U16, U25, U28(맞춤형 광고 설정), 인증·역할(`ad_manager` 포함)·계정 상태 | `modules/accounts`, `modules/social` | `views/auth`, `views/profile`, `router/`, `stores/`, `layouts/` | 인증 의존성 함수 |
