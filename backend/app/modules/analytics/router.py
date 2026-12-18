@@ -4,8 +4,10 @@ from fastapi import APIRouter, Query
 
 from app.common.deps import Db
 from app.modules.admin.access import Analyst, Staff
+from app.modules.analytics import dashboard
 from app.modules.analytics.repository import freshness
 from app.modules.analytics.service import overview, trend
+from app.modules.analytics.window import Window
 
 router = APIRouter()
 
@@ -28,3 +30,8 @@ def statistics(
 @router.get("/freshness")
 def get_freshness(user: Staff, db: Db) -> dict:
     return freshness(db)
+
+
+@router.get("/dashboard")
+def console_dashboard(db: Db, user: Staff, window: Window) -> dict:
+    return dashboard.report(db, window, user.role)

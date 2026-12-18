@@ -1,54 +1,40 @@
 <script setup>
-defineOptions({ name: 'AdminOverview' })
-import { useResource } from '../../../api/admin/resource'
-import RequestStatus from '../../../components/admin/RequestStatus.vue'
-import { cards, when, label, tone } from '../format'
-import { sections } from '../sections'
-import TrendChart from '../../../components/admin/TrendChart.vue'
-
-const { data, busy, error, reload } = useResource(() => 'admin/overview')
+defineOptions({name:"ConsoleDashboard"})
+import RequestStatus from "../../../components/admin/RequestStatus.vue"
+import {useReport} from "../../../api/admin/reports"
+import MetricCards from "../../../components/admin/MetricCards.vue"
+import {computed} from 'vue'
+import {label,when} from '../format'
+import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
+const {data,busy,error,reload}=useReport("dashboard")
+const severity={critical:'긴급',high:'높음',medium:'검토',low:'참고',unrated:'미분류'}
+const cards=computed(()=>{
+  const d=data.value
+  const items=[]
+  if(d.series)items.push({name:'현재 회원',value:d.users,href:'#statistics',hint:'탈퇴 제외'},
+    {name:'신규 가입',...d.joined,href:'#statistics'},{name:'게시글 작성',...d.posts,href:'#content'},
+    {name:'댓글 작성',...d.comments,href:'#content'},{name:'유효 검색',value:d.searches,href:'#search'})
+  if(d.recent)items.push({name:'활성 사건',value:Object.values(d.severity).reduce((a,b)=>a+b,0),href:'#reports',hint:'미종결'},
+    {name:'미처리 신고',value:d.pending,href:'#reports',hint:'검토 중 포함',critical:d.pending>0})
+  return items
+})
 </script>
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <section v-if="data" class="stack">
-    <div class="line">
-      <span class="muted">{{ when(data.computed_at) }} 기준 · 한국 시간</span>
-      <button @click="reload">↻ 새로고침</button>
-    </div>
-    <div class="metrics">
-      <article v-for="item in cards(data.metrics)" :key="item.key" class="panel" :class="item.key">
-        <div class="line"><b>{{ item.name }}</b>
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path :d="sections[item.icon][1]"/></svg>
+    <MetricCards :items="cards" />
+    <div :class="data.series && data.recent?'split':'stack'">
+      <SeriesPanel v-if="data.series" title="게시글 작성 추이" :rows="data.series"><a href="#content">콘텐츠 통계 →</a></SeriesPanel>
+      <article v-if="data.recent" class="panel stack">
+        <h2>안전 현황</h2>
+        <div class="tools"><span v-for="(n,key) in data.severity" :key="key" class="tag warn">{{ severity[key]||key }} {{ n }}</span></div>
+        <p v-if="!Object.keys(data.severity).length">열린 사건이 없습니다.</p>
+        <div class="line"><strong>최근 신고</strong><a href="#reports">검토하기 →</a></div>
+        <div v-for="r in data.recent" :key="r.id" class="line">
+          <span>{{ label(r.target_type) }} #{{ r.target_id }} · {{ label(r.reason) }}</span><small>{{ when(r.created_at) }}</small>
         </div>
-        <strong>{{ item.value }}</strong> {{ item.unit }}
-        <p class="muted">{{ item.caption }}</p>
       </article>
     </div>
-    <div v-if="'users' in data.metrics" class="charts">
-      <TrendChart metric="joins" title="신규 가입 추이" />
-      <TrendChart metric="posts" title="게시글 작성 추이" />
-    </div>
-    <section v-if="data.recent" class="panel stack">
-      <div class="line"><h2>최근 신고</h2><a href="#reports">게시글 신고 보기 →</a></div>
-      <p v-if="!data.recent.length" class="muted">접수된 신고가 없습니다.</p>
-      <div v-else class="scroll"><table>
-        <thead><tr><th>번호</th><th>신고 대상</th><th>사유</th><th>접수 일시</th><th>상태</th></tr></thead>
-        <tbody><tr v-for="row in data.recent" :key="row.id">
-          <td class="muted">#{{ row.id }}</td><td>{{ label(row.target_type) }} #{{ row.target_id }}</td>
-          <td>{{ label(row.reason) }}</td><td>{{ when(row.created_at) }}</td>
-          <td><span class="tag" :class="tone(row.status)">{{ label(row.status) }}</span></td>
-        </tr></tbody>
-      </table></div>
-    </section>
+    <p class="muted">현재 회원과 미처리 건수는 실시간 기준입니다. 기간별 작성 건수에는 삭제된 글도 포함됩니다.</p>
   </section>
 </template>
-
-<style scoped>
-.charts {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
-.metrics {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr))}
-strong {display:inline-block;font-size:32px;letter-spacing:-1px;margin:8px 0 4px}
-svg {padding:7px;color:#275cd7;background:#eef3ff;border-radius:10px}
-.pending svg {background:#fff1e5;color:#ce6308}
-.posts svg {background:#e0f7f3;color:#158576}
-.joined svg {background:#f0edff;color:#7352d4}
-</style>
