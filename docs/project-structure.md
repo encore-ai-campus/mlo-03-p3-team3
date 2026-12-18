@@ -109,6 +109,7 @@ docs/
 ├── project-structure.md    # 이 문서
 ├── team-skills.md          # 팀 공용 스킬 사용 예시
 ├── post-create.md          # 게시글 작성·수정·삭제 API 사용법
+├── design/                 # ERD(erd.md)·API 명세서(api-spec.md 공통, api-spec-user.md 사용자, api-spec-admin.md 관리자)·SNS 백엔드 기능 분할(sns-backend-features.md) 초안
 ├── planning/               # 기획서(tmi-service-spec.md가 기준), 검토 결과, 예시 대시보드
 └── team/                   # 서비스 분담, 팀 추가 가이드라인
 ```
