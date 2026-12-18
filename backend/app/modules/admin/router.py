@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
+from app.modules.admin import models as audit_models  # noqa: F401
 from app.modules.admin.access import ANALYTICS, OPERATIONS, Staff
+from app.modules.moderation import models as moderation_models  # noqa: F401
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
