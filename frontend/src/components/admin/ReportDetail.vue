@@ -45,7 +45,8 @@ onMounted(() => {
     <p v-for="row in incident.reports" :key="row.id">
       {{ label(row.reason_code) }} · {{ row.detail || '추가 설명 없음' }}
     </p>
-    <div v-if="!incident.content_preview.masked" class="panel">
+    <p v-if="incident.changed" class="tag warn">탐지 이후 원문이 수정됐습니다. 이 사건은 기각만 가능합니다.</p>
+    <div v-else-if="!incident.content_preview.masked" class="panel">
       <strong>{{ incident.content_preview.title }}</strong>
       <p class="content">{{ incident.content_preview.content }}</p>
     </div>
@@ -61,9 +62,9 @@ onMounted(() => {
         <label>검토 결과
           <select v-model="action">
             <option disabled value="">조치 선택</option>
-            <option v-if="incident.content_preview.status === 'active' && incident.target_type!=='user'" value="hide">콘텐츠 숨김</option>
-            <option v-if="incident.content_preview.status!=='deleted'" value="warn">경고</option>
-            <option value="dismiss">신고 기각</option>
+            <option v-if="!incident.changed && incident.content_preview.status === 'active' && incident.target_type!=='user'" value="hide">콘텐츠 숨김</option>
+            <option v-if="!incident.changed && incident.content_preview.status!=='deleted'" value="warn">경고</option>
+            <option value="dismiss">사건 기각</option>
           </select>
         </label>
         <ActionForm v-if="action" :key="action" :target="action === 'dismiss' ? 'incident' : incident.target_type"

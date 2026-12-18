@@ -56,7 +56,7 @@ async function run(scan){
     <div v-if="data" class="split">
       <article class="panel stack">
         <h2>{{ rules[code] }} · 버전 이력</h2>
-        <p v-if="!versions.length" class="muted">등록된 버전이 없습니다. 오른쪽 설정에서 첫 버전을 저장하세요.</p>
+        <p v-if="!versions.length" class="muted">등록된 버전이 없습니다. 변경 사유를 입력해 첫 버전을 저장하세요.</p>
         <div v-else class="scroll"><table>
           <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th>설정</th></tr></thead>
           <tbody><tr v-for="p in versions" :key="p.id">

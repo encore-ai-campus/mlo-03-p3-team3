@@ -40,6 +40,14 @@ def detail(db, user, incident_id, reveal=False):
         parent = db.get(Post, post.post_id)
         available = parent and parent.status != "deleted"
     preview = {"masked": True, "status": post.status if available else "deleted"}
+    changed = bool(
+        available
+        and case.target_version is not None
+        and model is not User
+        and case.target_version != post.version
+    )
+    if changed:
+        reveal = False
     if reveal and available:
         if model is User:
             preview.update(masked=False, title="@" + post.handle, content=post.profile.nickname)
@@ -62,6 +70,7 @@ def detail(db, user, incident_id, reveal=False):
         "target_type": case.target_type,
         "target_id": case.target_id,
         "status": case.status,
+        "changed": changed,
         "mine": case.assignee_id == user.id,
         "content_preview": preview,
         "reports": [{**summary(r), "detail": r.detail} for r in linked],

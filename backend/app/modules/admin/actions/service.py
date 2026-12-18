@@ -108,6 +108,17 @@ def resolve_incident(db, incident, user, payload):
         payload.target_id,
     ):
         raise conflict()
+    if (
+        incident.target_version is not None
+        and payload.action_type != "dismiss"
+        and incident.target_type in ("post", "comment")
+    ):
+        model = Post if incident.target_type == "post" else Comment
+        current = db.scalar(
+            select(model.version).where(model.id == incident.target_id).with_for_update()
+        )
+        if current != incident.target_version:
+            raise conflict()
     incident.status = "dismissed" if payload.action_type == "dismiss" else "actioned"
     incident.resolved_at = utcnow()
     db.execute(

@@ -17,6 +17,44 @@ def verify_workflow(client, password):
     assert len(client.get("/api/admin/stats/posts?days=7").json()["series"]) == 7
     metrics = client.get("/api/admin/overview").json()["metrics"]
     assert metrics["pending"] > 0
+    from datetime import UTC, datetime, timedelta
+
+    end = datetime.now(UTC)
+    params = {
+        "from": (end - timedelta(days=7)).isoformat(),
+        "to": end.isoformat(),
+        "granularity": "day",
+    }
+    counts = client.get("/api/admin/queue-counts").json()
+    assert counts["reports"] == metrics["pending"]
+    for name in ("dashboard", "members", "content", "keywords", "retention"):
+        assert client.get("/api/admin/" + name, params=params).status_code == 200, name
+    for metric in ("joins", "posts", "comments", "retention", "traffic", "search"):
+        csv = client.get(f"/api/admin/stats/{metric}/export", params=params)
+        assert csv.status_code == 200 and csv.content.startswith(b"\xef\xbb\xbf")
+        assert "@demo.test" not in csv.text and "시연 러닝" not in csv.text
+    for name in ("incidents", "policies", "quality", "appeals"):
+        assert client.get("/api/admin/" + name).status_code == 200, name
+    # 기존 정책이 없는 초기 Compose에서만 임시 규칙으로 중복 검사와 감사 이력을 확인한다.
+    if not client.get("/api/admin/policies").json()["items"]:
+        rule = dict(
+            rule_code="M02",
+            base_version=0,
+            target="post",
+            threshold=1,
+            window_seconds=86400,
+            severity="medium",
+            terms=["서울숲에서 만난 오후 · 4991"],
+            active=True,
+            reason="개인용 시연 데이터 검사",
+        )
+        saved = client.post("/api/admin/policies", json=rule)
+        assert saved.status_code == 201
+        assert client.post("/api/admin/policies", json=rule).status_code == 409
+        scan = client.post("/api/admin/detection/scans")
+        assert scan.status_code == 200 and scan.json()["policies"] == 1
+        assert client.post("/api/admin/detection/scans").json()["created"] == 0
+        assert client.get("/api/admin/audit?action=policy").json()["items"]
     reports = client.get("/api/admin/reports?status=received").json()["items"]
     report = next(row for row in reports if row["incident_id"])
     incident_id = report["incident_id"]
@@ -41,6 +79,7 @@ def verify_workflow(client, password):
     assert client.get(f"/api/posts/{post_id}").status_code == 404
     assert client.get(path).json()["status"] == "actioned"
     assert client.get("/api/admin/overview").json()["metrics"]["pending"] == metrics["pending"] - 1
+    assert client.get("/api/admin/queue-counts").json()["reports"] == metrics["pending"] - 1
     log = client.get(
         f"/api/admin/audit?actor=admin&action=hide&target_type=post&target_id={post_id}"
     )

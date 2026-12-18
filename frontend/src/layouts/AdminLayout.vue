@@ -2,6 +2,8 @@
 import { computed,provide,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
 import { sections,groups,permitted,sectionFor } from '../views/admin/sections'
 import '../assets/admin.css'
+import {filters} from '../api/admin/filters'
+import {useResource} from '../api/admin/resource'
 import ConsoleBar from '../components/admin/ConsoleBar.vue'
 
 const props = defineProps({session:{type:Object,required:true}})
@@ -15,7 +17,14 @@ const views = Object.fromEntries(Object.entries(pages).map(([url,load]) =>
   [url.split('/').at(-1).split('.')[0],defineAsyncComponent(load)]))
 const page = computed(()=>sectionFor(hash.value,props.session.sections,props.session.role))
 const can = key => permitted(key,props.session.sections,props.session.role)
+const {data:counts,reload}=useResource(()=>can('reports')?'admin/queue-counts?t='+filters.now:'')
+const queues=computed(()=>Object.entries(counts.value||{}).filter(([,n])=>n>0))
+const total=computed(()=>queues.value.reduce((sum,[,n])=>sum+n,0))
+const alerts=ref(null)
+window.addEventListener('admin-changed',reload)
+onUnmounted(()=>window.removeEventListener('admin-changed',reload))
 function navigate() {
+  if(alerts.value) alerts.value.open=false
   hash.value = location.hash
   expanded.value = false
   window.scrollTo(0,0)
@@ -42,6 +51,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
                 <path :d="can(key)?sections[key][1]:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4'" />
               </svg>
               {{ sections[key][0] }}<small v-if="!can(key)">권한 없음</small>
+              <small v-else-if="counts?.[key]" class="count">{{ counts[key] }}</small>
             </component>
           </template>
         </section>
@@ -50,7 +60,26 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
         <button class="exit" @click="$emit('logout')">로그아웃</button></div>
     </aside>
     <div class="workspace">
-      <ConsoleBar :title="sections[page][0]" :page="page" :stats="page==='overview'||groups['서비스 통계'].includes(page)" />
+      <ConsoleBar :title="sections[page][0]" :page="page" :stats="page==='overview'||groups['서비스 통계'].includes(page)">
+        <template #alerts>
+          <details v-if="can('reports')" ref="alerts" class="alerts" @keydown.esc="alerts.open=false">
+            <summary :aria-label="'검토 대기 '+(total||0)+'건'">
+              <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
+                <path d="M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4ZM10 20q2 3 4 0"/>
+              </svg>
+              <b v-if="total" class="count">{{ total }}</b>
+            </summary>
+            <article class="panel stack">
+              <strong>검토 대기</strong>
+              <a v-for="[key,n] in queues" :key="key" :href="'#'+key" class="line" @click="alerts.open=false">
+                {{ sections[key][0] }}<b>{{ n }}건</b>
+              </a>
+              <small v-if="!total">{{ counts?'대기 중인 항목이 없습니다.':'현황을 확인할 수 없습니다.' }}</small>
+              <button @click="reload">새로고침</button>
+            </article>
+          </details>
+        </template>
+      </ConsoleBar>
       <div class="page"><component :is="views[page] || views.overview" /></div>
     </div>
   </div>

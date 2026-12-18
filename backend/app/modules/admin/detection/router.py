@@ -27,3 +27,8 @@ def queue(
 @router.post("/detection/scans")
 def scan(user: Operator, db: Db) -> dict:
     return service.scan(db, user)
+
+
+@router.get("/queue-counts")
+def counts(db: Db, user: Operator) -> dict:
+    return service.queue_counts(db)

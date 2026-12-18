@@ -12,6 +12,7 @@ const cards=computed(()=>{
   const d=data.value
   const items=[]
   if(d.series)items.push({name:'현재 회원',value:d.users,href:'#statistics',hint:'탈퇴 제외'},
+    {name:'일간 활동 회원',value:d.dau,href:'#traffic',hint:d.dau!=null?'마지막 집계 구간':'미집계'},
     {name:'신규 가입',...d.joined,href:'#statistics'},{name:'게시글 작성',...d.posts,href:'#content'},
     {name:'댓글 작성',...d.comments,href:'#content'},{name:'유효 검색',value:d.searches,href:'#search'})
   if(d.recent)items.push({name:'활성 사건',value:Object.values(d.severity).reduce((a,b)=>a+b,0),href:'#reports',hint:'미종결'},

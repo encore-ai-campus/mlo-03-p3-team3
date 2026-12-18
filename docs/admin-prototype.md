@@ -30,7 +30,7 @@
 
 ## 일별 통계
 
-`GET /api/admin/stats/{metric}?days=7`은 관리자와 분석가에게 가입(joins) 또는 작성(posts) 수를 반환한다. 한국 시각 오늘을 포함한 1~30일 동안의 값이며 빈 날짜는 0이다. 전체 명세 중 기간별 일 단위 집계만 우선 제공한다.
+`GET /api/admin/stats/{metric}?days=7`은 관리자와 분석가에게 가입(joins) 또는 작성(posts) 수를 반환한다. 한국 시각 오늘을 포함한 1~30일 동안의 값이며 빈 날짜는 0이다. 기간과 시간 단위 선택은 아래 공통 기간 API를 사용한다.
 
 ## 회원 조회
 
@@ -50,7 +50,7 @@
 
 ## 게시글 신고 검토
 
-- `GET /api/admin/reports?status=received`에서 게시글 신고를 최신순으로 조회한다. status, limit, cursor를 지원한다. 신고자 계정은 반환하지 않는다.
+- `GET /api/admin/reports?status=received`에서 신고를 최신순으로 조회한다. status, limit, cursor를 지원한다. 신고자 계정은 반환하지 않는다.
 - 기존 사건은 `PATCH /api/admin/incidents/{id}`에 `{"assignee":"me","status":"in_review"}`를 보낸다. 사건이 없는 사용자 신고는 `POST /api/admin/reports/{id}/review`로 사건을 생성하면서 맡는다.
 - `GET /api/admin/incidents/{id}`는 관련 신고와 처리 이력을 제공한다. 원문은 `?reveal=true`로 명시적으로 요청하면 감사 로그를 남기고 보여준다. 삭제한 원문은 제공하지 않는다.
 - 검토 담당자만 `POST /api/admin/actions`에 incident_id를 포함해 같은 글을 숨기거나(hide, post) 사건을 기각(dismiss, incident)한다. 연관 신고와 사건은 각각 actioned 또는 dismissed로 함께 종결된다.
@@ -64,7 +64,7 @@
 1. [로컬 실행 안내](../infra/local/README.md)에 따라 각자 `infra/local/.env`를 준비하고 같은 폴더에서 `docker compose up -d`를 실행한다. 새 DB 볼륨에 확정 ERD가 자동 적용된다.
 
 2. `docker compose exec backend python -m scripts.seed_admin`을 한 번 실행하고 로컬 전용 비밀번호를 정한다. 이미 생성한 계정의 비밀번호는 바뀌지 않는다. 이 계정은 개발 DB에만 두고 공유 서버에 복사하지 않는다.
-3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 개요는 전체 신고를 집계하고 검토 화면은 게시글 신고만 처리한다.
+3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 신고 검토는 게시글·댓글·계정별로 대상을 구분한다.
 4. 시연 데이터가 있는 Compose에서 `docker compose exec backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
 5. 저장소 루트에서 `python3 scripts/verify.py`로 로컬 검사를 실행한다. 실행 후 `infra/local`에서 `docker compose stop`으로 종료하면 로컬 DB 볼륨과 계정이 유지된다.
 
@@ -91,3 +91,21 @@
 ### 전환·리텐션
 
 `GET /api/admin/retention`에 관제 공통 기간 조건을 전달한다. 가입 후 기간 내 첫 글 작성 전환은 업무 DB에서 집계한다. KST 가입일별 D1·D7·D30은 retention_cohort의 확정값만 표시한다. activity_hourly의 dimension=all인 마지막 동일 구간의 funnel_signup, funnel_view, funnel_create, funnel_react 고유 인원만 함께 표시한다. GET /api/admin/stats/{metric}/export는 관리자·분석가에게만 joins, posts, comments, retention, traffic, search 집계 CSV를 제공한다. 검색어 원문과 사용자 정보는 제외한다.
+
+## 관제 화면 통합 확인
+
+[안전 관제와 권한 관리](admin-safety.md)에서 신고·이의제기·탐지 정책의 상세 조건을 확인한다. 관리자 메뉴는 개요 1개, 서비스 통계 5개, 안전 관제 4개와 운영 관리 3개로 구성한다. [인프라 화면 2개](../infra/monitoring/README.md)는 Grafana에서 별도 관리한다.
+
+- 관리자와 운영자만 `GET /api/admin/queue-counts`에서 미처리 신고와 이의제기, 미종결 콘텐츠·이상 행동 사건 수를 읽는다. 메뉴와 알림에서 같은 건수를 사용한다.
+- 버전이 있는 탐지 사건은 현재 글 또는 댓글이 수정됐으면 상세에 changed를 반환한다. 원문 열람과 기존 근거에 따른 숨김·경고를 막고 기각만 허용한다.
+- 기간·비교·단위는 통계 화면 사이에서 유지한다. 상단 기준 시각은 KST이며 업무 DB 지표와 이벤트 집계 주기가 다르다. 집계가 없으면 미집계, 최근 집계 시각 또는 보고된 지연이 5분을 넘으면 지연으로 표시한다.
+
+### 개인용 통계 시연
+
+개인용 Compose에 최초 시연 계정을 준비한 직후에만 선택적으로 실행한다. `infra/local`에서 아래 명령을 실행하면 로컬 전용 표시와 함께 집계 샘플이 한 번 추가된다. 앱 계정에는 분석 DB 쓰기 권한이 없다.
+
+```sh
+{ printf '%s\n' 'SET @local_console=1;'; cat console-preview.sql; } | docker compose exec -T db sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --default-character-set=utf8mb4 -u root tmi'
+```
+
+이 SQL은 시연 계정 수와 초기 데이터, 빈 집계 테이블을 확인한다. 기존 통계가 있으면 중단한다. 활동자와 D1·D7·D30의 방문은 시연 회원이 해당 날짜에 글을 작성한 경우만 센다. 활동은 시간별 집계이고 DAU·WAU·MAU는 실행일을 포함한 1·7·30일이다. 검색과 퍼널은 UI 확인용 합성값이다. 마지막 집계는 고정된 시연 자료이며 실시간으로 갱신되지 않는다. 이 자료는 실제 이벤트 분석에 사용할 수 없다. 배치·스트리밍과 연결하려면 시연 자료가 없는 별도 DB를 사용한다.
