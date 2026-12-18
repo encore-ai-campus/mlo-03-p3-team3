@@ -25,6 +25,8 @@ npm run dev
 
 ## Codex와 Git
 
+[팀 공용 스킬 8종과 사용 예시](team-skills.md)를 참고합니다. 저장소 루트에서 `python scripts/verify_team_skills.py`로 구성을 확인합니다.
+
 - 저장소 루트에서 Codex를 열고 [AGENTS.md](../AGENTS.md)의 공통 지침을 사용합니다. 공용 스킬, 플러그인, MCP를 도입하면 이 문서에 용도와 설정 방법을 기록합니다.
 - 최신 `develop`에서 `feat/posts`처럼 기능별 브랜치를 만듭니다. 커밋 메시지는 `feat: 게시글 작성 API 추가`처럼 `유형: 변경 내용` 형식으로 씁니다.
 - 기능 PR은 `develop`을 대상으로 엽니다. Codex가 관련 테스트를 직접 실행하고 통과하면 팀원 승인 0명 기준으로 머지합니다. GitHub에 필수 검사가 설정돼 있으면 해당 검사도 통과해야 합니다.
