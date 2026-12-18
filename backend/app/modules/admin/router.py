@@ -4,14 +4,14 @@ from fastapi import APIRouter, Query
 
 from app.common.deps import Db
 from app.core.pagination import DEFAULT_LIMIT, Limit
-from app.modules.admin import models as audit_models  # noqa: F401
 from app.modules.admin import service
 from app.modules.admin.access import ANALYTICS, OPERATIONS, Operator, Staff
+from app.modules.admin.actions.router import router as actions_router
 from app.modules.analytics.router import router as analytics_router
-from app.modules.moderation import models as moderation_models  # noqa: F401
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 router.include_router(analytics_router)
+router.include_router(actions_router)
 
 
 @router.get("/access")
