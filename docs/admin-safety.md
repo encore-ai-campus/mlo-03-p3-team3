@@ -11,3 +11,7 @@
 ### 이의제기
 
 `GET /api/admin/appeals`는 상태와 커서를 받는다. `PATCH /api/admin/appeals/{id}`에 status(upheld/reversed)와 decision_note를 보낸다. 원처리자와 신청자는 재심할 수 없으며 재심자는 이후 조치가 없는 경우에만 복원할 수 있다. `GET /api/admin/quality`는 최근 7일 내 종결한 사건의 규칙별 조치·기각 수다.
+
+### 사건과 탐지
+
+`GET /api/admin/incidents`는 source, severity, assignee(me/none), status와 커서를 지원한다. 관리자만 `POST /api/admin/detection/scans`로 활성 정책을 실행할 수 있다. M02(표현)·M03(링크)는 시간 창 내 최근 수정된 공개 글 또는 댓글 최대 1,000개, N01·N02는 같은 창 안의 작성 빈도를 조회한다. 정책·대상·버전 또는 구간별 중복을 방지한다. DB 조회 기반 수동 검사이며 Kafka 또는 Spark 작업을 시작하지 않는다.
