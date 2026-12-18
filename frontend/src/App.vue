@@ -10,7 +10,7 @@ import SettingsView from './views/profile/SettingsView.vue'
 import SafetyView from './views/safety/SafetyView.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
-import { state, me, inbox, storageWarning, loadStatus, restorePreview } from './stores/demo'
+import { session, loadSession, refreshCounts, signOut } from './stores/session'
 import './assets/user.css'
 
 const nav = { home: '홈', search: '검색', create: '만들기', messages: '메시지', safety: '안전 센터', profile: '프로필', settings: '설정' }
@@ -21,7 +21,6 @@ const param = computed(() => {
   try { return decodeURIComponent(route.value.split('/')[2] || '') }
   catch { return '' }
 })
-const unread = computed(() => inbox.value.filter(item => !item.read && item.recipient === state.current).length)
 const searching = computed(() => page.value === 'search' && !param.value)
 
 function navigate() {
@@ -29,51 +28,52 @@ function navigate() {
   window.scrollTo(0, 0)
 }
 window.addEventListener('hashchange', navigate)
-onUnmounted(() => window.removeEventListener('hashchange', navigate))
+// 다른 탭에서 로그아웃했거나 세션이 만료되면 다음 요청에서 401이 온다. 일정 주기로 배지 숫자만 갱신한다.
+const timer = setInterval(refreshCounts, 30000)
+onUnmounted(() => {
+  window.removeEventListener('hashchange', navigate)
+  clearInterval(timer)
+})
 watchEffect(() => {
-  const heading = me.value ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
+  const heading = session.user ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
   document.title = heading + ' · tmi'
 })
+loadSession()
 
-function enter(handle) {
-  state.current = handle
+async function enter() {
   notice.value = ''
+  await loadSession()
   location.hash = '/home'
 }
-function logout() {
-  state.current = ''
+async function logout() {
+  await signOut()
   location.hash = '/login'
 }
 function registered() {
-  notice.value = '가입이 완료되었습니다. 로그인해 주세요.'
-  location.hash = '/login'
+  notice.value = ''
+  enter()
 }
 </script>
 
 <template>
-  <section v-if="loadStatus.error" class="center stack">
-    <p role="alert">이 탭에 저장된 사용자 정보와 목록을 불러오지 못했어요.</p>
-    <button class="primary" @click="restorePreview">다시 시도</button>
-    <p>오류가 계속되면 새 탭에서 미리보기를 열어 주세요.</p>
-  </section>
-  <AuthView v-else-if="!me" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
+  <p v-if="!session.ready" class="center muted" role="status">불러오는 중…</p>
+  <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
     <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
   </AuthView>
   <div v-else class="shell" :class="{ compact: searching || page === 'messages', messaging: page === 'messages' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="searching && id === 'search' ? '#/home' : '#/' + id" :aria-label="label" :title="label" :class="id" :aria-current="id === page ? 'page' : null">
-        <UserAvatar v-if="id === 'profile'" :handle="state.current" />
+        <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" />
         <UserIcon v-else :name="id" />
         <span>{{ label }}</span>
-        <b v-if="id === 'messages' && unread" class="badge">{{ unread }}</b>
+        <b v-if="id === 'messages' && session.unreadMessages" class="badge">{{ session.unreadMessages }}</b>
       </a>
     </nav>
     <SearchDrawer v-if="searching" />
     <div class="content" :inert="searching">
-      <p v-if="storageWarning.message" role="alert">{{ storageWarning.message }}</p>
-      <MessagesView v-if="page === 'messages'" :contact="param" />
-      <ProfileView v-else-if="page === 'profile'" :key="route" :handle="param || state.current" />
+      <MessagesView v-if="page === 'messages'" :key="'messages'" :contact="param" />
+      <ProfileView v-else-if="page === 'profile'" :key="route" :handle="param || session.user.handle" />
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />

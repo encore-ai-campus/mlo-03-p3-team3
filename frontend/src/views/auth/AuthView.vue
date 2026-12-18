@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { account, login, signup } from '../../stores/demo'
-import { api, landing, login as loginStaff } from '../../api/admin/session'
+import { auth } from '../../api/user'
+import { landing, login } from '../../api/admin/session'
 
 const props = defineProps({ registering: Boolean })
 const emit = defineEmits(['authenticated', 'registered'])
@@ -13,17 +13,15 @@ const show = ref(false)
 const busy = ref(false)
 const error = ref('')
 const alert = ref(null)
-const taken = computed(() => account(handle.value))
-const staff = ref(false)
 const localLogin = computed(() => import.meta.env.DEV && !props.registering)
 const localAdmin = computed(() => localLogin.value && email.value === 'admin')
 const info = ref('')
 const notes = {
   소개: '관심 있는 이야기를 나누는 안전한 클린 SNS, tmi.',
-  도움말: '미리보기로 시작하거나 이 탭에서 가입한 계정으로 로그인하세요.',
-  개인정보처리방침: '이 시연에서는 입력한 이메일과 비밀번호 검증값, 활동 내역을 현재 브라우저 탭에만 저장합니다. 테스트용 정보를 사용해 주세요.',
-  약관: '사용자 화면을 체험하는 시연입니다. 타인을 사칭하거나 민감한 정보를 입력하지 마세요.',
-  '비밀번호 찾기': '이 탭에서 만든 테스트 계정만 사용할 수 있어요. 새 계정을 만들거나 미리보기로 시작해 주세요.',
+  도움말: '가입한 이메일과 비밀번호로 로그인하세요. 운영 계정도 같은 화면에서 로그인하면 관리자 화면으로 이동합니다.',
+  개인정보처리방침: '이메일은 로그인과 계정 보호에만 쓰고 다른 회원에게 보여 주지 않습니다. 비밀번호는 복원할 수 없는 형태로만 저장합니다.',
+  약관: '타인을 사칭하거나 민감한 정보를 올리지 마세요. 신고가 접수된 콘텐츠는 운영 정책에 따라 숨김 처리될 수 있습니다.',
+  '비밀번호 찾기': '비밀번호 재설정은 메일 발송 환경이 준비되면 제공할 예정이에요. 지금은 운영팀에 문의해 주세요.',
 }
 
 async function submit() {
@@ -31,23 +29,20 @@ async function submit() {
   error.value = ''
   busy.value = true
   try {
-    const data = { email: email.value, password: password.value }
     if (props.registering) {
       const agreements = ['terms', 'privacy'].map(type => ({ type, version: '2026-12' }))
-      await signup({ ...data, handle: handle.value, nickname: nickname.value, agreements })
+      await auth.signup({
+        email: email.value, password: password.value,
+        handle: handle.value, nickname: nickname.value, agreements,
+      })
       emit('registered')
-    } else if (localAdmin.value || staff.value) {
-      const user = await loginStaff(email.value, password.value)
-      if (landing(user.role) !== '/admin') {
-        await api('auth/logout', { method: 'POST' })
-        throw new Error('운영 권한이 없는 계정입니다.')
-      }
-      location.assign('/admin')
     } else {
-      emit('authenticated', await login(data))
+      const user = await login(email.value, password.value)
+      if (landing(user.role) === '/admin') location.assign('/admin')
+      else emit('authenticated')
     }
   } catch (err) {
-    error.value = err.message
+    error.value = err.status === 409 ? '이미 사용 중인 이메일 또는 사용자 이름이에요.' : err.message
     await nextTick()
     alert.value?.focus()
   } finally {
@@ -77,9 +72,8 @@ async function submit() {
             <label for="name">이름</label>
             <input id="name" v-model.trim="nickname" autocomplete="name" maxlength="30" pattern=".*\S.*" required>
             <label for="handle">사용자 이름</label>
-            <input id="handle" v-model.trim="handle" autocomplete="username" pattern="[a-z0-9_]{3,20}" maxlength="20" :aria-invalid="!!taken" required>
-            <small v-if="taken" role="alert">이미 사용 중인 사용자 이름이에요. 다른 이름을 입력해 주세요.</small>
-            <small v-else>영문 소문자, 숫자, 밑줄로 3~20자.</small>
+            <input id="handle" v-model.trim="handle" autocomplete="username" pattern="[a-z0-9_]{3,20}" maxlength="20" required>
+            <small>영문 소문자, 숫자, 밑줄로 3~20자.</small>
           </template>
           <label for="password">비밀번호</label>
           <div class="password">
@@ -91,18 +85,12 @@ async function submit() {
             <small>가입하면 tmi의 <button type="button" @click="info = '약관'">약관</button>과
               <button type="button" @click="info = '개인정보처리방침'">개인정보처리방침</button>에 동의하게 됩니다.</small>
           </template>
-          <button class="primary" :disabled="busy || !!taken">{{ busy ? '처리 중…' : registering ? '가입' : '로그인' }}</button>
-          <button v-if="!registering" type="button" class="forgot" :aria-pressed="staff" :disabled="busy" @click="staff = !staff; error = ''; password = ''">
-            {{ staff ? '사용자 미리보기로 돌아가기' : '운영 계정으로 로그인' }}
-          </button>
-          <small v-if="staff || localAdmin">운영 계정은 서버에서 인증합니다.</small>
+          <button class="primary" :disabled="busy">{{ busy ? '처리 중…' : registering ? '가입' : '로그인' }}</button>
           <button v-if="!registering" type="button" class="forgot" @click="info = '비밀번호 찾기'">비밀번호를 잊으셨나요?</button>
         </form>
         <div class="switch">{{ registering ? '계정이 있으신가요?' : '계정이 없으신가요?' }}
           <a class="blue" :href="registering ? '#/login' : '#/signup'">{{ registering ? '로그인' : '가입하기' }}</a>
         </div>
-        <button v-if="!registering" class="blue" @click="emit('authenticated', 'jimin_tmi')">미리보기로 시작</button>
-        <small v-else>현재 탭에서만 사용하는 시연입니다. 테스트 정보를 입력해 주세요.</small>
       </div>
     </div>
     <footer>

@@ -1,75 +1,71 @@
 <script setup>
 import { ref } from 'vue'
-import { me, changePassword, state } from '../../stores/demo'
+import { auth, discovery, people } from '../../api/user'
+import { session } from '../../stores/session'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 
 const emit = defineEmits(['logout'])
+const TABS = ['프로필 편집', '비밀번호 변경', '알림', '로그인한 기기', '계정 탈퇴']
+const ALERT_TYPES = { comment: '댓글', like: '좋아요', follow: '새 팔로워', invite: '그룹 대화 초대' }
 const tab = ref('프로필 편집')
-const nickname = ref(me.value.nickname)
-const bio = ref(me.value.bio)
-const photo = ref(me.value.avatar_url)
+const nickname = ref(session.user.nickname)
+const bio = ref('')
 const current = ref('')
 const password = ref('')
 const repeat = ref('')
+const alerts = ref(null)
 const notice = ref('')
 const error = ref('')
+const busy = ref(false)
 
-async function selectPhoto(event) {
-  const file = event.target.files[0]
-  if (!file) return
-  if (file.size > 5242880 || !['image/jpeg','image/png','image/webp'].includes(file.type)) {
-    error.value = '5MB 이하의 JPEG, PNG, WebP 사진을 선택하세요.'
-    return
+people.profile(session.user.handle).then(profile => { bio.value = profile.bio }).catch(() => {})
+
+function choose(label) {
+  tab.value = label
+  error.value = notice.value = ''
+  if (label === '알림' && !alerts.value) {
+    discovery.notificationSettings().then(data => { alerts.value = data }).catch(err => { error.value = err.message })
   }
+}
+async function run(action, message) {
+  error.value = notice.value = ''
+  busy.value = true
   try {
-    const image = await createImageBitmap(file)
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 200
-    const size = Math.min(image.width, image.height)
-    canvas.getContext('2d').drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 200, 200)
-    image.close()
-    photo.value = canvas.toDataURL('image/webp')
-    error.value = ''
-  } catch {
-    error.value = '사진을 읽을 수 없어요.'
+    await action()
+    notice.value = message
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    busy.value = false
   }
 }
 function save() {
-  Object.assign(me.value, { nickname: nickname.value.trim(), bio: bio.value.trim(), avatar_url: photo.value })
-  notice.value = '프로필을 저장했어요.'
+  run(async () => {
+    const profile = await people.updateProfile({ nickname: nickname.value.trim(), bio: bio.value.trim() })
+    session.user.nickname = profile.nickname
+  }, '프로필을 저장했어요.')
 }
-async function updatePassword() {
-  notice.value = ''
-  error.value = ''
+function updatePassword() {
   if (password.value !== repeat.value) {
     error.value = '새 비밀번호가 일치하지 않아요.'
     return
   }
-  try {
-    await changePassword(current.value, password.value)
+  run(async () => {
+    await auth.changePassword(current.value, password.value)
     current.value = password.value = repeat.value = ''
-    notice.value = '비밀번호를 변경했어요.'
-  } catch (err) {
-    error.value = err.message
-  }
+  }, '비밀번호를 변경했어요.')
 }
-function leave() {
-  if (!window.confirm('현재 탭에서 계정과 작성한 내용을 삭제할까요?')) return
-  const handle = state.current
-  state.messages = state.messages.filter(item => ![item.sender, item.recipient].includes(handle))
-  state.posts = state.posts.filter(item => item.author !== handle)
-  for (const post of state.posts) {
-    post.comments = post.comments.filter(item => item.author !== handle)
-    post.likes = post.likes.filter(name => name !== handle)
+function toggleAlert(type) {
+  const enabled = !alerts.value[type]
+  run(async () => { alerts.value = await discovery.saveNotificationSettings({ [type]: enabled }) }, '알림 설정을 저장했어요.')
+}
+async function leave() {
+  if (!window.confirm('계정을 탈퇴할까요? 탈퇴하면 로그인할 수 없고 프로필이 더 이상 보이지 않아요.')) return
+  await run(() => auth.withdraw(), '')
+  if (!error.value) {
+    session.user = null
+    location.hash = '/login'
   }
-  state.reports = state.reports.filter(item => item.by !== handle)
-  state.events = state.events.filter(item => ![item.target, item.actor].includes(handle))
-  state.users = state.users.filter(user => user.handle !== handle)
-  for (const user of state.users) {
-    user.following = user.following.filter(item => item !== handle)
-    user.blocked = user.blocked.filter(item => item !== handle)
-  }
-  emit('logout')
 }
 </script>
 <template>
@@ -77,51 +73,46 @@ function leave() {
     <div class="settings-grid">
       <div class="choices">
         <h1>설정</h1>
-        <button v-for="label in ['프로필 편집','비밀번호 변경','로그인한 기기','개인정보와 데이터','계정 탈퇴']" :key="label" :aria-pressed="tab === label" @click="tab = label; error = notice = ''">{{ label }}</button>
+        <button v-for="label in TABS" :key="label" :aria-pressed="tab === label" @click="choose(label)">{{ label }}</button>
         <a href="#/safety">안전 센터</a>
-        <button @click="$emit('logout')">로그아웃</button>
+        <button @click="emit('logout')">로그아웃</button>
       </div>
       <div class="stack pane">
         <h2>{{ tab }}</h2>
         <form v-if="tab === '프로필 편집'" class="stack" @submit.prevent="save">
           <div class="row">
-            <img v-if="photo" :src="photo" width="44" height="44" alt="프로필 미리보기">
-            <UserAvatar v-else :handle="me.handle" />
-            <b class="grow">{{ me.handle }}</b>
-            <input ref="photoInput" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="selectPhoto">
-            <button class="blue" type="button" @click="$refs.photoInput.click()">사진 변경</button>
+            <UserAvatar :handle="session.user.handle" :name="session.user.nickname" />
+            <b class="grow">{{ session.user.handle }}</b>
           </div>
           <label>이름<input v-model="nickname" maxlength="30" required></label>
           <label>소개<textarea v-model="bio" maxlength="160" rows="4"></textarea>{{ bio.length }}/160</label>
-          <small>이메일은 다른 사람에게 보이지 않아요.</small>
-          <button class="primary" :disabled="!nickname.trim()">저장</button>
+          <small>이메일은 다른 사람에게 보이지 않아요. 프로필 사진은 이미지 저장소가 준비되면 바꿀 수 있어요.</small>
+          <button class="primary" :disabled="busy || !nickname.trim()">저장</button>
         </form>
-        <template v-if="tab === '비밀번호 변경'">
-          <form v-if="me.digest" class="stack" @submit.prevent="updatePassword">
-            <label>현재 비밀번호<input v-model="current" type="password" autocomplete="current-password" required></label>
-            <label>새 비밀번호<input v-model="password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></label>
-            <label>새 비밀번호 확인<input v-model="repeat" type="password" autocomplete="new-password" required></label>
-            <button class="primary">비밀번호 변경</button>
-          </form>
-          <p v-else>가입한 계정에서 비밀번호를 변경할 수 있어요.</p>
+        <form v-if="tab === '비밀번호 변경'" class="stack" @submit.prevent="updatePassword">
+          <label>현재 비밀번호<input v-model="current" type="password" autocomplete="current-password" required></label>
+          <label>새 비밀번호<input v-model="password" type="password" autocomplete="new-password" minlength="8" maxlength="64" required></label>
+          <label>새 비밀번호 확인<input v-model="repeat" type="password" autocomplete="new-password" required></label>
+          <button class="primary" :disabled="busy">비밀번호 변경</button>
+        </form>
+        <template v-if="tab === '알림'">
+          <p>받고 싶은 알림만 켜 두세요. 운영 조치 안내는 끌 수 없어요.</p>
+          <p v-if="!alerts && !error" class="muted">불러오는 중…</p>
+          <label v-for="(label, type) in alerts ? ALERT_TYPES : {}" :key="type" class="row">
+            <input type="checkbox" :checked="alerts[type]" :disabled="busy" @change="toggleAlert(type)"> {{ label }}
+          </label>
         </template>
         <template v-if="tab === '로그인한 기기'">
           <p>모르는 기기가 있으면 로그아웃하고 비밀번호를 바꿔 주세요.</p>
           <div class="row session">
-            <strong class="grow">웹 브라우저 · 이 탭</strong>
+            <strong class="grow">웹 브라우저 · 이 기기</strong>
             <span>현재 기기</span>
           </div>
-          <button class="danger" @click="$emit('logout')">현재 기기 로그아웃</button>
-        </template>
-        <template v-if="tab === '개인정보와 데이터'">
-          <p>게시물 공개 범위 · 전체 공개</p>
-          <p>사용자 이름, 이름, 소개와 사진이 다른 사용자에게 표시돼요.</p>
-          <label><input v-model="me.notifications" type="checkbox"> 알림 받기</label>
-          <label><input v-model="me.personalized_ads" type="checkbox"> 맞춤 광고 허용</label>
+          <button class="danger" @click="emit('logout')">현재 기기 로그아웃</button>
         </template>
         <template v-if="tab === '계정 탈퇴'">
-          <button v-if="me.digest" class="danger" @click="leave">이 탭에서 계정 탈퇴</button>
-          <p v-else>미리보기 계정입니다.</p>
+          <p>탈퇴하면 다시 로그인할 수 없고, 프로필과 팔로우 관계가 사라져요.</p>
+          <button class="danger" :disabled="busy" @click="leave">계정 탈퇴</button>
         </template>
         <p v-if="error" role="alert">{{ error }}</p>
         <p v-if="notice" role="status">{{ notice }}</p>
