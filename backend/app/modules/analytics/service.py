@@ -1,6 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, extract, func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
@@ -46,3 +46,24 @@ def overview(db: Session, role: str) -> dict:
             for row in recent
         ]
     return result
+
+
+def trend(db: Session, metric: str, days: int) -> dict:
+    now = utcnow()
+    start = (now + KST).date() - timedelta(days=days - 1)
+    column = User.created_at if metric == "joins" else Post.created_at
+    counts = {start + timedelta(days=i): 0 for i in range(days)}
+    # UTC 15시부터는 한국에서 다음 날이다. DB별 시간대 설정에 의존하지 않는다.
+    day = func.date(column).label("utc_day")
+    rollover = case((extract("hour", column) >= 15, 1), else_=0).label("rollover")
+    stmt = (
+        select(day, rollover, func.count())
+        .where(column >= datetime.combine(start, datetime.min.time()) - KST, column <= now)
+        .group_by("utc_day", "rollover")
+    )
+    for utc_day, offset, count in db.execute(stmt):
+        counts[date.fromisoformat(str(utc_day)) + timedelta(days=offset)] += count
+    return {
+        "metric": metric,
+        "series": [{"day": day.isoformat(), "value": value} for day, value in counts.items()],
+    }

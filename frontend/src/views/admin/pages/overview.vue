@@ -4,6 +4,7 @@ import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import { cards, when, label, tone } from '../format'
 import { sections } from '../sections'
+import TrendChart from '../../../components/admin/TrendChart.vue'
 
 const { data, busy, error, reload } = useResource(() => 'admin/overview')
 </script>
@@ -23,6 +24,10 @@ const { data, busy, error, reload } = useResource(() => 'admin/overview')
         <p class="muted">{{ item.caption }}</p>
       </article>
     </div>
+    <div v-if="'users' in data.metrics" class="charts">
+      <TrendChart metric="joins" title="신규 가입 추이" />
+      <TrendChart metric="posts" title="게시글 작성 추이" />
+    </div>
     <section v-if="data.recent" class="panel stack">
       <div class="line"><h2>최근 신고</h2><a href="#reports">전체 보기 →</a></div>
       <p v-if="!data.recent.length" class="muted">접수된 신고가 없습니다.</p>
@@ -39,6 +44,7 @@ const { data, busy, error, reload } = useResource(() => 'admin/overview')
 </template>
 
 <style scoped>
+.charts {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
 .metrics {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr))}
 strong {display:inline-block;font-size:32px;letter-spacing:-1px;margin:8px 0 4px}
 svg {padding:7px;color:#275cd7;background:#eef3ff;border-radius:10px}
