@@ -7,11 +7,13 @@ from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.modules.admin import service
 from app.modules.admin.access import ANALYTICS, OPERATIONS, Operator, Staff
 from app.modules.admin.actions.router import router as actions_router
+from app.modules.admin.reports.router import router as reports_router
 from app.modules.analytics.router import router as analytics_router
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 router.include_router(analytics_router)
 router.include_router(actions_router)
+router.include_router(reports_router)
 
 
 @router.get("/access")

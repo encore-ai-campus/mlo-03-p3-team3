@@ -47,3 +47,10 @@
 ### 게시글 숨김·복원
 
 `POST /api/admin/actions`에서 `target_type=post`와 게시글 번호, 사유, `Idempotency-Key`를 사용한다. `hide`는 정상 글을 숨기고 `restore`는 숨김 글을 복원한다. 삭제 글이나 상태가 이미 바뀐 글은 409로 거절한다. 작성자는 숨김 상태의 글을 확인할 수 있다.
+
+## 게시글 신고 검토
+
+- `GET /api/admin/reports?status=received`에서 게시글 신고를 최신순으로 조회한다. status, limit, cursor를 지원한다. 신고자 계정은 반환하지 않는다.
+- 기존 사건은 `PATCH /api/admin/incidents/{id}`에 `{"assignee":"me","status":"in_review"}`를 보낸다. 사건이 없는 사용자 신고는 `POST /api/admin/reports/{id}/review`로 사건을 생성하면서 맡는다.
+- `GET /api/admin/incidents/{id}`는 관련 신고와 처리 이력을 제공한다. 원문은 `?reveal=true`로 명시적으로 요청하면 감사 로그를 남기고 보여준다. 삭제한 원문은 제공하지 않는다.
+- 검토 담당자만 `POST /api/admin/actions`에 incident_id를 포함해 같은 글을 숨기거나(hide, post) 사건을 기각(dismiss, incident)한다. 연관 신고와 사건은 각각 actioned 또는 dismissed로 함께 종결된다.
