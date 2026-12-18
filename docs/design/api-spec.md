@@ -1,8 +1,10 @@
-# TMI 백엔드 API 명세서 초안 (v0.1)
+# TMI 백엔드 API 명세서 초안 (v0.2)
 
 > 상태: **초안**. 기획서 §5.5의 경로 제안을 요청·응답 단위로 구체화했습니다. 구현이 끝난 엔드포인트는 FastAPI `/docs`(OpenAPI)를 계약 원본으로 보고, 이 문서는 아직 구현하지 않은 계약과 화면 연결을 맡습니다.
-> 근거: [기능 기획서 v0.5](../planning/tmi-service-spec.md) §3·§4·§5.5, [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), [ERD 초안](erd.md).
+> 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3·§4·§5.5–5.8, [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), [ERD 초안](erd.md).
 > 스택: FastAPI 0.168 · SQLAlchemy 2.1 · PyMySQL → MariaDB(InnoDB, utf8mb4).
+>
+> v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드 분석(§10), 데이터 품질·지표 정의(§11)를 추가했습니다. 피드·검색 응답에 `ads`, 통계 응답에 `metric_version`·`quality_warning`이 붙습니다.
 
 ## 0. 표기
 
@@ -10,7 +12,7 @@
 |---|---|
 | 인증 `-` | 로그인 없이 호출 가능 |
 | 인증 `회원` | 로그인 필요(`Depends(get_current_user)`). 정지 회원은 읽기만 허용하고, 쓰기는 403 `ACCOUNT_SUSPENDED` |
-| 인증 `운영자`·`분석가`·`관리자` | `Depends(require_role(...))`. 상위 역할이 하위 권한을 자동으로 갖지 않으므로 엔드포인트마다 허용 역할을 적습니다 |
+| 인증 `운영자`·`분석가`·`광고관리자`·`관리자` | `Depends(require_role(...))`. 상위 역할이 하위 권한을 자동으로 갖지 않으므로 엔드포인트마다 허용 역할을 적습니다 |
 | 상태 `구현` | develop에 있는 코드 |
 | 상태 `P0`·`P1`·`P2` | 기획서 우선순위 |
 
@@ -114,6 +116,7 @@
 | PUT · DELETE | /api/users/{handle}/follow | 회원 | P0 | 팔로우·해제 |
 | PUT · DELETE | /api/users/{handle}/block | 회원 | P0 | 차단·해제(U16) |
 | GET | /api/me/blocks | 회원 | P0 | 차단 목록 |
+| GET · PATCH | /api/me/privacy | 회원 | P1 | 맞춤형 광고 설정 `{ "personalized_ads": false }`(U28) |
 | POST | /api/auth/password-reset | - | P1 | 재설정 메일 요청(메일 환경 확보 후) |
 
 > 기획서 §5.5의 `PATCH /api/users/{handle}`은 가이드라인 §2의 "본인 리소스는 `/api/me/...`" 규칙에 맞춰 `PATCH /api/me/profile`로 바꿨습니다. 기획서 표도 같이 고칠지 확인이 필요합니다(Q-4).
@@ -151,7 +154,7 @@
 
 ```json
 { "handle": "tmi_kim", "nickname": "김티엠아이", "email": "user@example.com",
-  "role": "member", "status": "active", "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
+  "role": "member", "status": "active", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
 ```
 `email`은 본인 응답에만 들어갑니다.
 
@@ -264,6 +267,8 @@
 - `tab=following`: 내가 팔로우한 사람과 내 글을 보여 줍니다.
 - 두 탭 모두 차단 관계가 있는 작성자의 글은 빼고 `PostSummary` 목록과 커서를 줍니다.
 - 상세를 보고 돌아왔을 때 스크롤 위치를 복원하는 것은 프론트 상태로 처리합니다(U06).
+- (v0.2, P1) 응답에 `ads` 배열이 더해질 수 있습니다: `{"items": [...], "next_cursor": "…", "ads": [ /* AdSlot, §8.2 */ ]}`. `items`는 바뀌지 않으므로 광고를 모르는 구버전 프론트도 그대로 동작합니다.
+- (v0.2) 실험 배정(§9)에 따라 정렬 방식이 달라질 수 있고, 이때 서버가 `experiment.exposed`를 기록합니다.
 
 ### GET /api/search
 
@@ -280,6 +285,7 @@
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
 - 서버는 `search.completed`를 수집합니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(§4.6).
+- (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
 
 ### GET /api/trends/tags
 
@@ -313,7 +319,7 @@
   { "event_type": "search.result_clicked", "search_id": "b3c1…", "object_type": "post", "object_id": 101, "rank": 3 }
 ] }
 ```
-- 허용하는 `event_type`은 `feed.viewed`·`post.viewed`·`search.result_clicked`뿐입니다. 서버가 바뀐 것을 확정하는 이벤트는 outbox로 기록하므로 여기서 받지 않습니다.
+- 허용하는 `event_type`은 `feed.viewed`·`post.viewed`·`search.result_clicked`와 (v0.2) `ad.viewed`·`ad.clicked`·`experiment.exposed`뿐입니다. 서버가 바뀐 것을 확정하는 이벤트는 outbox로 기록하므로 여기서 받지 않습니다.
 - `actor_key`는 서버가 세션에서 채웁니다. 본문에 사용자 ID가 있어도 무시합니다. `search_id`는 요청자가 실제로 한 검색인지 확인합니다.
 - 한 번에 최대 20건까지 받습니다. 응답 `202 { "accepted": 2, "rejected": 0 }`. Kafka 전송에 실패하면 수집 실패 지표를 올리고 503을 보냅니다. 프론트는 다시 보내지 않고 버립니다(Q-8).
 
@@ -330,10 +336,13 @@
 { "metric": "dau", "granularity": "day", "unit": "users",
   "series": [{ "bucket": "2026-12-17T15:00:00Z", "value": 120, "is_provisional": false }],
   "compare": { "series": [ ... ], "change_pct": 12.5 },
-  "freshness": { "computed_at": "…", "lag_seconds": 42 } }
+  "freshness": { "computed_at": "…", "lag_seconds": 42 },
+  "metric_version": 2, "quality_warning": null }
 ```
 - 분모가 0이면 `value: null`을 줍니다(N/A). 비교 데이터가 없으면 `change_pct: null`이며 0%로 표시하지 않습니다(§4.5).
 - `metric` 허용 값은 기획서 §4.4 S01–S15에 맞춰 지표 사전 상수로 관리합니다.
+- (v0.2) `metric` 허용 값과 정의는 `metric_definitions`(§11)에서 읽습니다. `metric_version`은 계산에 쓴 정의 버전입니다. 관련 품질 검사가 실패하면 `quality_warning: {"check_id": "events_dup_rate", "since": "…"}`를 줍니다(DE05).
+- (v0.2) `group_by=user_segment`의 값은 `new`·`regular`·`heavy`·`dormant`입니다(BA05).
 
 ## 7. 안전·운영 (ops)
 
@@ -414,7 +423,177 @@
 
 쿼리: `actor`, `action`, `target_type`, `target_id`, `from`, `to`, `cursor`. 응답 항목은 `{ id, actor, action, target, before_state, after_state, reason, request_id, created_at }`입니다. 수정·삭제 API는 두지 않습니다.
 
-## 8. 시스템 (구현)
+## 8. 광고 (ads, v0.2, P1)
+
+가상 예산 자체 광고입니다(기획서 §4.15·§4.16). 실제 결제 API는 없습니다.
+
+### 8.1 엔드포인트
+
+| 메서드 | 경로 | 인증 | 설명 |
+|---|---|---|---|
+| (피드·검색 응답) | `ads` 필드 | - / 회원 | 광고 슬롯(AD03). 별도 호출 없이 붙여서 줌 |
+| PUT | /api/ads/{creative_id}/hide | 회원 | 광고 숨기기(AD08) |
+| GET | /api/ads/why?token= | 회원 | "이 광고가 보이는 이유"(AD08) |
+| POST | /api/events | - / 회원 | `ad.viewed`·`ad.clicked` 수집(§6, `impression_token` 필수) |
+| GET · POST | /api/admin/advertisers | 광고관리자·관리자 | 광고주 목록·등록(AD01) |
+| GET · PATCH | /api/admin/advertisers/{id} | 광고관리자·관리자 | 광고주 조회·수정 |
+| GET · POST | /api/admin/ad-campaigns | 광고관리자·관리자 | 캠페인 목록·등록 |
+| GET · PATCH | /api/admin/ad-campaigns/{id} | 광고관리자·관리자 | 캠페인 수정(예산·기간·단가) |
+| POST | /api/admin/ad-campaigns/{id}/submit · /pause · /resume · /end | 광고관리자·관리자 | 상태 전이 |
+| POST | /api/admin/ad-campaigns/{id}/groups | 광고관리자·관리자 | 광고그룹 등록(지면·타겟·빈도 제한) |
+| PATCH | /api/admin/ad-groups/{id} | 광고관리자·관리자 | 광고그룹 수정 |
+| POST | /api/admin/ad-groups/{id}/creatives | 광고관리자·관리자 | 소재 등록 → 자동 탐지 + 심사 대기 |
+| PATCH | /api/admin/ad-creatives/{id} | 광고관리자·관리자 | 소재 수정(다시 심사) |
+| GET | /api/admin/ad-creatives?review_status=pending | 운영자·관리자 | 소재 심사 대기열(AD02) |
+| PATCH | /api/admin/ad-creatives/{id}/review | 운영자·관리자 | 승인·반려 `{ "decision": "approved", "note": "…" }` |
+| GET | /api/admin/ads/reports | 광고관리자·분석가·관리자 | 성과 리포트(AD06) |
+| GET | /api/admin/ads/reports/export | 광고관리자·관리자 | CSV |
+
+### 8.2 AdSlot (피드·검색 응답의 `ads` 항목)
+
+```json
+{ "slot_index": 5, "impression_token": "v1.eyJpIjoi…서명",
+  "creative": { "id": 31, "headline": "겨울 사진 공모전", "body": "참여하고 굿즈 받기",
+    "image_url": "/media/ad/31.webp", "landing": { "type": "profile", "handle": "tmi_photo" } },
+  "label": "광고" }
+```
+- 서버는 광고를 응답에 넣을 때 `ad.served`를 기록하고, 빈도·페이싱 카운터를 올립니다.
+- `impression_token`은 HMAC으로 서명한 값입니다. 노출 ID·소재·회원(비회원은 익명 키)·만료(30분)를 담습니다. 서명 키는 환경 변수로만 받습니다.
+- 다음 경우에는 광고를 넣지 않습니다(브랜드 안전, AD04): 승인되지 않은 소재, 예산·기간·빈도 제한을 넘은 광고, 숨긴 소재, 광고주 계정과 차단 관계가 있는 경우, 승인되지 않은 트렌드 토픽 문맥, 신고 대기 글 바로 옆 칸.
+- 맞춤형 광고를 끈 회원(`personalized_ads=false`)과 비회원에게는 문맥 타겟팅(검색어·태그 페이지)만 적용합니다.
+
+### 8.3 광고 이벤트 (`POST /api/events`)
+
+```json
+{ "events": [
+  { "event_type": "ad.viewed", "impression_token": "v1.…", "visible_ms": 1200 },
+  { "event_type": "ad.clicked", "impression_token": "v1.…" }
+] }
+```
+- 토큰 서명이 맞지 않거나, 만료됐거나, 요청 회원과 토큰 회원이 다르면 그 이벤트는 `rejected`로 세고 저장하지 않습니다.
+- `ad.viewed`는 `visible_ms ≥ 1000`일 때만 가시 노출로 셉니다(프론트는 IntersectionObserver 50% 기준).
+- 무효 클릭(같은 토큰 중복, 30초 안 반복, N09 대상 계정)은 Spark에서 걸러 `invalid_clicks`로 따로 셉니다(AD07).
+- 전환(`ad.converted`)은 API로 받지 않습니다. Spark가 `follow.created`·`like.added`를 클릭과 7일 마지막 클릭 기준으로 연결해 만듭니다.
+
+### 8.4 POST /api/admin/ad-campaigns
+
+```json
+{ "advertiser_id": 3, "name": "겨울 공모전", "objective": "engagement",
+  "bid_type": "cpm", "bid_amount": 2000, "daily_budget": 50000, "total_budget": 500000,
+  "starts_at": "2026-12-20T00:00:00Z", "ends_at": "2027-01-10T00:00:00Z" }
+```
+- 응답 `201`, `status: "draft"`.
+- `submit`은 승인된 소재가 하나도 없으면 409 `NO_APPROVED_CREATIVE`를 보냅니다. 승인 소재가 있으면 시작 시각에 `active`가 됩니다.
+- 예산·단가를 바꾸면 감사 로그에 남깁니다.
+
+### 8.5 POST /api/admin/ad-campaigns/{id}/groups
+
+```json
+{ "placement": "feed", "frequency_cap_daily": 3, "use_interest": true,
+  "targets": [{ "type": "tag", "name": "사진" }, { "type": "keyword", "keyword_id": 88 }, { "type": "segment", "value": "heavy" }] }
+```
+나이·성별·위치 타겟 필드는 없습니다. 보내면 422를 보냅니다(`extra="forbid"`).
+
+### 8.6 GET /api/admin/ads/reports
+
+| 쿼리 | 규칙 |
+|---|---|
+| level | `campaign`·`group`·`creative` |
+| id | 선택. 없으면 전체 |
+| from, to, granularity, compare | §6 통계 API와 같음 |
+
+```json
+{ "level": "campaign", "rows": [{ "id": 12, "name": "겨울 공모전",
+  "served": 12000, "viewable": 8100, "clicks": 162, "invalid_clicks": 9, "ctr_pct": 2.0,
+  "conversions": 21, "cvr_pct": 12.96, "spend": 16200, "cpm": 2000, "cpc": 100,
+  "reach": 3100, "frequency": 2.61, "is_provisional": true }],
+  "metric_version": { "ad_ctr": 1, "ad_cvr": 1 }, "freshness": { "computed_at": "…" } }
+```
+- 지표 정의는 기획서 §4.15 표와 `metric_definitions`를 따릅니다. 분모가 0이면 `null`입니다.
+- 전환은 7일 귀속이 끝나기 전까지 잠정(`is_provisional: true`)입니다.
+
+## 9. 실험 (experiments, v0.2, P1)
+
+| 메서드 | 경로 | 인증 | 설명 |
+|---|---|---|---|
+| GET | /api/me/experiments | - / 회원 | 현재 배정된 변형과 설정 `{ "feed_ranking_v2": { "variant": "treatment_a", "config": {…} } }` |
+| POST | /api/events | - / 회원 | `experiment.exposed { experiment_key, variant_key, screen }` |
+| GET · POST | /api/admin/experiments | 분석가·관리자 | 실험 목록·등록(BA04) |
+| GET · PATCH | /api/admin/experiments/{key} | 분석가·관리자 | 조회·수정(`draft`일 때만 수정 가능) |
+| POST | /api/admin/experiments/{key}/start · /stop · /conclude | 분석가·관리자 | 상태 전이. `running` 중 설정 변경은 409 |
+| GET | /api/admin/experiments/{key}/results | 분석가·관리자·광고관리자(소재 실험만) | 변형별 결과 |
+
+### POST /api/admin/experiments
+
+```json
+{ "exp_key": "feed_ranking_v2", "title": "팔로잉 탭 정렬 개선", "hypothesis": "…",
+  "surface": "feed", "traffic_pct": 50,
+  "variants": [{ "key": "control", "weight_pct": 50 }, { "key": "treatment_a", "weight_pct": 50, "config": { "ranking": "engagement" } }],
+  "metrics": [{ "metric_key": "feed_engagement_rate", "role": "primary", "mde": 0.02 },
+              { "metric_key": "post_hide_rate", "role": "guardrail" }] }
+```
+- 변형 비율의 합이 100이 아니거나, 주요 지표가 1개가 아니면 422를 보냅니다.
+- 배정: `hash(user_id + exp_key) mod 100 < traffic_pct`이면 참여하고, 다시 해시해서 변형을 고릅니다. 비회원은 배정하지 않습니다.
+
+### GET /api/admin/experiments/{key}/results
+
+```json
+{ "exp_key": "feed_ranking_v2", "as_of": "2026-12-27", "srm": { "flag": false, "p_value": 0.41 },
+  "variants": [
+    { "key": "control", "exposed_users": 1520, "metrics": { "feed_engagement_rate": { "value": 0.181 } } },
+    { "key": "treatment_a", "exposed_users": 1498, "metrics": { "feed_engagement_rate": { "value": 0.203, "lift_pct": 12.2, "ci": [3.1, 21.3], "p_value": 0.012 } } } ] }
+```
+`srm.flag`가 켜지면 결과 화면에 "배정 비율 이상, 결과 해석 보류"를 표시합니다.
+
+## 10. 트렌드 분석 (trends, v0.2)
+
+| 메서드 | 경로 | 인증 | 상태 | 설명 |
+|---|---|---|---|---|
+| GET | /api/trends/topics?period=day\|week | - | P0 | 승인된 트렌드 토픽(U29) |
+| GET | /api/trends/topics/{id}/posts | - | P0 | 토픽 관련 공개 글(커서) |
+| GET | /api/admin/trends/keywords | 운영자·분석가·관리자 | P0 | 키워드 트렌드(TR02) |
+| GET | /api/admin/trends/topics | 운영자·분석가·관리자 | P0 | 토픽 목록과 심사 상태 |
+| PATCH | /api/admin/trends/topics/{id} | 운영자·관리자 | P0 | 심사 `{ "review_status": "approved" }`(TR06) |
+| GET | /api/admin/trends/keywords/{term}/related | 운영자·분석가·관리자 | P1 | 연관어(TR03) |
+| GET | /api/admin/trends/gaps | 분석가·관리자 | P1 | 콘텐츠 갭(TR04) |
+| GET | /api/admin/trends/reports?week=2026-W51 | 분석가·관리자 | P1 | 주간 리포트(TR07). `Accept: text/csv` 지원 |
+
+### GET /api/admin/trends/keywords
+
+쿼리: `source=content|search|both`, `from`, `to`, `granularity`, `sort=growth|volume|tfidf`, `limit`(최대 100).
+```json
+{ "items": [{ "term": "눈사람", "source": "content", "doc_count": 140, "unique_authors": 96,
+  "growth_rate": 3.4, "tfidf_score": 0.82, "status": "rising", "topic_id": 17 }],
+  "freshness": { "computed_at": "…", "is_provisional": true } }
+```
+- 고유 작성자가 5명 미만인 키워드는 결과에 나오지 않습니다(TR06).
+- `status` 값: `rising`(§4.6 기준 충족), `new`(직전 0건), `insufficient`(표본 부족), `steady`.
+
+### GET /api/trends/topics
+
+`{ "items": [{ "id": 17, "label": "첫눈", "keywords": ["눈사람", "첫눈", "출근길"], "post_count": 210 }], "computed_at": "…" }`
+`review_status=approved`인 토픽만 줍니다. 비승인 토픽 ID로 글 목록을 요청하면 404입니다.
+
+### GET /api/admin/trends/gaps
+
+`{ "items": [{ "term": "연말정산", "searches": 820, "posts": 12, "search_to_post_ratio": 68.3 }] }`. 검색어 노출 심사(§4.6)를 통과한 키워드만 줍니다.
+
+## 11. 데이터 품질·지표 정의 (v0.2)
+
+| 메서드 | 경로 | 인증 | 상태 | 설명 |
+|---|---|---|---|---|
+| GET | /api/admin/metrics | 운영자·분석가·광고관리자·관리자 | P1 | 지표 사전(DE06): 키·제목·단위·현재 버전·정의 설명 |
+| GET | /api/admin/metrics/{key}/versions | 분석가·관리자 | P1 | 정의 변경 이력 |
+| GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | (확장) 파이프라인별 최신성에 `quality` 필드 추가 |
+
+```json
+{ "pipelines": [{ "name": "activity_stream", "last_event_at": "…", "computed_at": "…", "lag_seconds": 42,
+  "quality": { "status": "warning", "failed_checks": ["events_dup_rate"], "since": "…" } }] }
+```
+- 품질 검사 상세·실행 이력·배치 실행 기록(`dq_check_runs`·`pipeline_runs`)은 Grafana 대시보드에서 봅니다(기획서 §4.11·§5.7). 관리자 API로 따로 노출하지 않습니다.
+- 재처리·백필은 API가 아니라 배치 작업의 `--date`·`--from/--to` 인자로 실행합니다(DE04·DE07).
+
+## 12. 시스템 (구현)
 
 | 메서드 | 경로 | 인증 | 응답 |
 |---|---|---|---|
@@ -422,17 +601,17 @@
 
 시스템 지표(`/metrics` 등)는 Alloy가 수집하는 경로로, 관리자 API에 넣지 않습니다(기획서 §4.11). 노출 방식은 인프라 담당 서비스가 정합니다.
 
-## 9. 서비스별 담당 범위
+## 13. 서비스별 담당 범위
 
 | 서비스 | 이 문서의 절 | 백엔드 모듈(`backend/app/modules/`) |
 |---|---|---|
 | 계정·관계 | §3 | auth·users(추가 예정) |
 | 콘텐츠 | §4 | posts·media |
-| 탐색·소통 | §5 | search·notifications·chat |
-| 데이터·통계 | §6 | events·analytics |
-| 안전·운영 | §7 | moderation·admin |
+| 탐색·소통 | §5, §8.2 광고 서빙, §9 배정 적용, §10 공개 토픽 | search·notifications·chat·ads(서빙) |
+| 데이터·통계 | §6, §8.3·§8.6 광고 측정·리포트, §9 결과, §10 키워드·갭·리포트, §11 | events·analytics·experiments·trends |
+| 안전·운영 | §7, §8.1 광고 관리·소재 심사, §10 토픽 심사 | moderation·admin·ads(관리) |
 
-## 10. 결정이 필요한 사항
+## 14. 결정이 필요한 사항
 
 | ID | 질문 | 제안 |
 |---|---|---|
@@ -445,3 +624,7 @@
 | Q-7 | 삭제·숨김 댓글 표시 | 자리 표시(“삭제된 댓글입니다”) |
 | Q-8 | 행동 이벤트 유실 허용 범위 | 재전송 없이 유실률을 지표로 관제 |
 | Q-9 | 영구 정지 | 관리자 승인 조치로만, 감사 필수 |
+| Q-10 | 광고 모듈 소유 | 서빙(`ads/serving`)은 탐색·소통, 관리(`ads/admin`)는 안전·운영으로 나누고 모델은 공유합니다 |
+| Q-11 | `impression_token` 서명 키 교체 | 키 ID(`v1.`)를 토큰 앞에 붙여 두 키를 겹쳐 쓰는 기간을 둡니다. 키는 Jenkins 자격 증명·환경 변수로만 전달합니다 |
+| Q-12 | 실험 노출 기록 위치 | 서버가 배정을 적용하는 화면(피드 정렬)은 서버가, 프론트 화면 실험은 프론트가 `experiment.exposed`를 보냅니다 |
+| Q-13 | 트렌드 공개 API 캐시 | 토픽은 1시간 단위로 바뀌므로 응답 캐시(`Cache-Control: max-age=300`)를 둡니다 |

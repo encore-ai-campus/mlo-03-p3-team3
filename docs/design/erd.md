@@ -1,8 +1,10 @@
-# TMI ERD 초안 (v0.1)
+# TMI ERD 초안 (v0.2)
 
 > 상태: **초안**. 팀 검토 후 마이그레이션 번호를 예약하고(가이드라인 §3) 테이블별로 나눠 구현한다.
-> 근거: [기능 기획서 v0.5](../planning/tmi-service-spec.md) §3(U01–U26), §4.7–4.12, §5.2–5.4, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
+> 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
 > API 계약은 [API 명세서 초안](api-spec.md)을 본다.
+>
+> v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드·데이터 품질·지표 정의(§10)를 추가하고 `users`에 `ad_manager` 역할과 맞춤형 광고 설정을 넣었다.
 
 ## 0. 기술 스택 확인 (2026-12-18)
 
@@ -57,11 +59,21 @@ flowchart LR
   subgraph insight["데이터·통계 (insight)"]
     event_outbox
     analytics[("tmi_analytics.*")]
+    lake[("HDFS raw·clean·mart")]
+  end
+  subgraph ads["광고 (v0.2)"]
+    advertisers --- ad_campaigns --- ad_groups --- ad_creatives
+  end
+  subgraph exp["실험 (v0.2)"]
+    experiments --- experiment_variants
   end
   users --> posts
   users --> reports
   posts --> event_outbox
-  event_outbox -. Kafka·Spark .-> analytics
+  event_outbox -. Kafka .-> lake
+  lake -. Spark .-> analytics
+  ad_creatives -. 심사 .-> moderation_incidents
+  advertisers --> users
 ```
 
 ## 3. 계정·관계 (account)
@@ -81,8 +93,9 @@ erDiagram
     varchar email UK "255, 타인에게 비공개"
     varchar password_hash "255"
     varchar handle UK "3-20, a-z0-9_"
-    varchar role "member/operator/analyst/admin"
+    varchar role "member/operator/analyst/ad_manager/admin"
     varchar status "active/suspended/withdrawn"
+    boolean personalized_ads "기본 true, U28"
     datetime suspended_until "NULL 가능"
     datetime last_active_at "NULL 가능"
     datetime withdrawn_at "NULL 가능"
@@ -126,7 +139,7 @@ erDiagram
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
 |---|---|---|---|
-| users | U01·U02·U03·A01·A02 | UK(email), UK(handle), IDX(status, created_at) | `role`은 관리자 페이지 권한입니다. 인프라 담당자는 Grafana 권한만 받으므로 역할을 두지 않습니다(§4.12). 탈퇴하면 email·handle을 익명화합니다(A06 확정 후). |
+| users | U01·U02·U03·U28·A01·A02 | UK(email), UK(handle), IDX(status, created_at) | `ad_manager`는 광고 메뉴만 씁니다(기획서 §4.12). `personalized_ads=false`면 관심 태그 타겟팅에서 빠집니다. `role`은 관리자 페이지 권한입니다. 인프라 담당자는 Grafana 권한만 받으므로 역할을 두지 않습니다(§4.12). 탈퇴하면 email·handle을 익명화합니다(A06 확정 후). |
 | profiles | U04 | PK(user_id) | 사용자와 1:1입니다. 가입 트랜잭션에서 같이 만듭니다. |
 | user_sessions | U02·U03 | UK(token_hash), IDX(user_id, revoked_at) | 원문 토큰은 쿠키에만 있고, DB에는 해시만 저장합니다. 정지(R03)되면 `revoked_at`을 채워 기존 세션을 끊습니다. |
 | terms_agreements | U01 | IDX(user_id, terms_type) | 약관 버전별 동의 기록입니다. |
@@ -488,7 +501,285 @@ erDiagram
 
 열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.
 
-## 8. 결정이 필요한 사항
+## 8. 광고 (ads, v0.2)
+
+가상 예산 자체 광고입니다(기획서 §4.15·§4.16). 실제 결제·과금 테이블은 두지 않습니다. 노출·클릭 원본은 MariaDB가 아니라 Kafka → 레이크로 가고, 서빙에 꼭 필요한 카운터만 MariaDB에 둡니다.
+
+```mermaid
+erDiagram
+  users ||--o| advertisers : "광고주 프로필 계정"
+  advertisers ||--o{ ad_campaigns : "owns"
+  ad_campaigns ||--o{ ad_groups : "has"
+  ad_groups ||--o{ ad_group_targets : "targets"
+  ad_groups ||--o{ ad_creatives : "has"
+  ad_creatives }o--o| posts : "연결 게시물"
+  ad_creatives }o--o| media_assets : "이미지"
+  ad_campaigns ||--o{ ad_daily_delivery : "pacing"
+  users ||--o{ ad_user_frequency : "capped"
+  users ||--o{ ad_hidden_creatives : "hides"
+  ad_creatives ||--o{ ad_hidden_creatives : "hidden"
+
+  advertisers {
+    bigint id PK
+    varchar name "100"
+    bigint profile_user_id FK "광고주 SNS 계정, 전환 대상"
+    varchar status "active/suspended"
+    bigint created_by FK
+    datetime created_at
+    datetime updated_at
+  }
+  ad_campaigns {
+    bigint id PK
+    bigint advertiser_id FK
+    varchar name "100"
+    varchar objective "awareness/traffic/engagement"
+    varchar bid_type "cpm/cpc"
+    int bid_amount "가상 포인트, CPM은 1000회당"
+    int daily_budget
+    int total_budget
+    datetime starts_at
+    datetime ends_at
+    varchar status "draft/review/active/paused/ended"
+    bigint created_by FK
+    datetime created_at
+    datetime updated_at
+  }
+  ad_groups {
+    bigint id PK
+    bigint campaign_id FK
+    varchar placement "feed/search/tag"
+    tinyint frequency_cap_daily "기본 3"
+    boolean use_interest "관심 태그 타겟팅"
+    varchar status "active/paused"
+    datetime created_at
+  }
+  ad_group_targets {
+    bigint id PK
+    bigint ad_group_id FK
+    varchar target_type "tag/keyword/segment"
+    bigint target_ref "hashtag_id, keyword_id"
+    varchar target_value "segment 이름"
+  }
+  ad_creatives {
+    bigint id PK
+    bigint ad_group_id FK
+    varchar headline "40"
+    varchar body "200"
+    bigint media_id FK "NULL 가능"
+    varchar landing_type "profile/post"
+    bigint landing_post_id FK "NULL 가능"
+    varchar review_status "pending/approved/rejected/suspended"
+    bigint reviewed_by FK
+    varchar review_note "300"
+    datetime reviewed_at
+    int version
+    datetime created_at
+    datetime updated_at
+  }
+  ad_daily_delivery {
+    bigint campaign_id PK,FK
+    date delivery_date PK "KST"
+    tinyint hour PK "0-23, KST"
+    int served
+    int spend "가상 포인트"
+    datetime updated_at
+  }
+  ad_user_frequency {
+    bigint user_id PK,FK
+    bigint campaign_id PK,FK
+    date delivery_date PK
+    smallint served
+  }
+  ad_hidden_creatives {
+    bigint user_id PK,FK
+    bigint creative_id PK,FK
+    datetime created_at
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| advertisers | AD01 | IDX(status) | `profile_user_id`는 광고주 SNS 계정입니다. 그 계정을 팔로우하는 행동이 전환입니다(AD05). 그 계정을 차단한 회원에게는 광고를 내보내지 않습니다. |
+| ad_campaigns | AD01 | IDX(status, starts_at, ends_at), IDX(advertiser_id) | 상태 전이: `draft → review → active ↔ paused → ended`. 소재가 하나도 승인되지 않으면 `active`가 될 수 없습니다(앱 검사). |
+| ad_groups | AD01·AD03 | IDX(campaign_id, status), IDX(placement, status) | 서빙은 `placement`와 상태로 후보를 고릅니다. |
+| ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
+| ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
+| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 Spark가 유효 클릭을 확정한 뒤 1분 주기로 반영합니다. 확정 지출은 `tmi_analytics.ad_hourly` 기준입니다. |
+| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
+| ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
+
+`moderation_incidents.target_type`과 `moderation_actions.target_type`에 `ad_creative`를 허용 값으로 추가합니다. 소재 심사도 기존 대기열(M05)에서 처리하기 위해서입니다.
+
+## 9. 실험 (experiments, v0.2)
+
+```mermaid
+erDiagram
+  experiments ||--o{ experiment_variants : "has"
+  experiments ||--o{ experiment_metrics : "measures"
+  metric_definitions ||--o{ experiment_metrics : "uses"
+  users ||--o{ experiments : "owner"
+
+  experiments {
+    bigint id PK
+    varchar exp_key UK "40, 해시 시드"
+    varchar title "100"
+    varchar hypothesis "500"
+    varchar surface "feed/search/ad_creative/onboarding"
+    tinyint traffic_pct "참여 비율 0-100"
+    varchar status "draft/running/stopped/concluded"
+    datetime started_at
+    datetime ended_at
+    bigint owner_id FK
+    datetime created_at
+  }
+  experiment_variants {
+    bigint id PK
+    bigint experiment_id FK
+    varchar variant_key "control/treatment_a"
+    tinyint weight_pct "합계 100"
+    json config "화면 플래그 값"
+  }
+  experiment_metrics {
+    bigint experiment_id PK,FK
+    varchar metric_key PK,FK
+    varchar role "primary/guardrail"
+    decimal min_detectable_effect
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| experiments | BA04 | UK(exp_key), IDX(status) | `running`이 된 뒤에는 `traffic_pct`·변형 비율·지표를 바꿀 수 없습니다(앱 검사). 바꾸려면 새 실험을 만듭니다. |
+| experiment_variants | BA04 | UK(experiment_id, variant_key) | 배정은 `hash(user_id, exp_key) mod 100`으로 계산하므로 회원별 배정 테이블이 없습니다. 노출은 `experiment.exposed` 이벤트로 레이크에 남습니다. |
+| experiment_metrics | BA04 | PK(experiment_id, metric_key) | 주요 지표는 실험당 1개입니다(앱 검사). |
+
+## 10. 트렌드·데이터 품질·지표 정의 (insight, v0.2)
+
+`metric_definitions`만 업무 DB(`tmi`)에 두고, 나머지는 Spark가 쓰는 `tmi_analytics`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
+
+```mermaid
+erDiagram
+  metric_definitions {
+    varchar metric_key PK "dau, ad_ctr 등"
+    int version PK
+    varchar title "100"
+    varchar unit "users/count/pct/points"
+    text definition_sql
+    varchar owner_service "insight 등"
+    boolean is_current
+    datetime created_at
+  }
+  trend_keywords_hourly {
+    datetime bucket_start PK
+    varchar source PK "content/search"
+    varchar term PK "50, 정규화"
+    int doc_count
+    int unique_authors "5 미만은 저장 안 함"
+    decimal growth_rate
+    decimal tfidf_score
+    boolean is_provisional
+  }
+  trend_topics {
+    bigint id PK
+    varchar label "50"
+    date period_start
+    varchar period "day/week"
+    json keywords "대표 키워드와 가중치"
+    decimal score
+    decimal search_to_post_ratio "콘텐츠 갭"
+    varchar review_status "pending/approved/rejected/held"
+    bigint reviewed_by "업무 DB users.id"
+    datetime reviewed_at
+    datetime computed_at
+  }
+  trend_cooccurrence_daily {
+    date day PK
+    varchar term_a PK
+    varchar term_b PK
+    int co_docs
+    decimal pmi
+  }
+  ad_hourly {
+    datetime bucket_start PK
+    bigint creative_id PK
+    bigint campaign_id
+    int served
+    int viewable
+    int clicks
+    int invalid_clicks
+    int conversions
+    int reach
+    int spend
+    boolean is_provisional
+  }
+  experiment_results {
+    varchar exp_key PK
+    varchar variant_key PK
+    varchar metric_key PK
+    date as_of PK
+    int exposed_users
+    decimal metric_value
+    decimal lift_pct
+    decimal ci_low
+    decimal ci_high
+    decimal p_value
+    boolean srm_flag
+  }
+  dq_checks {
+    varchar check_id PK "events_dup_rate 등"
+    varchar dataset "clean.events 등"
+    varchar rule "schema/not_null/unique/row_count_diff/freshness"
+    decimal threshold
+    varchar severity "warning/critical"
+    varchar affects_metrics "관련 metric_key 목록"
+  }
+  dq_check_runs {
+    bigint id PK
+    varchar check_id FK
+    date partition_dt
+    varchar status "pass/fail/error"
+    decimal observed
+    decimal expected
+    datetime run_at
+  }
+  pipeline_runs {
+    bigint id PK
+    varchar job "mart_user_daily 등"
+    date partition_dt
+    boolean is_backfill
+    varchar status "running/success/failed"
+    bigint rows_written
+    datetime started_at
+    datetime ended_at
+  }
+  dq_checks ||--o{ dq_check_runs : "runs"
+```
+
+### 10.1 테이블 설명
+
+| 테이블 | 스키마 | 기능 | 비고 |
+|---|---|---|---|
+| metric_definitions | tmi | DE06·AD06 | 지표 사전의 단일 기준입니다. 통계 API는 `is_current=true` 버전을 응답에 함께 줍니다(`metric_version`). 정의를 바꾸면 새 버전 행을 추가합니다. |
+| trend_keywords_hourly | tmi_analytics | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
+| trend_topics | tmi_analytics | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
+| trend_cooccurrence_daily | tmi_analytics | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
+| ad_hourly | tmi_analytics | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
+| experiment_results | tmi_analytics | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
+| dq_checks·dq_check_runs | tmi_analytics | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |
+| pipeline_runs | tmi_analytics | DE04·DE07 | 배치·백필 실행 기록입니다. 같은 `job`·`partition_dt`를 다시 돌리면 파티션을 덮어씁니다. |
+
+### 10.2 데이터 레이크 테이블 (HDFS, Parquet)
+
+| 계층 | 테이블 | 파티션 | 내용 |
+|---|---|---|---|
+| raw | `raw.events`, `raw.cdc_<table>` | `dt`(수신일, KST), `event_type` | Kafka 메시지 원본. CDC는 DE03(P1) |
+| clean | `clean.events` | `dt`(발생일 `occurred_at`, KST) | `event_id` 중복 제거, 스키마 검증, 개인정보 필드 제거 |
+| clean | `clean.posts_text` | `dt` | 공개 글의 형태소 분석 결과(TR01). 숨김·삭제 글은 다음 배치에서 빠짐 |
+| mart | `mart.user_daily`, `mart.post_daily`, `mart.session` | `dt` | BA02 분석 마트 |
+| mart | `mart.ad_events`, `mart.ad_attribution` | `dt` | 광고 노출·클릭·전환 귀속(AD05) |
+| mart | `mart.experiment_exposure` | `dt` | 회원·실험별 첫 노출(BA04) |
+
+## 11. 결정이 필요한 사항
 
 | ID | 내용 | 제안 |
 |---|---|---|
@@ -498,3 +789,6 @@ erDiagram
 | D-4 | 분석 스키마 | `tmi_analytics`를 같은 서버의 별도 DB로 만들지 정합니다. 앱 계정은 분석 DB를 읽기만 하고, Spark 계정만 씁니다. |
 | D-5 | 탈퇴 처리 | 익명화 범위(email·handle·profile)와 콘텐츠 처리(유지·숨김) 보존 기간을 A06과 함께 정합니다. |
 | D-6 | 비회원 읽기 | 기획서 §3.2 결정에 따라 피드·상세 API의 인증 요구가 달라집니다. |
+| D-7 | 트렌드 심사 결과 위치 | 앱 계정에 분석 DB 쓰기 권한을 주지 않으려면 업무 DB에 `trend_topic_reviews(topic_id, status, reviewed_by)`를 두고 Spark가 읽게 합니다. |
+| D-8 | 광고 서빙 카운터 | `ad_daily_delivery`·`ad_user_frequency`를 MariaDB에 둘지 Redis로 옮길지 정합니다. 부하 측정 후 결정합니다. |
+| D-9 | 레이크 보존 기간 | raw 30일, clean 180일, mart 1년(제안). 실습 HDFS 용량을 확인합니다. |

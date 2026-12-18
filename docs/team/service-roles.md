@@ -15,11 +15,11 @@
 
 | 서비스 | 코드 | 기획서 기능 | 백엔드 | 프론트엔드 | 기타 |
 |---|---|---|---|---|---|
-| 계정·관계 | `account` | U01~05, U16, U25, 인증·역할·계정 상태 | `modules/accounts`, `modules/social` | `views/auth`, `views/profile`, `router/`, `stores/`, `layouts/` | 인증 의존성 함수 |
-| 콘텐츠 | `content` | U07~12, U18 화면, P1 U21·U22 | `modules/posts`, `modules/media` | `views/posts` | 공유 미디어 저장소 사용 |
-| 탐색·소통 | `discovery` | U06, U13~15, P1 U20·U23·U24 | `modules/feed`, `modules/search`, `modules/notifications`, `modules/chat` | `views/feed`, `views/search` | WebSocket |
-| 데이터·통계 | `insight` | 이벤트 계약, S01~16, N01~08, 파이프라인 메트릭 노출 | `modules/events`, `modules/analytics` | 통계 화면 일부(`views/admin`) | `contracts/events`, `data-pipelines/*` |
-| 안전·운영 | `ops` | 관리자 페이지(관제 개요, M·R·A 메뉴), U17·U19, 모니터링 스택(Prometheus·Loki·Alloy·Grafana) | `modules/moderation`, `modules/admin` | `views/admin`, `views/safety`, `views/system`, `components/admin` | `infra/*`, 통합 시나리오 |
+| 계정·관계 | `account` | U01–05, U16, U25, U28(맞춤형 광고 설정), 인증·역할(`ad_manager` 포함)·계정 상태 | `modules/accounts`, `modules/social` | `views/auth`, `views/profile`, `router/`, `stores/`, `layouts/` | 인증 의존성 함수 |
+| 콘텐츠 | `content` | U07–12, U18 화면, P1 U21·U22 | `modules/posts`, `modules/media` | `views/posts` | 공유 미디어 저장소 사용 |
+| 탐색·소통 | `discovery` | U06, U13–15, U29(트렌드 토픽 화면), P1 U20·U23·U24·U27(광고 서빙 AD03·AD04·AD08) | `modules/feed`, `modules/search`, `modules/notifications`, `modules/chat` | `views/feed`, `views/search` | WebSocket |
+| 데이터·통계 | `insight` | 이벤트 계약, S01–16, N01–09, 파이프라인 메트릭 노출, 레이크·배치·품질(DE01–08), 분석·실험(BA01–06), 트렌드 추출(TR01–05·TR07), 광고 측정·리포트(AD05–07) | `modules/events`, `modules/analytics` | 통계 화면 일부(`views/admin`) | `contracts/events`, `data-pipelines/*` |
+| 안전·운영 | `ops` | 관리자 페이지(관제 개요, M·R·A 메뉴), U17·U19, 트렌드 토픽 심사(TR06), 광고 관리·소재 심사(AD01·AD02), 모니터링 스택(Prometheus·Loki·Alloy·Grafana) | `modules/moderation`, `modules/admin` | `views/admin`, `views/safety`, `views/system`, `components/admin` | `infra/*`, 통합 시나리오 |
 
 부담당 짝 제안: 계정·관계 ↔ 안전·운영(권한), 콘텐츠 ↔ 안전·운영(탐지·조치), 탐색·소통 ↔ 데이터·통계(검색 이벤트).
 
@@ -43,23 +43,23 @@
 |---|---|
 | 계정·관계 | 가입·로그인·로그아웃·탈퇴, 세션 공유, 프로필, 팔로우, 차단, 정지 계정 처리, 역할 |
 | 콘텐츠 | 게시물 CRUD(작성자 검사), 이미지(일정 부족 시 텍스트 우선), 댓글, 좋아요, 해시태그, 상세, 작성 경고 화면 |
-| 탐색·소통 | 최신·팔로잉 피드, 통합 검색·search_id, 무결과 화면, 검색어 사전, 인기 태그 |
-| 데이터·통계 | Outbox·수집 API, Kafka→Spark 기본 집계, SQL 기준값 대조, 도배·반응 이상·로그인 이상 규칙, 통계 조회 API |
-| 안전·운영 | 신고 접수·검토·조치·이의제기·감사, 관제 개요·안전 관제 화면(관리자 페이지), Grafana 기본 대시보드(서버·HAProxy·FastAPI·MariaDB)와 경보 |
+| 탐색·소통 | 최신·팔로잉 피드, 통합 검색·search_id, 무결과 화면, 검색어 사전, 인기 태그, 트렌드 토픽 화면(U29) |
+| 데이터·통계 | Outbox·수집 API, Kafka→Spark 기본 집계, SQL 기준값 대조, 도배·반응 이상·로그인 이상 규칙, 통계 조회 API, 이벤트 스키마·레이크 raw/mart·cron 배치·기본 품질 검사(DE01·02·04·05·07), 트래킹 플랜·분석 마트·D1/D7 리텐션(BA01–03), 텍스트 전처리·키워드 트렌드(TR01·02) |
+| 안전·운영 | 신고 접수·검토·조치·이의제기·감사, 관제 개요·안전 관제 화면(관리자 페이지), Grafana 기본 대시보드(서버·HAProxy·FastAPI·MariaDB)와 경보, 트렌드 토픽 심사 화면(TR06) |
 
 ### 2단계 · P1
 
 | 서비스 | 작업 |
 |---|---|
-| 계정·관계 | 비밀번호 재설정(메일 환경 확보 시), 알림 수신 설정 |
+| 계정·관계 | 비밀번호 재설정(메일 환경 확보 시), 알림 수신 설정, 맞춤형 광고 설정(U28), `ad_manager` 역할 |
 | 콘텐츠 | 동영상, 북마크, 스팸 유사도 탐지 지원 |
-| 탐색·소통 | 채팅(1:1·그룹), 게시물 공유, 알림, 급상승 주제 |
-| 데이터·통계 | 리텐션·전환, 검색 비교·반응율, 검색 남용·신고 남용 규칙, CSV 다운로드 |
-| 안전·운영 | 탐지 품질 검토, 탐지 정책 설정 UI, Grafana 배포·파이프라인 대시보드 확장, 최근 운영 활동 |
+| 탐색·소통 | 채팅(1:1·그룹), 게시물 공유, 알림, 급상승 주제, 광고 서빙·브랜드 안전·광고 숨기기(AD03·04·08), 실험 배정 적용(BA04) |
+| 데이터·통계 | 리텐션·전환, 검색 비교·반응율, 검색 남용·신고 남용 규칙, CSV 다운로드, CDC·Airflow·품질 전체·지표 SSOT(DE03–06), A/B 실험 분석·세그먼트·리포트(BA04–06), 연관어·콘텐츠 갭·주간 리포트(TR03·04·07), 광고 측정·귀속·무효 클릭·리포트(AD05–07, N09) |
+| 안전·운영 | 탐지 품질 검토, 탐지 정책 설정 UI, Grafana 배포·파이프라인 대시보드 확장, 최근 운영 활동, 광고 관리·소재 심사 화면(AD01·02) |
 
 ### 3단계 · P2
 
-문맥 기반 탐지(M08)와 이미지 분석(M04)은 안전·운영이 주도하고 데이터·통계가 평가 데이터를, 콘텐츠가 작성 화면 연동을 맡는다. 통계 기반 이상 탐지(N08)는 데이터·통계.
+문맥 기반 탐지(M08)와 이미지 분석(M04)은 안전·운영이 주도하고 데이터·통계가 평가 데이터를, 콘텐츠가 작성 화면 연동을 맡는다. 통계 기반 이상 탐지(N08)·토픽 군집·감성(TR03·TR05)·카탈로그(DE08)는 데이터·통계, 소재 A/B(AD09)는 데이터·통계와 탐색·소통, 광고주 셀프서비스(AD10)는 안전·운영.
 
 ## 4. 공용 파일 조정
 
@@ -107,7 +107,7 @@ flowchart LR
 | 계정·관계 | 높음(인증 + 공통 틀) | 공통 틀 이후 프로필 화면은 부담당 지원 |
 | 콘텐츠 | 높음 | 이미지가 밀리면 텍스트 우선 |
 | 탐색·소통 | 중간 | 여유 시 P1 채팅 설계를 앞당김 |
-| 데이터·통계 | 높음(Kafka·Spark 환경 위험) | 환경이 늦으면 SQL 기준값 + 합성 이벤트로 먼저 시연 |
+| 데이터·통계 | **매우 높음**(Kafka·Spark 환경 위험 + v0.6 레이크·품질·트렌드 추가) | 환경이 늦으면 SQL 기준값 + 합성 이벤트로 먼저 시연. 트렌드 화면·광고 서빙은 탐색·소통, 트렌드 심사·광고 관리는 안전·운영, 콘텐츠는 텍스트 전처리 규칙(불용어·정규화)을 나눠 맡는 것을 제안 |
 | 안전·운영 | 높음(관제 화면 + 인프라) | 통계 화면은 데이터·통계, 탐지 규칙 일부는 콘텐츠와 분담 |
 
 주간 회의에서 서비스별 남은 작업을 공유하고, 이틀 이상 밀리면 부담당과 나눈다.
