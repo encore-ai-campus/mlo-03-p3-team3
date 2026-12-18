@@ -655,7 +655,7 @@ erDiagram
 
 ## 10. 트렌드·데이터 품질·지표 정의 (insight, v0.2)
 
-`metric_definitions`만 업무 DB(`tmi`)에 두고, 나머지는 Spark가 쓰는 `tmi_analytics`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
+`metric_definitions`·`data_assets`는 업무 DB(`tmi`)에 두고, 나머지는 Spark가 쓰는 `tmi_analytics`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
 
 ```mermaid
 erDiagram
@@ -752,6 +752,23 @@ erDiagram
     datetime started_at
     datetime ended_at
   }
+  external_trend_daily {
+    date day PK
+    varchar provider PK "naver_datalab 등"
+    varchar term PK "50, 정규화"
+    decimal ratio "기간 최댓값 100 기준 상대 지수"
+    datetime fetched_at
+  }
+  data_assets {
+    varchar asset_key PK "tmi.posts, mart.user_daily 등"
+    varchar layer "db/raw/clean/mart/analytics"
+    varchar owner_service "account/content/discovery/insight/ops"
+    varchar pii_level "none/pseudonymous/identifiable"
+    smallint retention_days
+    varchar access_roles "operator,analyst 등"
+    varchar description "300"
+    datetime reviewed_at
+  }
   dq_checks ||--o{ dq_check_runs : "runs"
 ```
 
@@ -766,6 +783,8 @@ erDiagram
 | ad_hourly | tmi_analytics | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
 | experiment_results | tmi_analytics | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
 | dq_checks·dq_check_runs | tmi_analytics | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |
+| external_trend_daily | tmi_analytics | DE09·TR08 | 외부 공식 API에서 받은 상대 지수입니다. 절대량이 아니므로 TMI 건수와 같은 축에 그리지 않고 상관·선행 비교에만 씁니다. 원본 응답은 `raw.external_<provider>`에 남깁니다. |
+| data_assets | tmi | DE08·DE10 | 데이터 카탈로그이자 거버넌스 등록부입니다. 새 마이그레이션이 테이블을 만들면 같은 PR에서 등록해야 하고, CI가 이를 확인합니다. `pii_level=identifiable`인 자산은 레이크 clean 계층으로 내려가지 않습니다. |
 | pipeline_runs | tmi_analytics | DE04·DE07 | 배치·백필 실행 기록입니다. 같은 `job`·`partition_dt`를 다시 돌리면 파티션을 덮어씁니다. |
 
 ### 10.2 데이터 레이크 테이블 (HDFS, Parquet)
@@ -778,6 +797,9 @@ erDiagram
 | mart | `mart.user_daily`, `mart.post_daily`, `mart.session` | `dt` | BA02 분석 마트 |
 | mart | `mart.ad_events`, `mart.ad_attribution` | `dt` | 광고 노출·클릭·전환 귀속(AD05) |
 | mart | `mart.experiment_exposure` | `dt` | 회원·실험별 첫 노출(BA04) |
+| raw | `raw.external_<provider>` | `dt`(수집일) | 외부 공식 API 원본 응답(DE09) |
+
+raw·clean·mart는 레이크하우스의 bronze·silver·gold와 같은 뜻입니다.
 
 ## 11. 결정이 필요한 사항
 
@@ -792,3 +814,4 @@ erDiagram
 | D-7 | 트렌드 심사 결과 위치 | 앱 계정에 분석 DB 쓰기 권한을 주지 않으려면 업무 DB에 `trend_topic_reviews(topic_id, status, reviewed_by)`를 두고 Spark가 읽게 합니다. |
 | D-8 | 광고 서빙 카운터 | `ad_daily_delivery`·`ad_user_frequency`를 MariaDB에 둘지 Redis로 옮길지 정합니다. 부하 측정 후 결정합니다. |
 | D-9 | 레이크 보존 기간 | raw 30일, clean 180일, mart 1년(제안). 실습 HDFS 용량을 확인합니다. |
+| D-10 | 외부 API 대상 | 네이버 데이터랩 검색어 트렌드(공식 API, 키 필요)를 1순위로 제안합니다. 키는 Jenkins 자격 증명·환경 변수로만 다룹니다. |

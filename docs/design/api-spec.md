@@ -557,6 +557,7 @@
 | GET | /api/admin/trends/keywords/{term}/related | 운영자·분석가·관리자 | P1 | 연관어(TR03) |
 | GET | /api/admin/trends/gaps | 분석가·관리자 | P1 | 콘텐츠 갭(TR04) |
 | GET | /api/admin/trends/reports?week=2026-W51 | 분석가·관리자 | P1 | 주간 리포트(TR07). `Accept: text/csv` 지원 |
+| GET | /api/admin/trends/external?term=&from=&to= | 분석가·관리자 | P1 | 외부 트렌드 비교(TR08) |
 
 ### GET /api/admin/trends/keywords
 
@@ -585,6 +586,8 @@
 | GET | /api/admin/metrics | 운영자·분석가·광고관리자·관리자 | P1 | 지표 사전(DE06): 키·제목·단위·현재 버전·정의 설명 |
 | GET | /api/admin/metrics/{key}/versions | 분석가·관리자 | P1 | 정의 변경 이력 |
 | GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | (확장) 파이프라인별 최신성에 `quality` 필드 추가 |
+| GET | /api/admin/data/assets | 분석가·관리자 | P1 | 데이터 카탈로그·거버넌스 등록부(DE08·DE10): 자산 키, 계층, 소유 서비스, 개인정보 등급, 보존 기간, 접근 역할 |
+| POST | /api/admin/ask | 운영자·분석가·관리자 | P2 | AI 지표 질문하기(BA07) |
 
 ```json
 { "pipelines": [{ "name": "activity_stream", "last_event_at": "…", "computed_at": "…", "lag_seconds": 42,
@@ -592,6 +595,19 @@
 ```
 - 품질 검사 상세·실행 이력·배치 실행 기록(`dq_check_runs`·`pipeline_runs`)은 Grafana 대시보드에서 봅니다(기획서 §4.11·§5.7). 관리자 API로 따로 노출하지 않습니다.
 - 재처리·백필은 API가 아니라 배치 작업의 `--date`·`--from/--to` 인자로 실행합니다(DE04·DE07).
+
+### GET /api/admin/trends/external (P1)
+
+`{ "term": "연말정산", "provider": "naver_datalab", "series": [{ "day": "2026-12-10", "external_ratio": 64.2, "tmi_searches": 41, "tmi_posts": 3 }], "correlation": 0.71, "lead_days": 2 }`
+- `external_ratio`는 상대 지수(기간 최댓값 100)입니다. 화면에서는 TMI 건수와 다른 축으로 그립니다.
+- `lead_days`가 양수면 외부 관심이 TMI보다 그만큼 먼저 움직였다는 뜻입니다. 인과로 해석하지 않습니다.
+
+### POST /api/admin/ask (P2)
+
+요청 `{ "question": "지난주 신규 가입자의 D1 리텐션은?" }`
+응답 `{ "answer": "…", "used": [{ "metric_key": "retention_d1", "metric_version": 1, "from": "…", "to": "…" }] }`
+- LLM에 주는 도구는 지표 사전 조회와 통계 API 호출뿐입니다. 원시 이벤트·개인정보·회원 조치 API는 주지 않습니다.
+- 질문과 사용한 지표는 감사 로그에 남깁니다. 모델·키 선택은 Q-14에서 정합니다.
 
 ## 12. 시스템 (구현)
 
@@ -628,3 +644,4 @@
 | Q-11 | `impression_token` 서명 키 교체 | 키 ID(`v1.`)를 토큰 앞에 붙여 두 키를 겹쳐 쓰는 기간을 둡니다. 키는 Jenkins 자격 증명·환경 변수로만 전달합니다 |
 | Q-12 | 실험 노출 기록 위치 | 서버가 배정을 적용하는 화면(피드 정렬)은 서버가, 프론트 화면 실험은 프론트가 `experiment.exposed`를 보냅니다 |
 | Q-13 | 트렌드 공개 API 캐시 | 토픽은 1시간 단위로 바뀌므로 응답 캐시(`Cache-Control: max-age=300`)를 둡니다 |
+| Q-14 | AI 지표 질문하기(BA07) 모델·비용 | P2이므로 진행할 때 정합니다. 키는 환경 변수로만 다루고, 호출 수 제한을 둡니다 |
