@@ -10,6 +10,7 @@ from app.modules.accounts.models import User, UserSession
 from app.modules.admin.actions.schemas import ActionRequest
 from app.modules.admin.models import AuditLog
 from app.modules.moderation.models import Action
+from app.modules.posts.models import Post
 
 
 def audit(db, actor, action, target_type, target_id, before, after, reason):
@@ -31,6 +32,18 @@ def conflict():
     return AppError(
         409, "INVALID_STATE", "이미 처리되었거나 상태가 달라졌습니다. 다시 확인해 주세요."
     )
+
+
+def change_post(db, payload):
+    post = db.get(Post, payload.target_id, with_for_update=True, populate_existing=True)
+    if not post:
+        raise not_found()
+    before, after = ("active", "hidden") if payload.action_type == "hide" else ("hidden", "active")
+    if post.status != before or post.deleted_at is not None:
+        raise conflict()
+    post.status = after
+    post.version += 1
+    return before, after
 
 
 def change_account(db, payload):
@@ -86,7 +99,8 @@ def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> d
         if existing := db.scalar(previous):
             return replay(existing, user, payload)
         raise
-    before, after = change_account(db, payload)
+    change = change_account if payload.target_type == "user" else change_post
+    before, after = change(db, payload)
     audit(
         db,
         user,
