@@ -10,7 +10,7 @@ from app.modules.accounts.models import User, UserSession
 from app.modules.admin.actions.schemas import ActionRequest
 from app.modules.admin.models import AuditLog
 from app.modules.moderation.models import OPEN_REPORT_STATUSES, Action, Incident, Report
-from app.modules.posts.models import Post
+from app.modules.posts.models import Comment, Post
 
 
 def audit(db, actor, action, target_type, target_id, before, after, reason):
@@ -35,9 +35,14 @@ def conflict():
 
 
 def change_post(db, payload):
-    post = db.get(Post, payload.target_id, with_for_update=True, populate_existing=True)
+    model = Comment if payload.target_type == "comment" else Post
+    post = db.get(model, payload.target_id, with_for_update=True, populate_existing=True)
     if not post:
         raise not_found()
+    if model is Comment:
+        parent = db.get(Post, post.post_id, with_for_update=True, populate_existing=True)
+        if not parent or parent.status == "deleted":
+            raise conflict()
     before, after = ("active", "hidden") if payload.action_type == "hide" else ("hidden", "active")
     if post.status != before or post.deleted_at is not None:
         raise conflict()
@@ -88,7 +93,7 @@ def replay(row, user, payload):
 
 def get_incident(db, incident_id, *, lock=False):
     incident = db.get(Incident, incident_id, with_for_update=lock, populate_existing=lock)
-    if not incident or incident.target_type != "post":
+    if not incident or incident.target_type not in ("post", "comment", "user"):
         raise not_found()
     return incident
 
@@ -98,7 +103,10 @@ def resolve_incident(db, incident, user, payload):
         raise conflict()
     if incident.assignee_id != user.id:
         raise forbidden()
-    if payload.action_type == "hide" and incident.target_id != payload.target_id:
+    if payload.action_type != "dismiss" and (incident.target_type, incident.target_id) != (
+        payload.target_type,
+        payload.target_id,
+    ):
         raise conflict()
     incident.status = "dismissed" if payload.action_type == "dismiss" else "actioned"
     incident.resolved_at = utcnow()
@@ -131,6 +139,14 @@ def apply_action(db: Session, user: User, payload: ActionRequest, key: str) -> d
         raise
     if payload.target_type == "incident":
         before, after = "in_review", incident.status
+    elif payload.action_type == "warn":
+        model = {"comment": Comment, "post": Post, "user": User}[payload.target_type]
+        row = db.get(model, payload.target_id, with_for_update=True, populate_existing=True)
+        if not row or row.status in ("withdrawn", "deleted"):
+            raise conflict()
+        if model is User and row.role != "member":
+            raise forbidden()
+        before = after = row.status
     elif payload.target_type == "user":
         before, after = change_account(db, payload)
     else:

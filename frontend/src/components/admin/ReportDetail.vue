@@ -37,7 +37,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <p class="muted">게시글 #{{ report.target_id }} · {{ when(report.created_at) }} 접수</p>
+  <p class="muted">{{ label(report.target_type) }} #{{ report.target_id }} · {{ when(report.created_at) }} 접수</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="busy" role="status">처리 중…</p>
   <template v-if="incident">
@@ -49,7 +49,7 @@ onMounted(() => {
       <strong>{{ incident.content_preview.title }}</strong>
       <p class="content">{{ incident.content_preview.content }}</p>
     </div>
-    <p v-else-if="incident.content_preview.status === 'deleted'">삭제된 게시글입니다.</p>
+    <p v-else-if="incident.content_preview.status === 'deleted'">원문이 삭제됐거나 접근할 수 없습니다.</p>
     <button v-else :disabled="busy" @click="load(path(incident.id)+'?reveal=true')">
       원문 보기 · 열람 기록 남김
     </button>
@@ -61,12 +61,13 @@ onMounted(() => {
         <label>검토 결과
           <select v-model="action">
             <option disabled value="">조치 선택</option>
-            <option v-if="incident.content_preview.status === 'active'" value="hide">게시글 숨김</option>
+            <option v-if="incident.content_preview.status === 'active' && incident.target_type!=='user'" value="hide">콘텐츠 숨김</option>
+            <option v-if="incident.content_preview.status!=='deleted'" value="warn">경고</option>
             <option value="dismiss">신고 기각</option>
           </select>
         </label>
-        <ActionForm v-if="action" :key="action" :target="action === 'hide' ? 'post' : 'incident'"
-          :id="action === 'hide' ? incident.target_id : incident.id" :incident="incident.id"
+        <ActionForm v-if="action" :key="action" :target="action === 'dismiss' ? 'incident' : incident.target_type"
+          :id="action === 'dismiss' ? incident.id : incident.target_id" :incident="incident.id"
           :action="action" @changed="emit('changed', $event)" />
       </template>
       <p v-else>다른 담당자가 검토 중입니다.</p>
