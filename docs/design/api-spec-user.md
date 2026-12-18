@@ -223,7 +223,7 @@
 
 ### WebSocket /api/ws/rooms/{id} (P1)
 
-- 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다.
+- 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다. DB에 일시적으로 연결할 수 없으면 4503으로 닫습니다(잠시 후 재접속).
 - 연결이 확인되면 서버가 먼저 `{ "type": "ready" }`를 보냅니다.
 - 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`
 - 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
