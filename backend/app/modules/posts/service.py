@@ -9,7 +9,8 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
-from app.modules.posts.models import Hashtag, Post, PostHashtag, PostLike
+from app.modules.notifications.service import notify
+from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
 from app.modules.social.service import blocked_user_ids, is_blocked_between
@@ -48,6 +49,18 @@ def liked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -> set
     )
 
 
+def bookmarked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -> set[int]:
+    if viewer is None or not post_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(Bookmark.post_id).where(
+                Bookmark.user_id == viewer.id, Bookmark.post_id.in_(post_ids)
+            )
+        )
+    )
+
+
 def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
     return PostDetail(
         id=post.id,
@@ -58,6 +71,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         like_count=post.like_count,
         comment_count=post.comment_count,
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
+        bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
         created_at=post.created_at,
@@ -69,6 +83,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     ids = [post.id for post in posts]
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
+    bookmarked = bookmarked_post_ids(db, viewer, ids)
     items = []
     for post in posts:
         excerpt = post.content
@@ -84,6 +99,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
+                bookmarked_by_me=post.id in bookmarked,
                 status=post.status,
                 created_at=post.created_at,
                 updated_at=post.updated_at,
@@ -218,6 +234,15 @@ def like(db: Session, post_id: int, user: User) -> None:
     # 카운터는 DB에서 증감해서 동시 요청에도 값이 맞게 한다.
     db.execute(update(Post).where(Post.id == post.id).values(like_count=Post.like_count + 1))
     write_event(db, "like.added", "post", post.id, {"post_id": post.id, "user_id": user.id})
+    notify(
+        db,
+        recipient_id=post.author_id,
+        actor_id=user.id,
+        type_="like",
+        target_type="post",
+        target_id=post.id,
+        group_key=f"like:post:{post.id}",
+    )
     try:
         db.commit()
     except IntegrityError:

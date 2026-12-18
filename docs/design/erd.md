@@ -286,6 +286,7 @@ erDiagram
     bigint created_by FK
     bigint last_seq
     datetime created_at
+    datetime updated_at "마지막 메시지 시각"
   }
   chat_room_members {
     bigint room_id PK,FK

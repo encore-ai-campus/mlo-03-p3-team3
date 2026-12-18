@@ -143,6 +143,12 @@
 - 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
 - `PATCH·DELETE /api/comments/{id}`: 작성자만(403), 숨김 댓글 수정은 409, 삭제하면 `comment_count`가 줄어듭니다(구현).
 
+### 북마크 (P1, 구현)
+
+- `PUT·DELETE /api/posts/{id}/bookmark` → `204`. 반복해도 결과가 같습니다. 볼 수 없는 글에 PUT하면 404, DELETE는 원본이 지워졌어도 됩니다.
+- `GET /api/me/bookmarks?limit=&cursor=` → `PostPage`. 저장한 시각 최신순이고 본인만 봅니다. 지워진 글, 남의 숨김 글, 차단 관계 작성자의 글은 빠집니다.
+- `PostSummary`·`PostDetail`에 `bookmarked_by_me`가 더해졌습니다(필드 추가만).
+
 ### POST /api/media
 
 `multipart/form-data`의 `file` 필드로 보냅니다. jpg·png·webp만 받고, 5MB 이하여야 합니다. 서버에서 형식을 확인하고 메타데이터를 제거합니다.
@@ -197,13 +203,32 @@
 `{ "items": [{ "name": "점심", "post_count_24h": 31 }], "computed_at": "…", "is_provisional": true }`
 운영 검토를 통과한(`approved`) 태그만 보여 줍니다.
 
+### 알림 (P1, 구현)
+
+- 생성: 내 글의 댓글·좋아요, 나를 팔로우, 그룹 대화방 초대. 자기 행동, 꺼 둔 종류, 차단 관계는 만들지 않습니다. 같은 묶음(`like:post:{id}` 등)은 1행으로 합치고 `group_count`를 올리며, 이미 읽은 묶음이면 1부터 다시 셉니다.
+- `GET /api/me/notifications?limit=&cursor=` → `{ "items": [{ "id", "type", "actor": UserSummary|null, "target_type", "target_id", "group_count", "read", "created_at" }], "next_cursor", "unread_count" }`. 최신순이고, 차단 관계 행위자의 알림은 뺍니다.
+- `POST /api/me/notifications/read` `{ "ids": [...] }`(최대 100) 또는 `{ "all": true }` → `204`. 둘 다 보내거나 둘 다 없으면 422.
+- `GET·PUT /api/me/notification-settings` → `{ "comment": true, "like": true, "follow": true, "invite": true }`. PUT은 바꿀 종류만 보내도 됩니다. 운영 조치(`moderation`) 알림은 끌 수 없습니다.
+
+### 대화방·메시지 (P1, 구현)
+
+- `POST /api/rooms`: 1:1 `{ "kind": "direct", "handles": ["상대"] }`, 그룹 `{ "kind": "group", "title": "선택 ≤50", "handles": [...] }`. 1:1은 같은 상대와의 방이 있으면 `200`으로 그 방을 다시 열고, 새로 만들면 `201`입니다. 그룹은 만든 사람만 `joined`, 나머지는 `invited`(초대 알림)이고 최대 20명(422 `ROOM_FULL`)입니다. 자기 자신은 422 `SELF_TARGET`, 차단 관계는 403입니다.
+- `RoomResponse`: `{ id, kind, title, state, members: [{ user, state }], last_seq, unread_count, last_message, updated_at }`. 읽지 않은 수는 `last_seq - last_read_seq`입니다.
+- `GET /api/rooms`: 참여·초대 중인 방을 최근 대화 순으로(최대 100개). 차단 관계인 상대와의 1:1 방은 숨깁니다. `GET /api/rooms/{id}`: 방 하나.
+- `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
+- `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.
+- `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id }` → `201`(같은 요청 번호면 `200`과 원래 메시지). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다. 회원별 10초 30건까지입니다.
+- `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
+- 1:1에서 상대가 나갔어도 새 메시지가 오면 상대 목록에 다시 보입니다. 정지 회원은 읽기만 됩니다.
+
 ### WebSocket /api/ws/rooms/{id} (P1)
 
 - 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다.
 - 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`
 - 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
 - 같은 `client_request_id`를 다시 보내면 원래 `seq`로 응답합니다(중복 방지).
-- FastAPI 2대 사이에서 메시지를 전달할 방법이 필요합니다(Q-3).
+- 읽음: `{ "type": "read", "seq": 120 }`. 실패는 `{ "type": "error", "code", "detail", "client_request_id" }`로 받고, 방에서 나가거나 로그인이 풀리면 4403·4401로 닫힙니다.
+- FastAPI 2대 사이에서 메시지를 전달할 방법이 필요합니다(Q-3). 구현은 같은 서버 연결끼리만 바로 전달하고, 다른 서버 연결은 `after_seq` 복구로 받습니다.
 
 ## 4. 행동 이벤트 수집 (insight)
 

@@ -7,7 +7,7 @@ from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
 from app.modules.accounts.models import User
 
 # 기존 테스트·코드가 posts.models에서 Base를 가져오던 경로를 유지한다.
-__all__ = ["Base", "Comment", "Hashtag", "Post", "PostHashtag", "PostLike"]
+__all__ = ["Base", "Bookmark", "Comment", "Hashtag", "Post", "PostHashtag", "PostLike"]
 
 
 class Post(TimestampMixin, Base):
@@ -63,6 +63,17 @@ class PostLike(Base):
 
     post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class Bookmark(Base):
+    """북마크 (마이그레이션 013, BE-BMK-01). 본인만 본다."""
+
+    __tablename__ = "bookmarks"
+    __table_args__ = (Index("ix_bookmarks_user_created", "user_id", "created_at"),)
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 

@@ -128,6 +128,18 @@ def follow(db: Session, user: User, handle: str) -> None:
     write_event(
         db, "follow.created", "user", target.id, {"follower_id": user.id, "followee_id": target.id}
     )
+    # notifications가 이 모듈의 차단 함수를 쓰므로 여기서는 함수 안에서 가져온다.
+    from app.modules.notifications.service import notify
+
+    notify(
+        db,
+        recipient_id=target.id,
+        actor_id=user.id,
+        type_="follow",
+        target_type="user",
+        target_id=user.id,
+        group_key=f"follow:user:{user.id}",
+    )
     try:
         db.commit()
     except IntegrityError:
