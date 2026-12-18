@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { getHealth } from '../api/health'
-import PostCreateView from './PostCreateView.vue'
+import { getHealth } from '../../api/health'
+import PostCreateView from '../posts/PostCreateView.vue'
 
 const status = ref('checking')
 const server = ref('')
@@ -21,7 +21,7 @@ onMounted(checkConnection)
 </script>
 
 <template>
-  <h1>배포 연결 확인1</h1>
+  <h1>배포 연결 확인</h1>
 
   <dl class="checks">
     <div>

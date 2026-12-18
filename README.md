@@ -1,21 +1,22 @@
 # Mlo-03-p3-team3
 
-## SNS 데이터 플랫폼 (미정)
+## TMI · 클린 SNS와 통합 관제 시스템
 
-- **설명**
+- **설명** 사용자 행동·콘텐츠 데이터로 유해 콘텐츠와 비정상 활동을 감지하고, 운영자가 서비스·안전·시스템을 한 화면에서 관제하는 SNS ([기획서](docs/planning/tmi-service-spec.md))
 - **서비스 주소** [www.asoi.kro.kr](https://www.asoi.kro.kr)
-- **팀명** 미정
+- **팀명** tmi (12월 18일 회의 결정)
 
-## 현재 진행 상태 (2026-12-17 기준)
+## 현재 진행 상태 (2026-12-18 기준)
 
 | 영역 | 상태 | 내용 |
 | --- | --- | --- |
 | 인프라 | ✅ 완료  | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정. [브라우저에서 FastAPI로 직접 접속하는 설계 채택](#2-1-전체-아키텍처) |
-| Backend | 🚧 진행 중 | 패키지 구조 설계 완료, `GET /health` 구현 |
+| Backend | 🚧 진행 중 | 5개 서비스 모듈 구조, `GET /api/health`, 게시글 `POST /api/posts`·`PATCH·DELETE /api/posts/{id}` 구현 |
 | Frontend | 🚧 진행 중 | Vue 3 패키지 구조 설정, 홈(`/`) 화면 구현 |
 | Database | ⏳ 예정 | 테이블·제약 조건·인덱스·초기 데이터 SQL 파일 자리만 생성 |
 | Pipeline | ⏳ 예정 | 데이터 수집·가공 자동화 |
-| 협업 | ✅ 완료 | Git 컨벤션, 회의록 템플릿, GitHub → Discord 알림 |
+| 협업 | ✅ 완료 | Git 컨벤션, 회의록 템플릿, GitHub → Discord 알림, 팀 공용 스킬 8종 |
+| CI/CD | 🚧 진행 중 | GitHub Actions CI(ruff·pytest·ESLint·Vitest·build), Jenkins Blue/Green 배포 |
 
 # 목차
 
@@ -46,6 +47,8 @@
 
 ### 1-2 주요 기능
 
+사용자 SNS(계정·피드·게시글·검색·차단·신고), 통합 관제(서비스 통계·검색 트렌드·콘텐츠/이상 행동 관제·시스템·파이프라인 관제). 상세는 [TMI 기획서](docs/planning/tmi-service-spec.md) 3·4장.
+
 ### 1-3 팀 구성과 역할
 
 | 이름 | 담당 역할 |
@@ -75,6 +78,8 @@
 
 ### 2-3 저장소 구성
 
+[프로젝트 폴더 구조](docs/project-structure.md)와 [서비스 분담](docs/team/service-roles.md)을 참고하세요.
+
 ### 2-4 데이터 수집과 파이프라인
 
 ### 2-5 데이터 저장 구조와 ERD
@@ -91,8 +96,20 @@
 
 ## 실행 방법
 
+설치·실행과 검사(`python scripts/verify.py`)는 [공통 개발 규칙](docs/development-guide.md)을 참고하세요.
+
 ## 협업 규칙
+
+[AGENTS.md](AGENTS.md), [공통 개발 규칙](docs/development-guide.md), [팀 추가 가이드라인](docs/team/guideline.md), [팀 공용 스킬](docs/team-skills.md)
 
 ## 마무리
 
 ## 문서 모음
+
+| 문서 | 내용 |
+| --- | --- |
+| [TMI 기획서](docs/planning/tmi-service-spec.md) | 기준 기획서(v0.4) |
+| [v0.3 검토와 CI 결정](docs/planning/tmi-spec-review.md) | 기획 검토, CI·린트·테스트 도구 선택 근거 |
+| [서비스 분담](docs/team/service-roles.md) | 5개 서비스 소유 경로와 단계별 작업 |
+| [팀 추가 가이드라인](docs/team/guideline.md) | API·DB·테스트·배포 규칙 |
+| [게시글 API](docs/post-create.md) | 게시글 작성·수정·삭제 사용법 |
