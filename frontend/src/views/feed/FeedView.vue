@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { session, search } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
+import { useInfiniteScroll } from '../../composables/infinite'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
@@ -68,6 +69,11 @@ async function checkNew() {
     // 배너 숫자는 실패해도 화면을 막지 않는다.
   }
 }
+// 피드·탐색·태그 목록은 끝까지 스크롤하면 다음 쪽을 자동으로 불러온다.
+function more() {
+  if (!loading.value && cursor.value && !error.value) load(true)
+}
+const { sentinel } = useInfiniteScroll(more, loading)
 function removed(id) {
   list.value = list.value.filter(item => item.id !== id)
 }
@@ -124,7 +130,10 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
       </a>
     </div>
-    <button v-if="cursor" class="secondary more" :disabled="loading" @click="load(true)">{{ loading ? '불러오는 중…' : '더 보기' }}</button>
+<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
   </section>
   <section v-else-if="page === 'search'" class="explore stack results">
     <SearchBar :value="param" />
@@ -151,7 +160,10 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         </a>
       </div>
       <button v-if="scope === '전체' && !isTag && (result?.counts?.posts || 0) > foundPosts.length" class="secondary" @click="switchScope('게시글')">게시글 더 보기</button>
-      <button v-if="isTag && cursor" class="secondary" :disabled="loading" @click="load(true)">더 보기</button>
+<div v-if="isTag && cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
     </template>
     <div v-if="!loading && !error && !resultCount" class="empty stack">
       <h2>‘{{ param }}’ 검색 결과가 없어요</h2>
@@ -179,7 +191,10 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
       <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
-      <button v-if="cursor" class="secondary" :disabled="loading" @click="load(true)">{{ loading ? '불러오는 중…' : '더 보기' }}</button>
+<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
     </section>
     <aside class="stack">
       <div class="row">
@@ -201,11 +216,10 @@ aside button { font-size: 12px; text-align: left; }
 aside > b { margin-top: 20px; }
 .banner { justify-self: center; border-radius: 24px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
-.explore { width: min(1460px,100%); margin: 0 auto; }
+.explore { width: min(1460px,100%); margin: 4px auto 0; }
 .explore .grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
 .results { gap: 12px; }
-.results .searchbar { margin-bottom: 12px; }
-.explore .more { display: flex; margin: 16px auto; }
+.results .searchbar { margin-bottom: 24px; }
 .tile { display: block; position: relative; aspect-ratio: 1; opacity: 1; overflow: hidden; }
 .tile > span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }
 .tile > span svg { fill: currentColor; }

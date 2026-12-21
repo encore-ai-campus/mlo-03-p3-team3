@@ -35,7 +35,7 @@ function clear(entry) {
 
 <template>
   <form class="searchbar" role="search" @submit.prevent="go(query)" @focusin="show" @focusout="hide" @keydown.esc="open = false">
-    <label>
+    <label class="bare-field">
       <UserIcon name="search" />
       <input v-model.trim="query" type="search" placeholder="검색" aria-label="검색어" maxlength="50" enterkeyhint="search" :autofocus="autofocus" required>
       <button v-if="query" type="button" class="clear" aria-label="검색어 지우기" @click="query = ''">×</button>
@@ -56,15 +56,16 @@ function clear(entry) {
 </template>
 
 <style scoped>
-.searchbar { position: relative; width: min(822px, 100%); margin: 0 auto 28px; }
-label { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 16px; border-radius: 999px; background: #efefef; color: var(--muted); }
+.searchbar { position: relative; width: min(822px, 100%); margin: 0 auto 36px; }
+/* 한 겹의 회색 알약. 포커스는 배경이 살짝 진해지는 것으로만 알린다. */
+label { height: 44px; padding: 0 12px 0 16px; border-radius: 999px; background: #efefef; color: var(--muted); transition: background-color 220ms cubic-bezier(.22, 1, .36, 1); }
+label:focus-within { background: #e6e6e6; }
 label svg { width: 18px; height: 18px; flex: none; }
-input { flex: 1; border: 0; background: transparent; padding: 0; font-size: 15px; color: #000; }
-input:focus { outline: none; }
-input::-webkit-search-cancel-button { display: none; }
-label:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+input { font-size: 15px; color: #000; }
+input::placeholder { color: #8e8e8e; }
 .clear { min-width: 24px; min-height: 24px; width: 24px; height: 24px; border-radius: 50%; background: #c7c7c7; color: white; font-size: 14px; }
-.dropdown { position: absolute; z-index: 3; left: 0; right: 0; top: 52px; background: white; border-radius: 16px; box-shadow: 0 4px 24px #0002; padding: 16px; display: grid; gap: 8px; }
+/* 펼침 상자: 얇은 테두리와 아래로 길게 퍼지는 옅은 그림자(uiverse Cirrus cloud search 참고) */
+.dropdown { position: absolute; z-index: 3; left: 0; right: 0; top: 52px; background: white; border: 1px solid #efefef; border-radius: 16px; box-shadow: 0 1px 1px rgba(0,0,0,.03), 0 18px 36px -22px rgba(0,0,0,.22); padding: 16px; display: grid; gap: 8px; }
 .record button:first-child { text-align: left; padding: 6px 0; }
 .record button:last-child { color: var(--muted); font-size: 18px; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; }

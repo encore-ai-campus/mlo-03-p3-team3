@@ -15,11 +15,23 @@ a, button { color: inherit; text-decoration: none; cursor: pointer; }
 button { font: inherit; border: 0; padding: 0; background: transparent; }
 button:hover, a:hover { opacity: .78; }
 button:disabled { opacity: .45; cursor: default; }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+/* 키보드 포커스는 남기되 파란 상자 대신 짙은 회색으로 은은하게 표시한다. */
+:focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
 input:not([type=checkbox]), textarea, select {
   width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line);
   background: #fafafa; border-radius: 4px; font: inherit; color: inherit;
 }
+/* 글자 입력칸은 깜빡이는 커서가 포커스 표시라 바깥 상자를 그리지 않고 테두리만 진하게 한다. */
+input:not([type=checkbox], [type=radio], [type=color]):focus-visible, textarea:focus-visible { outline: none; border-color: #a8a8a8; }
+/* 회색 알약 안에 들어가는 입력칸(검색·메시지·받는 사람)은 테두리·배경 없이 한 겹으로 둔다. */
+.bare-field { display: flex; align-items: center; gap: 8px; }
+.bare-field input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 0; font-size: 14px; }
+.bare-field input::-webkit-search-cancel-button { display: none; }
+/* 무한 스크롤 끝 표시와 회색 링 스피너. 움직임 줄이기 설정이면 돌지 않는다. */
+.sentinel { display: grid; place-items: center; min-height: 64px; }
+.spinner { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid #dbdbdb; border-top-color: #737373; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: #dbdbdb; } }
 textarea { resize: vertical; }
 small, .muted { color: var(--muted); font-size: 12px; }
 [role=alert], .danger { color: var(--error); }
