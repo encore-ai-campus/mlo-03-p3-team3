@@ -87,9 +87,10 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
-    thumbnails = media_service.thumbnail_urls(db, ids)
+    thumbnails = media_service.thumbnails(db, ids)
     items = []
     for post in posts:
+        thumbnail_url, thumbnail_kind = thumbnails.get(post.id, (None, None))
         excerpt = post.content
         if len(excerpt) > EXCERPT_LENGTH:
             excerpt = excerpt[:EXCERPT_LENGTH] + "…"
@@ -100,7 +101,8 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 excerpt=excerpt,
                 author=author_summary(post.author),
                 tags=tags.get(post.id, []),
-                thumbnail_url=thumbnails.get(post.id),
+                thumbnail_url=thumbnail_url,
+                thumbnail_kind=thumbnail_kind,
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,

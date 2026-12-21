@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel
+
+MediaKind = Literal["image", "video"]
 
 
 class MediaUploaded(BaseModel):
@@ -13,9 +17,10 @@ class MediaUploaded(BaseModel):
 
 
 class MediaItem(BaseModel):
-    """PostDetail.media 항목. url은 상세용(가로 최대 1600px), thumb_url은 목록용(480px)."""
+    """PostDetail.media 항목. 작은 이미지가 없으면 thumb_url은 원본 URL을 쓴다."""
 
     id: int
+    kind: MediaKind
     url: str
     thumb_url: str
     width: int
