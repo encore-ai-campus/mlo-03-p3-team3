@@ -27,6 +27,14 @@ const photos = ref([])
 const dragging = ref(false)
 const picker = ref(null)
 const previews = computed(() => photos.value.map(photo => photo.url))
+const previewColors = [
+  { label: '기본', background: '#f6efdf', color: '#563d24' },
+  { label: '파랑', background: '#e8eeff', color: '#0b3ba8' },
+  { label: '민트', background: '#e3f4ee', color: '#0f4535' },
+  { label: '분홍', background: '#fce9ef', color: '#74233d' },
+]
+const previewColor = ref(previewColors[0])
+const showPreviewColors = computed(() => !props.edit && !photos.value.length)
 
 if (props.edit) {
   posts.get(props.param).then(post => {
@@ -137,7 +145,10 @@ async function publish(confirmed = false) {
       </header>
       <div class="editor">
         <div class="preview">
-          <PostMedia :post="edit && original ? original : { title, images: previews }" />
+          <PostMedia
+            :post="edit && original ? original : { title: showPreviewColors && !title.trim() ? '제목 미리보기' : title, images: previews }"
+            :style="showPreviewColors ? { background: previewColor.background, color: previewColor.color } : undefined"
+          />
           <div v-if="photos.length" class="thumbs">
             <span v-for="(photo, i) in photos" :key="photo.url">
               <img :src="photo.url" :alt="'선택한 사진 ' + (i + 1)">
@@ -152,6 +163,21 @@ async function publish(confirmed = false) {
           <label><textarea v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
           <small v-if="edit" class="muted">사진은 수정할 수 없어요. 글과 태그만 바꿀 수 있어요.</small>
           <button v-else-if="!photos.length" class="blue photo-link" @click="picker.click()">사진 추가하기</button>
+          <fieldset v-if="showPreviewColors" class="preview-colors">
+            <legend>미리보기 배경색</legend>
+            <div class="swatches">
+              <label v-for="color in previewColors" :key="color.label">
+                <input
+                  v-model="previewColor"
+                  type="radio"
+                  name="compose-preview-color"
+                  :value="color"
+                  :style="{ '--swatch': color.background, '--swatch-ink': color.color }"
+                >
+                <span>{{ color.label }}</span>
+              </label>
+            </div>
+          </fieldset>
           <div v-if="warning" class="stack warning" role="alert">
             <b>다른 사람에게 상처가 될 수 있는 표현이 있어요.</b>‘멍청이’를 다시 확인해 주세요.
             <button class="primary" @click="warning = false">표현 고치기</button>
@@ -188,6 +214,28 @@ header h2 { font-size: 16px; text-align: center; }
 .fields input[aria-label] { font-size: 17px; font-weight: bold; }
 .fields small { float: right; }
 .fields label { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.preview-colors { min-width: 0; margin: 0; padding: 0; border: 0; }
+.preview-colors legend { margin-bottom: 6px; padding: 0; font-weight: 700; }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+.swatches label { display: grid; justify-items: center; gap: 4px; min-width: 44px; border: 0; padding: 4px; cursor: pointer; }
+.swatches input[type="radio"] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--swatch);
+  color: var(--swatch-ink);
+  cursor: pointer;
+}
+.swatches input:checked { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
+.swatches input:checked::after { content: ''; width: 10px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; }
+.swatches span { color: var(--muted); font-size: 12px; }
+.swatches input:checked + span { color: inherit; font-weight: 700; }
 .warning { color: #754514; background: #fff6e8; border-color: #f0cc88; }
 .hidden { display: none; }
 @media(max-width: 760px) {
