@@ -43,6 +43,7 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 .sidebar .logo { height: 72px; margin-bottom: 16px; }
 .sidebar a:not(.logo):hover { opacity: 1; background: #f5f5f5; }
 .sidebar [aria-current] { font-weight: 700; }
+.sidebar a[aria-current="page"], .sidebar a[aria-current="page"]:hover { background: #e8eeff; color: #0b3ba8; }
 .sidebar [aria-current] svg { stroke-width: 2.7; }
 .sidebar .home[aria-current] svg { fill: currentColor; }
 .sidebar .settings { margin-top: auto; }
