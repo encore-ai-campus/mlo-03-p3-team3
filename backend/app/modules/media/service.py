@@ -143,7 +143,11 @@ def _attached(db: Session, post_ids: list[int]) -> dict[int, list[MediaAsset]]:
         return {}
     rows = db.scalars(
         select(MediaAsset)
-        .where(MediaAsset.post_id.in_(post_ids), MediaAsset.status == "attached")
+        .where(
+            MediaAsset.post_id.in_(post_ids),
+            MediaAsset.status == "attached",
+            MediaAsset.kind.in_(("image", "video")),
+        )
         .order_by(MediaAsset.post_id, MediaAsset.sort_order, MediaAsset.id)
     )
     grouped: dict[int, list[MediaAsset]] = {}
@@ -156,8 +160,9 @@ def media_items(db: Session, post_id: int) -> list[MediaItem]:
     return [
         MediaItem(
             id=asset.id,
+            kind=asset.kind,
             url=storage.url_for(asset.storage_key),
-            thumb_url=storage.url_for(storage.thumb_key(asset.storage_key)),
+            thumb_url=_preview_url(asset),
             width=asset.width,
             height=asset.height,
         )
@@ -165,9 +170,16 @@ def media_items(db: Session, post_id: int) -> list[MediaItem]:
     ]
 
 
-def thumbnail_urls(db: Session, post_ids: list[int]) -> dict[int, str]:
-    """목록용: 글마다 첫 사진의 작은 사진 URL만. 상세용 큰 사진 키는 목록 응답에 넣지 않는다."""
+def _preview_url(asset: MediaAsset) -> str:
+    key = asset.storage_key
+    if asset.kind == "image":
+        key = storage.image_preview_key(key)
+    return storage.url_for(key)
+
+
+def thumbnails(db: Session, post_ids: list[int]) -> dict[int, tuple[str, str]]:
+    """글마다 첫 첨부 파일의 표시 URL과 종류를 조회한다."""
     return {
-        post_id: storage.url_for(storage.thumb_key(assets[0].storage_key))
+        post_id: (_preview_url(assets[0]), assets[0].kind)
         for post_id, assets in _attached(db, post_ids).items()
     }

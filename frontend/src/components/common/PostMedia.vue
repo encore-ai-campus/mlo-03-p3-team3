@@ -1,18 +1,25 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 
-// 사진 출처 순서: 작성 중 미리보기(images) → 상세 API(media[].url) → 목록 API(thumbnail_url).
-// 사진이 없으면 제목을 크게 쓴 1:1 글 카드, 불러오지 못하면 회색 칸에 안내를 둔다(handoff 데이터 없음 규칙).
+// 작성 중 사진 미리보기, 상세 첨부 파일, 목록 썸네일 순으로 사용한다.
 const props = defineProps({ post: { type: Object, required: true }, thumbnail: Boolean })
 const index = ref(0)
 const broken = ref(false)
 const scenes = import.meta.glob('../../assets/*.svg', { eager: true, import: 'default' })
 const sources = computed(() => {
-  if (props.post.images?.length) return props.post.images
-  const urls = (props.post.media || []).map(item => item.url).filter(Boolean)
-  if (urls.length) return props.thumbnail ? urls.slice(0, 1) : urls
-  return props.post.thumbnail_url ? [props.post.thumbnail_url] : []
+  if (props.post.images?.length) return props.post.images.map(url => ({ url, kind: 'image' }))
+  const media = (props.post.media || []).filter(item => item.url)
+  if (media.length && props.thumbnail) {
+    const [first] = media
+    return [{ ...first, url: first.thumb_url || first.url }]
+  }
+  if (media.length) return media
+  const { thumbnail_url: url, thumbnail_kind: kind } = props.post
+  return url ? [{ url, kind }] : []
 })
+const current = computed(() => sources.value[index.value])
+const isVideo = computed(() => current.value?.kind === 'video'
+  || (!current.value?.kind && /\.(mp4|webm)(?:[?#]|$)/i.test(current.value?.url || '')))
 watch(sources, () => { index.value = 0; broken.value = false })
 function step(delta) {
   index.value = (index.value + delta + sources.value.length) % sources.value.length
@@ -21,15 +28,27 @@ function step(delta) {
 </script>
 <template>
   <div class="media" :class="{ blueText: post.id === 8, mintText: post.id === 14 }">
-    <template v-if="sources.length">
-      <p v-if="broken" class="broken">사진을 불러오지 못했어요</p>
-      <img v-else :src="sources[index]" :alt="post.title" loading="lazy" decoding="async" @error="broken = true">
+    <template v-if="current">
+      <p v-if="broken" class="broken">미디어를 불러오지 못했어요</p>
+      <video
+        v-else-if="isVideo"
+        :key="current.url"
+        :src="current.url"
+        :aria-label="post.title"
+        :controls="!thumbnail"
+        :class="{ 'video-preview': thumbnail }"
+        preload="metadata"
+        playsinline
+        @dblclick.stop
+        @error="broken = true"
+      ></video>
+      <img v-else :key="current.url" :src="current.url" :alt="post.title" loading="lazy" decoding="async" @error="broken = true">
       <template v-if="!thumbnail && sources.length > 1">
-        <button class="prev" aria-label="이전 사진" @click.stop.prevent="step(-1)">‹</button>
-        <button class="next" aria-label="다음 사진" @click.stop.prevent="step(1)">›</button>
+        <button class="prev" aria-label="이전 첨부 파일" @click.stop.prevent="step(-1)">‹</button>
+        <button class="next" aria-label="다음 첨부 파일" @click.stop.prevent="step(1)">›</button>
         <span class="count">{{ index + 1 }}/{{ sources.length }}</span>
       </template>
-      <span v-else-if="thumbnail && (post.media?.length || 0) > 1" class="stack-mark" aria-label="사진 여러 장">❐</span>
+      <span v-else-if="thumbnail && (post.media?.length || 0) > 1" class="stack-mark" aria-label="첨부 파일 여러 개">❐</span>
     </template>
     <img v-else-if="post.scene && post.scene !== 'text'" :src="scenes['../../assets/' + post.scene + '.svg']" :alt="post.title">
     <strong v-else>{{ post.title }}</strong>
@@ -37,7 +56,8 @@ function step(delta) {
 </template>
 <style scoped>
 .media { position: relative; width: 100%; aspect-ratio: 1; background: #f6efdf; color: #563d24; display: grid; place-items: center; overflow: hidden; container-type: inline-size; }
-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+img, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.video-preview { pointer-events: none; }
 .blueText { background: #e8eeff; color: #0b3ba8; }
 .mintText { background: #e3f4ee; color: #0f4535; }
 strong { padding: 12%; font-size: 5.5cqw; letter-spacing: -.035em; word-break: keep-all; text-align: center; }

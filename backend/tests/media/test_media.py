@@ -234,6 +234,7 @@ def test_post_with_media_detail_and_list(auth_client, client, media_root):
     assert [item["id"] for item in detail["media"]] == [second["id"], first["id"]]
     assert detail["media"][0] == {
         "id": second["id"],
+        "kind": "image",
         "url": second["url"],
         "thumb_url": second["thumb_url"],
         "width": 600,
@@ -243,6 +244,7 @@ def test_post_with_media_detail_and_list(auth_client, client, media_root):
     listing = client.get("/api/posts")
     [summary] = listing.json()["items"]
     assert summary["thumbnail_url"] == second["thumb_url"]
+    assert summary["thumbnail_kind"] == "image"
     # 목록 응답에는 상세용 큰 사진 주소가 없다.
     assert second["url"] not in listing.text and first["url"] not in listing.text
 
@@ -251,6 +253,35 @@ def test_post_without_media_has_empty_fields(auth_client, media_root):
     post_id = auth_client.post("/api/posts", json=BODY).json()["id"]
     assert auth_client.get(f"/api/posts/{post_id}").json()["media"] == []
     assert auth_client.get("/api/posts").json()["items"][0]["thumbnail_url"] is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "mime_type"),
+    [
+        ("image", "imported.jpg", "image/jpeg"),
+        ("video", "imported.mp4", "video/mp4"),
+    ],
+)
+def test_imported_attachment_uses_original_url(
+    auth_client, client, media_root, engine, kind, name, mime_type
+):
+    uploaded = upload(auth_client, make_image()).json()
+    created = auth_client.post("/api/posts", json={**BODY, "media_ids": [uploaded["id"]]})
+    post_id = created.json()["id"]
+    key = f"posts/2026/12/{post_id}/{name}"
+    with Session(engine) as session:
+        asset = session.get(MediaAsset, uploaded["id"])
+        asset.kind = kind
+        asset.storage_key = key
+        asset.mime_type = mime_type
+        session.commit()
+    storage.write(media_root, key, b"imported")
+
+    url = f"/media/{key}"
+    [item] = client.get(f"/api/posts/{post_id}").json()["media"]
+    assert (item["kind"], item["url"], item["thumb_url"]) == (kind, url, url)
+    [summary] = client.get("/api/posts").json()["items"]
+    assert (summary["thumbnail_kind"], summary["thumbnail_url"]) == (kind, url)
 
 
 def test_cannot_attach_others_media(auth_client, other_client, media_root, engine):

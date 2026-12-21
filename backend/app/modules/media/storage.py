@@ -50,6 +50,13 @@ def thumb_key(key: str) -> str:
     return str(path.with_name(f"{path.stem}{THUMB_SUFFIX}{path.suffix}"))
 
 
+def image_preview_key(key: str) -> str:
+    if not settings.media_root:
+        return key
+    candidate = thumb_key(key)
+    return candidate if _path(Path(settings.media_root), candidate).is_file() else key
+
+
 def url_for(key: str) -> str:
     return settings.media_url_prefix + key
 

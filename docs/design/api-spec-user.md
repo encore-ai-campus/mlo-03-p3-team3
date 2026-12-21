@@ -156,7 +156,7 @@
 - 구현: 파일 내용으로 형식을 판별하고(확장자 무시), EXIF 회전을 적용한 뒤 메타데이터를 지워 WebP로 저장합니다. `url`은 상세용(가로 최대 1600px), `thumb_url`은 목록용(가로 최대 480px)이며 원본보다 크게 늘리지 않습니다. `width`·`height`는 상세용 크기입니다.
 - 오류: 형식·손상·움직이는 사진 422, 5MB 초과 413, 해상도 초과(4천만 화소) 422, 미인증 401, 정지 회원 403, 저장소 미준비 503. 회원별 1분 20장.
 - `DELETE /api/media/{id}` → `204`. 업로더 본인의 첨부 전 미디어만 지웁니다. 남의 것은 404, 이미 첨부된 것은 409입니다.
-- 글에 붙으면 `PostDetail.media[]`에 `{ id, url, thumb_url, width, height }`(첨부 순서)로, `PostSummary.thumbnail_url`에 첫 장의 `thumb_url`로 나옵니다. 목록 응답에는 상세용 `url`을 넣지 않습니다. 글을 지우면 첨부 미디어도 지워집니다.
+- 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 작은 사진이 없는 기존 사진과 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
 24시간 안에 글에 붙지 않은 미디어는 정리 작업이 지웁니다(미구현, BE-MED-03). 영상(U22)은 P1이며 `kind=video`와 처리 상태 조회 API를 추가합니다.
 
 ## 3. 탐색·소통 (discovery)

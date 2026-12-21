@@ -10,7 +10,7 @@ PR #128에서 프론트는 사진 선택·검사·미리보기와 `POST /api/med
 | --- | --- |
 | `POST /api/media`·`DELETE /api/media/{id}` (§2) | 구현. 상세용(가로 최대 1600px)과 목록용(480px) WebP 두 벌 저장, 응답에 `thumb_url` 추가 |
 | 설정 (§3) | 구현. 경로는 **선택 2** `posts/{year}/{month}/{uuid}.{ext}`(DB로만 게시물 연결). `{post_id}`를 넣으면 `pending`으로 채운다 |
-| `media_ids`·`PostDetail.media`·`thumbnail_url`·글 삭제 연동 (§4) | 구현. 목록에는 480px 주소만 나간다 |
+| `media_ids`·`PostDetail.media`·`thumbnail_url`·글 삭제 연동 (§4) | 구현. 작은 사진이 있으면 목록에서 먼저 사용한다 |
 | 프로필 사진·미첨부 정리 배치 (§4) | 미구현(계정·관계, BE-MED-03) |
 | 로컬 Compose (§6) | 구현. `MEDIA_SERVE_LOCAL=1`이면 FastAPI가 `/media/` 제공 |
 | 서버 NFS·Nginx (§5) | 미적용(인프라 작업) |
@@ -71,8 +71,8 @@ PROFILE_MEDIA_PATH=profiles/{user_id}/{uuid}.{ext}
 | 작업 | 담당 | 내용 |
 | --- | --- | --- |
 | `PostCreate.media_ids` | 콘텐츠 | 선택, 최대 4개. 본인 소유·`status=uploaded`만 허용(아니면 422). 글 저장과 **같은 트랜잭션**에서 `post_id`·`sort_order`·`status=attached`를 채우고 `post.created` outbox에 함께 기록. 지금 `PostCreate`에 필드가 없어 프론트가 보낸 `media_ids`는 무시된다 |
-| `PostDetail.media` | 콘텐츠 | `[{ "id", "url", "width", "height" }]`, `sort_order` 순 |
-| `PostSummary.thumbnail_url` | 콘텐츠 | 첫 장의 `url`. 피드·검색·프로필 격자가 이 값을 쓴다 |
+| `PostDetail.media` | 콘텐츠 | `id`, `kind`(`image`·`video`), `url`, `thumb_url`, `width`, `height`. `sort_order` 순 |
+| `PostSummary.thumbnail_url`·`thumbnail_kind` | 콘텐츠 | 첫 첨부 파일의 표시 URL과 종류. 작은 사진 파일이 없는 사진과 영상은 원본 URL을 사용한다 |
 | 글 삭제 | 콘텐츠 | 글이 `deleted`가 되면 연결 사진도 `status=deleted` |
 | 프로필 사진 | 계정·관계 | `PATCH /api/me/profile`에 `avatar_media_id`(본인 업로드만), `UserSummary.avatar_url` 채우기. 저장 경로는 `PROFILE_MEDIA_PATH` |
 | 미첨부 정리 | 안전·운영 | 24시간 지난 `uploaded`를 지우는 배치(BE-MED-03, P1) |

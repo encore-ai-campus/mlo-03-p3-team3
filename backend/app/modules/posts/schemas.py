@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_confi
 from typing_extensions import TypedDict
 
 from app.common.schemas import UserSummary, UtcTimestamp
-from app.modules.media.schemas import MediaItem
+from app.modules.media.schemas import MediaItem, MediaKind
 
 PostTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 PostContent = Annotated[
@@ -42,7 +42,7 @@ class PostResponse(BaseModel):
 
 
 class PostDetail(PostResponse):
-    """API 공통 스키마 §2 PostDetail. media는 첨부 사진(sort_order 순)."""
+    """API 공통 스키마 §2 PostDetail. media는 첨부 사진과 영상(sort_order 순)."""
 
     author: UserSummary | None
     tags: list[str] = []
@@ -69,6 +69,7 @@ class PostSummary(BaseModel):
     author: UserSummary | None
     tags: list[str] = []
     thumbnail_url: str | None = None
+    thumbnail_kind: MediaKind | None = None
     like_count: int
     comment_count: int
     liked_by_me: bool = False
