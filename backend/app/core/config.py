@@ -39,6 +39,16 @@ class Settings:
     cookie_secure: bool = True
     # 같은 출처(Origin의 호스트 == Host 헤더)는 항상 허용하고, 그 밖의 출처만 이 목록으로 허용한다.
     allowed_origins: list[str] = field(default_factory=list)
+    # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
+    # Blue/Green 두 서버가 같은 사진을 보려면 MEDIA_ROOT는 NFS 같은 공용 디렉터리여야 한다.
+    storage_backend: str = "local"
+    media_root: str | None = None
+    media_url_prefix: str = "/media/"
+    # 업로드 시점에는 게시물 번호가 없으므로 기본 경로에 {post_id}를 쓰지 않는다(handoff §3 선택 2).
+    post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
+    profile_media_path: str = "profiles/{user_id}/{uuid}.{ext}"
+    # 로컬 개발 전용: FastAPI가 /media/를 직접 제공한다. 운영은 Nginx가 제공하므로 0.
+    media_serve_local: bool = False
 
 
 def load_settings() -> Settings:
@@ -47,9 +57,19 @@ def load_settings() -> Settings:
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
+        storage_backend=getenv("STORAGE_BACKEND") or "local",
+        media_root=getenv("MEDIA_ROOT") or None,
+        media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
+        post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
+        profile_media_path=getenv("PROFILE_MEDIA_PATH") or "profiles/{user_id}/{uuid}.{ext}",
+        media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
     )
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if settings.storage_backend != "local":
+        raise RuntimeError(f"STORAGE_BACKEND는 local만 지원합니다: {settings.storage_backend!r}")
+    if not settings.media_url_prefix.endswith("/"):
+        settings.media_url_prefix += "/"
     return settings
 
 

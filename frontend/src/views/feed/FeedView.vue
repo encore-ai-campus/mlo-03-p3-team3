@@ -1,10 +1,13 @@
 <script setup>
 import { computed, onUnmounted, ref } from 'vue'
-import { posts, discovery } from '../../api/user'
-import { session, search, refreshCounts } from '../../stores/session'
+import { posts, discovery, otherName } from '../../api/user'
+import { session, search } from '../../stores/session'
+import { useEscape } from '../../composables/escape'
+import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
+import SearchBar from '../search/SearchBar.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
 defineEmits(['logout'])
@@ -12,8 +15,6 @@ const TABS = { 최신: 'latest', 팔로잉: 'following' }
 const SCOPES = { 전체: 'all', 게시글: 'posts', 사용자: 'users', 해시태그: 'tags' }
 const tab = ref('최신')
 const scope = ref('전체')
-const query = ref(props.param)
-const panel = ref('')
 const list = ref([])
 const cursor = ref(null)
 const loading = ref(false)
@@ -21,7 +22,6 @@ const error = ref('')
 const fresh = ref(0)
 const result = ref(null)
 const trending = ref([])
-const alerts = ref([])
 const isTag = props.param.startsWith('#')
 
 async function load(more = false) {
@@ -31,7 +31,7 @@ async function load(more = false) {
     const next = more ? cursor.value : undefined
     const page = props.page === 'search' && isTag
       ? await posts.byTag(props.param.slice(1), next)
-      : await posts.feed(TABS[tab.value], next)
+      : await posts.feed(props.page === 'explore' ? 'latest' : TABS[tab.value], next)
     list.value = more ? [...list.value, ...page.items] : page.items
     cursor.value = page.next_cursor
     fresh.value = 0
@@ -68,19 +68,6 @@ async function checkNew() {
     // 배너 숫자는 실패해도 화면을 막지 않는다.
   }
 }
-async function openAlerts() {
-  panel.value = '알림'
-  try {
-    alerts.value = (await discovery.notifications()).items
-    if (alerts.value.some(item => !item.read)) {
-      await discovery.readNotifications({ all: true })
-      refreshCounts()
-    }
-  } catch (err) {
-    alerts.value = []
-    error.value = err.message
-  }
-}
 function removed(id) {
   list.value = list.value.filter(item => item.id !== id)
 }
@@ -91,6 +78,8 @@ if (props.page === 'post') {
 } else if (props.page === 'search') {
   if (isTag) load()
   else runSearch()
+} else if (props.page === 'explore') {
+  load()
 } else {
   load()
   discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
@@ -111,21 +100,8 @@ const foundPosts = computed(() => isTag ? list.value
   : sections.value?.posts || (scope.value === '게시글' ? result.value?.items || [] : []))
 const suggestedTags = computed(() => result.value?.suggestions?.tags || trending.value.map(item => item.name))
 
-const ALERT_TEXT = {
-  like: '게시글을 좋아합니다.', comment: '게시글에 댓글을 남겼습니다.', follow: '회원님을 팔로우합니다.',
-  invite: '그룹 대화에 초대했습니다.', moderation: '운영 조치 안내가 있습니다.',
-}
-function alertLink(item) {
-  if (item.target_type === 'post') return '#/post/' + item.target_id
-  if (item.target_type === 'room') return '#/messages'
-  if (item.target_type === 'action') return '#/safety'
-  return item.actor ? '#/profile/' + item.actor.handle : '#/home'
-}
-function alertText(item) {
-  const who = item.actor ? item.actor.handle + '님' : '누군가'
-  const others = item.group_count > 1 ? ` 외 ${item.group_count - 1}명이` : '이'
-  return who + others + ' ' + ALERT_TEXT[item.type]
-}
+// 게시물 상세는 모달이라 Esc로 닫는다.
+useEscape(() => { if (props.page === 'post') location.hash = '/home' })
 </script>
 <template>
   <div v-if="page === 'post'" class="shade">
@@ -136,11 +112,22 @@ function alertText(item) {
       <p v-else class="empty muted">불러오는 중…</p>
     </div>
   </div>
-  <section v-else-if="page === 'search'" class="center stack results">
-    <form class="row" @submit.prevent="search(query)">
-      <input v-model.trim="query" type="search" aria-label="검색어" placeholder="검색" maxlength="50" required>
-      <button class="primary">검색</button>
-    </form>
+  <section v-else-if="page === 'explore'" class="explore">
+    <h1 class="sr-only">탐색</h1>
+    <SearchBar autofocus />
+    <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
+    <div v-else-if="loading && !list.length" class="grid" aria-busy="true"><span v-for="n in 9" :key="n" class="tile skeleton"></span></div>
+    <p v-else-if="!list.length" class="empty">아직 둘러볼 게시물이 없어요.</p>
+    <div v-else class="grid">
+      <a v-for="item in list" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
+        <PostMedia :post="item" thumbnail />
+        <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
+      </a>
+    </div>
+    <button v-if="cursor" class="secondary more" :disabled="loading" @click="load(true)">{{ loading ? '불러오는 중…' : '더 보기' }}</button>
+  </section>
+  <section v-else-if="page === 'search'" class="explore stack results">
+    <SearchBar :value="param" />
     <h1>{{ param }}</h1>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else class="muted">{{ loading ? '찾는 중…' : '검색 결과 ' + resultCount + '건' }}</p>
@@ -149,7 +136,7 @@ function alertText(item) {
     </div>
     <template v-if="foundUsers.length">
       <h2>사용자</h2>
-      <a v-for="user in foundUsers" :key="user.handle" :href="'#/profile/' + user.handle" class="row"><UserAvatar :handle="user.handle" :name="user.nickname" />{{ user.handle }} · {{ user.nickname }}</a>
+      <a v-for="user in foundUsers" :key="user.handle" :href="'#/profile/' + user.handle" class="row"><UserAvatar :handle="user.handle" :name="user.nickname" :src="user.avatar_url || ''" /><span><b>{{ user.handle }}</b><template v-if="otherName(user)"><br><small>{{ otherName(user) }}</small></template></span></a>
     </template>
     <template v-if="foundTags.length">
       <h2>해시태그</h2>
@@ -157,7 +144,13 @@ function alertText(item) {
     </template>
     <template v-if="foundPosts.length">
       <h2>게시글</h2>
-      <div class="grid"><a v-for="item in foundPosts" :key="item.id" :href="'#/post/' + item.id"><PostMedia :post="item" thumbnail /></a></div>
+      <div class="grid">
+        <a v-for="item in foundPosts" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
+          <PostMedia :post="item" thumbnail />
+          <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
+        </a>
+      </div>
+      <button v-if="scope === '전체' && !isTag && (result?.counts?.posts || 0) > foundPosts.length" class="secondary" @click="switchScope('게시글')">게시글 더 보기</button>
       <button v-if="isTag && cursor" class="secondary" :disabled="loading" @click="load(true)">더 보기</button>
     </template>
     <div v-if="!loading && !error && !resultCount" class="empty stack">
@@ -173,7 +166,6 @@ function alertText(item) {
     <section class="stack">
       <div class="tabs">
         <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
-        <button class="mobile" @click="openAlerts">알림{{ session.unreadAlerts ? ' ' + session.unreadAlerts : '' }}</button>
       </div>
       <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -192,8 +184,7 @@ function alertText(item) {
     <aside class="stack">
       <div class="row">
         <UserAvatar :handle="session.user.handle" :name="session.user.nickname" />
-        <a class="grow" href="#/profile"><b>{{ session.user.handle }}</b><br><span class="muted">{{ session.user.nickname }}</span></a>
-        <button @click="openAlerts">알림<b v-if="session.unreadAlerts" class="badge">{{ session.unreadAlerts }}</b></button>
+        <a class="grow" href="#/profile"><b>{{ session.user.handle }}</b><template v-if="otherName(session.user)"><br><span class="muted">{{ otherName(session.user) }}</span></template></a>
         <button class="blue" @click="$emit('logout')">로그아웃</button>
       </div>
       <b class="muted">지금 많이 쓰는 태그</b>
@@ -201,14 +192,6 @@ function alertText(item) {
       <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)">{{ i + 1 }} <b class="grow">#{{ tag.name }}</b><small>24시간 {{ tag.post_count_24h }}개</small></button>
       <small>© 2026 tmi</small>
     </aside>
-    <div v-if="panel" class="shade" @click.self="panel = ''">
-      <div class="dialog">
-        <h2>{{ panel }}</h2>
-        <p v-if="!alerts.length">새 알림이 없어요.</p>
-        <a v-for="item in alerts" :key="item.id" :href="alertLink(item)" :class="{ unread: !item.read }" @click="panel = ''">{{ alertText(item) }}</a>
-        <button @click="panel = ''">닫기</button>
-      </div>
-    </div>
   </div>
 </template>
 <style scoped>
@@ -218,20 +201,29 @@ aside button { font-size: 12px; text-align: left; }
 aside > b { margin-top: 20px; }
 .banner { justify-self: center; border-radius: 24px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
-.results { width: min(935px,100%); margin: 6px auto; }
-.results form { max-width: 474px; }
-.results input { border-radius: 8px; border: 0; background: #efefef; }
+.explore { width: min(1460px,100%); margin: 0 auto; }
+.explore .grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.results { gap: 12px; }
+.results .searchbar { margin-bottom: 12px; }
+.explore .more { display: flex; margin: 16px auto; }
+.tile { display: block; position: relative; aspect-ratio: 1; opacity: 1; overflow: hidden; }
+.tile > span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }
+.tile > span svg { fill: currentColor; }
+.tile:is(:hover,:focus-visible) > span { display: flex; }
+.skeleton { background: #efefef; animation: pulse 1.3s infinite; }
+@keyframes pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .results .empty { width: min(650px,100%); margin: auto; }
 .suggest { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 16px 0; }
 .suggest b { margin-right: auto; }
 .single { width: min(1180px, 94vw); max-height: 94dvh; overflow: auto; background: white; border-radius: 8px; }
 .single > a { position: fixed; top: 12px; right: 12px; color: white; font-size: 30px; }
-.mobile { display: none; }
-.unread { font-weight: 700; }
-aside .badge { margin-left: 4px; }
+@media(max-width: 1100px) {
+  .explore .grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
 @media(max-width: 995px) {
   .home-layout { grid-template-columns: minmax(0,470px); }
   aside { display: none; }
-  .mobile { display: block; margin-left: auto; }
 }
 </style>

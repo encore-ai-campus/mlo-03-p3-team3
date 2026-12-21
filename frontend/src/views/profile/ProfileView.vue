@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { people, posts } from '../../api/user'
+import { people, posts, otherName } from '../../api/user'
+import { useEscape } from '../../composables/escape'
 import { session } from '../../stores/session'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -68,6 +69,7 @@ async function openList(kind) {
     error.value = err.message
   }
 }
+useEscape(() => { panel.value = '' })
 loadProfile()
 loadPosts()
 </script>
@@ -98,7 +100,7 @@ loadPosts()
           <button @click="openList('팔로워')">팔로워 <b>{{ user.follower_count }}</b></button>
           <button @click="openList('팔로우')">팔로우 <b>{{ user.following_count }}</b></button>
         </div>
-        <p><b>{{ user.nickname }}</b><br>{{ user.bio }}</p>
+        <p v-if="otherName(user) || user.bio"><b v-if="otherName(user)">{{ otherName(user) }}</b><br v-if="otherName(user) && user.bio">{{ user.bio }}</p>
       </div>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -114,7 +116,7 @@ loadPosts()
     </div>
     <button v-if="cursor" class="secondary more" @click="loadPosts(true)">더 보기</button>
     <p v-if="!list.length" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
-    <div v-if="panel" class="shade" @click.self="panel = ''" @keydown.esc="panel = ''">
+    <div v-if="panel" class="shade" @click.self="panel = ''">
       <section class="dialog" role="dialog" :aria-label="panel">
         <h2>{{ panel }}</h2>
         <template v-if="panel === '계정 차단'">
@@ -123,7 +125,8 @@ loadPosts()
         </template>
         <template v-else>
           <a v-for="item in accounts" :key="item.handle" class="row" :href="'#/profile/' + item.handle" @click="panel = ''">
-            <UserAvatar :handle="item.handle" :name="item.nickname" />{{ item.handle }} · {{ item.nickname }}
+            <UserAvatar :handle="item.handle" :name="item.nickname" :src="item.avatar_url || ''" />
+            <span><b>{{ item.handle }}</b><template v-if="otherName(item)"><br><small>{{ otherName(item) }}</small></template></span>
           </a>
           <p v-if="!accounts.length">표시할 계정이 없어요.</p>
         </template>

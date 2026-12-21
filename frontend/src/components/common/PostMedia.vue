@@ -1,23 +1,70 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-defineProps({ post: { type: Object, required: true }, thumbnail: Boolean })
+// 작성 중 사진 미리보기, 상세 첨부 파일, 목록 썸네일 순으로 사용한다.
+const props = defineProps({ post: { type: Object, required: true }, thumbnail: Boolean })
 const index = ref(0)
+const broken = ref(false)
 const scenes = import.meta.glob('../../assets/*.svg', { eager: true, import: 'default' })
+const sources = computed(() => {
+  if (props.post.images?.length) return props.post.images.map(url => ({ url, kind: 'image' }))
+  const media = (props.post.media || []).filter(item => item.url)
+  if (media.length && props.thumbnail) {
+    const [first] = media
+    return [{ ...first, url: first.thumb_url || first.url }]
+  }
+  if (media.length) return media
+  const { thumbnail_url: url, thumbnail_kind: kind } = props.post
+  return url ? [{ url, kind }] : []
+})
+const current = computed(() => sources.value[index.value])
+const isVideo = computed(() => current.value?.kind === 'video'
+  || (!current.value?.kind && /\.(mp4|webm)(?:[?#]|$)/i.test(current.value?.url || '')))
+watch(sources, () => { index.value = 0; broken.value = false })
+function step(delta) {
+  index.value = (index.value + delta + sources.value.length) % sources.value.length
+  broken.value = false
+}
 </script>
 <template>
   <div class="media" :class="{ blueText: post.id === 8, mintText: post.id === 14 }">
-    <img v-if="post.images?.length" :src="post.images[index]" :alt="post.title">
+    <template v-if="current">
+      <p v-if="broken" class="broken">미디어를 불러오지 못했어요</p>
+      <video
+        v-else-if="isVideo"
+        :key="current.url"
+        :src="current.url"
+        :aria-label="post.title"
+        :controls="!thumbnail"
+        :class="{ 'video-preview': thumbnail }"
+        preload="metadata"
+        playsinline
+        @dblclick.stop
+        @error="broken = true"
+      ></video>
+      <img v-else :key="current.url" :src="current.url" :alt="post.title" loading="lazy" decoding="async" @error="broken = true">
+      <template v-if="!thumbnail && sources.length > 1">
+        <button class="prev" aria-label="이전 첨부 파일" @click.stop.prevent="step(-1)">‹</button>
+        <button class="next" aria-label="다음 첨부 파일" @click.stop.prevent="step(1)">›</button>
+        <span class="count">{{ index + 1 }}/{{ sources.length }}</span>
+      </template>
+      <span v-else-if="thumbnail && (post.media?.length || 0) > 1" class="stack-mark" aria-label="첨부 파일 여러 개">❐</span>
+    </template>
     <img v-else-if="post.scene && post.scene !== 'text'" :src="scenes['../../assets/' + post.scene + '.svg']" :alt="post.title">
     <strong v-else>{{ post.title }}</strong>
-    <button v-if="!thumbnail && post.images?.length > 1" @click.stop.prevent="index = (index + 1) % post.images.length">다음 사진 {{ index + 1 }}/{{ post.images.length }}</button>
   </div>
 </template>
 <style scoped>
 .media { position: relative; width: 100%; aspect-ratio: 1; background: #f6efdf; color: #563d24; display: grid; place-items: center; overflow: hidden; container-type: inline-size; }
-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+img, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.video-preview { pointer-events: none; }
 .blueText { background: #e8eeff; color: #0b3ba8; }
 .mintText { background: #e3f4ee; color: #0f4535; }
 strong { padding: 12%; font-size: 5.5cqw; letter-spacing: -.035em; word-break: keep-all; text-align: center; }
-button { position: absolute; right: 8px; top: 8px; border-radius: 20px; background: #000a; color: white; padding: 6px 10px; }
+.broken { position: absolute; inset: 0; display: grid; place-items: center; background: #efefef; color: var(--muted); font-size: 13px; }
+.prev, .next { position: absolute; top: 50%; translate: 0 -50%; width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 50%; background: #fffd; color: #000; font-size: 22px; line-height: 1; }
+.prev { left: 8px; }
+.next { right: 8px; }
+.count { position: absolute; right: 8px; top: 8px; border-radius: 20px; background: #000a; color: white; padding: 2px 8px; font-size: 12px; }
+.stack-mark { position: absolute; right: 8px; top: 6px; color: white; font-size: 18px; text-shadow: 0 0 4px #0008; }
 </style>
