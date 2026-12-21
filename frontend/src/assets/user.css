@@ -35,7 +35,6 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 @media(min-width: 721px) {
   .compact { --side: 72px; }
   .compact .sidebar a:not(.logo) > span:not(.avatar) { display: none; }
-  .compact .sidebar .badge { position: absolute; top: 2px; right: 2px; }
   .compact .sidebar .logo { padding: 0; justify-content: center; font-size: 22px; letter-spacing: -1px; }
 }
 .sidebar { position: fixed; z-index: 2; inset: 0 auto 0 0; width: var(--side); border-right: 1px solid var(--line); padding: 8px 12px 20px; background: white; display: flex; flex-direction: column; gap: 4px; --size: 26px; }
@@ -47,6 +46,11 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 .sidebar [aria-current] svg { stroke-width: 2.7; }
 .sidebar .home[aria-current] svg { fill: currentColor; }
 .sidebar .settings { margin-top: auto; }
+/* 아이콘·배지 위치는 handoff design-src/Sidebar.dc.html 값 */
+.sidebar .icon { position: relative; display: inline-flex; font-style: normal; flex: none; }
+.sidebar .icon .count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--like); border: 2px solid white; color: white; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; }
+.sidebar .icon .dot { position: absolute; top: -2px; right: -3px; width: 9px; height: 9px; box-sizing: content-box; border-radius: 50%; background: var(--like); border: 2px solid white; }
+.sidebar :is(.messages, .alerts)[aria-current] svg { fill: currentColor; }
 .badge { background: var(--error); color: white; font-size: 12px; border-radius: 12px; padding: 1px 6px; }
 .content { margin-left: var(--side); padding: 20px 24px 64px; }
 .row { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -62,7 +66,6 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 @media(max-width: 1263px) {
   :root { --side: 72px; }
   .sidebar a:not(.logo) > span:not(.avatar) { display: none; }
-  .sidebar .badge { position: absolute; top: 2px; right: 2px; }
   .sidebar .logo { padding: 0; justify-content: center; font-size: 22px; letter-spacing: -1px; }
 }
 @media(max-width: 720px) {
@@ -70,7 +73,7 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
   .content { padding: 8px 12px 90px; }
   .sidebar { inset: auto 0 0; width: 100%; border-top: 1px solid var(--line); border-right: none; flex-direction: row; justify-content: space-around; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
   .sidebar .logo, .sidebar .safety, .sidebar .settings { display: none; }
-  .sidebar a { justify-content: center; width: 18%; }
+  .sidebar a { justify-content: center; width: 16%; }
   .center { margin: 12px auto; }
   input:not([type=checkbox]), textarea { font-size: 16px; }
 }

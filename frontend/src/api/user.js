@@ -63,6 +63,7 @@ export const chat = {
   room: id => api('rooms/' + id),
   open: handles => api('rooms', { method: 'POST', body: { kind: 'direct', handles } }),
   group: (title, handles) => api('rooms', { method: 'POST', body: { kind: 'group', title, handles } }),
+  invite: (id, handles) => api(`rooms/${id}/invites`, { method: 'POST', body: { handles } }),
   accept: id => api(`rooms/${id}/accept`, { method: 'POST' }),
   leave: id => api(`rooms/${id}/leave`, { method: 'POST' }),
   messages: (id, params = {}) => api(`rooms/${id}/messages` + query(params)),
@@ -79,10 +80,33 @@ export const safety = {
   myAppeals: cursor => api('me/appeals' + query({ cursor })),
 }
 
+// 사진은 multipart라 JSON 공용 함수(api)를 쓰지 않는다. 계약은 api-spec-user.md §2 POST /api/media.
+export const media = {
+  async upload(file) {
+    const form = new FormData()
+    form.append('file', file)
+    const response = await fetch('/api/media', { method: 'POST', credentials: 'same-origin', body: form })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      const error = new Error(typeof data?.detail === 'string' ? data.detail : '사진을 올리지 못했어요.')
+      error.status = response.status
+      throw error
+    }
+    return data
+  },
+  remove: id => api('media/' + id, { method: 'DELETE' }),
+}
+
 export const REPORT_REASONS = [
   ['spam', '스팸'], ['abuse', '괴롭힘 또는 비방'], ['hate', '혐오 표현'],
   ['sexual', '성적인 내용'], ['privacy', '개인정보 노출'], ['etc', '기타'],
 ]
+
+// 핸들과 닉네임이 같으면 두 번 보이지 않게 닉네임 줄을 비운다.
+export function otherName(user) {
+  const nickname = user?.nickname?.trim() || ''
+  return nickname && nickname !== user.handle ? nickname : ''
+}
 
 export function timeAgo(value) {
   if (!value) return ''
