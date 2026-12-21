@@ -82,7 +82,7 @@ function registered() {
       <MessagesView v-if="page === 'messages'" :key="'messages'" :contact="param" />
       <ProfileView v-else-if="page === 'profile'" :key="route" :handle="param || session.user.handle" />
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
-      <SettingsView v-else-if="page === 'settings'" @logout="logout" />
+      <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />
       <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" />
     </div>
