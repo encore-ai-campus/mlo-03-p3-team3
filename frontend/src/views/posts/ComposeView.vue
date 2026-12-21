@@ -52,7 +52,15 @@ async function publish(confirmed = false) {
     const saved = original.value ? await posts.update(original.value.id, body) : await posts.create(body)
     location.hash = '/post/' + saved.id
   } catch (err) {
-    error.value = err.status === 429 ? '글을 너무 자주 올리고 있어요. 잠시 후 다시 시도해 주세요.' : err.message
+    if (err.status === 422) {
+      error.value = '제목, 본문, 태그의 입력 내용을 확인해 주세요.'
+    } else if (err.status === 429) {
+      error.value = '글을 너무 자주 올리고 있어요. 잠시 후 다시 시도해 주세요.'
+    } else if (!err.status || err.status >= 500) {
+      error.value = '게시물을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
+    } else {
+      error.value = err.message
+    }
   } finally {
     busy.value = false
   }
