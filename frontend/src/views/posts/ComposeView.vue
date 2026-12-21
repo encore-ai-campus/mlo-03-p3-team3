@@ -33,6 +33,21 @@ const previewColors = [
   { label: '분홍', background: '#fce9ef', color: '#74233d' },
 ]
 const previewColor = ref(previewColors[0])
+const customBackground = ref('#ded5fa')
+const previewStyle = computed(() => {
+  if (previewColor.value) {
+    const { background, color } = previewColor.value
+    return { background, color }
+  }
+
+  const channels = [1, 3, 5].map(index => {
+    const component = Number.parseInt(customBackground.value.slice(index, index + 2), 16) / 255
+    return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4
+  })
+  const [red, green, blue] = channels
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+  return { background: customBackground.value, color: luminance > 0.179 ? '#000' : '#fff' }
+})
 const showPreviewColors = computed(() => !props.edit && !photos.value.length)
 
 if (props.edit) {
@@ -157,12 +172,21 @@ async function publish(confirmed = false) {
                 >
                 <span>{{ color.label }}</span>
               </label>
+              <label :class="{ 'custom-selected': !previewColor }">
+                <input
+                  v-model="customBackground"
+                  type="color"
+                  aria-label="미리보기 배경색 직접 선택"
+                  @input="previewColor = null"
+                >
+                <span>직접 선택</span>
+              </label>
             </div>
           </fieldset>
           <PostMedia
             class="preview-media"
             :post="edit && original ? original : { title: showPreviewColors && !title.trim() ? '제목 미리보기' : title, images: previews }"
-            :style="showPreviewColors ? { background: previewColor.background, color: previewColor.color } : undefined"
+            :style="showPreviewColors ? previewStyle : undefined"
           />
           <div v-if="photos.length" class="thumbs">
             <span v-for="(photo, i) in photos" :key="photo.url">
@@ -235,8 +259,13 @@ header h2 { font-size: 16px; text-align: center; }
 }
 .swatches input:checked { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
 .swatches input:checked::after { content: ''; width: 10px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; }
+.swatches input[type="color"] { width: 32px; height: 32px; padding: 3px; border-radius: 50%; background: white; cursor: pointer; }
+.swatches input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.swatches input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.swatches input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.swatches .custom-selected input { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .swatches span { color: var(--muted); font-size: 12px; }
-.swatches input:checked + span { color: inherit; font-weight: 700; }
+.swatches input:checked + span, .swatches .custom-selected span { color: inherit; font-weight: 700; }
 .warning { color: #754514; background: #fff6e8; border-color: #f0cc88; }
 .hidden { display: none; }
 @media(max-width: 760px) {
