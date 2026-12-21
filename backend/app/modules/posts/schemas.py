@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_confi
 from typing_extensions import TypedDict
 
 from app.common.schemas import UserSummary, UtcTimestamp
+from app.modules.media.schemas import MediaItem
 
 PostTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 PostContent = Annotated[
@@ -21,6 +22,8 @@ class PostCreate(BaseModel):
     title: PostTitle
     content: PostContent
     tags: TagList = []
+    # POST /api/media로 먼저 올린 본인 사진 ID, 화면 순서대로 최대 4개
+    media_ids: Annotated[list[int], Field(max_length=4)] = []
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -39,11 +42,11 @@ class PostResponse(BaseModel):
 
 
 class PostDetail(PostResponse):
-    """API 공통 스키마 §2 PostDetail. media는 미디어 기능(BE-MED)에서 채운다."""
+    """API 공통 스키마 §2 PostDetail. media는 첨부 사진(sort_order 순)."""
 
     author: UserSummary | None
     tags: list[str] = []
-    media: list[dict] = []
+    media: list[MediaItem] = []
     like_count: int
     comment_count: int
     liked_by_me: bool = False
