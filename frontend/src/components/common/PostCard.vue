@@ -155,7 +155,7 @@ async function removePost() {
       <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
     </form>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc="menu = ''">
+    <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.prevent="menu = ''">
       <section class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
         <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
