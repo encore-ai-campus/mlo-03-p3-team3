@@ -1,14 +1,17 @@
 from socket import gethostname
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.common.middleware import register_middleware
+from app.core.config import settings
 from app.core.errors import register_error_handlers
 from app.modules.accounts.router import router as accounts_router
 from app.modules.admin.router import router as admin_router
 from app.modules.chat.router import router as chat_router
 from app.modules.chat.router import ws_router as chat_ws_router
 from app.modules.feed.router import router as feed_router
+from app.modules.media.router import router as media_router
 from app.modules.moderation.router import router as moderation_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.posts.router import bookmarks_router, comments_router, tags_router
@@ -33,6 +36,15 @@ app.include_router(bookmarks_router)
 app.include_router(notifications_router)
 app.include_router(chat_router)
 app.include_router(chat_ws_router)
+app.include_router(media_router)
+
+# 로컬 개발 전용. 운영에서는 Nginx가 /media/를 정적 파일로 제공한다(handoff §5).
+if settings.media_serve_local and settings.media_root:
+    app.mount(
+        settings.media_url_prefix.rstrip("/"),
+        StaticFiles(directory=settings.media_root, check_dir=False),
+        name="media",
+    )
 
 
 @app.get("/api/health")

@@ -9,6 +9,8 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
+from app.modules.media import service as media_service
+from app.modules.media import storage as media_storage
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
@@ -68,6 +70,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         content=post.content,
         author=author_summary(post.author),
         tags=tags_by_post(db, [post.id]).get(post.id, []),
+        media=media_service.media_items(db, post.id),
         like_count=post.like_count,
         comment_count=post.comment_count,
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
@@ -84,6 +87,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
+    thumbnails = media_service.thumbnail_urls(db, ids)
     items = []
     for post in posts:
         excerpt = post.content
@@ -96,6 +100,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 excerpt=excerpt,
                 author=author_summary(post.author),
                 tags=tags.get(post.id, []),
+                thumbnail_url=thumbnails.get(post.id),
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
@@ -167,6 +172,8 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
     db.add(post)
     db.flush()
     tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
+    # 사진 연결도 같은 트랜잭션: 글 저장이 실패하면 사진은 uploaded로 남아 다시 붙일 수 있다.
+    media_service.attach(db, author, post.id, payload.media_ids)
     write_event(
         db,
         "post.created",
@@ -207,8 +214,10 @@ def delete_post(db: Session, post_id: int, user: User) -> None:
     post = _owned_post(db, post_id, user)
     post.status = "deleted"
     post.deleted_at = utcnow()
+    media_keys = media_service.detach_for_deleted_post(db, post.id)
     write_event(db, "post.deleted", "post", post.id, {"post_id": post.id})
     db.commit()
+    media_storage.remove(media_keys)
 
 
 def list_latest(db: Session, viewer: User | None, limit: int, cursor: str | None) -> PostPage:

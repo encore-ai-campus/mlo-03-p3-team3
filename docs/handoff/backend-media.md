@@ -4,6 +4,19 @@
 
 PR #128에서 프론트는 사진 선택·검사·미리보기와 `POST /api/media` 호출까지 만들었다. 백엔드에 미디어 API가 없어 지금은 사진을 붙이면 "사진 저장소가 아직 준비되지 않았어요" 안내가 나오고, 사진 없이 쓴 글만 올라간다. 아래 순서대로 만들면 프론트 수정 없이 사진이 붙는다.
 
+## 0. 진행 상황 (feat/be-media)
+
+| 항목 | 상태 |
+| --- | --- |
+| `POST /api/media`·`DELETE /api/media/{id}` (§2) | 구현. 상세용(가로 최대 1600px)과 목록용(480px) WebP 두 벌 저장, 응답에 `thumb_url` 추가 |
+| 설정 (§3) | 구현. 경로는 **선택 2** `posts/{year}/{month}/{uuid}.{ext}`(DB로만 게시물 연결). `{post_id}`를 넣으면 `pending`으로 채운다 |
+| `media_ids`·`PostDetail.media`·`thumbnail_url`·글 삭제 연동 (§4) | 구현. 목록에는 480px 주소만 나간다 |
+| 프로필 사진·미첨부 정리 배치 (§4) | 미구현(계정·관계, BE-MED-03) |
+| 로컬 Compose (§6) | 구현. `MEDIA_SERVE_LOCAL=1`이면 FastAPI가 `/media/` 제공 |
+| 서버 NFS·Nginx (§5) | 미적용(인프라 작업) |
+
+목록용 사진은 DB 컬럼을 늘리지 않고 상세 키에서 이름만 바꾼 키(`<uuid>_t480.webp`)에 둔다.
+
 ## 1. 이미 있는 것
 
 | 항목 | 위치 | 상태 |
