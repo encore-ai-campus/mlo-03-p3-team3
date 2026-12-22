@@ -4,16 +4,17 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://asoi.kro.kr/) · [FastAPI 문서](https://asoi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.4.1](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.4.1) 기준 · 2026-12-18
-> 실시간 채팅 연결 시 DB 오류가 발생하면 서버가 WebSocket을 `4503`으로 닫습니다. 클라이언트는 로그인 만료나 권한 문제와 구분해 재시도를 안내할 수 있습니다.
+> [v0.9.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.9.0) 기준 · 2026-12-22
+> v0.5.0부터 사진 업로드, 추천 피드, 인기순 검색, 프로필 사진, 채팅 첨부·스티커·공감을 추가했고 검색 처리량을 3배로 늘렸습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
 | 영역 | 사용자가 할 수 있는 일 | 구현 위치 |
 | --- | --- | --- |
-| 계정·관계 | 회원가입, 세션 로그인, 프로필 편집, 팔로우·차단 | [계정](backend/app/modules/accounts) · [관계](backend/app/modules/social) |
-| 콘텐츠 | 글 작성·수정·삭제, 댓글, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) |
-| 탐색·소통 | 최신·팔로잉 피드 탐색, 게시물·사용자·태그 검색, 알림 확인, 실시간 채팅 | [사용자 화면](frontend/src/App.vue) · [채팅](backend/app/modules/chat) |
+| 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](backend/app/modules/accounts) · [관계](backend/app/modules/social) |
+| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) · [미디어](backend/app/modules/media) |
+| 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](backend/app/modules/feed) · [검색](backend/app/modules/search) |
+| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 공감, 메시지 수정·삭제, 알림 | [채팅](backend/app/modules/chat) · [알림](backend/app/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](frontend/src/views/admin) |
 | 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](backend/app/modules/analytics) |
 
@@ -26,11 +27,16 @@ flowchart TD
     B["브라우저"] -->|HTTPS · WSS| H["HAProxy"]
     H -->|화면과 정적 파일| N["Nginx · Vue 3"]
     H -->|API와 채팅 연결| F["FastAPI · Uvicorn"]
+    N -->|게시물·프로필 사진| S[("사진 저장소 · NFS")]
+    F -->|사진 저장| S
     F -->|업무 데이터와 이벤트 기록| D[("MariaDB · tmi")]
     F -->|집계 조회| A[("MariaDB · tmi_analytics")]
+    F -.->|선택 · 게시물 검색| E[("Elasticsearch")]
 ```
 
 브라우저는 Vue 화면과 같은 출처의 `/api` 경로로 요청합니다. HAProxy는 `/api/`, `/docs`, `/redoc`, `/openapi.json`을 FastAPI로 보내고 나머지는 Nginx로 보냅니다. 프론트엔드와 백엔드는 각각 Blue와 Green 두 대를 두며, 서비스별로 활성 서버를 독립적으로 전환합니다.
+
+사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색은 기본으로 MariaDB를 쓰며 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
 
 ### 게시물 한 건이 저장되는 과정
 
@@ -41,7 +47,7 @@ flowchart TD
 
 [신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 40개, 분석 DB `tmi_analytics`에 15개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
-**구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회 코드가 있습니다. Kafka 발행과 Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, 가상 예산 광고와 A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+**구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch) 코드가 있습니다. Elasticsearch에 변경분을 자동으로 반영하는 기능은 아직 없습니다. Kafka 발행과 Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, 가상 예산 광고와 A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
 
 ## 로컬에서 실행하기
 
@@ -93,14 +99,16 @@ docker compose ps
 
 개선 내용과 다음 부하 테스트는 [검색 성능 개선과 부하 테스트 계획](docs/design/search-performance-plan.md), 추천·인기순에 참고한 알고리즘은 [X 추천 알고리즘 참고 기록](docs/design/recommendation-reference.md)에 있습니다.
 
-| 개선 작업 | 이슈 |
+| 완료한 개선 | 이슈 |
 | --- | --- |
-| 개수 COUNT 제거·캐시 | [#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142) |
-| 비로그인 검색 제한이 HAProxy IP로 묶이는 문제 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) |
-| Elasticsearch 검색 도입 | [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) |
-| MariaDB 사양·버퍼 풀 조정 | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) |
-| 검색 기록 쓰기 분리 | [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) |
-| 부하 테스트 스크립트 저장소 추가 | [#148](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/148) |
+| 개수 조회를 목록 조회와 합치고 100건까지만 세기 | [#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142) |
+| 스캔할 때 불필요한 소문자 변환 제거 | [#156](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/156) |
+| 사용자 검색에서 회원 전체 조인 제거 | [#179](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/179) |
+| 검색 기록을 응답 뒤에 남기기 | [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) |
+| 비로그인 검색 제한을 접속자별로 적용 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) |
+| MariaDB 2 vCPU·4GB, 버퍼 풀 2GB | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) |
+
+위 측정은 v0.7.0 기준이라 #147, #179와 버퍼 풀 변경의 효과는 들어 있지 않습니다. Elasticsearch 도입은 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 진행합니다.
 
 ## 테스트와 배포
 
