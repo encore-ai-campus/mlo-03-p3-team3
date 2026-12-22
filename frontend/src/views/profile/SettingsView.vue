@@ -13,7 +13,7 @@ const SECTIONS = {
   devices: '로그인한 기기',
   withdraw: '계정 탈퇴',
 }
-const ALERT_TYPES = { comment: '댓글', like: '좋아요', follow: '새 팔로워', invite: '그룹 대화 초대' }
+const ALERT_TYPES = { comment: '댓글', mention: '언급', like: '좋아요', follow: '새 팔로워', invite: '그룹 대화 초대' }
 const section = computed(() => Object.hasOwn(SECTIONS, props.section) ? props.section : '')
 const heading = ref(null)
 const nickname = ref(session.user.nickname)

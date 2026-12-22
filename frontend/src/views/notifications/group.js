@@ -20,6 +20,7 @@ export function groupAlerts(items, now = new Date()) {
 const TEXT = {
   like: '회원님의 게시물을 좋아합니다.',
   comment: '회원님의 게시물에 댓글을 남겼어요.',
+  mention: '회원님을 언급했어요.',
   reply: '회원님의 댓글에 답글을 남겼어요.',
   follow: '회원님을 팔로우하기 시작했어요.',
   invite: '그룹 대화에 초대했어요.',

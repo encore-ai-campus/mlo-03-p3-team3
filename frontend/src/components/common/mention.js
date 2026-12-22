@@ -1,26 +1,28 @@
-// 본문의 @아이디. 가입 규칙(영문 소문자·숫자·_ 3–20자)에 맞는 것만 찾고 이메일 속 @는 건너뛴다.
-const MENTION = /(?<![A-Za-z0-9_.@])@([a-z0-9_]{3,20})(?![A-Za-z0-9_])/g
+// 사람 태그(@아이디) 규칙. 알림을 보내는 backend/app/modules/notifications/mentions.py와 같아야 한다.
+// 이메일·주소 속 @는 태그가 아니다. 목록에서 줄인 글 끝의 잘린 아이디(@min…)도 연결하지 않는다.
+const MENTION = /(?<![A-Za-z0-9_.+\-/@])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_]|…$)/g
 
-// 글자와 @아이디를 나눈다. 화면은 이 조각으로 링크를 만들어 v-html을 쓰지 않는다.
 export function splitMentions(text) {
+  const source = text || ''
   const parts = []
   let last = 0
-  for (const match of (text || '').matchAll(MENTION)) {
-    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
-    parts.push({ text: match[0], handle: match[1] })
+  for (const match of source.matchAll(MENTION)) {
+    if (match.index > last) parts.push({ text: source.slice(last, match.index) })
+    parts.push({ text: match[0], handle: match[1].toLowerCase() })
     last = match.index + match[0].length
   }
-  if (last < (text || '').length) parts.push({ text: text.slice(last) })
+  if (last < source.length) parts.push({ text: source.slice(last) })
   return parts
 }
 
-// 답글 달기로 자동으로 넣은 맨 앞의 @아이디만 뺀다. 직접 쓴 내용은 그대로 둔다.
-export function dropMention(text, handle) {
-  const tag = '@' + handle
-  if (!handle || !text.startsWith(tag) || /[A-Za-z0-9_]/.test(text[tag.length] || '')) return text
-  return text.slice(tag.length).replace(/^ /, '')
+// 커서 바로 앞에서 입력 중인 @검색어. 닉네임으로도 찾으므로 한글도 받는다.
+export function activeMention(text, caret) {
+  const match = text.slice(0, caret).match(/(?<![A-Za-z0-9_.+\-/@])@([\p{L}\p{N}_]{1,20})$/u)
+  return match && { start: match.index, query: match[1] }
 }
 
-export function swapMention(text, from, to) {
-  return `@${to} ${dropMention(text, from)}`
+export function insertMention(text, caret, start, handle) {
+  const rest = text.slice(caret).replace(/^[A-Za-z0-9_]+/, '')
+  const inserted = text.slice(0, start) + '@' + handle
+  return { text: inserted + (/^\s/.test(rest) ? '' : ' ') + rest, caret: inserted.length + 1 }
 }

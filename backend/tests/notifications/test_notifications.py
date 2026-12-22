@@ -77,6 +77,7 @@ def test_mark_read_requires_exactly_one_option(auth_client):
 def test_settings_default_on_and_disable_type(auth_client, other_client):
     assert auth_client.get("/api/me/notification-settings").json() == {
         "comment": True,
+        "mention": True,
         "like": True,
         "follow": True,
         "invite": True,

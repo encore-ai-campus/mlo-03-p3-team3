@@ -20,7 +20,7 @@ from app.modules.notifications.schemas import (
 from app.modules.social.service import blocked_user_ids, is_blocked_between, summary
 
 # 회원이 끌 수 있는 종류. moderation(운영 조치) 알림은 끌 수 없다.
-SETTABLE_TYPES = ("comment", "like", "follow", "invite")
+SETTABLE_TYPES = ("comment", "mention", "like", "follow", "invite")
 # 따로 끄고 켜지 않고 다른 종류의 설정을 따르는 알림
 _SETTING_OF = {"reply": "comment"}
 
@@ -42,14 +42,14 @@ def notify(
     target_type: str,
     target_id: int,
     group_key: str,
-) -> None:
-    """알림을 만들거나 같은 묶음에 더한다. 자기 행동·꺼 둔 종류·차단 관계는 건너뛴다."""
+) -> bool:
+    """알림을 만들거나 같은 묶음에 더하면 True. 자기 행동·꺼 둔 종류·차단 관계는 건너뛴다."""
     if recipient_id is None or recipient_id == actor_id:
-        return
+        return False
     if not _enabled(db, recipient_id, type_):
-        return
+        return False
     if actor_id is not None and is_blocked_between(db, recipient_id, actor_id):
-        return
+        return False
 
     now = utcnow()
     existing = db.scalar(
@@ -63,7 +63,7 @@ def notify(
         existing.actor_id = actor_id
         existing.read_at = None
         existing.created_at = now
-        return
+        return True
 
     notification = Notification(
         recipient_id=recipient_id,
@@ -84,6 +84,7 @@ def notify(
             .where(Notification.recipient_id == recipient_id, Notification.group_key == group_key)
             .values(group_count=Notification.group_count + 1, actor_id=actor_id, read_at=None)
         )
+    return True
 
 
 def unread_count(db: Session, user: User) -> int:

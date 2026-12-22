@@ -1,13 +1,11 @@
 <script setup>
-import { computed } from 'vue'
 import { timeAgo } from '../../api/user'
-import { splitMentions } from './mention'
+import MentionText from './MentionText.vue'
 import UserAvatar from './UserAvatar.vue'
 
 // 댓글과 답글 한 줄. 삭제·숨김이면 author가 없고 자리만 남는다.
-const props = defineProps({ entry: { type: Object, required: true }, canReply: Boolean })
+defineProps({ entry: { type: Object, required: true }, canReply: Boolean })
 defineEmits(['reply', 'edit', 'remove', 'report'])
-const parts = computed(() => splitMentions(props.entry.content))
 </script>
 <template>
   <div v-if="entry.author" class="comment" :data-comment="entry.id">
@@ -15,7 +13,7 @@ const parts = computed(() => splitMentions(props.entry.content))
     <div class="body">
       <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a>
       <time class="muted" :datetime="entry.created_at">{{ timeAgo(entry.created_at) }}</time>
-      <p><template v-for="(part, i) in parts" :key="i"><a v-if="part.handle" class="mention" :href="'#/profile/' + part.handle">{{ part.text }}</a><template v-else>{{ part.text }}</template></template></p>
+      <p><MentionText :text="entry.content" /></p>
       <div class="tools">
         <button v-if="canReply && entry.status === 'active'" @click="$emit('reply')">답글 달기</button>
         <template v-if="entry.is_mine">
@@ -33,7 +31,6 @@ const parts = computed(() => splitMentions(props.entry.content))
 .body { flex: 1; min-width: 0; }
 time { margin-left: 6px; }
 p { padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mention { color: #00376b; }
 .tools { display: flex; gap: 12px; margin-top: 4px; }
 .tools button { min-width: 0; min-height: 24px; padding: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
 .gone { padding: 8px 0; }

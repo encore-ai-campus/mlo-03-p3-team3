@@ -9,6 +9,7 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import newer_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
+from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Comment, Post
 from app.modules.posts.schemas import CommentPage, CommentResponse
@@ -111,8 +112,18 @@ def create_comment(
             target_id=post.id,
             group_key=f"reply:comment:{root.id}",
         )
-    # 글 작성자가 답글을 받은 사람이면 답글 알림 하나만 보낸다.
-    if target is None or target.author_id != post.author_id:
+    # 한 사람에게 하나만, 답글 → 언급 → 댓글 순으로 보낸다. 답글 달기는 상대를 자동으로 태그한다.
+    replied_to = target.author_id if target else None
+    mentioned = notify_mentions(
+        db,
+        actor_id=user.id,
+        text=content,
+        post_id=post.id,
+        post_author_id=post.author_id,
+        source=f"comment:{comment.id}",
+        exclude=replied_to,
+    )
+    if post.author_id != replied_to and post.author_id not in mentioned:
         notify(
             db,
             recipient_id=post.author_id,
@@ -188,7 +199,7 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
     comment = _owned_comment(db, comment_id, user)
     if comment.status == "hidden":
         raise invalid_state("숨김 처리된 댓글은 수정할 수 없습니다.")
-    comment.content = content
+    previous, comment.content = comment.content, content
     comment.version += 1
     write_event(
         db,
@@ -196,6 +207,16 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
         "comment",
         comment.id,
         {"comment_id": comment.id, "version": comment.version},
+    )
+    post = db.get(Post, comment.post_id)
+    notify_mentions(
+        db,
+        actor_id=user.id,
+        text=content,
+        previous=previous,
+        post_id=post.id,
+        post_author_id=post.author_id,
+        source=f"comment:{comment.id}",
     )
     db.commit()
     db.refresh(comment)

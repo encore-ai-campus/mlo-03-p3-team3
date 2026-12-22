@@ -180,3 +180,24 @@ def test_event_has_parent_id(auth_client, engine, post_id):
         stmt = select(EventOutbox).where(EventOutbox.event_type == "comment.created")
         events = session.scalars(stmt.order_by(EventOutbox.id)).all()
         assert [e.payload["parent_id"] for e in events] == [None, root["id"]]
+
+
+def test_one_alert_per_person_in_reply_mention_comment_order(
+    auth_client, other_client, third, new_client, post_id
+):
+    """답글 달기가 넣은 @아이디로 언급 알림까지 가지 않는다(#196)."""
+    fourth = signed_up(new_client(), "tester4")
+    root = write(other_client, post_id)
+    write(third, post_id, "@tester2 @tester1 @tester4 같이 봐요", root["id"])
+
+    assert alerts(other_client) == [("reply", "tester3")]
+    assert alerts(fourth) == [("mention", "tester3")]
+    # 글 작성자는 태그됐으므로 댓글 알림 대신 언급 알림 하나를 받는다.
+    assert sorted(alerts(auth_client)) == [("comment", "tester2"), ("mention", "tester3")]
+
+
+def test_reply_tag_does_not_bypass_comment_setting(auth_client, other_client, third, post_id):
+    root = write(other_client, post_id)
+    other_client.put("/api/me/notification-settings", json={"comment": False})
+    write(third, post_id, "@tester2 답글", root["id"])
+    assert alerts(other_client) == []

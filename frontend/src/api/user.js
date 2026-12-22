@@ -66,6 +66,8 @@ export async function collectPages(load, pages = 5) {
 
 export const discovery = {
   search: (q, scope = 'all', cursor, sort) => api('search' + query({ q, scope, cursor, sort })),
+  // @ 자동 완성. 검색 통계에 남지 않고 검색 횟수 제한도 쓰지 않는다.
+  suggestPeople: async q => (await api('search' + query({ q, scope: 'users', suggest: true, limit: 6 }))).items,
   trendingTags: () => api('trends/tags'),
   notifications: cursor => api('me/notifications' + query({ cursor })),
   readNotifications: body => api('me/notifications/read', { method: 'POST', body }),

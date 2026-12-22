@@ -6,7 +6,9 @@ import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
 import CommentRow from './CommentRow.vue'
-import { dropMention, swapMention } from './mention'
+import MentionMenu from './MentionMenu.vue'
+import MentionText from './MentionText.vue'
+import { dropReplyTag, swapReplyTag } from './reply'
 
 const props = defineProps({ post: { type: Object, required: true }, detail: Boolean })
 const emit = defineEmits(['removed'])
@@ -67,7 +69,7 @@ function startReply(entry, root) {
   // 수정하던 글은 답글 내용이 아니므로 비운다.
   const draft = editing.value ? '' : comment.value
   editing.value = null
-  comment.value = swapMention(draft, replying.value?.handle, entry.author.handle).slice(0, 500)
+  comment.value = swapReplyTag(draft, replying.value?.handle, entry.author.handle).slice(0, 500)
   replying.value = { id: entry.id, handle: entry.author.handle, rootId: root.id }
   nextTick(() => {
     input.value?.focus()
@@ -75,7 +77,7 @@ function startReply(entry, root) {
   })
 }
 function cancelReply() {
-  comment.value = dropMention(comment.value, replying.value?.handle)
+  comment.value = dropReplyTag(comment.value, replying.value?.handle)
   replying.value = null
   input.value?.focus()
 }
@@ -193,7 +195,7 @@ async function removePost() {
     <div class="copy">
       <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
       <a :href="'#/post/' + item.id"><strong>{{ item.title }}</strong></a>
-      <p>{{ body }}</p>
+      <p><MentionText :text="body" /></p>
       <a v-for="tag in item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
     <div class="actions">
@@ -248,6 +250,7 @@ async function removePost() {
           <input ref="input" v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
           <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
         </div>
+        <MentionMenu v-model="comment" :field="input" up />
       </form>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -307,7 +310,7 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .detail .field { padding: 0 6px 0 16px; border: 1px solid var(--line); border-radius: 22px; background: #f8f9fa; }
 .detail .field:focus-within { border-color: #a8a8a8; }
 .detail .field input { min-height: 40px; }
-form { --size: 32px; }
+form { position: relative; --size: 32px; }
 .answering form { margin-top: 8px; }
 .dialog { text-align: center; }
 .dialog button { min-height: 36px; }
