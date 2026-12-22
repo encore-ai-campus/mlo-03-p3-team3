@@ -1,4 +1,4 @@
-import { reactive,computed } from 'vue'
+import { reactive,computed,ref } from 'vue'
 const hour = 3600000
 const kst = t => new Date(t+9*hour).toISOString().slice(0,10)
 export const filters = reactive({hours:24, compare:'previous', unit:'hour',
@@ -11,7 +11,11 @@ export function range(f) {
     compare:f.compare,granularity:f.unit}).toString()
 }
 export const query = computed(()=>range(filters))
-export const refresh = ()=>{ filters.now=Date.now() }
+export const refreshVersion = ref(0)
+export function refresh() {
+  filters.now = Date.now()
+  refreshVersion.value++
+}
 export function selectPeriod(n) {
   filters.hours=n
   filters.unit=n>24 || !n?'day':'hour'

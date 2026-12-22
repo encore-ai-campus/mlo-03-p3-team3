@@ -1,7 +1,7 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import { api } from './session'
 
-export function useResource(path) {
+export function useResource(path, refreshVersion) {
   const data = ref(null)
   const error = ref('')
   const busy = ref(false)
@@ -24,7 +24,7 @@ export function useResource(path) {
       if (!signal.aborted) busy.value = false
     }
   }
-  watch(path, reload, {immediate:true})
+  watch(refreshVersion ? [path, refreshVersion] : path, reload, {immediate:true})
   onScopeDispose(() => request?.abort())
   return { data, error, busy, reload }
 }
