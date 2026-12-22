@@ -49,7 +49,7 @@ flowchart LR
   subgraph discovery["탐색·소통 (discovery)"]
     search_keywords
     notifications
-    chat_rooms --- chat_messages
+    chat_rooms --- chat_messages --- chat_message_reactions
   end
   subgraph ops["안전·운영 (ops)"]
     reports --- moderation_incidents --- moderation_actions --- appeals
@@ -248,6 +248,8 @@ erDiagram
   users ||--o{ chat_room_members : "joins"
   chat_rooms ||--o{ chat_messages : "contains"
   users ||--o{ chat_messages : "sends"
+  chat_messages ||--o{ chat_message_reactions : "receives"
+  users ||--o{ chat_message_reactions : "reacts"
 
   search_keywords {
     bigint id PK
@@ -301,6 +303,11 @@ erDiagram
     bigint ref_id "공유 글·미디어"
     datetime created_at
   }
+  chat_message_reactions {
+    bigint message_id PK, FK
+    bigint user_id PK, FK
+    varchar reaction "12, heart/like/laugh/wow/sad"
+  }
 ```
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
@@ -311,6 +318,7 @@ erDiagram
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
 | chat_room_members | U23 | PK(room_id, user_id), IDX(user_id, state) | 읽지 않은 수는 `chat_rooms.last_seq - last_read_seq`로 계산합니다. |
 | chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). |
+| chat_message_reactions | U23 | PK(message_id, user_id), IDX(user_id), CK(reaction) | 참여 회원은 메시지당 공감 하나를 선택·변경·취소할 수 있습니다. |
 
 검색 결과 자체는 MariaDB `FULLTEXT`(ngram 파서 없음 → `LIKE` 접두 검색 또는 별도 색인) 중에서 정합니다. 결정 사항 D-3을 봅니다.
 

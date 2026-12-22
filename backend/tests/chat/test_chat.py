@@ -2,9 +2,12 @@ import io
 
 import pytest
 from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import settings
+from app.modules.chat.models import ChatMessageReaction
 from tests.helpers import set_user, signed_up
 from tests.posts.test_reactions import create
 
@@ -103,6 +106,47 @@ def _png() -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (4, 4)).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def test_room_members_can_change_one_reaction_and_see_each_others_counts(
+    client, auth_client, other_client, new_client, engine
+):
+    room_id = direct(auth_client)["id"]
+    message = send(auth_client, room_id, "공감", "reaction-1").json()
+    history = f"/api/rooms/{room_id}/messages"
+    path = f"{history}/{message['id']}"
+    reaction = f"{path}/reaction"
+    stranger = signed_up(new_client(), "stranger")
+    assert client.put(reaction, json={"reaction": "heart"}).status_code == 401
+    assert stranger.put(reaction, json={"reaction": "heart"}).status_code == 404
+    assert other_client.put(reaction, json={"reaction": "unknown"}).status_code == 422
+
+    with auth_client.websocket_connect(f"/api/ws/rooms/{room_id}") as socket:
+        assert socket.receive_json()["type"] == "ready"
+        for _ in range(2):
+            result = other_client.put(reaction, json={"reaction": "heart"})
+            assert result.json() == {
+                "my_reaction": "heart",
+                "reactions": [{"reaction": "heart", "count": 1}],
+            }
+            assert socket.receive_json()["type"] == "message_changed"
+
+    assert auth_client.put(reaction, json={"reaction": "heart"}).json()["reactions"] == [
+        {"reaction": "heart", "count": 2}
+    ]
+    assert other_client.put(reaction, json={"reaction": "like"}).json()["my_reaction"] == "like"
+    assert auth_client.get(history).json()["items"][0]["my_reaction"] == "heart"
+    assert other_client.get(history).json()["items"][0]["my_reaction"] == "like"
+    assert auth_client.patch(path, json={"body": "수정"}).json()["my_reaction"] == "heart"
+    for _ in range(2):
+        assert other_client.delete(reaction).json() == {
+            "my_reaction": None,
+            "reactions": [{"reaction": "heart", "count": 1}],
+        }
+    assert auth_client.delete(path).json()["reactions"] == []
+    assert other_client.put(reaction, json={"reaction": "heart"}).status_code == 404
+    with Session(engine) as db:
+        assert db.scalars(select(ChatMessageReaction)).all() == []
 
 
 def _box(kind: bytes, content: bytes) -> bytes:

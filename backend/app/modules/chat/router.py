@@ -32,7 +32,10 @@ from app.modules.chat.schemas import (
     MessageCreate,
     MessageEdit,
     MessageList,
+    MessageReactions,
     MessageResponse,
+    ReactionKind,
+    ReactionSet,
     ReadMark,
     RequestId,
     RoomCreate,
@@ -186,6 +189,31 @@ async def delete_message(
         room_id, {"type": "message_changed", "room_id": room_id, "seq": message.seq}
     )
     return message
+
+
+async def _change_reaction(
+    room_id: int, message_id: int, user: User, db: Db, reaction: ReactionKind | None
+) -> MessageReactions:
+    limiter.consume(f"chat-reaction:{user.id}", 30, 10)
+    seq, summary = await run_in_threadpool(
+        service.change_reaction, db, room_id, message_id, user, reaction
+    )
+    await hub.broadcast(room_id, {"type": "message_changed", "room_id": room_id, "seq": seq})
+    return summary
+
+
+@router.put("/{room_id}/messages/{message_id}/reaction", response_model=MessageReactions)
+async def set_reaction(
+    room_id: int, message_id: int, payload: ReactionSet, user: ActiveUser, db: Db
+) -> MessageReactions:
+    return await _change_reaction(room_id, message_id, user, db, payload.reaction)
+
+
+@router.delete("/{room_id}/messages/{message_id}/reaction", response_model=MessageReactions)
+async def remove_reaction(
+    room_id: int, message_id: int, user: ActiveUser, db: Db
+) -> MessageReactions:
+    return await _change_reaction(room_id, message_id, user, db, None)
 
 
 @router.post("/{room_id}/read", **NO_CONTENT)

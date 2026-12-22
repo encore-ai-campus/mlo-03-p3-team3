@@ -240,6 +240,7 @@
 - `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
 - `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
+- `PUT /api/rooms/{id}/messages/{message_id}/reaction` `{ "reaction": "heart" }` → `200`. 참여 회원은 메시지당 공감 1개를 선택하거나 바꿉니다. `DELETE` 같은 경로로 취소합니다. 허용 값은 `heart`, `like`, `laugh`, `wow`, `sad`이며 빈도는 회원별 10초 30건입니다. 응답과 메시지 목록에 `{ reactions: [{ reaction, count }], my_reaction }`가 포함됩니다. 삭제된 메시지와 차단 관계의 작성자 메시지는 404입니다. 차단 관계 사용자에게 받은 공감은 집계에서 제외합니다. 변경 시 `message_changed`를 보냅니다.
 - 1:1에서 상대가 나갔어도 새 메시지가 오면 상대 목록에 다시 보입니다. 정지 회원은 읽기만 됩니다.
 
 ### WebSocket /api/ws/rooms/{id} (P1)

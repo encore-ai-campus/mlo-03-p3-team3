@@ -5,7 +5,7 @@
 
 from typing import BinaryIO
 
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 
@@ -13,13 +13,16 @@ from app.core.errors import AppError, forbidden, not_found
 from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.chat import attachments
-from app.modules.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.modules.chat.models import ChatMessage, ChatMessageReaction, ChatRoom, ChatRoomMember
 from app.modules.chat.schemas import (
     Invite,
     MemberResponse,
     MessageCreate,
     MessageList,
+    MessageReactions,
     MessageResponse,
+    ReactionCount,
+    ReactionKind,
     RoomCreate,
     RoomList,
     RoomResponse,
@@ -292,6 +295,13 @@ def delete_room(db: Session, room_id: int, user: User) -> None:
 
 
 def _owned_message(db: Session, room_id: int, message_id: int, user: User) -> ChatMessage:
+    message = _lock_message(db, room_id, message_id, user)
+    if message.sender_id != user.id:
+        raise forbidden("보낸 회원만 메시지를 수정하거나 삭제할 수 있습니다.")
+    return message
+
+
+def _lock_message(db: Session, room_id: int, message_id: int, user: User) -> ChatMessage:
     joined_room(db, room_id, user, lock=True)
     message = db.scalar(
         select(ChatMessage)
@@ -300,8 +310,6 @@ def _owned_message(db: Session, room_id: int, message_id: int, user: User) -> Ch
     )
     if message is None:
         raise not_found("메시지를 찾을 수 없습니다.")
-    if message.sender_id != user.id:
-        raise forbidden("보낸 회원만 메시지를 수정하거나 삭제할 수 있습니다.")
     return message
 
 
@@ -314,6 +322,11 @@ def edit_message(
     message.body = body
     result = to_message(message)
     db.commit()
+    reactions = _reaction_counts(db, user, [message_id], blocked_user_ids(db, user.id)).get(
+        message_id
+    )
+    if reactions is not None:
+        result.reactions, result.my_reaction = reactions.reactions, reactions.my_reaction
     return result
 
 
@@ -330,11 +343,58 @@ def delete_message(db: Session, room_id: int, message_id: int, user: User) -> Me
             pass
     key = asset.storage_key if asset is not None else None
     message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
+    db.execute(delete(ChatMessageReaction).where(ChatMessageReaction.message_id == message.id))
     result = to_message(message)
     db.commit()
     if key and base is not None:
         storage.remove([key], base=base)
     return result
+
+
+def _reaction_counts(
+    db: Session, user: User, message_ids: list[int], hidden: set[int] | None = None
+) -> dict[int, MessageReactions]:
+    if not message_ids:
+        return {}
+    row = ChatMessageReaction
+    visible = select(
+        row.message_id,
+        row.reaction,
+        func.count(),
+        func.max(case((row.user_id == user.id, 1), else_=0)),
+    ).where(row.message_id.in_(message_ids))
+    if hidden:
+        visible = visible.where(row.user_id.notin_(hidden))
+    grouped: dict[int, MessageReactions] = {}
+    for message_id, reaction, count, is_mine in db.execute(
+        visible.group_by(row.message_id, row.reaction).order_by(row.reaction)
+    ):
+        result = grouped.setdefault(message_id, MessageReactions())
+        result.reactions.append(ReactionCount(reaction=reaction, count=count))
+        if is_mine:
+            result.my_reaction = reaction
+    return grouped
+
+
+def change_reaction(
+    db: Session, room_id: int, message_id: int, user: User, reaction: ReactionKind | None
+) -> tuple[int, MessageReactions]:
+    message = _lock_message(db, room_id, message_id, user)
+    hidden = blocked_user_ids(db, user.id)
+    if message.message_type == DELETED_MESSAGE or message.sender_id in hidden:
+        raise not_found("메시지를 찾을 수 없습니다.")
+    current = db.get(ChatMessageReaction, (message_id, user.id), with_for_update=True)
+    if reaction is None:
+        if current is not None:
+            db.delete(current)
+    elif current is None:
+        db.add(ChatMessageReaction(message_id=message_id, user_id=user.id, reaction=reaction))
+    else:
+        current.reaction = reaction
+    seq = message.seq
+    db.commit()
+    summary = _reaction_counts(db, user, [message_id], hidden).get(message_id, MessageReactions())
+    return seq, summary
 
 
 def _message_asset(db: Session, message: ChatMessage) -> MediaAsset | None:
@@ -396,9 +456,17 @@ def list_messages(
         rows = list(db.scalars(stmt.order_by(ChatMessage.seq.desc()).limit(limit + 1)))
         has_more = len(rows) > limit
         rows = rows[:limit][::-1]
-    return MessageList(
-        items=[to_message(row) for row in rows], last_seq=room.last_seq, has_more=has_more
+    reactions = _reaction_counts(
+        db, user, [row.id for row in rows if row.message_type != DELETED_MESSAGE], hidden
     )
+    items = []
+    for row in rows:
+        item = to_message(row)
+        summary = reactions.get(row.id)
+        if summary is not None:
+            item.reactions, item.my_reaction = summary.reactions, summary.my_reaction
+        items.append(item)
+    return MessageList(items=items, last_seq=room.last_seq, has_more=has_more)
 
 
 def _existing_request(db: Session, user: User, client_request_id: str) -> ChatMessage | None:
