@@ -33,6 +33,14 @@ input:not([type=checkbox], [type=radio], [type=color]):focus-visible, textarea:f
 .spinner { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid #dbdbdb; border-top-color: #737373; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: #dbdbdb; } }
+/* 불러오는 동안 내용 자리를 잡아 두는 회색 틀. 빨리 끝나면 깜빡이지 않도록 0.15초 뒤에 나타난다. */
+.loading { animation: appear .2s .15s ease both; }
+.skeleton { display: block; position: relative; overflow: hidden; border-radius: 4px; background: #efefef; }
+.skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #fff0, #fffb, #fff0); transform: translateX(-100%); animation: shimmer 1.4s linear infinite; }
+.skeleton.round { border-radius: 50%; }
+@keyframes appear { from { opacity: 0; } }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; } }
 textarea { resize: vertical; }
 small, .muted { color: var(--muted); font-size: 12px; }
 [role=alert], .danger { color: var(--error); }

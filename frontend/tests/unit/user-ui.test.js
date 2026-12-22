@@ -3,6 +3,7 @@ import { collectPages, media, otherName } from '../../src/api/user'
 import { recentSearches, saveRecent, session } from '../../src/stores/session'
 import { alertLink, alertText, groupAlerts } from '../../src/views/notifications/group'
 import { MAX_BYTES, pickImages } from '../../src/views/posts/images'
+import { actionTitle, appealView } from '../../src/views/safety/text'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -91,4 +92,14 @@ it('커서 목록을 끝까지 모으되 쪽 수 상한을 지킨다', async () 
   await expect(collectPages(load)).resolves.toEqual([1, 2, 3, 4])
   expect(load).toHaveBeenCalledTimes(3)
   await expect(collectPages(load, 2)).resolves.toEqual([1, 2, 3])
+})
+
+it('안전 센터는 조치와 이의제기 상태를 문장으로 바꾸고 모르는 값에도 깨지지 않는다', () => {
+  expect(actionTitle({ action_type: 'warn', target_type: 'post' })).toBe('내 게시물에 경고를 받았어요')
+  expect(actionTitle({ action_type: 'warn', target_type: 'user' })).toBe('계정에 경고를 받았어요')
+  expect(actionTitle({ action_type: 'hide', target_type: 'comment' })).toBe('내 댓글이 숨겨졌어요')
+  expect(actionTitle({ action_type: 'new_type', target_type: 'post' })).toBe('운영팀이 조치했어요')
+  expect(appealView('received')).toMatchObject({ label: '이의제기 접수됨', open: true })
+  expect(appealView('upheld')).toMatchObject({ label: '원래 조치 유지', open: false })
+  expect(appealView('unknown')).toMatchObject({ label: '이의제기 처리 중', open: true })
 })

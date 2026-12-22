@@ -75,8 +75,8 @@ loadFollowing()
       <button v-if="session.unreadAlerts" class="blue" @click="readAll">모두 읽음</button>
       <button aria-label="알림 닫기" @click="close">×</button>
     </header>
-    <div v-if="loading && !items.length" class="list" aria-busy="true">
-      <div v-for="n in 5" :key="n" class="row skeleton"><span class="dot"></span><span class="bar"></span></div>
+    <div v-if="loading && !items.length" class="list loading" role="status" aria-label="알림을 불러오는 중">
+      <div v-for="n in 5" :key="n" class="row wait"><span class="skeleton round dot"></span><span class="skeleton bar"></span></div>
     </div>
     <div v-else-if="error && !items.length" class="state">
       <p>알림을 불러오지 못했어요.</p>
@@ -127,11 +127,8 @@ section { border-bottom: 1px solid #efefef; padding-bottom: 8px; }
 .system { width: 44px; height: 44px; border-radius: 50%; background: #efefef; display: grid; place-items: center; font-weight: 700; flex: none; }
 .state { display: grid; justify-items: center; gap: 8px; padding: 60px 24px; text-align: center; }
 .ring { width: 64px; height: 64px; border: 2px solid black; border-radius: 50%; display: grid; place-items: center; font-size: 30px; }
-.skeleton { padding: 10px 24px; }
-.dot, .bar { background: #efefef; border-radius: 22px; animation: pulse 1.3s infinite; }
+.wait { padding: 10px 24px; }
 .dot { width: 44px; height: 44px; }
 .bar { flex: 1; height: 14px; }
 .settings { padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
-@keyframes pulse { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .dot, .bar { animation: none; } }
 </style>
