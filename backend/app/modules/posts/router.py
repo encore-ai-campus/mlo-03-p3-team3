@@ -106,7 +106,7 @@ def list_my_bookmarks(
 )
 def write_comment(post_id: int, payload: CommentCreate, user: ActiveUser, db: Db):
     limiter.consume(f"comment-create:{user.id}", COMMENT_CREATE_LIMIT, CREATE_WINDOW)
-    comment = comments.create_comment(db, post_id, user, payload.content)
+    comment = comments.create_comment(db, post_id, user, payload.content, payload.reply_to_id)
     return comments.to_response(comment, user)
 
 
@@ -121,10 +121,21 @@ def list_comments(
     return comments.list_comments(db, post_id, viewer, limit, cursor)
 
 
+@comments_router.get("/{comment_id}/replies", response_model=CommentPage)
+def list_replies(
+    comment_id: int,
+    viewer: OptionalUser,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> CommentPage:
+    return comments.list_replies(db, comment_id, viewer, limit, cursor)
+
+
 @comments_router.patch("/{comment_id}", response_model=CommentResponse)
 def edit_comment(comment_id: int, payload: CommentUpdate, user: ActiveUser, db: Db):
-    return comments.to_response(
-        comments.update_comment(db, comment_id, user, payload.content), user
+    return comments.respond(
+        db, comments.update_comment(db, comment_id, user, payload.content), user
     )
 
 

@@ -1,10 +1,12 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { posts, people, safety, REPORT_REASONS, timeAgo } from '../../api/user'
 import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
+import CommentRow from './CommentRow.vue'
+import { dropMention, swapMention } from './mention'
 
 const props = defineProps({ post: { type: Object, required: true }, detail: Boolean })
 const emit = defineEmits(['removed'])
@@ -14,6 +16,12 @@ const menu = ref('')
 const target = ref(null)
 const editing = ref(null)
 const comments = ref([])
+// 원댓글 id별로 펼친 답글: { open, items, cursor, loaded, loading }
+const threads = ref({})
+// 답글을 남기는 중인 대상: { id, handle, rootId }
+const replying = ref(null)
+const input = ref(null)
+const list = ref(null)
 const nextCursor = ref(null)
 const error = ref('')
 const busy = ref(false)
@@ -32,10 +40,56 @@ async function attempt(action) {
 async function loadComments(more = false) {
   const page = await attempt(() => posts.comments(item.value.id, more ? nextCursor.value : undefined))
   if (!page) return
-  comments.value = more ? [...comments.value, ...page.items] : page.items
+  comments.value = more ? merge(comments.value, page.items) : page.items
   nextCursor.value = page.next_cursor
 }
 if (props.detail) loadComments()
+
+// 방금 단 댓글은 먼저 보여 주므로, 이어 불러온 쪽에 같은 댓글이 있으면 한 번만 남긴다.
+function merge(list, items) {
+  const byId = new Map([...list, ...items].map(entry => [entry.id, entry]))
+  return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
+}
+async function loadReplies(root, more = false) {
+  threads.value[root.id] ??= { open: true, items: [], cursor: null, loaded: false, loading: false }
+  const thread = threads.value[root.id]
+  thread.open = true
+  if (thread.loading || (thread.loaded && !more)) return
+  thread.loading = true
+  const page = await attempt(() => posts.replies(root.id, more ? thread.cursor : undefined))
+  thread.loading = false
+  if (!page) return
+  thread.items = merge(thread.items, page.items)
+  thread.cursor = page.next_cursor
+  thread.loaded = true
+}
+function startReply(entry, root) {
+  // 수정하던 글은 답글 내용이 아니므로 비운다.
+  const draft = editing.value ? '' : comment.value
+  editing.value = null
+  comment.value = swapMention(draft, replying.value?.handle, entry.author.handle).slice(0, 500)
+  replying.value = { id: entry.id, handle: entry.author.handle, rootId: root.id }
+  nextTick(() => {
+    input.value?.focus()
+    input.value?.setSelectionRange(comment.value.length, comment.value.length)
+  })
+}
+function cancelReply() {
+  comment.value = dropMention(comment.value, replying.value?.handle)
+  replying.value = null
+  input.value?.focus()
+}
+function startEdit(entry) {
+  replying.value = null
+  editing.value = entry
+  comment.value = entry.content
+  nextTick(() => input.value?.focus())
+}
+function resetForm() {
+  editing.value = null
+  replying.value = null
+  comment.value = ''
+}
 
 async function like() {
   const on = !item.value.liked_by_me
@@ -57,26 +111,47 @@ async function submit() {
   const text = comment.value.trim()
   if (!text || busy.value) return
   busy.value = true
+  const target = replying.value
   const saved = await attempt(() => editing.value
     ? posts.editComment(editing.value.id, text)
-    : posts.comment(item.value.id, text))
+    : posts.comment(item.value.id, text, target?.id))
   busy.value = false
   if (!saved) return
-  if (editing.value) comments.value = comments.value.map(entry => entry.id === saved.id ? saved : entry)
-  else {
+  if (editing.value) {
+    const entries = saved.parent_id ? threads.value[saved.parent_id]?.items : comments.value
+    const index = entries?.findIndex(entry => entry.id === saved.id) ?? -1
+    if (index >= 0) entries[index] = saved
+  } else {
     item.value.comment_count += 1
-    if (props.detail) comments.value.push(saved)
+    if (saved.parent_id) await showReply(saved)
+    else if (props.detail) comments.value.push(saved)
+    // 목록이 길어도 방금 쓴 댓글이 보이게 한다.
+    nextTick(() => list.value?.querySelector(`[data-comment="${saved.id}"]`)?.scrollIntoView({ block: 'nearest' }))
   }
-  editing.value = null
-  comment.value = ''
+  resetForm()
 }
-async function removeComment(entry) {
-  if (await attempt(() => posts.removeComment(entry.id).then(() => true))) {
+async function showReply(saved) {
+  const root = comments.value.find(entry => entry.id === saved.parent_id)
+  if (!root) return
+  root.reply_count += 1
+  await loadReplies(root)
+  const thread = threads.value[root.id]
+  thread.items = merge(thread.items, [saved])
+}
+async function removeComment(entry, root = null) {
+  if (!await attempt(() => posts.removeComment(entry.id).then(() => true))) return
+  item.value.comment_count -= 1
+  if (root) {
+    const thread = threads.value[root.id]
+    thread.items = thread.items.filter(other => other.id !== entry.id)
+    root.reply_count -= 1
+  } else if (entry.reply_count) {
+    // 다른 사람의 답글이 남아 있으므로 자리를 남긴다.
+    Object.assign(entry, { status: 'deleted', content: null, author: null })
+  } else {
     comments.value = comments.value.filter(other => other.id !== entry.id)
-    item.value.comment_count -= 1
-    editing.value = null
-    comment.value = ''
   }
+  if ([editing.value?.id, replying.value?.id, replying.value?.rootId].includes(entry.id)) resetForm()
 }
 async function report(reason) {
   const body = target.value
@@ -106,7 +181,7 @@ async function removePost() {
 </script>
 
 <template>
-  <article :class="{ detail }">
+  <article :class="{ detail, answering: replying }">
     <div class="row author">
       <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>
@@ -129,31 +204,52 @@ async function removePost() {
       </div>
       <b>좋아요 {{ item.like_count }}개</b>
     </div>
-    <div class="comments">
+    <div ref="list" class="comments">
       <a v-if="!detail" class="muted" :href="'#/post/' + item.id">댓글 {{ item.comment_count }}개 모두 보기</a>
       <template v-else>
-        <div v-for="entry in comments" :key="entry.id" class="row reply">
-          <template v-if="entry.author">
-            <UserAvatar :handle="entry.author.handle" :name="entry.author.nickname" :src="entry.author.avatar_url || ''" />
-            <p>
-              <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a> {{ entry.content }}
-              <br><small>{{ timeAgo(entry.created_at) }}</small>
-              <template v-if="entry.is_mine">
-                <button @click="editing = entry; comment = entry.content">수정</button>
-                <button @click="removeComment(entry)">삭제</button>
-              </template>
-              <button v-else @click="target = entry; menu = '신고'">신고</button>
-            </p>
-          </template>
-          <p v-else class="muted">{{ entry.status === 'deleted' ? '삭제된 댓글입니다.' : '숨김 처리된 댓글입니다.' }}</p>
+        <div v-for="root in comments" :key="root.id">
+          <CommentRow
+            :entry="root"
+            :can-reply="item.status === 'active'"
+            @reply="startReply(root, root)"
+            @edit="startEdit(root)"
+            @remove="removeComment(root)"
+            @report="target = root; menu = '신고'"
+          />
+          <div v-if="root.reply_count" class="replies">
+            <template v-if="threads[root.id]?.open">
+              <CommentRow
+                v-for="entry in threads[root.id].items"
+                :key="entry.id"
+                :entry="entry"
+                :can-reply="item.status === 'active' && root.status === 'active'"
+                @reply="startReply(entry, root)"
+                @edit="startEdit(entry)"
+                @remove="removeComment(entry, root)"
+                @report="target = entry; menu = '신고'"
+              />
+              <button v-if="threads[root.id].cursor" class="unfold" :disabled="threads[root.id].loading" @click="loadReplies(root, true)">답글 더 보기</button>
+              <button class="unfold" aria-expanded="true" @click="threads[root.id].open = false">{{ threads[root.id].loading ? '불러오는 중…' : '답글 숨기기' }}</button>
+            </template>
+            <button v-else class="unfold" aria-expanded="false" @click="loadReplies(root)">답글 {{ root.reply_count }}개 모두 보기</button>
+          </div>
         </div>
-        <button v-if="nextCursor" class="muted" @click="loadComments(true)">댓글 더 보기</button>
+        <button v-if="nextCursor" class="unfold more-comments" @click="loadComments(true)">댓글 더 보기</button>
       </template>
     </div>
-    <form class="row" @submit.prevent="submit">
-      <input v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
-      <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
-    </form>
+    <div class="write">
+      <p v-if="replying" class="replying" role="status">
+        <span>{{ replying.handle }}님에게 답글 남기는 중</span>
+        <button type="button" aria-label="답글 취소" @click="cancelReply">×</button>
+      </p>
+      <form class="row" @submit.prevent="submit">
+        <UserAvatar v-if="detail && session.user" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
+        <div class="field">
+          <input ref="input" v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
+          <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
+        </div>
+      </form>
+    </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.prevent="menu = ''">
       <section class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
@@ -194,15 +290,25 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .actions button:last-child { margin-left: auto; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
-.copy, .comments, form, .error { order: 2; }
+.copy, .comments, .write, .error { order: 2; }
 .copy strong { margin-left: 8px; }
 .copy p { white-space: pre-wrap; }
 .tag { color: #00376b; }
-.comments p { padding: 8px 0; }
-.reply { align-items: start; --size: 32px; padding: 8px 0; }
-.reply p { padding: 0; }
-.comments button { margin-left: 8px; font-size: 12px; color: var(--muted); }
-form input { flex: 1; padding: 5px 0; border: 0; background: white; }
+.comments { --size: 32px; }
+/* 답글은 원댓글의 글자 위치에 맞춰 한 단계만 들여 쓴다. */
+.replies { margin-left: 44px; --size: 24px; }
+.unfold { display: flex; align-items: center; gap: 16px; min-height: 32px; padding: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.unfold::before { content: ''; width: 24px; border-top: 1px solid currentColor; opacity: .5; }
+.replying { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 16px; background: #f3f4f6; }
+.replying span { overflow-wrap: anywhere; }
+.replying button { font-size: 20px; line-height: 1; }
+.field { flex: 1; display: flex; align-items: center; min-width: 0; }
+.field input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; }
+.detail .field { padding: 0 6px 0 16px; border: 1px solid var(--line); border-radius: 22px; background: #f8f9fa; }
+.detail .field:focus-within { border-color: #a8a8a8; }
+.detail .field input { min-height: 40px; }
+form { --size: 32px; }
+.answering form { margin-top: 8px; }
 .dialog { text-align: center; }
 .dialog button { min-height: 36px; }
 .dialog.options { width: min(400px, 100%); padding: 0; gap: 0; }
@@ -216,10 +322,13 @@ form input { flex: 1; padding: 5px 0; border: 0; background: white; }
   .detail { display: grid; grid-template-columns: minmax(0, 800px) minmax(320px, 30%); grid-template-rows: auto auto 1fr auto auto; border: 1px solid var(--line); padding: 0 16px 0 0; column-gap: 18px; }
   .detail .author { min-height: 62px; border-bottom: 1px solid var(--line); }
   .detail .copy { margin: 12px 0; max-height: 26dvh; overflow: auto; }
-  .detail form { border-top: 1px solid var(--line); min-height: 54px; }
+  .detail .write { border-top: 1px solid var(--line); }
+  .detail form { min-height: 60px; margin-top: 0; }
   .detail .photo { grid-area: 1 / 1 / 6 / 2; align-self: center; }
   .detail .actions { order: 3; padding: 10px 0; border-top: 1px solid var(--line); }
-  .detail form { order: 4; }
+  .detail .write { order: 4; }
   .detail .comments { max-height: 40dvh; overflow: auto; }
+  /* 안내 줄만큼 목록을 줄여 입력창이 밀려나지 않게 한다. */
+  .detail.answering .comments { max-height: calc(40dvh - 52px); }
 }
 </style>
