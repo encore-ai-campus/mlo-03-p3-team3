@@ -69,6 +69,7 @@ class SignupResponse(BaseModel):
 class MeResponse(BaseModel):
     handle: str
     nickname: str
+    avatar_url: str | None = None
     email: str
     role: str
     status: str

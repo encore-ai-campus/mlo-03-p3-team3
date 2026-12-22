@@ -68,7 +68,7 @@ function registered() {
     <nav aria-label="주 메뉴" class="sidebar">
       <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="label" :class="id" :aria-current="id === page ? 'page' : null">
-        <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" />
+        <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <i v-else class="icon">
           <UserIcon :name="id" />
           <b v-if="id === 'messages' && session.unreadMessages" class="count" :aria-label="'읽지 않은 메시지 ' + session.unreadMessages + '개'">{{ session.unreadMessages > 99 ? '99+' : session.unreadMessages }}</b>

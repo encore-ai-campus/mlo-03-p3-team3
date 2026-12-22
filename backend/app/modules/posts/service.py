@@ -15,7 +15,7 @@ from app.modules.notifications.service import notify
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
-from app.modules.social.service import blocked_user_ids, is_blocked_between
+from app.modules.social.service import blocked_user_ids, is_blocked_between, summary
 
 EXCERPT_LENGTH = 120
 NEW_COUNT_MAX = 99
@@ -32,7 +32,7 @@ def invalid_state(detail: str) -> AppError:
 def author_summary(user: User | None) -> UserSummary | None:
     if user is None:
         return None
-    return UserSummary(handle=user.handle, nickname=user.profile.nickname)
+    return summary(user)
 
 
 # ---- 응답 변환 ----

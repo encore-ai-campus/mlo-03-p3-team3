@@ -1,6 +1,6 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { auth, discovery, people } from '../../api/user'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { auth, discovery, media, people } from '../../api/user'
 import { session } from '../../stores/session'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 
@@ -18,6 +18,9 @@ const section = computed(() => Object.hasOwn(SECTIONS, props.section) ? props.se
 const heading = ref(null)
 const nickname = ref(session.user.nickname)
 const bio = ref('')
+const avatarUrl = ref(session.user.avatar_url || '')
+const photoChange = ref(null)
+const avatarPreview = computed(() => photoChange.value?.previewUrl ?? avatarUrl.value)
 const current = ref('')
 const password = ref('')
 const repeat = ref('')
@@ -29,6 +32,12 @@ const profileLoaded = ref(false)
 const loading = ref(false)
 const loadError = ref('')
 const retry = ref(0)
+let unmounted = false
+
+onUnmounted(() => {
+  unmounted = true
+  if (!busy.value) discardPhotoChange()
+})
 
 watch(section, () => heading.value?.focus(), { flush: 'post' })
 watch([section, retry], async ([id], _, onCleanup) => {
@@ -44,7 +53,9 @@ watch([section, retry], async ([id], _, onCleanup) => {
     if (loadProfile) {
       const profile = await people.profile(session.user.handle)
       if (!currentRequest) return
+      nickname.value = profile.nickname
       bio.value = profile.bio ?? ''
+      avatarUrl.value = profile.avatar_url || ''
       profileLoaded.value = true
     } else {
       const settings = await discovery.notificationSettings()
@@ -71,12 +82,52 @@ async function run(action, message) {
     return false
   } finally {
     busy.value = false
+    if (unmounted) discardPhotoChange()
   }
 }
+function discardPhotoChange() {
+  const change = photoChange.value
+  photoChange.value = null
+  if (change?.previewUrl) URL.revokeObjectURL(change.previewUrl)
+  if (change?.mediaId) void media.remove(change.mediaId).catch(() => {})
+}
+
+function selectPhoto(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  event.target.value = ''
+  if (file.size > 5 * 1024 * 1024) {
+    error.value = '프로필 사진은 5MB 이하로 선택해 주세요.'
+    notice.value = ''
+    return
+  }
+  discardPhotoChange()
+  photoChange.value = { file, previewUrl: URL.createObjectURL(file), mediaId: null }
+  error.value = notice.value = ''
+}
+
+function removePhoto() {
+  discardPhotoChange()
+  if (avatarUrl.value) photoChange.value = { file: null, previewUrl: '', mediaId: null }
+  error.value = notice.value = ''
+}
+
 function save() {
   run(async () => {
-    const profile = await people.updateProfile({ nickname: nickname.value.trim(), bio: bio.value.trim() })
-    session.user.nickname = profile.nickname
+    const body = { nickname: nickname.value.trim(), bio: bio.value.trim() }
+    const change = photoChange.value
+    if (change) {
+      if (change.file) change.mediaId ??= (await media.upload(change.file, 'profile')).id
+      body.avatar_media_id = change.mediaId
+    }
+    const profile = await people.updateProfile(body)
+    avatarUrl.value = profile.avatar_url || ''
+    if (session.user?.handle === profile.handle) {
+      session.user.nickname = profile.nickname
+      session.user.avatar_url = profile.avatar_url
+    }
+    if (change) change.mediaId = null
+    discardPhotoChange()
   }, '프로필을 저장했어요.')
 }
 function updatePassword() {
@@ -122,13 +173,19 @@ async function leave() {
       </template>
       <form v-else-if="section === 'profile'" class="stack" @submit.prevent="save">
         <div class="row">
-          <UserAvatar :handle="session.user.handle" :name="session.user.nickname" />
+          <UserAvatar class="profile-avatar" :handle="session.user.handle" :name="nickname" :src="avatarPreview" />
           <b class="grow">{{ session.user.handle }}</b>
         </div>
-        <label>이름<input v-model="nickname" maxlength="30" required></label>
-        <label>소개<textarea v-model="bio" maxlength="160" rows="4"></textarea>{{ bio.length }}/160</label>
-        <small>이메일은 다른 사람에게 보이지 않아요. 프로필 사진은 이미지 저장소가 준비되면 바꿀 수 있어요.</small>
-        <button class="primary" :disabled="busy || !nickname.trim()">저장</button>
+        <label>프로필 사진
+          <input type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profile-photo-hint" :disabled="busy" @change="selectPhoto">
+        </label>
+        <small id="profile-photo-hint" class="muted">JPG, PNG, WebP · 최대 5MB</small>
+        <button v-if="photoChange?.file" class="secondary photo-action" type="button" :disabled="busy" @click="discardPhotoChange">선택 취소</button>
+        <button v-else-if="photoChange" class="secondary photo-action" type="button" :disabled="busy" @click="discardPhotoChange">제거 취소</button>
+        <button v-else-if="avatarUrl" class="secondary photo-action" type="button" :disabled="busy" @click="removePhoto">사진 제거</button>
+        <label>이름<input v-model="nickname" maxlength="30" required :disabled="busy"></label>
+        <label>소개<textarea v-model="bio" maxlength="160" rows="4" :disabled="busy"></textarea>{{ bio.length }}/160</label>
+        <button class="primary" :disabled="busy || !nickname.trim()">{{ busy ? '저장 중…' : '저장' }}</button>
       </form>
       <form v-else-if="section === 'password'" class="stack" @submit.prevent="updatePassword">
         <label>현재 비밀번호<input v-model="current" type="password" autocomplete="current-password" required></label>
@@ -171,6 +228,8 @@ async function leave() {
 .settings-menu span { color: var(--muted); font-size: 22px; line-height: 1; }
 .back-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--blue); font-weight: 700; }
 .pane { max-width: 520px; }
+.profile-avatar { --size: 64px; }
+.photo-action { justify-self: start; }
 .session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .session span { color: #13714e; }
 .danger { justify-self: start; font-weight: bold; }

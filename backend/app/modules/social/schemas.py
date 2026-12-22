@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, with_config
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_config
 from typing_extensions import TypedDict
 
 from app.common.schemas import UserSummary, UtcTimestamp
@@ -13,6 +13,7 @@ Bio = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
 class ProfileUpdate(TypedDict, total=False):
     nickname: Nickname
     bio: Bio
+    avatar_media_id: Annotated[int, Field(gt=0, strict=True)] | None
 
 
 class ProfileResponse(BaseModel):

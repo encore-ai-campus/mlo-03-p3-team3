@@ -21,7 +21,7 @@ def read_profile(handle: str, viewer: OptionalUser, db: Db) -> ProfileResponse:
 @router.patch("/me/profile", response_model=ProfileResponse)
 def edit_profile(payload: ProfileUpdate, user: ActiveUser, db: Db) -> ProfileResponse:
     if not payload:
-        raise AppError(422, "VALIDATION_ERROR", "수정할 닉네임이나 소개를 입력해 주세요.")
+        raise AppError(422, "VALIDATION_ERROR", "수정할 프로필 정보를 입력해 주세요.")
     service.update_profile(db, user, payload)
     return service.profile(db, user.handle, user)
 

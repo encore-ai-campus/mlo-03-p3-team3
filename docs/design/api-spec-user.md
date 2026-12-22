@@ -57,7 +57,7 @@
 ### GET /api/auth/me
 
 ```json
-{ "handle": "tmi_kim", "nickname": "김티엠아이", "email": "user@example.com",
+{ "handle": "tmi_kim", "nickname": "김티엠아이", "avatar_url": null, "email": "user@example.com",
   "role": "member", "status": "active", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
 ```
 `email`은 본인 응답에만 들어갑니다.
@@ -71,6 +71,12 @@
 ```
 - 상대가 나를 차단했거나 탈퇴한 계정이면 404를 보냅니다.
 - 내가 상대를 차단한 경우에는 프로필은 보이고, 글 목록은 빈 목록과 `blocked_by_me: true`를 줍니다.
+
+### PATCH /api/me/profile
+
+`nickname`, `bio`, `avatar_media_id` 중 바꿀 항목을 보냅니다. `POST /api/media?purpose=profile`로 이미지를 올린 뒤 응답의 `id`를 `avatar_media_id`로 보내면 사진이 연결됩니다. `null`을 보내면 기본 아바타로 돌아갑니다.
+
+본인이 올린 미첨부 이미지만 연결할 수 있습니다. 응답 `200`은 공개 프로필과 같은 형식이고, 등록한 사진의 작은 이미지 URL을 `avatar_url`로 돌려줍니다. 사진을 바꾸거나 제거하면 이전 사진 연결과 파일을 정리합니다.
 
 ### PUT /api/users/{handle}/follow
 
@@ -155,6 +161,7 @@
 응답 `201`: `{ "id": 12, "url": "/media/…", "thumb_url": "/media/…_t480.webp", "width": 1080, "height": 720, "status": "uploaded" }`.
 - 구현: 파일 내용으로 형식을 판별하고(확장자 무시), EXIF 회전을 적용한 뒤 메타데이터를 지워 WebP로 저장합니다. `url`은 상세용(가로 최대 1600px), `thumb_url`은 목록용(가로 최대 480px)이며 원본보다 크게 늘리지 않습니다. `width`·`height`는 상세용 크기입니다.
 - 오류: 형식·손상·움직이는 사진 422, 5MB 초과 413, 해상도 초과(4천만 화소) 422, 미인증 401, 정지 회원 403, 저장소 미준비 503. 회원별 1분 20장.
+- 쿼리 `purpose=profile`을 보내면 프로필 사진용 경로에 저장합니다. 기본값 `post`는 게시물 사진용 경로를 사용합니다.
 - `DELETE /api/media/{id}` → `204`. 업로더 본인의 첨부 전 미디어만 지웁니다. 남의 것은 404, 이미 첨부된 것은 409입니다.
 - 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 작은 사진이 없는 기존 사진과 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
 24시간 안에 글에 붙지 않은 미디어는 정리 작업이 지웁니다(미구현, BE-MED-03). 영상(U22)은 P1이며 `kind=video`와 처리 상태 조회 API를 추가합니다.
