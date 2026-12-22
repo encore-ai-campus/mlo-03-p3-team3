@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { media, posts } from '../../api/user'
 import { session } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
+import MentionMenu from '../../components/common/MentionMenu.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
@@ -14,6 +15,7 @@ const original = ref(null)
 const blocked = ref(false)
 const title = ref('')
 const content = ref('')
+const contentField = ref(null)
 const labels = ref(props.edit ? '' : props.param)
 const tags = computed(() => [...new Set([
   ...labels.value.split(/[\s,#]+/),
@@ -191,7 +193,8 @@ async function publish(confirmed = false) {
         <div class="stack fields" @input="warning = false">
           <div class="row"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" /><b>{{ session.user.handle }}</b></div>
           <label><input v-model="title" aria-label="제목" placeholder="제목" maxlength="100"><small>{{ title.length }}/100</small></label>
-          <label><textarea v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
+          <label><textarea ref="contentField" v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
+          <MentionMenu v-model="content" :field="contentField" />
           <small v-if="edit" class="muted">사진은 수정할 수 없어요. {{ showColors ? '글, 태그, 배경색을 바꿀 수 있어요.' : '글과 태그만 바꿀 수 있어요.' }}</small>
           <button v-else-if="!photos.length" class="blue photo-link" @click="picker.click()">사진 추가하기</button>
           <div v-if="warning" class="stack warning" role="alert">

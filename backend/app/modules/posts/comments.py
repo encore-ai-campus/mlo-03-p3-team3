@@ -8,6 +8,7 @@ from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import newer_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
+from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Comment, Post
 from app.modules.posts.schemas import CommentPage, CommentResponse
@@ -50,15 +51,25 @@ def create_comment(db: Session, post_id: int, user: User, content: str) -> Comme
         comment.id,
         {"comment_id": comment.id, "post_id": post.id, "author_id": user.id},
     )
-    notify(
+    mentioned = notify_mentions(
         db,
-        recipient_id=post.author_id,
         actor_id=user.id,
-        type_="comment",
-        target_type="post",
-        target_id=post.id,
-        group_key=f"comment:post:{post.id}",
+        text=content,
+        post_id=post.id,
+        post_author_id=post.author_id,
+        source=f"comment:{comment.id}",
     )
+    # 언급 알림을 받은 글 작성자에게 댓글 알림을 또 보내지 않는다.
+    if post.author_id not in mentioned:
+        notify(
+            db,
+            recipient_id=post.author_id,
+            actor_id=user.id,
+            type_="comment",
+            target_type="post",
+            target_id=post.id,
+            group_key=f"comment:post:{post.id}",
+        )
     db.commit()
     db.refresh(comment)
     return comment
@@ -102,7 +113,7 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
     comment = _owned_comment(db, comment_id, user)
     if comment.status == "hidden":
         raise invalid_state("숨김 처리된 댓글은 수정할 수 없습니다.")
-    comment.content = content
+    previous, comment.content = comment.content, content
     comment.version += 1
     write_event(
         db,
@@ -110,6 +121,16 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
         "comment",
         comment.id,
         {"comment_id": comment.id, "version": comment.version},
+    )
+    post = db.get(Post, comment.post_id)
+    notify_mentions(
+        db,
+        actor_id=user.id,
+        text=content,
+        previous=previous,
+        post_id=post.id,
+        post_author_id=post.author_id,
+        source=f"comment:{comment.id}",
     )
     db.commit()
     db.refresh(comment)
