@@ -4,23 +4,24 @@
 정규화한 검색어 사전(search_keywords)의 ID만 이벤트에 넣는다.
 """
 
+import math
 import re
 import time
 import unicodedata
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.common.outbox import write_event
 from app.core.errors import AppError, not_found
-from app.core.pagination import older_than, split_page
+from app.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, User
 from app.modules.posts.models import Hashtag, Post, PostHashtag
-from app.modules.posts.service import page_of, public_posts, to_summaries
+from app.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from app.modules.posts.tags import normalize_tag
 from app.modules.search.models import SearchKeyword
 from app.modules.search.schemas import (
@@ -32,11 +33,17 @@ from app.modules.search.schemas import (
     TrendTag,
     TrendTagsResponse,
 )
+from app.modules.social.models import Follow
 from app.modules.social.service import blocked_user_ids, summary
 
 MAX_QUERY_LENGTH = 50
 SECTION_SIZE = 5
 TREND_TAG_LIMIT = 10
+# 개수는 여기까지만 센다. 넘으면 counts_capped에 범위 이름을 넣고 화면은 "100+"로 보여 준다.
+COUNT_CAP = 100
+# 인기순은 최신 일치 글 이만큼만 다시 정렬한다. 전체를 정렬하면 DB CPU가 결과 수에 비례해 늘어난다.
+POPULAR_WINDOW = MAX_CURSOR_IDS
+POPULAR_HALF_LIFE_HOURS = 72
 _SPACES = re.compile(r"\s+")
 
 
@@ -73,8 +80,10 @@ def _keyword_id(db: Session, normalized: str) -> int:
 
 def _posts_stmt(viewer: User | None, hidden: set[int], q: str):
     pattern = _like_pattern(q)
+    # 컬럼 정렬 규칙(utf8mb4_unicode_ci)이 대소문자를 구분하지 않는다.
+    # ilike는 행마다 lower()를 붙여 스캔만 느려진다(#156).
     return public_posts(viewer, hidden).where(
-        or_(Post.title.ilike(pattern, escape="\\"), Post.content.ilike(pattern, escape="\\"))
+        or_(Post.title.like(pattern, escape="\\"), Post.content.like(pattern, escape="\\"))
     )
 
 
@@ -86,7 +95,7 @@ def _users_stmt(hidden: set[int], q: str):
             User.status != "withdrawn",
             or_(
                 User.handle.like(_like_pattern(q, prefix_only=True), escape="\\"),
-                Profile.nickname.ilike(_like_pattern(q), escape="\\"),
+                Profile.nickname.like(_like_pattern(q), escape="\\"),
             ),
         )
     )
@@ -110,24 +119,82 @@ def _tags_stmt(q: str):
     )
 
 
-def _count(db: Session, stmt) -> int:
-    return db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+def _page_ids(db: Session, stmt, model, limit: int, cursor: str | None):
+    """최신순 한 쪽의 id와 다음 커서, 첫 쪽이면 전체 개수(COUNT_CAP까지)를 조회 한 번으로 구한다.
 
-
-def _user_page(db: Session, stmt, limit: int, cursor: str | None):
-    condition = older_than(User.created_at, User.id, cursor)
+    COUNT를 따로 실행하면 같은 스캔을 두 번 한다(#142). 이어지는 쪽에서는 개수를 세지 않는다.
+    """
+    condition = older_than(model.created_at, model.id, cursor)
     if condition is not None:
         stmt = stmt.where(condition)
-    rows = list(
-        db.scalars(stmt.order_by(User.created_at.desc(), User.id.desc()).limit(limit + 1)).unique()
+    fetch = limit + 1 if cursor else max(limit, COUNT_CAP) + 1
+    rows = db.execute(
+        stmt.with_only_columns(model.id, model.created_at)
+        .order_by(model.created_at.desc(), model.id.desc())
+        .limit(fetch)
+    ).all()
+    page = rows[:limit]
+    next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None
+    return [row.id for row in page], next_cursor, None if cursor else len(rows)
+
+
+def _users(db: Session, ids: list[int]):
+    if not ids:
+        return []
+    found = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids))).unique()}
+    return [summary(found[i]) for i in ids if i in found]
+
+
+def _tag_rows(db: Session, stmt, limit: int) -> tuple[list[TagResult], int]:
+    rows = db.execute(
+        stmt.order_by(func.count(Post.id).desc(), Hashtag.name).limit(max(limit, COUNT_CAP) + 1)
+    ).all()
+    return [TagResult(name=name, post_count=count) for name, count in rows[:limit]], len(rows)
+
+
+def _popular_ids(db: Session, stmt, viewer: User | None, q: str) -> list[int]:
+    """최신 일치 글 POPULAR_WINDOW개를 글자 일치·반응·팔로우·시간으로 다시 정렬한다.
+
+    참고한 원본과 바꾼 이유는 docs/design/recommendation-reference.md B1에 있다.
+    """
+    in_title = case((Post.title.like(_like_pattern(q), escape="\\"), 1), else_=0)
+    rows = db.execute(
+        stmt.with_only_columns(
+            Post.id,
+            Post.author_id,
+            Post.like_count,
+            Post.comment_count,
+            Post.created_at,
+            in_title.label("in_title"),
+        )
+        .order_by(Post.created_at.desc(), Post.id.desc())
+        .limit(POPULAR_WINDOW)
+    ).all()
+    if not rows:
+        return []
+    ids = [row.id for row in rows]
+    tagged = set(
+        db.scalars(
+            select(PostHashtag.post_id)
+            .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+            .where(PostHashtag.post_id.in_(ids), Hashtag.name == (normalize_tag(q) or q))
+        )
     )
-    page, next_cursor = split_page(rows, limit, key=lambda u: (u.created_at, u.id))
-    return [summary(u) for u in page], next_cursor
+    followed: set[int] = set()
+    if viewer is not None:
+        followed = set(
+            db.scalars(select(Follow.followee_id).where(Follow.follower_id == viewer.id))
+        )
+    now = utcnow()
 
+    def score(row) -> float:
+        text = 1 + 3 * row.in_title + 2 * (row.id in tagged)
+        reaction = 0.5 * math.log1p(row.like_count + 3 * row.comment_count)
+        hours = max(0.0, (now - row.created_at).total_seconds() / 3600)
+        boost = 1.2 if row.author_id in followed else 1.0
+        return (text + reaction) * boost * 0.5 ** (hours / POPULAR_HALF_LIFE_HOURS)
 
-def _tag_rows(db: Session, stmt, limit: int) -> list[TagResult]:
-    rows = db.execute(stmt.order_by(func.count(Post.id).desc(), Hashtag.name).limit(limit))
-    return [TagResult(name=name, post_count=count) for name, count in rows]
+    return [row.id for row in sorted(rows, key=lambda row: (-score(row), -row.id))]
 
 
 def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
@@ -145,45 +212,67 @@ def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
 
 
 def search(
-    db: Session, raw_q: str, scope: str, viewer: User | None, limit: int, cursor: str | None
+    db: Session,
+    raw_q: str,
+    scope: str,
+    viewer: User | None,
+    limit: int,
+    cursor: str | None,
+    sort: str = "latest",
 ) -> SearchResponse:
     started = time.perf_counter()
     q = normalize_query(raw_q)
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
-
-    posts_stmt = _posts_stmt(viewer, hidden, q)
-    users_stmt = _users_stmt(hidden, q)
-    tags_stmt = _tags_stmt(q)
-    counts = SearchCounts(
-        posts=_count(db, posts_stmt), users=_count(db, users_stmt), tags=_count(db, tags_stmt)
-    )
-    response = SearchResponse(search_id=str(uuid.uuid4()), q=q, scope=scope, counts=counts)
+    response = SearchResponse(search_id=str(uuid.uuid4()), q=q, scope=scope, counts=SearchCounts())
+    counts: dict[str, int | None] = {}
 
     if scope == "all":
-        posts = list(
-            db.scalars(
-                posts_stmt.order_by(Post.created_at.desc(), Post.id.desc()).limit(SECTION_SIZE)
-            ).unique()
+        post_ids, _, counts["posts"] = _page_ids(
+            db, _posts_stmt(viewer, hidden, q), Post, SECTION_SIZE, None
         )
-        users, _ = _user_page(db, users_stmt, SECTION_SIZE, None)
+        user_ids, _, counts["users"] = _page_ids(
+            db, _users_stmt(hidden, q), User, SECTION_SIZE, None
+        )
+        tags, counts["tags"] = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
         response.sections = SearchSections(
-            posts=to_summaries(db, posts, viewer),
-            users=users,
-            tags=_tag_rows(db, tags_stmt, SECTION_SIZE),
+            posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
+            users=_users(db, user_ids),
+            tags=tags,
         )
-        result_count = counts.posts + counts.users + counts.tags
-    elif scope == "posts":
-        page = page_of(db, posts_stmt, viewer, limit, cursor)
+        cursor = None
+    elif scope == "posts" and sort == "popular":
+        ids = (
+            decode_ids(cursor)
+            if cursor
+            else _popular_ids(db, _posts_stmt(viewer, hidden, q), viewer, q)
+        )
+        page = ranked_page(db, ids, viewer, hidden, limit)
         response.items, response.next_cursor = page.items, page.next_cursor
-        result_count = counts.posts
+        counts["posts"] = None if cursor else len(ids)
+    elif scope == "posts":
+        ids, response.next_cursor, counts["posts"] = _page_ids(
+            db, _posts_stmt(viewer, hidden, q), Post, limit, cursor
+        )
+        response.items = to_summaries(db, posts_in_order(db, ids, viewer, hidden), viewer)
     elif scope == "users":
-        response.items, response.next_cursor = _user_page(db, users_stmt, limit, cursor)
-        result_count = counts.users
+        ids, response.next_cursor, counts["users"] = _page_ids(
+            db, _users_stmt(hidden, q), User, limit, cursor
+        )
+        response.items = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
-        response.items = _tag_rows(db, tags_stmt, limit)
-        result_count = counts.tags
+        response.items, counts["tags"] = _tag_rows(db, _tags_stmt(q), limit)
+        cursor = None
 
+    if cursor:
+        # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
+        return response
+
+    response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
+    response.counts = SearchCounts(
+        **{name: None if n is None else min(n, COUNT_CAP) for name, n in counts.items()}
+    )
+    result_count = sum(min(n or 0, COUNT_CAP) for n in counts.values())
     if result_count == 0:
         response.suggestions = Suggestions(tags=approved_tag_names(db))
 

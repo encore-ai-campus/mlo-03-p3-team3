@@ -4,23 +4,26 @@ from fastapi import APIRouter, Query
 
 from app.common.deps import Db, OptionalUser
 from app.core.pagination import DEFAULT_LIMIT, Limit
-from app.modules.feed import service
+from app.modules.feed import recommend, service
 from app.modules.posts.schemas import NewCount, PostPage
 
 router = APIRouter(prefix="/api/feed", tags=["feed"])
 
 Tab = Literal["latest", "following"]
+FeedTab = Literal["latest", "following", "recommended"]
 
 
 @router.get("", response_model=PostPage)
 def read_feed(
     viewer: OptionalUser,
     db: Db,
-    tab: Tab = "latest",
+    tab: FeedTab = "latest",
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> PostPage:
-    """latest는 비회원도, following은 회원만 볼 수 있다."""
+    """latest·recommended는 비회원도, following은 회원만 볼 수 있다."""
+    if tab == "recommended":
+        return recommend.recommended(db, viewer, limit, cursor)
     return service.feed(db, tab, viewer, limit, cursor)
 
 
