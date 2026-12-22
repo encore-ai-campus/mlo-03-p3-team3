@@ -1,4 +1,5 @@
 import { createApp, defineAsyncComponent } from 'vue'
+import './assets/button-feedback.css'
 
 const admin = /^\/admin(?:\/|$)/.test(location.pathname)
 const App = defineAsyncComponent(admin
