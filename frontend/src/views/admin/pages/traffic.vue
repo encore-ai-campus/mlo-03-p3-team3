@@ -4,7 +4,7 @@ import {useReport} from '../../../api/admin/reports'
 import MetricCards from '../../../components/admin/MetricCards.vue'
 import ActivityGrid from '../../../components/admin/ActivityGrid.vue'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
-const {data,error,busy,reload}=useReport('members')
+const {data,error,busy,reload}=useReport('members', { refreshOnSameQuery: true })
 </script>
 <template>
   <RequestStatus :error="error" :busy="busy" @retry="reload" />
