@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, SmallInteger, String, Text
+from sqlalchemy import CHAR, ForeignKey, Index, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDateTime, utcnow
@@ -37,6 +37,8 @@ class Post(TimestampMixin, Base):
     like_count: Mapped[int] = mapped_column(Integer, default=0)
     comment_count: Mapped[int] = mapped_column(Integer, default=0)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    # 사진 없는 글의 카드 배경. "#rrggbb" 소문자, None이면 화면의 기본색
+    background_color: Mapped[str | None] = mapped_column(CHAR(7), default=None)
 
     author: Mapped[User] = relationship(lazy="joined")
 

@@ -95,6 +95,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         author=author_summary(post.author),
         tags=tags_by_post(db, [post.id]).get(post.id, []),
         media=media_service.media_items(db, post.id),
+        background_color=post.background_color,
         like_count=post.like_count,
         comment_count=post.comment_count,
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
@@ -129,6 +130,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 tags=tags.get(post.id, []),
                 thumbnail_url=thumbnail_url,
                 thumbnail_kind=thumbnail_kind,
+                background_color=post.background_color,
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
@@ -216,7 +218,12 @@ def ranked_page(
 
 
 def create_post(db: Session, author: User, payload: PostCreate) -> Post:
-    post = Post(author_id=author.id, title=payload.title, content=payload.content)
+    post = Post(
+        author_id=author.id,
+        title=payload.title,
+        content=payload.content,
+        background_color=payload.background_color,
+    )
     db.add(post)
     db.flush()
     tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
@@ -247,6 +254,8 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
         post.title = payload["title"]
     if "content" in payload:
         post.content = payload["content"]
+    if "background_color" in payload:
+        post.background_color = payload["background_color"]
     if "content" in payload or "tags" in payload:
         # 수정 화면은 태그 입력값을 함께 보낸다. 보내지 않으면 본문의 #태그만으로 다시 계산한다.
         replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))

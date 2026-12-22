@@ -101,11 +101,13 @@ CREATE TABLE `posts` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `deleted_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `background_color` CHAR(7) NULL COMMENT '#rrggbb, NULL이면 기본색',
     PRIMARY KEY (`id`),
     KEY `idx_posts_1` (`status`, `created_at`, `id`),
     KEY `idx_posts_2` (`author_id`, `created_at`, `id`),
     CONSTRAINT ck_posts_1 CHECK (status IN ('active','deleted','hidden')),
-    CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0)
+    CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0),
+    CONSTRAINT ck_posts_3 CHECK (background_color REGEXP '^#[0-9a-f]{6}$')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `comments` (

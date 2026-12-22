@@ -267,3 +267,35 @@ def test_post_requires_author(engine):
         session.add(Post(title="글", content="작성자 없음"))
         with pytest.raises(IntegrityError):
             session.flush()
+
+
+# ---- 배경색 (#190) ----
+
+
+def test_background_color_is_saved_and_returned(auth_client, client):
+    post = create(auth_client, background_color="#E8EEFF")
+    plain = create(auth_client)
+
+    assert post["background_color"] == "#e8eeff" and plain["background_color"] is None
+    assert client.get(f"/api/posts/{post['id']}").json()["background_color"] == "#e8eeff"
+    items = client.get("/api/feed").json()["items"]
+    colors = {item["id"]: item["background_color"] for item in items}
+    assert colors == {post["id"]: "#e8eeff", plain["id"]: None}
+
+
+@pytest.mark.parametrize("color", ["", "red", "#fff", "#12345g", "#1234567", "#123456;", 1])
+def test_rejects_invalid_background_color(auth_client, color):
+    response = auth_client.post("/api/posts", json={**BODY, "background_color": color})
+    assert response.status_code == 422
+
+
+def test_update_background_color(auth_client):
+    post = create(auth_client, background_color="#e8eeff")
+    url = f"/api/posts/{post['id']}"
+
+    assert auth_client.patch(url, json={"title": "새 제목"}).json()["background_color"] == "#e8eeff"
+    changed = auth_client.patch(url, json={"background_color": "#123456"}).json()
+    assert changed["background_color"] == "#123456"
+    assert (
+        auth_client.patch(url, json={"background_color": None}).json()["background_color"] is None
+    )
