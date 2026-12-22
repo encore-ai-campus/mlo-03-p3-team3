@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { media, otherName } from '../../src/api/user'
+import { collectPages, media, otherName } from '../../src/api/user'
+import { recentSearches, saveRecent, session } from '../../src/stores/session'
 import { alertLink, alertText, groupAlerts } from '../../src/views/notifications/group'
 import { MAX_BYTES, pickImages } from '../../src/views/posts/images'
 
@@ -62,4 +63,32 @@ it('사진 업로드는 multipart로 보내고 실패하면 상태 코드를 남
   expect(options.body).toBeInstanceOf(FormData)
   expect(options.headers).toBeUndefined()
   await expect(media.upload(blob)).rejects.toMatchObject({ status: 404 })
+})
+
+it('최근 검색은 계정마다 따로 저장하고 예전 공용 기록은 지운다', () => {
+  const store = new Map([['tmi.recent-search.v1', JSON.stringify(['test01'])]])
+  vi.stubGlobal('localStorage', {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  })
+  session.user = null
+  expect(recentSearches()).toEqual([])
+  session.user = { handle: 'alpha' }
+  expect(recentSearches()).toEqual([])
+  expect(store.has('tmi.recent-search.v1')).toBe(false)
+  saveRecent(['점심'])
+  session.user = { handle: 'beta' }
+  expect(recentSearches()).toEqual([])
+  session.user = { handle: 'alpha' }
+  expect(recentSearches()).toEqual(['점심'])
+  session.user = null
+})
+
+it('커서 목록을 끝까지 모으되 쪽 수 상한을 지킨다', async () => {
+  const pages = { undefined: { items: [1, 2], next_cursor: 'b' }, b: { items: [3], next_cursor: 'c' }, c: { items: [4], next_cursor: null } }
+  const load = vi.fn(cursor => Promise.resolve(pages[cursor]))
+  await expect(collectPages(load)).resolves.toEqual([1, 2, 3, 4])
+  expect(load).toHaveBeenCalledTimes(3)
+  await expect(collectPages(load, 2)).resolves.toEqual([1, 2, 3])
 })
