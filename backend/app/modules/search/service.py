@@ -13,7 +13,7 @@ import uuid
 from datetime import timedelta
 from typing import NamedTuple
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, union
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -96,17 +96,15 @@ def _posts_stmt(viewer: User | None, hidden: set[int], q: str):
 
 
 def _users_stmt(hidden: set[int], q: str):
-    stmt = (
-        select(User)
-        .join(Profile, Profile.user_id == User.id)
-        .where(
-            User.status != "withdrawn",
-            or_(
-                User.handle.like(_like_pattern(q, prefix_only=True), escape="\\"),
-                Profile.nickname.like(_like_pattern(q), escape="\\"),
-            ),
-        )
-    )
+    # 두 조건을 OR로 묶으면 회원 전체를 profiles와 한 명씩 연결한다(#179).
+    # 닉네임은 profiles만 훑고 핸들은 인덱스로 찾은 뒤 합쳐서, 일치한 회원만 읽는다.
+    matched = union(
+        select(Profile.user_id.label("id")).where(
+            Profile.nickname.like(_like_pattern(q), escape="\\")
+        ),
+        select(User.id).where(User.handle.like(_like_pattern(q, prefix_only=True), escape="\\")),
+    ).subquery()
+    stmt = select(User).join(matched, matched.c.id == User.id).where(User.status != "withdrawn")
     if hidden:
         stmt = stmt.where(User.id.notin_(hidden))
     return stmt
