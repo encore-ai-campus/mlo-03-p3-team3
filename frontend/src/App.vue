@@ -11,6 +11,8 @@ import SafetyView from './views/safety/SafetyView.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
 import { session, loadSession, refreshCounts, signOut } from './stores/session'
+import { trackRoute } from './stores/postOrigin'
+import { leavePlace } from './composables/place'
 import './assets/user.css'
 
 // 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 안전 센터 · 프로필, 맨 아래 설정
@@ -28,8 +30,9 @@ const alerting = computed(() => page.value === 'alerts')
 const menuLink = id => id === 'alerts' && alerting.value ? '#/home' : '#/' + id
 
 function navigate() {
+  trackRoute(route.value, location.hash)
   route.value = location.hash
-  window.scrollTo(0, 0)
+  leavePlace()
 }
 window.addEventListener('hashchange', navigate)
 // 다른 탭에서 로그아웃했거나 세션이 만료되면 다음 요청에서 401이 온다. 일정 주기로 배지 숫자만 갱신한다.
