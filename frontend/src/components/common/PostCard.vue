@@ -27,6 +27,9 @@ const list = ref(null)
 const nextCursor = ref(null)
 const error = ref('')
 const busy = ref(false)
+const deletePending = ref(false)
+const deleteError = ref('')
+const deleteConfirm = ref(null)
 const author = computed(() => item.value.author)
 const mine = computed(() => item.value.is_mine ?? author.value?.handle === session.user?.handle)
 const body = computed(() => item.value.content ?? item.value.excerpt)
@@ -173,10 +176,26 @@ async function block() {
   }
 }
 async function removePost() {
-  if (await attempt(() => posts.remove(item.value.id).then(() => true))) {
+  if (deletePending.value) return
+  deletePending.value = true
+  deleteError.value = ''
+  menuBox.value?.focus({ preventScroll: true })
+  try {
+    await posts.remove(item.value.id)
     menu.value = ''
     emit('removed', item.value.id)
+  } catch (err) {
+    deleteError.value = err.message || '잠시 후 다시 시도해 주세요.'
+    nextTick(() => deleteConfirm.value?.focus())
+  } finally {
+    deletePending.value = false
   }
+}
+
+function closeMenu() {
+  if (deletePending.value) return
+  menu.value = ''
+  deleteError.value = ''
 }
 
 // 메뉴가 바뀔 때마다 포커스를 메뉴 안에 두어, Esc가 뒤의 게시물이 아니라 메뉴를 닫게 한다.
@@ -261,7 +280,7 @@ watch(menu, (now, before) => {
       </form>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.prevent="menu = ''">
+    <div v-if="menu" class="shade" @click.self="closeMenu" @keydown.esc.stop.prevent="closeMenu">
       <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
         <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
@@ -283,8 +302,17 @@ watch(menu, (now, before) => {
           <p>{{ author.handle }}님과 서로 팔로우가 해제되고 글과 프로필이 보이지 않아요.</p>
           <button class="danger" @click="block">차단하기</button>
         </template>
-        <button v-else-if="menu === '게시물을 삭제할까요?'" class="danger" @click="removePost">삭제</button>
-        <button class="secondary" @click="menu = ''">{{ menu === '게시물 옵션' ? '취소' : '닫기' }}</button>
+        <template v-else-if="menu === '게시물을 삭제할까요?'">
+          <p v-if="deleteError" class="delete-error" role="alert">게시물을 삭제하지 못했어요. {{ deleteError }}</p>
+          <p v-if="deletePending" class="muted" role="status">게시물을 삭제하고 있어요.</p>
+          <div class="delete-actions">
+            <button type="button" class="secondary" :disabled="deletePending" @click="closeMenu">취소</button>
+            <button ref="deleteConfirm" type="button" class="delete-confirm" :disabled="deletePending" @click="removePost">
+              {{ deletePending ? '삭제 중…' : '삭제하기' }}
+            </button>
+          </div>
+        </template>
+        <button v-if="menu !== '게시물을 삭제할까요?'" class="secondary" @click="closeMenu">{{ menu === '게시물 옵션' ? '취소' : '닫기' }}</button>
       </section>
     </div>
   </article>
@@ -322,6 +350,11 @@ form { position: relative; --size: 32px; }
 .dialog { text-align: center; }
 .dialog:focus { outline: none; }
 .dialog button { min-height: 36px; }
+.delete-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dialog .delete-actions button { min-height: 44px; }
+.delete-confirm { padding: 6px 12px; border-radius: 8px; background: #b42332; color: white; font-weight: 700; }
+.delete-confirm:disabled { opacity: 1; background: #f2d6da; color: #71232c; cursor: progress; }
+.delete-error { color: #a22331; }
 .dialog.options { width: min(400px, 100%); padding: 0; gap: 0; }
 .options > * { display: grid; place-items: center; min-height: 48px; border-radius: 0; background: white; }
 .options > * + * { border-top: 1px solid var(--line); }

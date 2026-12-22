@@ -15,7 +15,7 @@ import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
-defineEmits(['logout'])
+const emit = defineEmits(['logout', 'post-deleted'])
 const TABS = { 추천: 'recommended', 최신: 'latest', 팔로잉: 'following' }
 const SCOPES = { 전체: 'all', 게시글: 'posts', 사용자: 'users', 해시태그: 'tags' }
 const SORTS = { 최신순: 'latest', 인기순: 'popular' }
@@ -102,8 +102,9 @@ function more() {
   if (!loading.value && cursor.value && !error.value) next()
 }
 const { sentinel } = useInfiniteScroll(more, loading)
-function removed(id) {
+function removed(id, blocked) {
   list.value = list.value.filter(item => item.id !== id)
+  if (!blocked) emit('post-deleted')
 }
 
 const single = ref(null)
@@ -160,7 +161,10 @@ function closePost() {
 useEscape(() => { if (props.page === 'post') closePost() })
 function removedHere(id, blocked) {
   if (blocked) forgetFeeds()
-  else forgetPost(id)
+  else {
+    forgetPost(id)
+    emit('post-deleted')
+  }
   closePost()
 }
 </script>

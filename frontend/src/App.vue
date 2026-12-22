@@ -19,6 +19,8 @@ import './assets/user.css'
 const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', safety: '안전 센터', profile: '프로필', settings: '설정' }
 const route = ref(location.hash)
 const notice = ref('')
+const postDeleted = ref(0)
+let postNoticeTimer
 const page = computed(() => route.value.split('/')[1] || 'home')
 const param = computed(() => {
   try { return decodeURIComponent(route.value.split('/')[2] || '') }
@@ -40,6 +42,7 @@ const timer = setInterval(refreshCounts, 30000)
 onUnmounted(() => {
   window.removeEventListener('hashchange', navigate)
   clearInterval(timer)
+  clearTimeout(postNoticeTimer)
 })
 watchEffect(() => {
   const heading = session.user ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
@@ -53,12 +56,20 @@ async function enter() {
   location.hash = '/home'
 }
 async function logout() {
+  postDeleted.value = 0
+  clearTimeout(postNoticeTimer)
   await signOut()
   location.hash = '/login'
 }
 function registered() {
   notice.value = ''
   enter()
+}
+
+function showPostDeleted() {
+  clearTimeout(postNoticeTimer)
+  postDeleted.value += 1
+  postNoticeTimer = setTimeout(() => { postDeleted.value = 0 }, 5000)
 }
 </script>
 
@@ -87,7 +98,33 @@ function registered() {
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />
-      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" />
+      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
+    </div>
+    <div class="post-notice" role="status">
+      <span v-if="postDeleted" :key="postDeleted"><span aria-hidden="true">✓</span> 게시물을 삭제했어요.</span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.post-notice {
+  position: fixed;
+  z-index: 6;
+  inset-inline: 16px;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.post-notice > span {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #202623;
+  color: white;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .18);
+}
+.post-notice [aria-hidden] { margin-inline-end: 4px; color: #9ce1be; }
+@media (min-width: 721px) {
+  .post-notice { justify-content: flex-end; inset-inline-end: 24px; bottom: 24px; }
+}
+</style>
