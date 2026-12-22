@@ -10,6 +10,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from threading import Lock
 
 from app.core.config import settings
 from app.core.errors import AppError
@@ -57,12 +58,36 @@ def thumb_key(key: str) -> str:
     return str(path.with_name(f"{path.stem}{THUMB_SUFFIX}{path.suffix}"))
 
 
-# 피드는 글과 프로필마다 작은 이미지가 있는지 묻는다. NFS 확인이 쌓여 백엔드 CPU를 쓰므로
-# 결과를 프로세스 메모리에 잠시 둔다(#180). 파일 이름은 새로 만들 때마다 달라 덮어쓰지 않는다.
+# 피드는 글과 프로필마다 작은 이미지가 있는지 묻는다. NFS 확인이 쌓이면 응답이 느려지므로
+# 결과를 프로세스 메모리에 둔다(#180).
+# 작은 이미지는 DB 행보다 먼저 만들고 덮어쓰지 않아 잘 바뀌지 않는다.
 PREVIEW_FOUND_TTL = 3600
-PREVIEW_MISSING_TTL = 60
+PREVIEW_MISSING_TTL = 600
 PREVIEW_CACHE_SIZE = 50_000
 _previews: dict[tuple[str, str], tuple[bool, float]] = {}
+# 게시물 사진은 월별 폴더에 모여 있다. 폴더 목록을 한 번 읽으면 처음 보는 글도 따로 확인하지 않는다.
+_listings: dict[tuple[str, str], tuple[frozenset[str], float]] = {}
+_listing_lock = Lock()
+
+
+def clear_preview_cache() -> None:
+    _previews.clear()
+    _listings.clear()
+
+
+def _listed_previews(folder: str) -> frozenset[str]:
+    cache_key = (str(settings.media_root), folder)
+    with _listing_lock:
+        cached = _listings.get(cache_key)
+        if cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
+        try:
+            with os.scandir(_path(Path(settings.media_root), folder)) as entries:
+                names = frozenset(e.name for e in entries if THUMB_SUFFIX in e.name)
+        except OSError:
+            names = frozenset()
+        _listings[cache_key] = (names, time.monotonic() + PREVIEW_FOUND_TTL)
+        return names
 
 
 def _preview_exists(candidate: str) -> bool:
@@ -71,7 +96,13 @@ def _preview_exists(candidate: str) -> bool:
     cached = _previews.get(cache_key)
     if cached is not None and now < cached[1]:
         return cached[0]
-    exists = _path(Path(settings.media_root), candidate).is_file()
+    path = PurePosixPath(candidate)
+    # 프로필 사진은 회원마다 폴더가 달라 목록을 읽는 이득이 없다.
+    grouped = candidate.startswith(settings.post_media_path.split("{", 1)[0])
+    # 목록을 읽은 뒤에 올라온 사진은 목록에 없으므로 파일을 직접 확인한다.
+    exists = (grouped and path.name in _listed_previews(str(path.parent))) or _path(
+        Path(settings.media_root), candidate
+    ).is_file()
     if len(_previews) >= PREVIEW_CACHE_SIZE:
         _previews.clear()
     _previews[cache_key] = (exists, now + (PREVIEW_FOUND_TTL if exists else PREVIEW_MISSING_TTL))
@@ -111,6 +142,13 @@ def write(base: Path, key: str, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _forget_preview(key: str) -> None:
+    """목록에는 남아 있을 수 있으므로 없다고 적어 둔다. 목록이 만료될 때까지 유지한다."""
+    if THUMB_SUFFIX in key:
+        expires = time.monotonic() + PREVIEW_FOUND_TTL
+        _previews[(str(settings.media_root), key)] = (False, expires)
+
+
 def remove(keys: list[str], *, base: Path | None = None) -> None:
     """파일 삭제는 실패해도 요청을 실패시키지 않는다. 남은 파일은 정리 배치(BE-MED-03)가 지운다."""
     if base is None:
@@ -118,7 +156,7 @@ def remove(keys: list[str], *, base: Path | None = None) -> None:
             return
         base = Path(settings.media_root)
     for key in keys:
-        _previews.pop((str(settings.media_root), key), None)
+        _forget_preview(key)
         try:
             _path(base, key).unlink(missing_ok=True)
         except (OSError, ValueError):
