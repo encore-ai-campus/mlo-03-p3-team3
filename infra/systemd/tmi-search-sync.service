@@ -1,0 +1,19 @@
+# 바뀐 게시물을 Elasticsearch에 반영한다. 설치 방법: infra/elasticsearch/README.md
+# <사용자>와 경로는 실행할 서버에 맞게 바꾼다.
+[Unit]
+Description=TMI search index sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<사용자>
+WorkingDirectory=/opt/tmi
+# DATABASE_URL, ELASTICSEARCH_URL, ELASTICSEARCH_API_KEY(색인용), ELASTICSEARCH_CA_CERT
+EnvironmentFile=/etc/tmi/search-sync.env
+StateDirectory=tmi-search-sync
+ExecStart=/opt/tmi/backend/.venv/bin/python data-pipelines/ingestion/elasticsearch/sync.py --state /var/lib/tmi-search-sync/state.json
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
