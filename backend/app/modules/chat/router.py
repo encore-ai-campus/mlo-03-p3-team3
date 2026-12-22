@@ -19,6 +19,7 @@ from app.modules.chat.hub import hub
 from app.modules.chat.schemas import (
     Invite,
     MessageCreate,
+    MessageEdit,
     MessageList,
     MessageResponse,
     ReadMark,
@@ -65,6 +66,12 @@ def read_room(room_id: int, user: CurrentUser, db: Db) -> RoomResponse:
     return service.get_room(db, room_id, user)
 
 
+@router.delete("/{room_id}", **NO_CONTENT)
+async def delete_room(room_id: int, user: ActiveUser, db: Db) -> None:
+    await run_in_threadpool(service.delete_room, db, room_id, user)
+    await hub.close_room(room_id)
+
+
 @router.post("/{room_id}/invites", **NO_CONTENT)
 def invite(room_id: int, payload: Invite, user: ActiveUser, db: Db) -> None:
     limiter.consume(f"room-create:{user.id}", ROOM_LIMIT, ROOM_WINDOW)
@@ -104,6 +111,32 @@ async def send_message(
         await hub.broadcast(room_id, _message_event(message))
     else:
         response.status_code = status.HTTP_200_OK
+    return message
+
+
+@router.patch("/{room_id}/messages/{message_id}", response_model=MessageResponse)
+async def edit_message(
+    room_id: int, message_id: int, payload: MessageEdit, user: ActiveUser, db: Db
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    message = await run_in_threadpool(
+        service.edit_message, db, room_id, message_id, user, payload.body
+    )
+    await hub.broadcast(
+        room_id, {"type": "message_changed", "room_id": room_id, "seq": message.seq}
+    )
+    return message
+
+
+@router.delete("/{room_id}/messages/{message_id}", response_model=MessageResponse)
+async def delete_message(
+    room_id: int, message_id: int, user: ActiveUser, db: Db
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    message = await run_in_threadpool(service.delete_message, db, room_id, message_id, user)
+    await hub.broadcast(
+        room_id, {"type": "message_changed", "room_id": room_id, "seq": message.seq}
+    )
     return message
 
 

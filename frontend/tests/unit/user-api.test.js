@@ -43,6 +43,18 @@ it('채팅 소켓 주소는 https에서 wss를 쓴다', async () => {
   expect(chat.socketUrl(7)).toBe('wss://tmi.example/api/ws/rooms/7')
 })
 
+it('채팅 수정과 삭제는 방과 메시지 번호를 사용한다', async () => {
+  const { chat } = await import('../../src/api/user')
+  await chat.editMessage(7, 12, '수정')
+  await chat.deleteMessage(7, 12)
+  await chat.deleteRoom(7)
+  expect(calls).toEqual([
+    { url: '/api/rooms/7/messages/12', method: 'PATCH', body: JSON.stringify({ body: '수정' }) },
+    { url: '/api/rooms/7/messages/12', method: 'DELETE', body: undefined },
+    { url: '/api/rooms/7', method: 'DELETE', body: undefined },
+  ])
+})
+
 it('최근 검색은 중복 없이 최신순 8개만 이 브라우저에 남긴다', async () => {
   const { search, recentSearches } = await import('../../src/stores/session')
   for (let n = 0; n < 10; n++) search('검색어' + n)

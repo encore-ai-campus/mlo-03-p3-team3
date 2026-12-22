@@ -52,6 +52,86 @@ def test_duplicate_request_id_returns_original(auth_client, other_client):
     assert auth_client.get(f"/api/rooms/{room['id']}").json()["last_seq"] == 1
 
 
+def test_edit_and_delete_message_for_all_members(client, auth_client, other_client):
+    room_id = direct(auth_client)["id"]
+    history = f"/api/rooms/{room_id}/messages"
+    original = send(auth_client, room_id, "오타", "edit-1").json()
+    path = f"{history}/{original['id']}"
+    assert client.patch(path, json={"body": "수정"}).status_code == 401
+    assert client.delete(path).status_code == 401
+    assert other_client.patch(path, json={"body": "수정"}).status_code == 403
+    assert other_client.delete(path).status_code == 403
+    for body in ("  ", "가" * 1001):
+        assert auth_client.patch(path, json={"body": body}).status_code == 422
+
+    with other_client.websocket_connect(f"/api/ws/rooms/{room_id}") as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        for _ in range(2):
+            edited = auth_client.patch(path, json={"body": " 수정 내용 "})
+            assert edited.status_code == 200
+            assert edited.json() == {**original, "body": "수정 내용"}
+            assert socket.receive_json() == {
+                "type": "message_changed",
+                "room_id": room_id,
+                "seq": 1,
+            }
+        assert other_client.get(history).json()["items"] == [edited.json()]
+        assert other_client.get("/api/rooms").json()["items"][0]["last_message"] == edited.json()
+
+        for _ in range(2):
+            deleted = auth_client.delete(path)
+            assert deleted.status_code == 200
+            assert deleted.json() == {
+                **original,
+                "message_type": "deleted",
+                "body": "삭제된 메시지예요.",
+            }
+            assert socket.receive_json()["type"] == "message_changed"
+        assert other_client.get(history).json()["items"] == [deleted.json()]
+
+    assert auth_client.patch(path, json={"body": "복원"}).status_code == 409
+    retried = send(auth_client, room_id, "오타", "edit-1")
+    assert retried.status_code == 200 and retried.json() == deleted.json()
+    assert send(auth_client, room_id, "다음 메시지", "edit-2").json()["seq"] == 2
+
+
+def test_delete_empty_room_removes_invites(client, auth_client, other_client):
+    room = auth_client.post("/api/rooms", json={"kind": "group", "handles": ["tester2"]}).json()
+    path = f"/api/rooms/{room['id']}"
+    assert room["can_delete"] is True
+    assert client.delete(path).status_code == 401
+    assert other_client.get(path).json()["can_delete"] is False
+    assert other_client.delete(path).status_code == 403
+    assert other_client.post(f"{path}/accept").status_code == 204
+    with other_client.websocket_connect(f"/api/ws/rooms/{room['id']}") as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        assert auth_client.delete(path).status_code == 204
+        assert socket.receive_json() == {"type": "room_deleted", "room_id": room["id"]}
+    assert auth_client.delete(path).status_code == 404
+    assert other_client.get(path).status_code == 404
+    assert other_client.get("/api/rooms").json()["items"] == []
+    assert other_client.get("/api/me/notifications").json()["items"] == []
+
+
+def test_room_with_sent_messages_cannot_be_deleted(auth_client, other_client):
+    room = direct(auth_client)
+    path = f"/api/rooms/{room['id']}"
+    assert other_client.delete(path).status_code == 403
+    message = send(auth_client, room["id"], "안녕", "room-1").json()
+    assert auth_client.delete(f"{path}/messages/{message['id']}").status_code == 200
+    assert auth_client.get(path).json()["can_delete"] is False
+    assert auth_client.delete(path).status_code == 409
+
+
+def test_deleted_direct_room_can_be_created_again(auth_client, other_client):
+    room = direct(auth_client)
+    assert auth_client.delete(f"/api/rooms/{room['id']}").status_code == 204
+    assert other_client.get("/api/rooms").json()["items"] == []
+    reopened = auth_client.post("/api/rooms", json={"kind": "direct", "handles": ["tester2"]})
+    assert reopened.status_code == 201
+    assert reopened.json()["can_delete"] is True
+
+
 def test_message_history_after_and_before_seq(auth_client, other_client):
     room = direct(auth_client)
     for n in range(5):

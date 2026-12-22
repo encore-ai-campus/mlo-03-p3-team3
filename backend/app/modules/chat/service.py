@@ -3,7 +3,7 @@
 채팅 본문은 이벤트·로그에 남기지 않는다(ERD §5.3).
 """
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -21,6 +21,7 @@ from app.modules.chat.schemas import (
     RoomList,
     RoomResponse,
 )
+from app.modules.notifications.models import Notification
 from app.modules.notifications.service import notify
 from app.modules.posts.service import invalid_state, visible_post
 from app.modules.social.service import blocked_user_ids, is_blocked_between, summary, visible_user
@@ -28,6 +29,7 @@ from app.modules.social.service import blocked_user_ids, is_blocked_between, sum
 MAX_MEMBERS = 20
 OPEN_STATES = ("invited", "joined")
 ROOM_LIST_LIMIT = 100
+DELETED_MESSAGE = "deleted"
 
 
 def room_not_found() -> AppError:
@@ -59,7 +61,11 @@ def _membership(
 ) -> tuple[ChatRoom, ChatRoomMember]:
     """나간 방·남의 방은 존재를 드러내지 않고 404."""
     room = db.get(ChatRoom, room_id, with_for_update=lock)
-    member = db.get(ChatRoomMember, (room_id, user.id)) if room is not None else None
+    member = (
+        db.get(ChatRoomMember, (room_id, user.id), with_for_update=lock)
+        if room is not None
+        else None
+    )
     if room is None or member is None or member.state == "left":
         raise room_not_found()
     return room, member
@@ -97,7 +103,9 @@ def to_message(message: ChatMessage) -> MessageResponse:
         seq=message.seq,
         sender=summary(sender) if sender.status != "withdrawn" else None,
         message_type=message.message_type,
-        body=message.body or "",
+        body="삭제된 메시지예요."
+        if message.message_type == DELETED_MESSAGE
+        else message.body or "",
         ref_id=message.ref_id,
         created_at=message.created_at,
     )
@@ -121,6 +129,7 @@ def _room_response(room: ChatRoom, user: User, last: ChatMessage | None) -> Room
         unread_count=max(unread, 0),
         last_message=to_message(last) if last is not None and mine.state == "joined" else None,
         last_activity_at=last.created_at if last is not None else room.created_at,
+        can_delete=room.created_by == user.id and room.last_seq == 0 and mine.state == "joined",
     )
 
 
@@ -161,7 +170,9 @@ def create_room(db: Session, user: User, payload: RoomCreate) -> tuple[ChatRoom,
         other = targets[0]
         room = find_direct(db, user.id, other.id)
         if room is not None:
-            member = db.get(ChatRoomMember, (room.id, user.id))
+            room = db.get(ChatRoom, room.id, populate_existing=True, with_for_update=True)
+        if room is not None:
+            member = db.get(ChatRoomMember, (room.id, user.id), with_for_update=True)
             if member.state != "joined":
                 member.state, member.joined_at, member.left_at = "joined", now, None
                 member.last_read_seq = room.last_seq
@@ -242,7 +253,7 @@ def invite(db: Session, room_id: int, user: User, payload: Invite) -> None:
 
 
 def accept(db: Session, room_id: int, user: User) -> None:
-    room, member = _membership(db, room_id, user)
+    room, member = _membership(db, room_id, user, lock=True)
     if member.state == "joined":
         return
     member.state, member.joined_at = "joined", utcnow()
@@ -251,12 +262,62 @@ def accept(db: Session, room_id: int, user: User) -> None:
 
 
 def leave(db: Session, room_id: int, user: User) -> None:
-    _, member = _membership(db, room_id, user)
+    _, member = _membership(db, room_id, user, lock=True)
     member.state, member.left_at = "left", utcnow()
     db.commit()
 
 
+def delete_room(db: Session, room_id: int, user: User) -> None:
+    room, _ = joined_room(db, room_id, user, lock=True)
+    if room.created_by != user.id:
+        raise forbidden("대화방을 만든 회원만 삭제할 수 있습니다.")
+    if room.last_seq:
+        raise invalid_state("메시지를 보낸 대화방은 삭제할 수 없습니다.")
+    db.execute(
+        delete(Notification).where(
+            Notification.target_type == "room", Notification.target_id == room.id
+        )
+    )
+    db.execute(delete(ChatRoomMember).where(ChatRoomMember.room_id == room.id))
+    db.execute(delete(ChatRoom).where(ChatRoom.id == room.id))
+    db.commit()
+
+
 # ---- 메시지 (BE-CHAT-02) ----
+
+
+def _owned_message(db: Session, room_id: int, message_id: int, user: User) -> ChatMessage:
+    joined_room(db, room_id, user, lock=True)
+    message = db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.id == message_id, ChatMessage.room_id == room_id)
+        .with_for_update()
+    )
+    if message is None:
+        raise not_found("메시지를 찾을 수 없습니다.")
+    if message.sender_id != user.id:
+        raise forbidden("보낸 회원만 메시지를 수정하거나 삭제할 수 있습니다.")
+    return message
+
+
+def edit_message(
+    db: Session, room_id: int, message_id: int, user: User, body: str
+) -> MessageResponse:
+    message = _owned_message(db, room_id, message_id, user)
+    if message.message_type != "text":
+        raise invalid_state("삭제하지 않은 텍스트 메시지만 수정할 수 있습니다.")
+    message.body = body
+    result = to_message(message)
+    db.commit()
+    return result
+
+
+def delete_message(db: Session, room_id: int, message_id: int, user: User) -> MessageResponse:
+    message = _owned_message(db, room_id, message_id, user)
+    message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
+    result = to_message(message)
+    db.commit()
+    return result
 
 
 def list_messages(

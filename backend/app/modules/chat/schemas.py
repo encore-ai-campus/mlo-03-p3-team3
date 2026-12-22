@@ -1,6 +1,13 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.common.schemas import UserSummary, UtcTimestamp
 
@@ -59,6 +66,12 @@ class MessageCreate(BaseModel):
         return self
 
 
+class MessageEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
 class ReadMark(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -91,6 +104,7 @@ class RoomResponse(BaseModel):
     unread_count: int
     last_message: MessageResponse | None
     last_activity_at: UtcTimestamp
+    can_delete: bool
 
 
 class RoomList(BaseModel):

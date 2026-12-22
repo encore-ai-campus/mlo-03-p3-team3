@@ -21,10 +21,16 @@ const info = ref(false)
 const error = ref('')
 const log = ref(null)
 const shared = reactive({})
+const editing = ref(null)
+const editText = ref('')
+const editInput = ref(null)
+const pending = ref(false)
 let socket = null
 let retry = null
 let delay = 1000
 let closed = false
+let refreshVersion = 0
+let roomVersion = 0
 
 const me = computed(() => session.user.handle)
 const others = target => target.members.filter(member => member.user.handle !== me.value)
@@ -91,6 +97,8 @@ async function respond(item, yes) {
 async function loadRooms() {
   try {
     rooms.value = (await chat.rooms()).items
+    const listed = rooms.value.find(item => item.id === room.value?.id)
+    if (listed) room.value.can_delete = listed.can_delete
     session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
   } catch (err) {
     error.value = err.message
@@ -105,6 +113,42 @@ function add(message) {
   messages.value.sort((a, b) => a.seq - b.seq)
   if (message.message_type === 'post_share') loadShared(message.ref_id)
   scrollDown()
+}
+
+function applyMessage(message) {
+  const index = messages.value.findIndex(item => item.seq === message.seq)
+  if (index === -1) {
+    add(message)
+  } else if (messages.value[index].message_type !== 'deleted') {
+    messages.value[index] = message
+  }
+}
+
+async function syncMessages(id) {
+  const version = ++refreshVersion
+  let after = (messages.value[0]?.seq ?? 1) - 1
+  let end
+  let received = false
+  try {
+    while (true) {
+      const page = await chat.messages(id, { after_seq: after, limit: 50 })
+      if (version !== refreshVersion || room.value?.id !== id) return
+      end ??= page.last_seq
+      if (page.last_seq) room.value.can_delete = false
+      for (const message of page.items) {
+        received ||= message.seq > (messages.value.at(-1)?.seq ?? 0)
+        applyMessage(message)
+      }
+      after = page.items.at(-1)?.seq ?? after
+      if (!page.has_more || after >= end) break
+    }
+    if (received) markRead()
+  } catch (err) {
+    if (version === refreshVersion && room.value?.id === id && err.status === 404) {
+      closeRoom()
+      loadRooms()
+    }
+  }
 }
 async function loadShared(id) {
   if (id in shared) return
@@ -130,6 +174,7 @@ function disconnect() {
   clearTimeout(retry)
   if (socket) {
     socket.onclose = null
+    socket.onmessage = null
     socket.close()
     socket = null
   }
@@ -138,23 +183,21 @@ function connect(id) {
   disconnect()
   if (closed) return
   socket = new WebSocket(chat.socketUrl(id))
-  socket.onopen = async () => {
-    delay = 1000
-    // 끊긴 사이에 온 메시지를 seq로 복구한다.
-    const last = messages.value.at(-1)?.seq ?? 0
-    try {
-      const missed = await chat.messages(id, { after_seq: last, limit: 50 })
-      missed.items.forEach(add)
-      markRead()
-    } catch {
-      // 다음 재접속에서 다시 받는다.
-    }
-  }
   socket.onmessage = event => {
     const data = JSON.parse(event.data)
-    if (data.type === 'message' && data.room_id === id) {
+    if (data.type === 'ready') {
+      delay = 1000
+      syncMessages(id)
+    } else if (data.type === 'message' && data.room_id === id) {
       add(data)
+      room.value.can_delete = false
       if (data.sender?.handle !== me.value) markRead()
+      loadRooms()
+    } else if (data.type === 'message_changed' && data.room_id === id) {
+      syncMessages(id)
+      loadRooms()
+    } else if (data.type === 'room_deleted' && data.room_id === id) {
+      closeRoom()
       loadRooms()
     } else if (data.type === 'error') {
       error.value = data.detail
@@ -170,24 +213,32 @@ function connect(id) {
 }
 
 async function openRoom(id) {
+  const version = ++roomVersion
+  ++refreshVersion
   error.value = ''
   info.value = false
+  editing.value = null
   disconnect()
+  room.value = null
   messages.value = []
+  hasMore.value = false
   try {
-    room.value = await chat.room(id)
+    const opened = await chat.room(id)
+    if (version !== roomVersion) return
+    room.value = opened
   } catch (err) {
-    room.value = null
-    error.value = err.message
+    if (version === roomVersion) error.value = err.message
     return
   }
   if (room.value.state !== 'joined') return
   try {
     const page = await chat.messages(id, { limit: 30 })
+    if (version !== roomVersion) return
     page.items.forEach(add)
     hasMore.value = page.has_more
     markRead()
   } catch (err) {
+    if (version !== roomVersion) return
     error.value = err.message
   }
   connect(id)
@@ -195,7 +246,15 @@ async function openRoom(id) {
 async function older() {
   const first = messages.value[0]
   if (!first) return
-  const page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
+  const version = roomVersion
+  let page
+  try {
+    page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+    return
+  }
+  if (version !== roomVersion || messages.value[0]?.seq !== first.seq) return
   const height = log.value?.scrollHeight || 0
   messages.value = [...page.items, ...messages.value]
   page.items.filter(item => item.message_type === 'post_share').forEach(item => loadShared(item.ref_id))
@@ -216,6 +275,9 @@ async function route(contact) {
     return
   }
   disconnect()
+  ++roomVersion
+  ++refreshVersion
+  editing.value = null
   room.value = null
   if (!window.matchMedia?.('(max-width: 720px)').matches && joined.value[0]) {
     location.replace('#/messages/room-' + joined.value[0].id)
@@ -225,6 +287,7 @@ async function route(contact) {
 async function send() {
   const body = text.value.trim()
   if (!body || !room.value) return
+  const id = room.value.id
   const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body }
   text.value = ''
   if (socket?.readyState === WebSocket.OPEN) {
@@ -232,11 +295,17 @@ async function send() {
     return
   }
   try {
-    add(await chat.send(room.value.id, payload))
+    const sent = await chat.send(id, payload)
+    if (room.value?.id === id) {
+      add(sent)
+      room.value.can_delete = false
+    }
     loadRooms()
   } catch (err) {
-    text.value = body
-    error.value = err.message
+    if (room.value?.id === id) {
+      text.value = body
+      error.value = err.message
+    }
   }
 }
 async function accept() {
@@ -252,10 +321,72 @@ async function leave() {
     error.value = err.message
     return
   }
-  disconnect()
-  room.value = null
+  closeRoom()
   await loadRooms()
+}
+
+function closeRoom() {
+  const id = room.value?.id
+  disconnect()
+  ++roomVersion
+  ++refreshVersion
+  rooms.value = rooms.value.filter(item => item.id !== id)
+  room.value = null
+  editing.value = null
   location.hash = '/messages'
+}
+
+function startEdit(message) {
+  error.value = ''
+  editing.value = message.id
+  editText.value = message.body
+  nextTick(() => editInput.value?.focus())
+}
+
+function cancelEdit() {
+  const id = editing.value
+  editing.value = null
+  nextTick(() => document.getElementById(`edit-message-${id}`)?.focus())
+}
+
+async function changeMessage(message, remove = false) {
+  if (pending.value) return
+  if (remove && !window.confirm('메시지를 참여자 모두의 대화에서 삭제할까요?')) return
+  const id = room.value.id
+  const version = roomVersion
+  pending.value = true
+  error.value = ''
+  try {
+    const changed = remove
+      ? await chat.deleteMessage(id, message.id)
+      : await chat.editMessage(id, message.id, editText.value.trim())
+    if (version !== roomVersion) return
+    ++refreshVersion
+    applyMessage(changed)
+    if (editing.value === message.id) cancelEdit()
+    loadRooms()
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    pending.value = false
+  }
+}
+
+async function deleteRoom() {
+  if (pending.value || !window.confirm('대화방과 보낸 초대를 삭제할까요?')) return
+  const id = room.value.id
+  const version = roomVersion
+  pending.value = true
+  error.value = ''
+  try {
+    await chat.deleteRoom(id)
+    if (version === roomVersion && room.value?.id === id) closeRoom()
+    loadRooms()
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    pending.value = false
+  }
 }
 
 const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
@@ -264,9 +395,20 @@ const mine = message => message.sender?.handle === me.value
 
 watch(() => props.contact, contact => route(contact))
 loadRooms().then(() => route(props.contact))
-const timer = setInterval(loadRooms, 15000)
+const timer = setInterval(() => {
+  loadRooms()
+  const current = room.value
+  if (current?.state === 'joined') syncMessages(current.id)
+  if (current?.state === 'invited') {
+    chat.room(current.id).catch(err => {
+      if (room.value === current && err.status === 404) closeRoom()
+    })
+  }
+}, 15000)
 onUnmounted(() => {
   closed = true
+  ++roomVersion
+  ++refreshVersion
   clearInterval(timer)
   disconnect()
 })
@@ -344,13 +486,24 @@ onUnmounted(() => {
             <p>{{ shared[item.ref_id].title }}</p>
           </a>
           <p v-else-if="item.message_type === 'post_share'" class="stamp">볼 수 없는 게시물이에요.</p>
-          <div v-if="item.body" class="bubble" :class="{ out: mine(item) }" :title="time(item.created_at)">
+          <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
+            <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="3" required />
+            <div class="row">
+              <button type="button" :disabled="pending" @click="cancelEdit">취소</button>
+              <button :disabled="pending || !editText.trim()">저장</button>
+            </div>
+          </form>
+          <div v-else-if="item.body" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted' }" :title="time(item.created_at)">
             <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" /></a>
             <p>{{ item.body }}</p>
           </div>
+          <div v-if="mine(item) && item.message_type !== 'deleted' && editing !== item.id" class="row message-actions">
+            <button v-if="item.message_type === 'text'" :id="`edit-message-${item.id}`" :disabled="pending" @click="startEdit(item)">수정</button>
+            <button class="danger" :disabled="pending" @click="changeMessage(item, true)">삭제</button>
+          </div>
         </template>
       </div>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
       <form v-if="room.state === 'joined'" class="row" @submit.prevent="send">
         <input v-model="text" placeholder="메시지 입력…" aria-label="메시지 입력" maxlength="1000" required>
         <button class="row" :disabled="!text.trim()"><UserIcon name="send" />보내기</button>
@@ -364,7 +517,10 @@ onUnmounted(() => {
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
     <section v-if="room && info" class="details" aria-label="대화 정보">
-      <h2>대화 정보</h2>
+      <div class="row">
+        <h2 class="grow">대화 정보</h2>
+        <button type="button" class="secondary small" @click="info = false">닫기</button>
+      </div>
       <h3>멤버 {{ room.members.filter(m => m.state !== 'left').length }}명</h3>
       <a v-for="member in room.members.filter(m => m.state !== 'left')" :key="member.user.handle" class="row member" :href="'#/profile/' + member.user.handle">
         <UserAvatar :handle="member.user.handle" :name="member.user.nickname" :src="member.user.avatar_url || ''" />
@@ -372,6 +528,8 @@ onUnmounted(() => {
         <small v-if="member.state === 'invited'">초대됨</small>
       </a>
       <button v-if="room.kind === 'group' && room.state === 'joined'" class="row invite" @click="modal = 'invite'"><span>+</span>사람 초대하기</button>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <button v-if="room.can_delete" class="danger leave" :disabled="pending" @click="deleteRoom">대화방 삭제</button>
       <button class="danger leave" @click="leave">대화방 나가기</button>
     </section>
     <NewMessageModal v-if="modal" :mode="modal" :room="modal === 'invite' ? room : null" :suggestions="suggestions" @close="modal = ''" @done="created" />
@@ -433,6 +591,13 @@ aside header { font-size: 19px; }
 .bubble p { padding: 10px 16px; background: #efefef; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
 .out { justify-content: flex-end; }
 .out p { background: var(--blue); color: white; }
+.bubble p { overflow-wrap: anywhere; }
+.deleted p { background: #efefef; color: var(--muted); }
+.message-actions { justify-content: flex-end; gap: 12px; margin: 0 8px 8px; font-size: 13px; }
+.message-actions button { min-height: 32px; padding: 0 6px; }
+.message-edit { display: grid; gap: 4px; margin: 6px 0 10px auto; padding: 8px 12px; width: min(100%, 420px); border-radius: 12px; }
+.message-edit textarea { width: 100%; resize: vertical; }
+.message-edit .row { justify-content: flex-end; gap: 12px; }
 form { border: 1px solid var(--line); margin-bottom: 16px; }
 form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }

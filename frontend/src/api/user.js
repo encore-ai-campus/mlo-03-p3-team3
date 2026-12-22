@@ -66,8 +66,11 @@ export const chat = {
   invite: (id, handles) => api(`rooms/${id}/invites`, { method: 'POST', body: { handles } }),
   accept: id => api(`rooms/${id}/accept`, { method: 'POST' }),
   leave: id => api(`rooms/${id}/leave`, { method: 'POST' }),
+  deleteRoom: id => api(`rooms/${id}`, { method: 'DELETE' }),
   messages: (id, params = {}) => api(`rooms/${id}/messages` + query(params)),
   send: (id, body) => api(`rooms/${id}/messages`, { method: 'POST', body }),
+  editMessage: (id, messageId, body) => api(`rooms/${id}/messages/${messageId}`, { method: 'PATCH', body: { body } }),
+  deleteMessage: (id, messageId) => api(`rooms/${id}/messages/${messageId}`, { method: 'DELETE' }),
   read: (id, seq) => api(`rooms/${id}/read`, { method: 'POST', body: { seq } }),
   socketUrl: id => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/rooms/${id}`,
 }
