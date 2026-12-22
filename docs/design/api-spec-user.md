@@ -196,6 +196,8 @@
 
 ### GET /api/search
 
+기본 검색 엔진은 MariaDB입니다. [Elasticsearch 검색을 켜면](../../infra/elasticsearch/README.md) 정규화 후 2자 이상인 게시물 검색어로 제목과 본문에서 후보를 찾고, MariaDB에서 해당 글의 공개 상태·차단 관계·현재 문구를 확인합니다. 한 글자 검색과 회원·태그 검색은 MariaDB를 사용합니다. ES 장애나 부분 응답으로 결과를 확정할 수 없으면 `503 SERVICE_UNAVAILABLE`을 반환합니다.
+
 | 쿼리 | 규칙 |
 |---|---|
 | q | 1–50자, 공백·대소문자·유니코드 정규화 |
