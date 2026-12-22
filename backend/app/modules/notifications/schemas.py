@@ -41,6 +41,7 @@ class NotificationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     comment: bool | None = None
+    mention: bool | None = None
     like: bool | None = None
     follow: bool | None = None
     invite: bool | None = None

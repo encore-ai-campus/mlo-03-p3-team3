@@ -226,6 +226,21 @@ def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine, ca
     assert len(search_events(caplog)) == 1
 
 
+def test_mention_suggestions_are_not_recorded_or_counted_as_search(auth_client, engine, caplog):
+    """@ 자동 완성(#196)은 검색 통계에 남지 않고, 검색 횟수 제한도 쓰지 않는다."""
+    for _ in range(60):
+        body = search(auth_client, q="tester", scope="users", suggest=True)
+    assert [u["handle"] for u in body["items"]] == ["tester1"]
+    assert search_events(caplog) == []
+    with Session(engine) as session:
+        assert session.scalars(select(SearchKeyword)).all() == []
+
+    params = {"q": "tester", "scope": "users", "suggest": True}
+    assert auth_client.get("/api/search", params=params).status_code == 429
+    search(auth_client, q="tester", scope="users")
+    assert len(search_events(caplog)) == 1
+
+
 def test_user_results_continue_with_cursor(new_client, client):
     for i in range(3):
         signed_up(new_client(), f"lunch{i}")

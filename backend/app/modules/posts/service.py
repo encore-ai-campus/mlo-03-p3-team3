@@ -12,6 +12,7 @@ from app.modules.accounts.models import User
 from app.modules.media import service as media_service
 from app.modules.media import storage as media_storage
 from app.modules.moderation.models import Action
+from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
@@ -236,6 +237,14 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
         post.id,
         {"post_id": post.id, "author_id": author.id, "tags": tags},
     )
+    notify_mentions(
+        db,
+        actor_id=author.id,
+        text=post.content,
+        post_id=post.id,
+        post_author_id=author.id,
+        source=f"post:{post.id}",
+    )
     db.commit()
     db.refresh(post)
     return post
@@ -252,6 +261,7 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
 
     if "title" in payload:
         post.title = payload["title"]
+    previous = post.content
     if "content" in payload:
         post.content = payload["content"]
     if "background_color" in payload:
@@ -261,6 +271,15 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
         replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
     post.version += 1
     write_event(db, "post.updated", "post", post.id, {"post_id": post.id, "version": post.version})
+    notify_mentions(
+        db,
+        actor_id=user.id,
+        text=post.content,
+        previous=previous,
+        post_id=post.id,
+        post_author_id=user.id,
+        source=f"post:{post.id}",
+    )
     db.commit()
     db.refresh(post)
     return post

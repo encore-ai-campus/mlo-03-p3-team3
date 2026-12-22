@@ -5,11 +5,14 @@ import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
+import MentionMenu from './MentionMenu.vue'
+import MentionText from './MentionText.vue'
 
 const props = defineProps({ post: { type: Object, required: true }, detail: Boolean })
 const emit = defineEmits(['removed'])
 const item = ref({ ...props.post })
 const comment = ref('')
+const commentField = ref(null)
 const menu = ref('')
 const target = ref(null)
 const editing = ref(null)
@@ -118,7 +121,7 @@ async function removePost() {
     <div class="copy">
       <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
       <a :href="'#/post/' + item.id"><strong>{{ item.title }}</strong></a>
-      <p>{{ body }}</p>
+      <p><MentionText :text="body" /></p>
       <a v-for="tag in item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
     <div class="actions">
@@ -136,7 +139,7 @@ async function removePost() {
           <template v-if="entry.author">
             <UserAvatar :handle="entry.author.handle" :name="entry.author.nickname" :src="entry.author.avatar_url || ''" />
             <p>
-              <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a> {{ entry.content }}
+              <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a> <MentionText :text="entry.content" />
               <br><small>{{ timeAgo(entry.created_at) }}</small>
               <template v-if="entry.is_mine">
                 <button @click="editing = entry; comment = entry.content">수정</button>
@@ -151,8 +154,9 @@ async function removePost() {
       </template>
     </div>
     <form class="row" @submit.prevent="submit">
-      <input v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
+      <input ref="commentField" v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
       <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
+      <MentionMenu v-model="comment" :field="commentField" up />
     </form>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.prevent="menu = ''">
@@ -202,6 +206,7 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .reply { align-items: start; --size: 32px; padding: 8px 0; }
 .reply p { padding: 0; }
 .comments button { margin-left: 8px; font-size: 12px; color: var(--muted); }
+form { position: relative; }
 form input { flex: 1; padding: 5px 0; border: 0; background: white; }
 .dialog { text-align: center; }
 .dialog button { min-height: 36px; }
