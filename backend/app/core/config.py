@@ -43,6 +43,7 @@ class Settings:
     # Blue/Green 두 서버가 같은 사진을 보려면 MEDIA_ROOT는 NFS 같은 공용 디렉터리여야 한다.
     storage_backend: str = "local"
     media_root: str | None = None
+    chat_media_root: str | None = None
     media_url_prefix: str = "/media/"
     # 업로드 시점에는 게시물 번호가 없으므로 기본 경로에 {post_id}를 쓰지 않는다(handoff §3 선택 2).
     post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
@@ -59,6 +60,7 @@ def load_settings() -> Settings:
         allowed_origins=_list("ALLOWED_ORIGINS"),
         storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,
+        chat_media_root=getenv("CHAT_MEDIA_ROOT") or None,
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
         post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
         profile_media_path=getenv("PROFILE_MEDIA_PATH") or "profiles/{user_id}/{uuid}.{ext}",

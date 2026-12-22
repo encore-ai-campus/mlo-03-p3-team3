@@ -1,10 +1,20 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.common.schemas import UserSummary, UtcTimestamp
 
 HANDLE_LIST = Field(min_length=1, max_length=19)
+RequestId = Annotated[
+    str, StringConstraints(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")
+]
 
 
 class RoomCreate(BaseModel):
@@ -42,7 +52,7 @@ class MessageCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    client_request_id: str = Field(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")
+    client_request_id: RequestId
     message_type: Literal["text", "post_share"] = "text"
     body: str = Field(default="", max_length=1000)
     ref_id: int | None = None
@@ -57,6 +67,12 @@ class MessageCreate(BaseModel):
         if self.message_type == "text" and self.ref_id is not None:
             raise ValueError("텍스트 메시지에는 ref_id를 붙이지 않습니다.")
         return self
+
+
+class MessageEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 class ReadMark(BaseModel):
@@ -91,6 +107,7 @@ class RoomResponse(BaseModel):
     unread_count: int
     last_message: MessageResponse | None
     last_activity_at: UtcTimestamp
+    can_delete: bool
 
 
 class RoomList(BaseModel):

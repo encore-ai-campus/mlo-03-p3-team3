@@ -8,6 +8,7 @@
 from collections import defaultdict
 
 from fastapi import WebSocket
+from starlette.websockets import WebSocketDisconnect
 
 
 class RoomHub:
@@ -31,6 +32,14 @@ class RoomHub:
                 await socket.send_json(data)
             except Exception:  # noqa: BLE001 - 끊긴 연결 하나 때문에 나머지 전송을 멈추지 않는다.
                 self.remove(room_id, socket)
+
+    async def close_room(self, room_id: int) -> None:
+        for socket in self._rooms.pop(room_id, ()):
+            try:
+                await socket.send_json({"type": "room_deleted", "room_id": room_id})
+                await socket.close(code=4403)
+            except (RuntimeError, WebSocketDisconnect):
+                continue
 
 
 hub = RoomHub()

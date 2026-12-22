@@ -17,14 +17,36 @@ const room = ref(null)
 const messages = ref([])
 const hasMore = ref(false)
 const text = ref('')
+const attachment = ref(null)
+const fileInput = ref(null)
+const attachButton = ref(null)
+const uploading = ref(false)
+const stickersOpen = ref(false)
+const stickerButton = ref(null)
+const stickerFirst = ref(null)
+const stickers = [
+  { symbol: '❤️', label: '하트' },
+  { symbol: '👍', label: '좋아요' },
+  { symbol: '👏', label: '박수' },
+  { symbol: '😂', label: '웃음' },
+  { symbol: '😮', label: '놀람' },
+  { symbol: '🎉', label: '축하' },
+]
+const failedMedia = ref(new Set())
 const info = ref(false)
 const error = ref('')
 const log = ref(null)
 const shared = reactive({})
+const editing = ref(null)
+const editText = ref('')
+const editInput = ref(null)
+const pending = ref(false)
 let socket = null
 let retry = null
 let delay = 1000
 let closed = false
+let refreshVersion = 0
+let roomVersion = 0
 
 const me = computed(() => session.user.handle)
 const others = target => target.members.filter(member => member.user.handle !== me.value)
@@ -58,7 +80,65 @@ function preview(item) {
   if (item.state === 'invited') return `‘${title(item)}’ 그룹에 초대했어요 · ${item.members.length}명`
   if (!item.last_message) return '새 대화'
   const mineText = item.last_message.sender?.handle === me.value ? '나: ' : item.kind === 'group' && item.last_message.sender ? item.last_message.sender.handle + ': ' : ''
-  return mineText + (item.last_message.message_type === 'post_share' ? '게시물을 공유했어요' : item.last_message.body)
+  const message = item.last_message
+  const label = { post_share: '게시물을 공유했어요', image: '사진', video: '동영상' }[message.message_type]
+  return mineText + (label || message.body)
+}
+
+const hasMedia = message => ['image', 'video'].includes(message.message_type) && message.ref_id != null
+const stickerLabel = message => message.message_type === 'text'
+  ? stickers.find(({ symbol }) => symbol === message.body)?.label
+  : undefined
+const fileSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
+
+function clearAttachment() {
+  if (attachment.value) URL.revokeObjectURL(attachment.value.url)
+  attachment.value = null
+}
+
+function resetComposer() {
+  clearAttachment()
+  text.value = ''
+  uploading.value = false
+  stickersOpen.value = false
+  failedMedia.value.clear()
+}
+
+function pickAttachment(event) {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  const isVideo = file.type === 'video/mp4' || (!file.type && /\.mp4$/i.test(file.name))
+  const isPhoto = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name))
+  if (!isVideo && !isPhoto) {
+    error.value = 'JPEG, PNG, WebP 사진과 MP4 동영상을 보낼 수 있어요.'
+    return
+  }
+  const maxMiB = isVideo ? 20 : 5
+  if (file.size > maxMiB * 1024 * 1024) {
+    error.value = `${isVideo ? '동영상' : '사진'}은 ${maxMiB}MB 이하로 골라 주세요.`
+    return
+  }
+  clearAttachment()
+  attachment.value = { file, isVideo, url: URL.createObjectURL(file), requestId: crypto.randomUUID() }
+  stickersOpen.value = false
+  error.value = ''
+}
+
+function removeAttachment() {
+  clearAttachment()
+  nextTick(() => attachButton.value?.focus())
+}
+
+function toggleStickers() {
+  stickersOpen.value = !stickersOpen.value
+  if (stickersOpen.value) nextTick(() => stickerFirst.value?.focus())
+}
+
+function closeStickers() {
+  stickersOpen.value = false
+  nextTick(() => stickerButton.value?.focus())
 }
 function inviter(item) {
   return item.members.find(member => member.state === 'joined' && member.user.handle !== me.value)?.user || lead(item)
@@ -91,6 +171,8 @@ async function respond(item, yes) {
 async function loadRooms() {
   try {
     rooms.value = (await chat.rooms()).items
+    const listed = rooms.value.find(item => item.id === room.value?.id)
+    if (listed) room.value.can_delete = listed.can_delete
     session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
   } catch (err) {
     error.value = err.message
@@ -105,6 +187,42 @@ function add(message) {
   messages.value.sort((a, b) => a.seq - b.seq)
   if (message.message_type === 'post_share') loadShared(message.ref_id)
   scrollDown()
+}
+
+function applyMessage(message) {
+  const index = messages.value.findIndex(item => item.seq === message.seq)
+  if (index === -1) {
+    add(message)
+  } else if (messages.value[index].message_type !== 'deleted') {
+    messages.value[index] = message
+  }
+}
+
+async function syncMessages(id) {
+  const version = ++refreshVersion
+  let after = (messages.value[0]?.seq ?? 1) - 1
+  let end
+  let received = false
+  try {
+    while (true) {
+      const page = await chat.messages(id, { after_seq: after, limit: 50 })
+      if (version !== refreshVersion || room.value?.id !== id) return
+      end ??= page.last_seq
+      if (page.last_seq) room.value.can_delete = false
+      for (const message of page.items) {
+        received ||= message.seq > (messages.value.at(-1)?.seq ?? 0)
+        applyMessage(message)
+      }
+      after = page.items.at(-1)?.seq ?? after
+      if (!page.has_more || after >= end) break
+    }
+    if (received) markRead()
+  } catch (err) {
+    if (version === refreshVersion && room.value?.id === id && err.status === 404) {
+      closeRoom()
+      loadRooms()
+    }
+  }
 }
 async function loadShared(id) {
   if (id in shared) return
@@ -130,6 +248,7 @@ function disconnect() {
   clearTimeout(retry)
   if (socket) {
     socket.onclose = null
+    socket.onmessage = null
     socket.close()
     socket = null
   }
@@ -138,23 +257,21 @@ function connect(id) {
   disconnect()
   if (closed) return
   socket = new WebSocket(chat.socketUrl(id))
-  socket.onopen = async () => {
-    delay = 1000
-    // 끊긴 사이에 온 메시지를 seq로 복구한다.
-    const last = messages.value.at(-1)?.seq ?? 0
-    try {
-      const missed = await chat.messages(id, { after_seq: last, limit: 50 })
-      missed.items.forEach(add)
-      markRead()
-    } catch {
-      // 다음 재접속에서 다시 받는다.
-    }
-  }
   socket.onmessage = event => {
     const data = JSON.parse(event.data)
-    if (data.type === 'message' && data.room_id === id) {
+    if (data.type === 'ready') {
+      delay = 1000
+      syncMessages(id)
+    } else if (data.type === 'message' && data.room_id === id) {
       add(data)
+      room.value.can_delete = false
       if (data.sender?.handle !== me.value) markRead()
+      loadRooms()
+    } else if (data.type === 'message_changed' && data.room_id === id) {
+      syncMessages(id)
+      loadRooms()
+    } else if (data.type === 'room_deleted' && data.room_id === id) {
+      closeRoom()
       loadRooms()
     } else if (data.type === 'error') {
       error.value = data.detail
@@ -170,24 +287,33 @@ function connect(id) {
 }
 
 async function openRoom(id) {
+  const version = ++roomVersion
+  ++refreshVersion
   error.value = ''
   info.value = false
+  editing.value = null
+  resetComposer()
   disconnect()
+  room.value = null
   messages.value = []
+  hasMore.value = false
   try {
-    room.value = await chat.room(id)
+    const opened = await chat.room(id)
+    if (version !== roomVersion) return
+    room.value = opened
   } catch (err) {
-    room.value = null
-    error.value = err.message
+    if (version === roomVersion) error.value = err.message
     return
   }
   if (room.value.state !== 'joined') return
   try {
     const page = await chat.messages(id, { limit: 30 })
+    if (version !== roomVersion) return
     page.items.forEach(add)
     hasMore.value = page.has_more
     markRead()
   } catch (err) {
+    if (version !== roomVersion) return
     error.value = err.message
   }
   connect(id)
@@ -195,7 +321,15 @@ async function openRoom(id) {
 async function older() {
   const first = messages.value[0]
   if (!first) return
-  const page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
+  const version = roomVersion
+  let page
+  try {
+    page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+    return
+  }
+  if (version !== roomVersion || messages.value[0]?.seq !== first.seq) return
   const height = log.value?.scrollHeight || 0
   messages.value = [...page.items, ...messages.value]
   page.items.filter(item => item.message_type === 'post_share').forEach(item => loadShared(item.ref_id))
@@ -216,15 +350,46 @@ async function route(contact) {
     return
   }
   disconnect()
+  ++roomVersion
+  ++refreshVersion
+  editing.value = null
+  resetComposer()
   room.value = null
-  if (!window.matchMedia?.('(max-width: 720px)').matches && joined.value[0]) {
-    location.replace('#/messages/room-' + joined.value[0].id)
-  }
+  info.value = false
 }
 
-async function send() {
-  const body = text.value.trim()
-  if (!body || !room.value) return
+async function send(sticker = '') {
+  const body = sticker || text.value.trim()
+  if (uploading.value || !room.value) return
+  if (attachment.value || sticker) {
+    const selection = attachment.value
+    const version = roomVersion
+    const id = room.value.id
+    uploading.value = true
+    error.value = ''
+    try {
+      const sent = selection
+        ? await chat.sendAttachment(id, selection.file, body, selection.requestId)
+        : await chat.send(id, { client_request_id: crypto.randomUUID(), message_type: 'text', body })
+      if (version !== roomVersion) return
+      applyMessage(sent)
+      if (selection) {
+        clearAttachment()
+        text.value = ''
+      } else {
+        closeStickers()
+      }
+      room.value.can_delete = false
+      loadRooms()
+    } catch (err) {
+      if (version === roomVersion) error.value = err.message
+    } finally {
+      if (version === roomVersion) uploading.value = false
+    }
+    return
+  }
+  if (!body) return
+  const id = room.value.id
   const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body }
   text.value = ''
   if (socket?.readyState === WebSocket.OPEN) {
@@ -232,11 +397,17 @@ async function send() {
     return
   }
   try {
-    add(await chat.send(room.value.id, payload))
+    const sent = await chat.send(id, payload)
+    if (room.value?.id === id) {
+      add(sent)
+      room.value.can_delete = false
+    }
     loadRooms()
   } catch (err) {
-    text.value = body
-    error.value = err.message
+    if (room.value?.id === id) {
+      text.value = body
+      error.value = err.message
+    }
   }
 }
 async function accept() {
@@ -252,10 +423,73 @@ async function leave() {
     error.value = err.message
     return
   }
-  disconnect()
-  room.value = null
+  closeRoom()
   await loadRooms()
+}
+
+function closeRoom() {
+  const id = room.value?.id
+  disconnect()
+  ++roomVersion
+  ++refreshVersion
+  rooms.value = rooms.value.filter(item => item.id !== id)
+  room.value = null
+  editing.value = null
+  resetComposer()
   location.hash = '/messages'
+}
+
+function startEdit(message) {
+  error.value = ''
+  editing.value = message.id
+  editText.value = message.body
+  nextTick(() => editInput.value?.focus())
+}
+
+function cancelEdit() {
+  const id = editing.value
+  editing.value = null
+  nextTick(() => document.getElementById(`edit-message-${id}`)?.focus())
+}
+
+async function changeMessage(message, remove = false) {
+  if (pending.value) return
+  if (remove && !window.confirm('메시지를 참여자 모두의 대화에서 삭제할까요?')) return
+  const id = room.value.id
+  const version = roomVersion
+  pending.value = true
+  error.value = ''
+  try {
+    const changed = remove
+      ? await chat.deleteMessage(id, message.id)
+      : await chat.editMessage(id, message.id, editText.value.trim())
+    if (version !== roomVersion) return
+    ++refreshVersion
+    applyMessage(changed)
+    if (editing.value === message.id) cancelEdit()
+    loadRooms()
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    pending.value = false
+  }
+}
+
+async function deleteRoom() {
+  if (pending.value || !window.confirm('대화방과 보낸 초대를 삭제할까요?')) return
+  const id = room.value.id
+  const version = roomVersion
+  pending.value = true
+  error.value = ''
+  try {
+    await chat.deleteRoom(id)
+    if (version === roomVersion && room.value?.id === id) closeRoom()
+    loadRooms()
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    pending.value = false
+  }
 }
 
 const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
@@ -264,17 +498,29 @@ const mine = message => message.sender?.handle === me.value
 
 watch(() => props.contact, contact => route(contact))
 loadRooms().then(() => route(props.contact))
-const timer = setInterval(loadRooms, 15000)
+const timer = setInterval(() => {
+  loadRooms()
+  const current = room.value
+  if (current?.state === 'joined') syncMessages(current.id)
+  if (current?.state === 'invited') {
+    chat.room(current.id).catch(err => {
+      if (room.value === current && err.status === 404) closeRoom()
+    })
+  }
+}, 15000)
 onUnmounted(() => {
   closed = true
+  clearAttachment()
+  ++roomVersion
+  ++refreshVersion
   clearInterval(timer)
   disconnect()
 })
 </script>
 
 <template>
-  <section class="messenger" :class="{ opened: contact && room, informed: room && info }">
-    <aside>
+  <section class="messenger">
+    <aside v-show="!room" class="room-list">
       <header class="row">
         <a href="#/profile" class="row grow"><b>{{ me }}</b></a>
         <button aria-label="새 메시지" @click="modal = 'new'"><UserIcon name="compose" /></button>
@@ -287,6 +533,7 @@ onUnmounted(() => {
         <button role="tab" :aria-selected="tab === 'requests'" :aria-pressed="tab === 'requests'" @click="tab = 'requests'">요청<b v-if="requests.length" class="badge">{{ requests.length }}</b></button>
       </div>
       <p v-if="tab === 'requests' && requests.length" class="hint">그룹 대화 초대예요. 수락하기 전에는 상대가 회원님이 메시지를 읽었는지 알 수 없어요.</p>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
       <div class="contacts">
         <template v-if="tab === 'requests'">
           <div v-for="item in filtered" :key="item.id" class="request">
@@ -314,7 +561,7 @@ onUnmounted(() => {
         <p v-if="!filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
       </div>
     </aside>
-    <div v-if="room" class="chat">
+    <div v-if="room" v-show="!info" class="chat">
       <header class="row">
         <a class="back" href="#/messages" aria-label="대화 목록으로"><UserIcon name="back" /></a>
         <a class="row grow" :href="room.kind === 'direct' ? '#/profile/' + lead(room).handle : null">
@@ -344,27 +591,57 @@ onUnmounted(() => {
             <p>{{ shared[item.ref_id].title }}</p>
           </a>
           <p v-else-if="item.message_type === 'post_share'" class="stamp">볼 수 없는 게시물이에요.</p>
-          <div v-if="item.body" class="bubble" :class="{ out: mine(item) }" :title="time(item.created_at)">
+          <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
+            <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="3" required />
+            <div class="row">
+              <button type="button" :disabled="pending" @click="cancelEdit">취소</button>
+              <button :disabled="pending || !editText.trim()">저장</button>
+            </div>
+          </form>
+          <div v-else-if="item.body || hasMedia(item)" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted' }" :title="time(item.created_at)">
             <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" :src="item.sender.avatar_url || ''" /></a>
-            <p>{{ item.body }}</p>
+            <div v-if="hasMedia(item)" class="media-bubble">
+              <p v-if="failedMedia.has(item.id)">첨부를 불러오지 못했어요.</p>
+              <img v-else-if="item.message_type === 'image'" :src="chat.attachmentUrl(room.id, item.id)" alt="채팅에 첨부된 사진" @load="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)">
+              <video v-else :src="chat.attachmentUrl(room.id, item.id)" controls playsinline preload="metadata" aria-label="채팅에 첨부된 동영상" @loadedmetadata="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)" />
+              <p v-if="item.body">{{ item.body }}</p>
+            </div>
+            <p v-else-if="stickerLabel(item)" class="sticker" role="img" :aria-label="stickerLabel(item) + ' 스티커'">{{ item.body }}</p>
+            <p v-else>{{ item.body }}</p>
+          </div>
+          <div v-if="mine(item) && item.message_type !== 'deleted' && editing !== item.id" class="row message-actions">
+            <button v-if="item.message_type === 'text'" :id="`edit-message-${item.id}`" :disabled="pending" @click="startEdit(item)">수정</button>
+            <button class="danger" :disabled="pending" aria-label="메시지 삭제" @click="changeMessage(item, true)">삭제</button>
           </div>
         </template>
       </div>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
-      <form v-if="room.state === 'joined'" class="row composer bare-field" @submit.prevent="send">
-        <input v-model="text" placeholder="메시지 입력…" aria-label="메시지 입력" maxlength="1000" required>
-        <button class="row" :disabled="!text.trim()"><UserIcon name="send" />보내기</button>
+      <div v-if="attachment" class="attachment-preview row">
+        <video v-if="attachment.isVideo" :src="attachment.url" muted playsinline preload="metadata" aria-hidden="true" />
+        <img v-else :src="attachment.url" alt="선택한 사진 미리보기">
+        <div class="attachment-details">
+          <b>{{ attachment.file.name }}</b>
+          <small>{{ attachment.isVideo ? '동영상' : '사진' }} · {{ fileSize.format(attachment.file.size / 1024) }} KB</small>
+        </div>
+        <button type="button" :disabled="uploading" @click="removeAttachment">첨부 취소</button>
+      </div>
+      <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
+      <p v-if="uploading" class="attachment-status" role="status">{{ attachment ? '첨부를 보내고 있어요.' : '스티커를 보내고 있어요.' }}</p>
+      <div v-if="stickersOpen" id="chat-stickers" class="stickers row" role="group" aria-label="보낼 스티커 선택" @keydown.esc.stop.prevent="closeStickers">
+        <button v-for="(sticker, index) in stickers" :key="sticker.symbol" :ref="element => { if (index === 0) stickerFirst = element }" type="button" :disabled="uploading" :aria-label="sticker.label + ' 스티커 보내기'" @click="send(sticker.symbol)">{{ sticker.symbol }}</button>
+      </div>
+      <form v-if="room.state === 'joined'" class="row composer bare-field" @submit.prevent="send()">
+        <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,.mp4" hidden @change="pickAttachment">
+        <button ref="attachButton" type="button" class="attach-button" aria-label="사진 또는 동영상 첨부" :disabled="uploading" @click="fileInput?.click()"><UserIcon name="photo" /></button>
+        <button ref="stickerButton" type="button" class="attach-button" aria-label="스티커 선택" :aria-expanded="stickersOpen" :aria-controls="stickersOpen ? 'chat-stickers' : undefined" :disabled="uploading || !!attachment" @click="toggleStickers"><UserIcon name="smile" /></button>
+        <input v-model="text" :placeholder="attachment ? '설명 추가…' : '메시지 입력…'" aria-label="메시지 입력" maxlength="1000" :disabled="uploading">
+        <button class="row" :disabled="uploading || (!attachment && !text.trim())"><UserIcon name="send" />보내기</button>
       </form>
     </div>
-    <div v-else class="welcome">
-      <span class="ring"><UserIcon name="messages" /></span>
-      <h2>내 메시지</h2>
-      <p class="muted">친구나 그룹에 메시지를 보내 보세요.</p>
-      <button class="primary" @click="modal = 'new'">메시지 보내기</button>
-      <p v-if="error" role="alert">{{ error }}</p>
-    </div>
     <section v-if="room && info" class="details" aria-label="대화 정보">
-      <h2>대화 정보</h2>
+      <div class="row">
+        <h2 class="grow">대화 정보</h2>
+        <button type="button" class="secondary small" @click="info = false">닫기</button>
+      </div>
       <h3>멤버 {{ room.members.filter(m => m.state !== 'left').length }}명</h3>
       <a v-for="member in room.members.filter(m => m.state !== 'left')" :key="member.user.handle" class="row member" :href="'#/profile/' + member.user.handle">
         <UserAvatar :handle="member.user.handle" :name="member.user.nickname" :src="member.user.avatar_url || ''" />
@@ -372,6 +649,8 @@ onUnmounted(() => {
         <small v-if="member.state === 'invited'">초대됨</small>
       </a>
       <button v-if="room.kind === 'group' && room.state === 'joined'" class="row invite" @click="modal = 'invite'"><span>+</span>사람 초대하기</button>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <button v-if="room.can_delete" class="danger leave" :disabled="pending" @click="deleteRoom">대화방 삭제</button>
       <button class="danger leave" @click="leave">대화방 나가기</button>
     </section>
     <NewMessageModal v-if="modal" :mode="modal" :room="modal === 'invite' ? room : null" :suggestions="suggestions" @close="modal = ''" @done="created" />
@@ -379,8 +658,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.messenger { height: 100dvh; display: grid; grid-template-columns: clamp(300px,28vw,397px) minmax(0,1fr); color: #000; background: white; --edge: var(--line); }
-.informed { grid-template-columns: clamp(300px,28vw,397px) minmax(0,1fr) 260px; }
+.messenger { height: 100dvh; display: grid; grid-template-columns: minmax(0,1fr); color: #000; background: white; --edge: var(--line); }
 .tabs { margin: 16px 24px 0; gap: 20px; border-bottom: 0; }
 .tabs button { min-height: 36px; font-size: 14px; }
 .tabs .badge { margin-left: 4px; font-size: 11px; }
@@ -395,18 +673,16 @@ onUnmounted(() => {
 .strong { color: #000 !important; font-weight: 700; }
 .count { background: var(--blue); color: white; border-radius: 999px; min-width: 20px; height: 20px; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; }
 .small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
-.welcome { display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; }
-.ring { width: 96px; height: 96px; border: 2px solid #000; border-radius: 50%; display: grid; place-items: center; }
-.ring svg { width: 44px; height: 44px; }
-.details { border-left: 1px solid var(--edge); padding: 24px 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.details { padding: 24px 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .details h2 { font-size: 16px; }
 .details h3 { font-size: 14px; margin-top: 12px; }
 .member { --size: 44px; padding: 6px 0; }
 .invite { color: var(--blue); font-weight: 700; padding: 6px 0; }
 .invite span { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; font-size: 22px; }
 .leave { margin-top: auto; text-align: left; font-weight: 700; padding: 12px 0; }
-aside, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-aside { border-right: 1px solid var(--edge); }
+.room-list, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.room-list, .details { width: min(100%, 720px); margin-inline: auto; }
+.room-list .error { margin: 0 24px 8px; }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
 aside header { font-size: 19px; }
 .chat header { border-bottom: 1px solid var(--edge); }
@@ -427,23 +703,44 @@ aside header { font-size: 19px; }
 .older { display: flex; margin: 0 auto 12px; }
 .shared.theirs { margin: 0 auto 8px 38px; }
 .chat .error { margin: 0 16px 8px; }
+.composer { gap: 4px; padding: 0 12px 0 4px; flex: none; }
+.composer input { min-width: 0; }
+.composer button { flex: none; }
+.attach-button { width: 44px; display: grid; place-items: center; }
+.stickers { flex-wrap: wrap; align-self: flex-start; margin: 0 16px 8px; border: 1px solid var(--line); border-radius: 16px; padding: 4px; }
+.stickers button { width: 44px; height: 44px; border-radius: 10px; font-size: 25px; }
+.stickers button:hover, .stickers button:focus-visible { background: #efefef; }
+.attachment-preview { flex: none; gap: 12px; border: 1px solid var(--line); border-radius: 16px; margin: 0 16px 8px; padding: 8px; }
+.attachment-preview img, .attachment-preview video { width: 54px; height: 54px; border-radius: 8px; object-fit: cover; background: #efefef; }
+.attachment-details { flex: 1; min-width: 0; }
+.attachment-details b, .attachment-details small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-preview button { min-height: 44px; flex: none; padding: 0 8px; font-size: 13px; }
+.attachment-status { margin: 0 16px 8px; color: var(--muted); font-size: 13px; }
 .identity .row { justify-content: center; --size: 28px; }
 .stamp { display: block; text-align: center; margin: 18px auto; }
 .bubble { display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
 .bubble p { padding: 10px 16px; background: #efefef; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
 .out { justify-content: flex-end; }
 .out p { background: var(--blue); color: white; }
+.bubble p { overflow-wrap: anywhere; }
+.bubble .sticker { padding: 2px 10px; border-radius: 16px; font-size: 42px; line-height: 1.3; background: transparent; color: inherit; }
+.media-bubble { width: min(78%, 360px); min-width: 0; overflow: hidden; border-radius: 16px; background: #efefef; }
+.media-bubble img, .media-bubble video { display: block; width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
+.media-bubble p { max-width: none; border-radius: 0; }
+.deleted p { background: #efefef; color: var(--muted); }
+.message-actions { justify-content: flex-end; gap: 12px; margin: 0 8px 8px; font-size: 13px; }
+.message-actions button { min-height: 32px; padding: 0 6px; }
+.message-edit { display: grid; gap: 4px; margin: 6px 0 10px auto; padding: 8px 12px; width: min(100%, 420px); border-radius: 12px; }
+.message-edit textarea { width: 100%; resize: vertical; }
+.message-edit .row { justify-content: flex-end; gap: 12px; }
 form { border: 1px solid var(--line); margin-bottom: 16px; transition: border-color .15s; }
 form:focus-within { border-color: #a8a8a8; }
 .finder:focus-within { background: #e6e6e6; }
 form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }
-.chat .back { display: none; }
+.chat .back { display: grid; place-items: center; width: 44px; height: 44px; flex: none; }
 @media(max-width: 720px) {
-  .messenger { grid-template-columns: 1fr; height: calc(100dvh - 57px - env(safe-area-inset-bottom)); }
-  .opened aside, .messenger:not(.opened) .chat, .messenger:not(.opened) .welcome { display: none; }
-  .details { position: fixed; inset: 0 0 calc(57px + env(safe-area-inset-bottom)); background: white; z-index: 4; }
-  .chat .back { display: grid; }
+  .messenger { height: calc(100dvh - 57px - env(safe-area-inset-bottom)); }
   header { padding: 8px; }
 }
 </style>

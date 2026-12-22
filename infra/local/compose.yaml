@@ -32,6 +32,7 @@ services:
       - ../../backend:/app:ro
       - pip_cache:/root/.cache/pip
       - media_data:/srv/tmi/media
+      - chat_media_data:/srv/tmi/chat-media
     environment:
       DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/tmi?charset=utf8mb4
       PYTHONDONTWRITEBYTECODE: "1"
@@ -39,6 +40,7 @@ services:
       COOKIE_SECURE: "0"
       # 사진 업로드: 로컬에서는 FastAPI가 /media/를 직접 제공한다(운영은 Nginx).
       MEDIA_ROOT: /srv/tmi/media
+      CHAT_MEDIA_ROOT: /srv/tmi/chat-media
       MEDIA_SERVE_LOCAL: "1"
       ALLOWED_ORIGINS: "http://localhost:${FRONTEND_PORT:-15173},http://127.0.0.1:${FRONTEND_PORT:-15173}"
     command: sh -c "pip install -q -r requirements.txt && exec uvicorn app.main:app --host 0.0.0.0 --reload --reload-dir app"
@@ -87,5 +89,6 @@ configs:
 volumes:
   erd_v02_data:
   media_data:
+  chat_media_data:
   pip_cache:
   npm_cache:
