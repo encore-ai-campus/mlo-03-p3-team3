@@ -124,6 +124,14 @@
 부수 효과: 한 트랜잭션에서 `posts`·`post_hashtags`·`media_assets.post_id`와 outbox `post.created`를 씁니다.
 콘텐츠 탐지(M01·M07): 저장 후 규칙 탐지를 돌립니다. 확정되지 않은 의심 결과는 저장을 막지 않고, 응답의 `warnings: [{ "code": "SUSPECTED_ABUSE", "detail": "…" }]`로 수정을 안내합니다. 작성 전에 미리 경고할지는 Q-6에서 정합니다.
 
+### GET /api/posts
+
+로그인 없이 공개 게시글 목록을 조회할 수 있습니다. 등록 시각 내림차순으로 정렬하고, 등록 시각이 같으면 ID 내림차순으로 정렬합니다. 숨김·삭제된 글과 로그인한 요청자와 차단 관계인 작성자의 글은 목록에서 제외합니다.
+
+- `limit`은 기본 20건이며 1–50건을 지정할 수 있습니다. 다음 페이지를 조회하려면 앞선 응답의 `next_cursor`를 `cursor`로 전달합니다.
+- 응답은 `200 { "items": [PostSummary, …], "next_cursor": "…" }`입니다. 조회할 글이 없으면 `{ "items": [], "next_cursor": null }`을 반환합니다.
+- 잘못된 `limit`이나 `cursor`는 422를, DB를 사용할 수 없으면 503을 반환합니다.
+
 ### GET /api/posts/{id}
 
 응답 `200 PostDetail`. 다음 경우에는 404를 보냅니다.
