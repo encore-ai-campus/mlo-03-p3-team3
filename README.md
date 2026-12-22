@@ -81,14 +81,15 @@ docker compose ps
 
 ## 검색 성능
 
-2026-12-21~22에 운영 경로(HAProxy → FastAPI → MariaDB)에서 Locust와 Playwright로 검색을 측정했습니다. 게시물 약 2.1만 건 기준입니다. 상세 결과와 요구사항은 [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)에 있습니다.
+운영 경로(HAProxy → FastAPI → MariaDB)에서 Locust로 검색을 측정했습니다. 요구사항과 첫 측정은 [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)에 있습니다.
 
-| 항목 | 측정값 |
-| --- | --- |
-| 단건 응답 (p50 / p95) | 비로그인 374ms / 556ms · 로그인 617ms / 935ms |
-| 처리량 상한 | 초당 약 3.2건. 이후 지연만 늘어남 (동시 48에서 p95 15초) |
-| 병목 | MariaDB 서버 CPU(1 vCPU)가 100%, FastAPI 서버는 13% |
-| 원인 | `LIKE '%검색어%'` 전체 스캔과 개수용 `COUNT` 3회. 비용이 게시물 수에 비례 |
+| 항목 (로그인 사용자) | 개선 전 | 개선 후 (v0.7.0, DB 2 vCPU·4GB) |
+| --- | ---: | ---: |
+| 최대 처리량 | 3.2건/초 | **9.7건/초** (목표 9건) |
+| 초당 1건일 때 p95 | 935ms | 367ms |
+| 초당 3건일 때 p95 | 1,748ms | 427ms |
+| 실패 | 0건 | 0건 |
+| 병목 | MariaDB CPU | MariaDB CPU |
 
 개선 내용과 다음 부하 테스트는 [검색 성능 개선과 부하 테스트 계획](docs/design/search-performance-plan.md), 추천·인기순에 참고한 알고리즘은 [X 추천 알고리즘 참고 기록](docs/design/recommendation-reference.md)에 있습니다.
 
