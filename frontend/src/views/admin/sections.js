@@ -1,0 +1,30 @@
+export const groups = {
+  현황:['overview'],
+  '서비스 통계':['statistics','traffic','content','search','retention'],
+  '안전 관제':['posts','anomaly','reports','appeals'],
+  '운영 관리':['users','policies','audit'],
+}
+
+export const sections = {
+  overview:['운영 개요','M2 12h5l3-8 4 16 3-8h5'],
+  statistics:['회원 통계','M4 21v-3a6 6 0 0 1 12 0v3 M10 3a4 4 0 1 0 .01 0 M16 4q6 3 0 7m2 2q4 1 3 7'],
+  traffic:['이용자 트래픽','M4 20V12h3v8z M11 20V4h3v16z M18 20v-9h3v9z','statistics'],
+  content:['콘텐츠·상호작용','M3 4h18v16H3z M7 9h10M7 14h7','statistics'],
+  search:['검색·트렌드','M3 18l6-7 4 4 8-9 M14 6h7v7','statistics'],
+  retention:['전환·리텐션','M3 4h18l-7 9v6l-4 2v-8z','statistics'],
+  posts:['콘텐츠 관제','M12 2l8 3v7q0 6-8 10-8-4-8-10V5z'],
+  anomaly:['이상 행동 탐지','M12 3l10 18H2zM12 9v5m0 3v.2','reports'],
+  reports:['신고·조치','M5 21V4q4-2 7 0t8 0v10q-4 2-8 0t-7 0'],
+  appeals:['이의제기·탐지 품질','M10 4l-7 6 7 6M4 10h11q6 0 6 6v4','reports'],
+  users:['회원·계정 상태','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M16 9l2 2 4-5'],
+  policies:['탐지 정책·경보','M3 6h6m4 0h8M9 4v4h4V4z M3 16h10m4 0h4M13 14v4h4v-4z','audit'],
+  audit:['권한·감사 기록','M5 5h14v16H5zM9 3h6v4H9zM9 12h6m-6 4h4'],
+}
+export function permitted(page, allowed, role) {
+  return Object.hasOwn(sections,page) && (page !== 'policies' || role === 'admin') &&
+    allowed.includes(sections[page][2] || page)
+}
+export function sectionFor(hash, allowed, role) {
+  const key = hash.slice(1).split('?')[0]
+  return permitted(key,allowed,role) ? key : 'overview'
+}

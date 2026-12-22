@@ -1,0 +1,157 @@
+from datetime import timedelta
+
+from sqlalchemy import func, select
+
+from app.core.errors import forbidden
+from app.core.pagination import older_than, split_page
+from app.db.base import utcnow
+from app.modules.admin.actions.service import audit
+from app.modules.admin.service import timestamp
+from app.modules.moderation.models import (
+    OPEN_REPORT_STATUSES,
+    Appeal,
+    DetectionPolicy,
+    Incident,
+    Report,
+)
+from app.modules.posts.models import Comment, Post
+
+
+def queue(db, user, source, status, severity, assignee, cursor, limit):
+    stmt = select(Incident, DetectionPolicy).outerjoin(
+        DetectionPolicy, DetectionPolicy.id == Incident.policy_id
+    )
+    for field, value in (
+        (Incident.source, source),
+        (Incident.severity, severity),
+        (Incident.status, status),
+    ):
+        if value:
+            stmt = stmt.where(field == value)
+    if assignee:
+        stmt = stmt.where(Incident.assignee_id == (user.id if assignee == "me" else None))
+    condition = older_than(Incident.detected_at, Incident.id, cursor)
+    if condition is not None:
+        stmt = stmt.where(condition)
+    rows = db.execute(
+        stmt.order_by(Incident.detected_at.desc(), Incident.id.desc()).limit(limit + 1)
+    ).all()
+    items, token = split_page(rows, limit, lambda r: (r[0].detected_at, r[0].id))
+    return {
+        "items": [
+            {
+                "id": i.id,
+                "incident_id": i.id,
+                "target_id": i.target_id,
+                "target_type": i.target_type,
+                "severity": i.severity,
+                "status": i.status,
+                "source": i.source,
+                "assigned": i.assignee_id is not None,
+                "rule": p.rule_code if p else "신고",
+                "version": p.version if p else None,
+                "observed": i.observed_value,
+                "threshold": i.threshold_value,
+                "count": i.hit_count,
+                "created_at": timestamp(i.detected_at),
+            }
+            for i, p in items
+        ],
+        "next_cursor": token,
+    }
+
+
+def candidates(db, p, now):
+    start = now - timedelta(seconds=p.window_seconds)
+    if p.rule_code in ("N01", "N02"):
+        model = Comment if p.rule_code == "N01" else Post
+        count = func.count(model.id)
+        grouped = (
+            select(model.author_id, count, func.min(model.created_at))
+            .where(model.created_at >= start, model.created_at <= now, model.status == "active")
+            .group_by(model.author_id)
+            .having(count >= p.threshold)
+        )
+        bucket = int((now - now.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds())
+        for uid, value, first in db.execute(grouped):
+            yield ("user", uid, None, value, first, f"{now.date()}:{bucket // p.window_seconds}")
+    elif p.rule_code in ("M02", "M03") and p.target in ("post", "comment"):
+        model = Post if p.target == "post" else Comment
+        words = p.config.get("terms", []) if isinstance(p.config, dict) else []
+        stmt = (
+            select(model)
+            .where(model.status == "active", model.updated_at >= start, model.updated_at <= now)
+            .order_by(model.updated_at.desc(), model.id.desc())
+            .limit(1000)
+        )
+        for row in db.scalars(stmt):
+            content = (getattr(row, "title", "") + " " + row.content).casefold()
+            if p.rule_code == "M02":
+                value = sum(content.count(t.casefold()) for t in words if isinstance(t, str) and t)
+            else:
+                value = content.count("https://") + content.count("http://")
+            if value >= p.threshold:
+                yield (p.target, row.id, row.version, value, row.updated_at, str(row.version))
+
+
+def scan(db, user):
+    if user.role != "admin":
+        raise forbidden()
+    now = utcnow()
+    created = 0
+    policies = db.scalars(
+        select(DetectionPolicy)
+        .where(DetectionPolicy.is_active.is_(True), DetectionPolicy.window_seconds > 0)
+        .order_by(DetectionPolicy.id)
+        .with_for_update()
+    ).all()
+    for p in policies:
+        for target, ident, version, value, first, bucket in candidates(db, p, now):
+            key = f"{p.id}:{target}:{ident}:{bucket}"
+            exists = db.scalar(
+                select(Incident.id).where(Incident.dedup_key == key).with_for_update()
+            )
+            if exists:
+                continue
+            db.add(
+                Incident(
+                    policy_id=p.id,
+                    source="anomaly_rule" if target == "user" else "content_rule",
+                    target_type=target,
+                    target_id=ident,
+                    target_version=version,
+                    severity=p.severity,
+                    dedup_key=key,
+                    hit_count=value,
+                    observed_value=value,
+                    threshold_value=p.threshold,
+                    detected_at=now,
+                    first_event_at=first,
+                    evidence={"window_seconds": p.window_seconds},
+                )
+            )
+            created += 1
+    audit(db, user, "scan", "user", user.id, {}, {"created": created}, "탐지 규칙 실행")
+    db.commit()
+    return {"created": created, "policies": len(policies)}
+
+
+def queue_counts(db):
+    rows = db.execute(
+        select(Incident.source, func.count(Incident.id))
+        .where(Incident.status.in_(("open", "in_review")))
+        .group_by(Incident.source)
+    )
+    groups = dict(rows.all())
+    reports = db.scalar(
+        select(func.count(Report.id)).where(Report.status.in_(OPEN_REPORT_STATUSES))
+    )
+    appeals = db.scalar(
+        select(func.count(Appeal.id)).where(Appeal.status.in_(("received", "in_review")))
+    )
+    return {
+        "posts": groups.get("content_rule", 0),
+        "anomaly": groups.get("anomaly_rule", 0),
+        "reports": reports,
+        "appeals": appeals,
+    }

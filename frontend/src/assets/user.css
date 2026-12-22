@@ -1,0 +1,111 @@
+* { box-sizing: border-box; }
+:root {
+  --line: #dbdbdb;
+  --blue: #0866ff;
+  --muted: #737373;
+  --like: #ff3040;
+  --error: #ed4956;
+  --side: 72px;
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+}
+body { margin: 0; font: 14px/1.5 'Noto Sans KR', 'Malgun Gothic', sans-serif; color: #000; background: white; overflow-wrap: anywhere; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 24px; }
+h2 { font-size: 18px; }
+a, button { color: inherit; text-decoration: none; cursor: pointer; }
+button { font: inherit; border: 0; padding: 0; background: transparent; }
+button:hover, a:hover { opacity: .78; }
+button:disabled { opacity: .45; cursor: default; }
+/* 키보드 포커스는 남기되 파란 상자 대신 짙은 회색으로 은은하게 표시한다. */
+:focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
+input:not([type=checkbox]), textarea, select {
+  width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line);
+  background: #fafafa; border-radius: 4px; font: inherit; color: inherit;
+}
+/* 글자 입력칸은 깜빡이는 커서가 포커스 표시라 바깥 상자를 그리지 않고 테두리만 진하게 한다. */
+input:not([type=checkbox], [type=radio], [type=color]):focus-visible, textarea:focus-visible { outline: none; border-color: #a8a8a8; }
+/* 회색 알약 안에 들어가는 입력칸(검색·메시지·받는 사람)은 테두리·배경 없이 한 겹으로 둔다. */
+.bare-field { display: flex; align-items: center; gap: 8px; }
+.bare-field input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 0; font-size: 14px; }
+.bare-field input::-webkit-search-cancel-button { display: none; }
+/* 무한 스크롤 끝 표시와 회색 링 스피너. 움직임 줄이기 설정이면 돌지 않는다. */
+.sentinel { display: grid; place-items: center; min-height: 64px; }
+.spinner { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid #dbdbdb; border-top-color: #737373; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: #dbdbdb; } }
+/* 불러오는 동안 내용 자리를 잡아 두는 회색 틀. 빨리 끝나면 깜빡이지 않도록 0.15초 뒤에 나타난다. */
+.loading { animation: appear .2s .15s ease both; }
+.skeleton { display: block; position: relative; overflow: hidden; border-radius: 4px; background: #efefef; }
+.skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #fff0, #fffb, #fff0); transform: translateX(-100%); animation: shimmer 1.4s linear infinite; }
+.skeleton.round { border-radius: 50%; }
+@keyframes appear { from { opacity: 0; } }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; } }
+textarea { resize: vertical; }
+small, .muted { color: var(--muted); font-size: 12px; }
+[role=alert], .danger { color: var(--error); }
+[role=alert] { padding: 10px; background: white; border: 1px solid var(--error); border-radius: 6px; }
+.blue { font-weight: 700; color: var(--blue); }
+.primary, .secondary { border-radius: 8px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 16px; font-weight: 700; }
+button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; }
+.primary { background: var(--blue); color: white; }
+.secondary { background: #efefef; }
+.logo { font-weight: 700; font-size: 30px; letter-spacing: -1.5px; line-height: 1.1; }
+.logo i, h1.logo span { color: var(--blue); font-style: normal; }
+.messaging .content { padding: 0; }
+.sidebar { position: fixed; z-index: 2; inset: 0 auto 0 0; width: var(--side); border-right: 1px solid var(--line); padding: 8px 12px 20px; background: white; display: flex; flex-direction: column; gap: 4px; --size: 24px; }
+.sidebar a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; position: relative; }
+.sidebar a:not(.logo) { gap: 16px; font-size: 16px; }
+.sidebar .logo { width: 48px; height: 72px; margin-bottom: 16px; padding: 0; justify-content: center; font-size: 22px; letter-spacing: -1px; }
+.sidebar a:not(.logo):hover { opacity: 1; background: #f5f5f5; }
+.sidebar [aria-current] { font-weight: 700; }
+/* 선택된 메뉴는 배경 없이 아이콘만 검게 채운다. 채울 면이 없는 검색은 선을 굵게, 프로필은 테두리로 표시한다. */
+.sidebar [aria-current]:not(.search) svg { fill: currentColor; fill-rule: evenodd; }
+.sidebar [aria-current] .mark { fill: none; stroke: white; }
+.sidebar .search[aria-current] svg { stroke-width: 3; }
+.sidebar [aria-current] .avatar { box-shadow: 0 0 0 2px black; }
+.sidebar .settings { margin-top: auto; }
+/* 아이콘·배지 위치는 handoff design-src/Sidebar.dc.html 값 */
+.sidebar .icon { position: relative; display: inline-flex; font-style: normal; flex: none; }
+.sidebar .icon .count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--like); border: 2px solid white; color: white; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; }
+.sidebar .icon .dot { position: absolute; top: -2px; right: -3px; width: 9px; height: 9px; box-sizing: content-box; border-radius: 50%; background: var(--like); border: 2px solid white; }
+@media(min-width: 721px) {
+  /* 평소에는 아이콘만 보이고 마우스를 올리면 글자까지 펼쳐진다. 본문을 밀지 않도록 폭 대신 clip-path로 드러낸다. */
+  .sidebar { --hidden: 172px; width: 244px; border-right: 0; clip-path: inset(0 var(--hidden) 0 0); transition: clip-path .2s var(--ease-out); }
+  .sidebar::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 1px; background: var(--line); transform: translateX(calc(-1 * var(--hidden))); transition: transform .2s var(--ease-out); }
+  .sidebar a > span:not(.avatar) { white-space: nowrap; }
+  .sidebar a:not(.logo) > span:not(.avatar) { opacity: 0; transition: opacity .15s ease; }
+  /* 키보드로 메뉴에 들어왔을 때도 펼친다. 알림 패널이 열려 있으면 패널과 겹치므로 접어 둔다. */
+  .alerting .sidebar a { width: 48px; }
+  .shell:not(.alerting) .sidebar:has(:focus-visible) { --hidden: 0px; }
+  .shell:not(.alerting) .sidebar:has(:focus-visible) a > span { opacity: 1; }
+}
+@media(min-width: 721px) and (hover: hover) and (pointer: fine) {
+  .shell:not(.alerting) .sidebar:hover { --hidden: 0px; }
+  .shell:not(.alerting) .sidebar:hover a > span { opacity: 1; }
+}
+@media(prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar::after { transition: none; }
+}
+.badge { background: var(--error); color: white; font-size: 12px; border-radius: 12px; padding: 1px 6px; }
+.content { margin-left: var(--side); padding: 20px 24px 64px; }
+.row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.grow { flex: 1; min-width: 0; }
+.stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.center { width: min(100%, 740px); margin: 24px auto; }
+.tabs { display: flex; gap: 25px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs > * { font-weight: 700; color: var(--muted); min-height: 44px; display: inline-flex; align-items: center; border-bottom: 2px solid transparent; }
+.tabs [aria-pressed=true] { color: black; border-color: black; }
+.shade { position: fixed; inset: 0; z-index: 5; background: #0009; display: grid; place-items: center; padding: 14px; }
+.dialog { background: white; width: min(420px,100%); padding: 24px; border-radius: 14px; display: grid; gap: 16px; max-height: 92dvh; overflow: auto; }
+.empty { padding: 46px 12px; text-align: center; }
+@media(max-width: 720px) {
+  :root { --side: 0px; }
+  .content { padding: 8px 12px 90px; }
+  .sidebar { inset: auto 0 0; width: 100%; border-top: 1px solid var(--line); border-right: none; flex-direction: row; justify-content: space-around; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  .sidebar .logo, .sidebar .safety, .sidebar .settings { display: none; }
+  .sidebar a { justify-content: center; width: 16%; }
+  .sidebar a > span:not(.avatar) { display: none; }
+  .center { margin: 12px auto; }
+  input:not([type=checkbox]), textarea { font-size: 16px; }
+}

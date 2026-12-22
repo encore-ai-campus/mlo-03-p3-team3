@@ -1,12 +1,18 @@
 # Application dependencies
 alembic==1.20.1
 fastapi==0.168.1
+# 검색 및 대량 색인용 Elasticsearch REST 클라이언트, FastAPI 테스트에서도 사용
+httpx2==2.18.1
+# 사진 업로드(BE-MED): 파일 내용 확인·EXIF 제거·WebP 변환, multipart 요청 읽기
+pillow==13.0.0
 pymysql==1.2.4
+python-multipart==0.0.37
 sqlalchemy==2.1.10
 uvicorn==0.58.0
+# 채팅 WebSocket(BE-CHAT-03): uvicorn이 업그레이드 요청을 처리하려면 필요하다.
+websockets==17.4
 
 # Test dependencies
-httpx2==2.18.1
 pytest==9.2.0
 
 # Transitive dependencies

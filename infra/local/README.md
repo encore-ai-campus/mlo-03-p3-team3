@@ -1,0 +1,70 @@
+# 팀 로컬 개발 환경
+
+Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상을 사용한다. Python, Node.js, MariaDB 10.11.14는 컨테이너에서 실행한다.
+
+## 처음 실행할 때
+
+프로젝트 루트에서 다음 명령을 실행한다. 이미 `.env`가 있다면 복사 단계를 건너뛴다.
+
+```bash
+cd infra/local
+cp .env.example .env
+```
+
+Windows PowerShell에서는 `Copy-Item .env.example .env`로 복사할 수 있다.
+
+1. `.env`의 `DB_PASSWORD`와 `DB_ROOT_PASSWORD`에 서로 다른 임의의 영문·숫자 조합을 입력한다. `openssl rand -hex 24`를 두 번 실행하면 각각 생성할 수 있다. 실제 `.env`는 Git에 올리지 않는다.
+2. 다른 서비스가 같은 포트를 쓰고 있다면 `.env`에서 해당 포트만 변경한다. 개인용 `.local-dev`도 실행 중이면 세 포트를 모두 변경한다.
+3. 아래 명령으로 실행한다. 처음에는 이미지 다운로드와 패키지 설치에 몇 분 걸릴 수 있다.
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+이후에도 `infra/local`에서 명령을 실행한다.
+
+| 서비스 | 기본 접속 주소 |
+| --- | --- |
+| Vue | http://localhost:15173 |
+| FastAPI 문서 | http://localhost:18000/docs |
+| MariaDB | `127.0.0.1:3306` · DB `tmi` · 사용자 `sns_user` |
+
+[연결 확인](http://localhost:15173/api/health)에서 `"status":"ok"`가 나오면 Vue 개발 서버에서 FastAPI까지 연결된 상태다. 포트를 변경했다면 주소에도 변경한 값을 사용한다.
+
+## 자주 쓰는 명령
+
+| 작업 | 명령어 |
+| --- | --- |
+| 시작 또는 설정 변경 반영 | `docker compose up -d` |
+| 실행이 중단된 컨테이너까지 확인 | `docker compose ps -a` |
+| 최근 로그와 실시간 로그 확인 | `docker compose logs --tail 100 -f` |
+| 백엔드 의존성 재설치 | `docker compose restart backend` |
+| 프론트엔드 의존성 재설치 | `docker compose restart frontend` |
+| DB 접속 | `docker compose exec db mariadb -u sns_user -p tmi` |
+| 종료하고 DB 데이터 유지 | `docker compose down` |
+
+Vue와 FastAPI 소스 수정은 자동 반영된다. 로그 확인은 Ctrl+C로 끝낸다.
+
+## DB 초기화와 변경 사항
+
+처음 실행할 때 새 볼륨 `erd_v02_data`에 [install.sql](../../backend/schema/install.sql)을 적용하고 [grants.sql](grants.sql)로 로컬 계정 권한을 설정한다. 업무 DB는 `tmi`, 분석 DB는 `tmi_analytics`다. 앱 계정은 분석 DB를 읽을 수 있고 감사 로그에는 조회와 추가만 가능하다.
+
+이전 Compose 사용자는 같은 폴더에서 `docker compose up -d`를 실행한다. 이전 `db_data` 볼륨은 보존되며 새 DB는 빈 업무 데이터로 시작한다. 기존에 실행 중인 개인용 Compose와 포트가 겹치면 `.env`의 포트를 바꾼다.
+
+DB에 접속해 `DB_PASSWORD`를 입력한 뒤 아래 명령으로 설치 결과를 확인한다.
+
+```sql
+SELECT TABLE_SCHEMA, COUNT(*) FROM information_schema.TABLES
+WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
+```
+
+업무 테이블 39개, 분석 테이블 15개가 나오면 정상이다. [상세 검증 방법](../../backend/schema/README.md)도 참고한다.
+
+기존 볼륨에는 설치 SQL이나 비밀번호 변경이 자동 반영되지 않는다. 이후 스키마 변경은 담당자가 적용 이력을 확인하고 누락된 마이그레이션만 별도 실행한다. 신규 설치본에 이미 포함된 SQL을 다시 실행하지 않는다.
+
+**`docker compose down -v`는 로컬 DB 데이터와 패키지 캐시까지 삭제한다.** 데이터를 보존하려면 `-v` 없이 종료한다.
+
+### 관제 환경 확인
+
+시연 데이터 생성 후 `docker compose exec backend python -m scripts.check_console`로 두 DB의 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.

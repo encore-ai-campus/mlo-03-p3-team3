@@ -1,0 +1,37 @@
+# simulation
+
+가상 사용자(페르소나)로 TMI 사용 패턴을 재현하고, 그 패턴으로 부하 테스트를 하는 도구 모음이다. 서비스 코드(`backend/`, `frontend/`)와 분리되어 있고 서버 배포 대상이 아니다.
+
+```text
+simulation/
+├── personas/   # 페르소나 생성·하루 행동 계획 (표준 라이브러리만 사용)
+└── loadtest/   # 시나리오 데이터 적재 + locust 검색 부하 시나리오
+```
+
+## 원칙
+
+- 페르소나는 **가상 인물**이다. 수집 데이터에서는 분포(집계값, `archetype_stats.json`)만 가져오고 실제 사용자의 이름·소개·글은 쓰지 않는다.
+- 생성 결과물(CSV·md·계획 파일)은 커밋하지 않는다. 시드가 고정이라 아래 명령으로 같은 결과를 다시 만든다.
+- 공유 DB·서버에 데이터를 넣거나 부하를 주는 작업은 팀과 시간을 맞춘 뒤 실행한다(AGENTS.md 6절).
+- DB 계정·비밀번호는 환경변수로만 넘긴다.
+
+## 페르소나 만들기
+
+```bash
+cd simulation/personas
+python generate.py --n 1000 --out personas_data.csv          # 분포 기반 가상 프로필
+python build.py personas_data.csv personas_v2.csv personas_v2  # 분류·행동 열 + 페르소나 md
+python generate.py --n 10000 --out personas_data_10000.csv && \
+  python build.py personas_data_10000.csv personas_v2_10000.csv --no-md   # 부하 테스트용 1만 명
+python plan_day.py --csv personas_v2_10000.csv --users 5000 --date 2026-12-22   # 하루 계획 → plans/
+python plan_day.py --simulate 7                                # 1주 분포 확인(파일 안 씀)
+```
+
+- `features.py`는 수집 서버에서 원본 데이터로 집계만 뽑을 때 쓴다(결과: `archetype_stats.json`). 원본 데이터는 저장소에 없다.
+- 분류 축과 행동 규칙: [personas/PERSONA_TYPES.md](personas/PERSONA_TYPES.md), 데이터 기반 v2와 규모: [personas/PERSONAS_FROM_DATA.md](personas/PERSONAS_FROM_DATA.md)
+
+## 부하 테스트
+
+[loadtest/README.md](loadtest/README.md): Locust 계단·지속 부하, 비로그인 동시성 계단, 결과 집계, 성장 시나리오 용량 추정.
+
+검색 개선과 DB 증설 뒤 운영 측정에서 처리량 상한은 초당 3.2건에서 9.7건으로 늘었고, 병목은 여전히 MariaDB CPU다. `capacity.py`로 추정하면 게시물 약 3.9만 건까지 목표(초당 9건)를 지킨다. 자세한 내용은 [loadtest/README.md](loadtest/README.md)에 있다.

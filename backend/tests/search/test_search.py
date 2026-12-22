@@ -1,0 +1,275 @@
+import json
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError
+from app.modules.accounts.models import User
+from app.modules.events.models import EventOutbox
+from app.modules.posts.models import Hashtag, Post
+from app.modules.search import service
+from app.modules.search.models import SearchKeyword
+from app.modules.search.service import normalize_query
+from tests.helpers import signed_up
+
+
+def create(client, title="제목", content="본문", tags=None) -> int:
+    body = {"title": title, "content": content, "tags": tags or []}
+    response = client.post("/api/posts", json=body)
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def approve_tags(engine, *names: str) -> None:
+    with Session(engine) as session:
+        session.execute(
+            update(Hashtag).where(Hashtag.name.in_(names)).values(review_status="approved")
+        )
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"), [("  점심   맛집 ", "점심 맛집"), ("ＬＵＮＣＨ", "lunch")]
+)
+def test_normalize_query(raw, expected):
+    assert normalize_query(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["   ", "x" * 51])
+def test_normalize_query_rejects_bad_length(raw):
+    with pytest.raises(AppError):
+        normalize_query(raw)
+
+
+def test_search_posts_scope_pages_and_counts(auth_client, client):
+    ids = [create(auth_client, title=f"점심 메뉴 {i}") for i in range(3)]
+    create(auth_client, title="저녁", content="저녁 이야기")
+
+    first = client.get("/api/search", params={"q": "점심", "scope": "posts", "limit": 2}).json()
+    second = client.get(
+        "/api/search",
+        params={"q": "점심", "scope": "posts", "limit": 2, "cursor": first["next_cursor"]},
+    ).json()
+
+    assert [p["id"] for p in first["items"] + second["items"]] == sorted(ids, reverse=True)
+    assert first["counts"]["posts"] == 3 and first["suggestions"] is None
+    assert first["search_id"] != second["search_id"]
+
+
+def test_search_all_returns_sections(auth_client, client):
+    create(auth_client, title="점심 먹자", tags=["점심"])
+
+    body = client.get("/api/search", params={"q": "점심"}).json()
+
+    assert body["scope"] == "all" and body["items"] == []
+    assert len(body["sections"]["posts"]) == 1
+    assert body["sections"]["tags"] == [{"name": "점심", "post_count": 1}]
+
+
+def test_search_users_by_handle_prefix_and_nickname(auth_client, new_client, client):
+    signed_up(new_client(), "lunch_lover")
+
+    by_handle = client.get("/api/search", params={"q": "lunch", "scope": "users"}).json()
+    by_nickname = client.get("/api/search", params={"q": "닉네임 tester", "scope": "users"}).json()
+
+    assert [u["handle"] for u in by_handle["items"]] == ["lunch_lover"]
+    assert [u["handle"] for u in by_nickname["items"]] == ["tester1"]
+    assert "email" not in str(by_handle)
+
+
+def test_search_treats_like_wildcards_literally(auth_client, client):
+    create(auth_client, title="100% 만족")
+    create(auth_client, title="1000 만족")
+
+    body = client.get("/api/search", params={"q": "100%", "scope": "posts"}).json()
+    assert body["counts"]["posts"] == 1
+
+
+def test_search_respects_blocks(auth_client, other_client):
+    create(other_client, title="점심 공유")
+    auth_client.put("/api/users/tester2/block")
+
+    body = auth_client.get("/api/search", params={"q": "점심"}).json()
+    assert body["counts"] == {"posts": 0, "users": 0, "tags": 0}
+    tester = auth_client.get("/api/search", params={"q": "tester", "scope": "users"}).json()
+    assert [u["handle"] for u in tester["items"]] == ["tester1"]
+
+
+def test_empty_result_suggests_approved_tags(auth_client, client, engine):
+    create(auth_client, tags=["맛집", "카페"])
+    approve_tags(engine, "맛집")
+
+    body = client.get("/api/search", params={"q": "없는말", "scope": "posts"}).json()
+    assert body["items"] == [] and body["suggestions"] == {"tags": ["맛집"]}
+
+
+def search_events(caplog) -> list[dict]:
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.events"]
+    return [json.loads(line) for line in lines]
+
+
+def test_search_records_keyword_without_raw_query(client, engine, caplog):
+    client.get("/api/search", params={"q": "  Secret  Term "})
+    client.get("/api/search", params={"q": "secret term"})
+
+    with Session(engine) as session:
+        keywords = session.scalars(select(SearchKeyword)).all()
+        assert [k.normalized for k in keywords] == ["secret term"]
+        assert keywords[0].review_status == "pending"
+        # 업무 데이터를 바꾸지 않는 이벤트라 outbox에는 쓰지 않는다(#147).
+        assert session.scalars(select(EventOutbox)).all() == []
+        keyword_id = keywords[0].id
+    events = search_events(caplog)
+    assert [e["event_type"] for e in events] == ["search.completed"] * 2
+    assert set(events[0]["payload"]) == {
+        "search_id",
+        "keyword_id",
+        "scope",
+        "result_count",
+        "latency_ms",
+    }
+    assert events[0]["payload"]["keyword_id"] == keyword_id
+    assert "secret" not in caplog.text.lower()
+
+
+def test_search_works_when_recording_fails(auth_client, client, monkeypatch, caplog):
+    create(auth_client, title="점심")
+
+    def fail(*args):
+        raise RuntimeError("점심")
+
+    monkeypatch.setattr(service, "_keyword_id", fail)
+    response = client.get("/api/search", params={"q": "점심", "scope": "posts"})
+    assert response.status_code == 200 and len(response.json()["items"]) == 1
+    assert "search record failed: RuntimeError" in caplog.text and "점심" not in caplog.text
+
+
+def test_search_validates_input(client):
+    assert client.get("/api/search").status_code == 422
+    assert client.get("/api/search", params={"q": "x", "scope": "everything"}).status_code == 422
+    response = client.get("/api/search", params={"q": "   "})
+    assert response.status_code == 422
+
+
+def test_search_is_rate_limited(client):
+    for _ in range(60):
+        assert client.get("/api/search", params={"q": "a"}).status_code == 200
+    assert client.get("/api/search", params={"q": "a"}).status_code == 429
+
+
+# ---- 공개 트렌드 ----
+
+
+def test_trend_tags_show_only_approved_recent_tags(auth_client, client, engine):
+    create(auth_client, tags=["맛집"])
+    create(auth_client, tags=["맛집", "카페"])
+    create(auth_client, tags=["비밀"])
+    approve_tags(engine, "맛집", "카페")
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == 1).values(status="deleted"))
+        session.commit()
+
+    body = client.get("/api/trends/tags").json()
+    assert body["items"] == [
+        {"name": "맛집", "post_count_24h": 1},
+        {"name": "카페", "post_count_24h": 1},
+    ]
+    assert body["is_provisional"] is True and body["computed_at"].endswith("Z")
+
+
+def test_trend_topics_are_empty_until_pipeline_ready(client):
+    assert client.get("/api/trends/topics").json() == {"items": [], "computed_at": None}
+    assert client.get("/api/trends/topics/1/posts").status_code == 404
+
+
+# ---- 개수·이어 보기·인기순 (#142·#156·#158) ----
+
+
+def add_posts(engine, n: int, **values) -> list[int]:
+    with Session(engine) as session:
+        rows = [Post(author_id=1, title=f"점심 {i}", content="본문", **values) for i in range(n)]
+        session.add_all(rows)
+        session.commit()
+        return [row.id for row in rows]
+
+
+def search(client, **params) -> dict:
+    response = client.get("/api/search", params={"q": "점심", **params})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_counts_only_requested_scope_and_first_page(auth_client, client, engine):
+    add_posts(engine, 30)
+
+    first = search(client, scope="posts")
+    second = search(client, scope="posts", cursor=first["next_cursor"])
+
+    assert first["counts"] == {"posts": 30, "users": None, "tags": None}
+    assert second["counts"] == {"posts": None, "users": None, "tags": None}
+    assert len(second["items"]) == 10 and second["next_cursor"] is None
+
+
+@pytest.mark.parametrize(("n", "capped"), [(100, []), (101, ["posts"])])
+def test_count_stops_at_cap(auth_client, client, engine, n, capped):
+    add_posts(engine, n)
+    body = search(client)
+    assert body["counts"]["posts"] == 100 and body["counts_capped"] == capped
+    assert len(body["sections"]["posts"]) == 5
+
+
+def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine, caplog):
+    add_posts(engine, 30)
+    first = search(client, scope="posts")
+    search(client, scope="posts", cursor=first["next_cursor"])
+    assert len(search_events(caplog)) == 1
+
+
+def test_user_results_continue_with_cursor(new_client, client):
+    for i in range(3):
+        signed_up(new_client(), f"lunch{i}")
+    first = search(client, q="lunch", scope="users", limit=2)
+    second = search(client, q="lunch", scope="users", limit=2, cursor=first["next_cursor"])
+    assert [u["handle"] for u in first["items"] + second["items"]] == ["lunch2", "lunch1", "lunch0"]
+
+
+def test_popular_sort_orders_by_reactions_and_keeps_pages_stable(auth_client, client, engine):
+    plain = add_posts(engine, 3)
+    liked = add_posts(engine, 1, like_count=50)
+    add_posts(engine, 2)
+
+    first = search(client, scope="posts", sort="popular", limit=2)
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == plain[0]).values(like_count=9999))
+        session.commit()
+    ids = [p["id"] for p in first["items"]]
+    cursor = first["next_cursor"]
+    while cursor:
+        page = search(client, scope="posts", sort="popular", limit=2, cursor=cursor)
+        ids += [p["id"] for p in page["items"]]
+        cursor = page["next_cursor"]
+
+    assert ids[0] == liked[0] and len(ids) == len(set(ids)) == 6
+    assert search(client, scope="posts")["items"][0]["id"] != liked[0]
+
+
+def test_search_sql_has_no_lower_call():
+    from sqlalchemy.dialects import mysql
+
+    for stmt in (service._posts_stmt(None, set(), "a"), service._users_stmt(set(), "a")):
+        assert "lower(" not in str(stmt.compile(dialect=mysql.dialect()))
+
+
+def test_user_matching_both_conditions_appears_once(new_client, client, engine):
+    signed_up(new_client(), "lunch_a")
+    signed_up(new_client(), "gone")
+    with Session(engine) as session:
+        for user in session.scalars(select(User)):
+            user.profile.nickname = f"Lunch {user.handle}"
+            if user.handle == "gone":
+                user.status = "withdrawn"
+        session.commit()
+
+    body = search(client, q="lunch", scope="users")
+    assert [u["handle"] for u in body["items"]] == ["lunch_a"] and body["counts"]["users"] == 1

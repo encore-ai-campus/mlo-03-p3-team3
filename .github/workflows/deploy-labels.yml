@@ -1,0 +1,25 @@
+# develop → main 배포 PR의 라벨 규칙 검사. Jenkins가 이 라벨로 배포 대상·슬롯을 정한다.
+name: Deploy labels
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  labels:
+    name: deploy labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 라벨 규칙 확인
+        env:
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: python scripts/release_version.py check --head "$HEAD_REF" --labels "$LABELS"

@@ -1,0 +1,118 @@
+# 검색 부하 테스트
+
+팀 통합 검색 `/api/search`(LIKE + scope별 COUNT)의 성능을 재고, 페르소나 성장 시나리오로 용량을 추정한다.
+측정 결과와 요구사항: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+
+| 파일 | 하는 일 |
+|---|---|
+| `locustfile.py` | 로그인 사용자 검색·추천 피드 부하. 지속(`steady`) 또는 계단(`ladder`, 중단 기준 포함) |
+| `burst.py` | 비로그인 동시성 계단. 동시 요청 c건을 한꺼번에 보내 처리량 상한을 찾는다 |
+| `analyze.py` | 단계별 p50/p95/p99, 부트스트랩 95% 신뢰구간, 처리량, 서버 CPU 집계 |
+| `capacity.py` | 실측값 + 성장 시나리오로 시점별 처리량 상한·예상 지연 추정 |
+| `seed_tmi.py` | 가상 사용자·게시물을 `tmi` DB에 넣어 규모를 키운다(1년·2년 후 재현) |
+| `queries.py` | 검색어 6종(흔함·중간·드묾·태그·사용자·없음). 운영 DB에서 뽑은 `queries_import.json`이 있으면 그것을, 없으면 페르소나 검색어로 흉내 낸다. 이 파일은 수집 데이터에서 나온 단어라 커밋하지 않는다 |
+
+## 2026-12-21~22 측정 요약
+
+운영 경로 HAProxy → fastapi-01(1 vCPU, uvicorn 1프로세스) → MariaDB(1 vCPU, 2GB), 게시물 약 2.1만 건.
+
+| 측정 | 결과 |
+|---|---|
+| `burst.py` 비로그인 계단 (동시 1–48, 3회, 7,095건) | 동시 1: p50 374ms·p95 556ms. **처리량 상한 3.1건/초**, 동시 48에서 p95 15.2s |
+| `locustfile.py` steady 비로그인 0.85건/초 × 20분 | p50 350ms·p95 530ms, 오류 0. 현재 피크 수요에서는 안정 |
+| `locustfile.py` ladder 로그인 (2–24명 × 0.5건/초, 2회) | 3건/초까지 처리, **상한 3.23건/초**. 12명(6건/초)에서 p95 5.8s로 중단 |
+| 서버 CPU (ladder 중 `top`) | 상한에서 **MariaDB CPU 100%**, FastAPI 13%. 디스크 대기 0% → **병목은 DB CPU** |
+
+로그인 p50은 617ms로 비로그인 374ms보다 길었지만 원인은 확정하지 못했다. 로그인 2명 단계는 요청이 거의 모두 겹쳐 실행됐다. `LT_STEPS=1`로 다시 재야 한다.
+
+검색 개선과 DB 증설(2 vCPU·4GB) 뒤의 측정 순서와 통과 기준은 [검색 성능 개선과 부하 테스트 계획](../../docs/design/search-performance-plan.md)에 있다.
+
+### 용량 추정 (`capacity.py`)
+
+2026-12-22 개선 후 측정값(v0.7.0, MariaDB 2 vCPU, 게시물 35,768건, 상한 9.7건/초)을 기준으로 한다. 임시 MariaDB에서 게시물을 3.6만 → 28.8만 건으로 늘리니 검색 1건의 DB CPU가 59ms → 355ms로 거의 직선으로 늘었다. 모델은 실측 1~8건/초의 p95와 11% 안에서 맞는다(`--check`).
+
+| 지키려는 목표 (지금 구조, DB 2코어) | 최대 게시물 수(추정) |
+|---|---:|
+| 처리량 9건/초 이상 (SR-P3) | **약 3.9만 건** |
+| 피크 3건/초에서 p95 1초 이하 (SR-P2) | 약 7.5만 건 |
+| 피크 0.7건/초에서 p95 1초 이하 | 약 12.5만 건 |
+
+- 게시물이 두 배(약 7.2만 건)가 되면 처리량 상한은 약 5.7건/초로 줄어든다.
+- 흔한 단어는 게시물이 늘어도 거의 느려지지 않는다. 결과가 적거나 없는 단어가 글 전체를 훑어 느려진다.
+- 코어를 늘려도 한 건의 속도는 그대로라, 게시물이 약 13만 건을 넘으면 코어 수와 관계없이 p95 1초를 지키기 어렵다.
+- 추정치다. 표가 버퍼 풀(2GB)을 넘으면 실제가 더 나쁘다. 운영 PC의 물리 코어가 2개라 코어를 늘린 효과도 이보다 작을 수 있다.
+- Elasticsearch는 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 따로 다룬다.
+
+## 준비
+
+```bash
+pip install -r simulation/loadtest/requirements.txt
+export LOAD_PASSWORD=...     # 부하용 계정 공통 비밀번호. 터미널에서만 입력하고 파일·저장소에 남기지 않는다
+```
+
+계정은 두 가지 중 하나를 쓴다.
+- 이관 계정: `LT_ACCOUNTS=accounts.txt` (한 줄에 이메일 하나). 운영 DB에 이미 있는 데이터로 잰다
+- 부하용 계정: `seed_tmi.py`가 만든 `load{n}@example.test`. 규모를 키워 1년·2년 후를 잴 때
+
+## 실행
+
+```bash
+cd simulation/loadtest
+
+# 1) 비로그인 처리량 상한 (약 2.5시간, 비로그인 검색 한도를 나눠 쓰므로 사용량 적은 시간에)
+python burst.py --out burst-out
+python analyze.py burst-out
+
+# 2) 로그인 계단 (최대 약 45분). 서버마다 CPU 기록을 같이 남기면 병목을 가릴 수 있다
+LT_MODE=ladder LT_OUT=out locust -f locustfile.py --host https://192.168.0.201 --headless \
+  --csv out/locust --html out/report.html
+python analyze.py out --cpu-app mon-204.txt --cpu-db mon-206.txt
+
+# 3) 지속 부하 (현재 피크 수준)
+PER_USER_RPS=0.17 locust -f locustfile.py --host https://192.168.0.201 --headless -u 5 -r 1 -t 20m
+
+# 4) 용량 추정
+python capacity.py
+python capacity.py --db-cores 4
+python capacity.py --check    # 모델과 실측 비교
+```
+
+| 환경변수 | 기본값 | 뜻 |
+|---|---|---|
+| `LT_MODE` | `steady` | `ladder`면 계단 모양, `-u`·`-t` 무시 |
+| `LT_TARGET` | `search` | `feed`는 추천 피드, `mix`는 검색 8 : 피드 2 |
+| `LT_STEPS` | `2,4,6,8,12,16,24` | 계단 사용자 수. 측정상 상한이 약 3건/초라 0.5건/초 × 6–8명에서 꺾인다 |
+| `LT_STEP_SEC` / `LT_ROUNDS` / `LT_COOLDOWN` | 180 / 2 / 60 | 단계 길이, 회차, 회차 사이 휴식(초) |
+| `PER_USER_RPS` | ladder 0.5, steady 1/30 | 사용자 1명의 초당 검색 수. 회원별 한도(1분 60회)보다 낮게 |
+| `QUERY_SOURCE` | `import` | `persona`면 페르소나 관심사 검색어(`seed_tmi.py` 데이터용) |
+| `LT_ACCOUNTS` | 없음 | 로그인 계정 목록 파일 |
+| `LT_OUT` | `out` | `requests.csv` 저장 폴더 |
+
+- 계단은 최근 30초 p95가 5초를 넘거나 실패가 5%를 넘으면 그 회차 남은 단계를 건너뛴다(운영 대상 보호).
+- 로그인(scrypt)이 무거우므로 사용자 증가 속도(`-r`)는 2 안팎으로 둔다.
+- 서버 CPU 기록: 각 서버에서 `top -b -d 5 -n 700 -w 200 | grep --line-buffered -E '^top -|^%Cpu|uvicorn|mariadbd' > mon.txt`
+
+## 규모 키우기 (`seed_tmi.py`)
+
+```bash
+export DB_USER=... DB_PASSWORD=...    # 팀 DB 계정(공유 DB 쓰기는 팀 합의 후)
+python seed_tmi.py --users 5000 --posts 820000 --months 6    # 현재 규모(오픈 6개월)
+python seed_tmi.py --grow-to 3600000                           # 1년 후 규모
+python seed_tmi.py --cleanup                                   # 부하 데이터 삭제
+```
+
+## 시나리오 수치 (페르소나 하루 계획 시뮬레이션 기준)
+
+| 시점 | 사용자 | 하루 게시물 | 하루 검색 | 피크 검색 | 누적 게시물 |
+|---|---|---|---|---|---|
+| 현재(오픈 6개월) | 5,000 | 약 5,300 | 약 1만 | 초당 0.5~0.7 | 약 82만 |
+| 1년 후 | 1만 | 약 1.06만 | 약 2만 | 초당 1~1.4 | 약 360만 |
+| 2년 후 | 2만 | 약 2.1만 | 약 4만 | 초당 2~2.8 | 약 920만(추정) |
+
+## 주의
+
+- 운영 대상에 부하를 줄 때는 팀과 시간을 맞춘다(AGENTS.md). 측정 중 실제 사용자 검색도 느려진다.
+- 비로그인 검색 한도 키가 HAProxy IP라 비로그인 사용자 전체가 분당 60건을 나눠 쓴다([#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143)). `burst.py`는 61초당 54건으로 묶어 두었다.
+- 검색할 때마다 `event_outbox`에 `search.completed`가, 처음 보는 검색어는 `search_keywords`에 행이 생긴다. `--cleanup`은 지우지 않으므로 테스트 시각을 기록해 두고 정리 방법을 팀과 정한다.
+- 부하 데이터는 ID 1,000,000부터, 이메일 `load*@example.test`로 넣는다. `--grow-to`로 복제한 게시물에는 해시태그 연결이 없다.
+- 360만 건 단계 전에 DB 디스크 여유(게시물 테이블만 약 1.5~2GB)를 확인한다. 206은 메모리 2GB라 버퍼 풀이 표를 담지 못해 측정값이 크게 나빠질 수 있다.

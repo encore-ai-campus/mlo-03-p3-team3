@@ -1,0 +1,57 @@
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, BackgroundTasks, Query, Request
+
+from app.common.deps import Db, OptionalUser
+from app.common.ratelimit import limiter
+from app.core.pagination import DEFAULT_LIMIT, Limit
+from app.modules.posts.schemas import PostPage
+from app.modules.search import service
+from app.modules.search.schemas import SearchResponse, TrendTagsResponse, TrendTopicsResponse
+
+router = APIRouter(prefix="/api", tags=["search"])
+
+# 검색: 회원·IP별 1분에 60회 (API 공통 규칙 §1.6)
+SEARCH_LIMIT = 60
+SEARCH_WINDOW = 60
+
+
+@router.get("/search", response_model=SearchResponse)
+def search(
+    request: Request,
+    background: BackgroundTasks,
+    viewer: OptionalUser,
+    db: Db,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    scope: Literal["all", "posts", "users", "tags"] = "all",
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    sort: Literal["latest", "popular"] = "latest",
+) -> SearchResponse:
+    who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
+    limiter.consume(f"search:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+    response, record = service.search(
+        db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
+    )
+    if record is not None:
+        background.add_task(service.record_search, db.get_bind(), record)
+    return response
+
+
+@router.get("/trends/tags", response_model=TrendTagsResponse)
+def trend_tags(db: Db) -> TrendTagsResponse:
+    return service.trend_tags(db)
+
+
+@router.get("/trends/topics", response_model=TrendTopicsResponse)
+def trend_topics(period: Literal["day", "week"] = "day") -> TrendTopicsResponse:
+    """트렌드 파이프라인(데이터·통계)이 준비될 때까지 빈 목록을 준다."""
+    return TrendTopicsResponse(items=[])
+
+
+@router.get("/trends/topics/{topic_id}/posts", response_model=PostPage)
+def trend_topic_posts(
+    topic_id: int, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None
+) -> PostPage:
+    # 승인된 토픽이 아직 없으므로 모든 ID가 404다.
+    raise service.topic_not_found()

@@ -1,0 +1,79 @@
+"""공용 테스트 픽스처 (BE-CORE-08).
+
+- engine: 테스트마다 새 SQLite 메모리 DB(모든 모듈 테이블 create_all)
+- client / new_client(): 앱 TestClient. 회원마다 따로 만들어 쿠키를 나눈다.
+- auth_client / other_client: 가입·로그인을 마친 테스트 회원 T1·T2
+"""
+
+from collections.abc import Callable, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.common.ratelimit import limiter
+from app.core.config import settings
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from app.modules.feed.recommend import popular_cache
+from tests.helpers import signed_up
+
+
+@pytest.fixture
+def engine(monkeypatch) -> Iterator[Engine]:
+    test_engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(test_engine)
+
+    def get_test_db():
+        with Session(test_engine) as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, get_test_db)
+    # TestClient는 http라서 Secure 쿠키를 보내지 않는다.
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    limiter.reset()
+    popular_cache.clear()
+    try:
+        yield test_engine
+    finally:
+        limiter.reset()
+        test_engine.dispose()
+
+
+@pytest.fixture
+def new_client(engine) -> Iterator[Callable[[], TestClient]]:
+    clients: list[TestClient] = []
+
+    def make() -> TestClient:
+        client = TestClient(app)
+        clients.append(client)
+        return client
+
+    try:
+        yield make
+    finally:
+        for client in clients:
+            client.close()
+
+
+@pytest.fixture
+def client(new_client) -> TestClient:
+    return new_client()
+
+
+@pytest.fixture
+def auth_client(new_client) -> TestClient:
+    """테스트 회원 T1(handle tester1)."""
+    return signed_up(new_client(), "tester1")
+
+
+@pytest.fixture
+def other_client(new_client) -> TestClient:
+    """테스트 회원 T2(handle tester2)."""
+    return signed_up(new_client(), "tester2")

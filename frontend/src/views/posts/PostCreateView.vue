@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { createPost } from '../api/posts'
+import { createPost } from '../../api/posts'
 
 const title = ref('')
 const content = ref('')
@@ -35,8 +35,8 @@ async function submitPost() {
 </script>
 
 <template>
-  <section aria-labelledby="page-title">
-    <h1 id="page-title">게시글 작성</h1>
+  <section aria-labelledby="post-create-title">
+    <h2 id="post-create-title">게시글 작성</h2>
     <form @submit.prevent="submitPost">
       <label for="post-title">제목 <span>(최대 100자)</span></label>
       <input id="post-title" v-model="title" maxlength="100" required :disabled="submitting">
@@ -67,7 +67,7 @@ form {
   gap: 0.75rem;
 }
 
-label span, footer {
+label span {
   color: #4e5968;
   font-size: 0.875rem;
 }
@@ -95,9 +95,5 @@ button:disabled {
 
 [role="alert"] {
   color: #a12626;
-}
-
-footer {
-  margin-top: 2rem;
 }
 </style>

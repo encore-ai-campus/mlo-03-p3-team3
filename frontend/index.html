@@ -3,26 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>게시글 작성</title>
+    <link rel="icon" href="data:,">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+    <title>TMI · 로그인</title>
   </head>
   <body>
-    <main id="app"></main>
-    <footer>
-      <p id="api-status" role="status">FastAPI 연결 확인 중…</p>
-    </footer>
+    <main id="app"><p role="status">사용자 정보와 게시물 목록을 불러오는 중…</p></main>
     <script type="module" src="/src/main.js"></script>
-    <script>
-      const output = document.getElementById('api-status');
-
-      fetch('/api/health', { cache: 'no-store' })
-        .then(async (response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const { server } = await response.json();
-          output.textContent = `FastAPI 연결 성공 (${server})`;
-        })
-        .catch((error) => {
-          output.textContent = `FastAPI 연결 실패 (${error.message})`;
-        });
-    </script>
   </body>
 </html>

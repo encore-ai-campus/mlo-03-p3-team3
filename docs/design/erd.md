@@ -1,0 +1,820 @@
+# TMI ERD (v0.2)
+
+> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../backend/schema/README.md)를 참고한다.
+> 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
+> API 계약은 [API 명세서 공통 규칙](api-spec.md), [사용자 서비스 API](api-spec-user.md), [관리자 API](api-spec-admin.md)를 본다.
+>
+> v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드·데이터 품질·지표 정의(§10)를 추가하고 `users`에 `ad_manager` 역할과 맞춤형 광고 설정을 넣었다.
+
+## 0. 기술 스택 확인 (2026-12-18)
+
+| 항목 | 확인 내용 | 근거 |
+|---|---|---|
+| DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `backend/schema/install.sql` |
+| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `backend/requirements.txt`, `backend/app/main.py` |
+| 마이그레이션 | 번호 붙인 SQL 파일(`backend/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
+| 테스트 DB | SQLite 메모리(`backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
+
+**맞지 않는 점**: 공유 스킬 `api-developer`의 설명이 "SQLite"로 적혀 있습니다. 운영 DB는 MariaDB이고 SQLite는 테스트 전용입니다. 스킬 설명을 고칠지 팀에서 정합니다.
+
+## 1. 설계 원칙
+
+- **키**: `id BIGINT UNSIGNED AUTO_INCREMENT`. 관계 테이블(팔로우·좋아요 등)은 두 외래 키를 묶어 복합 PK로 둡니다. 같은 관계가 두 번 생기지 않습니다(U05·U11).
+- **시각**: `DATETIME(3)`, UTC로 저장합니다. 모든 테이블에 `created_at`을 두고, 수정되는 테이블에는 `updated_at`도 둡니다. KST 변환은 화면과 집계에서 합니다.
+- **삭제**: 사용자 콘텐츠는 지우지 않고 `status`로 표시합니다. 값은 `active`·`deleted`(본인 삭제)·`hidden`(운영 숨김)입니다. 영구 삭제는 보존 정책(A06)에 따른 정기 작업만 합니다.
+- **ENUM**: MariaDB `ENUM` 대신 `VARCHAR(20)`과 앱 상수(Pydantic `Literal`)를 씁니다. 그래야 값을 추가할 때 Blue/Green 중인 구버전 코드가 깨지지 않습니다. 허용 값은 아래 표에 적습니다.
+- **JSON**: MariaDB의 `JSON`은 `LONGTEXT`의 별칭이므로 `CHECK (JSON_VALID(col))`을 함께 겁니다. 근거·설정처럼 조회 조건으로 쓰지 않는 값에만 씁니다.
+- **카운터**: `posts.like_count`·`comment_count`는 목록 화면을 빠르게 하려는 비정규화 값입니다. 원장은 `post_likes`·`comments`입니다. 같은 트랜잭션에서 증감하고, 대조 작업으로 차이를 확인합니다.
+- **스키마 분리**: 업무 원장은 `tmi`, 분석 서빙은 `tmi_analytics`입니다. 처음에는 같은 MariaDB 안에서 논리적으로만 나눕니다(기획서 §5.4). 분석 테이블에는 외래 키를 걸지 않습니다.
+- **개인정보**: 이메일·비밀번호 해시는 `users`에만 둡니다. 원시 검색어를 사용자와 묶어 저장하지 않습니다(§4.6). 비밀번호는 해시만 저장합니다(argon2 또는 bcrypt, 팀 결정).
+
+## 2. 전체 관계 개요
+
+도메인 경계만 보여 주는 그림입니다. 테이블별 컬럼은 §3–§7에 있습니다.
+
+```mermaid
+flowchart LR
+  subgraph account["계정·관계 (account)"]
+    users --- profiles
+    users --- user_sessions
+    users --- follows
+    users --- blocks
+  end
+  subgraph content["콘텐츠 (content)"]
+    posts --- comments
+    posts --- post_likes
+    posts --- post_hashtags --- hashtags
+    posts --- media_assets
+  end
+  subgraph discovery["탐색·소통 (discovery)"]
+    search_keywords
+    notifications
+    chat_rooms --- chat_messages --- chat_message_reactions
+  end
+  subgraph ops["안전·운영 (ops)"]
+    reports --- moderation_incidents --- moderation_actions --- appeals
+    detection_policies --- moderation_incidents
+    admin_audit_logs
+  end
+  subgraph insight["데이터·통계 (insight)"]
+    event_outbox
+    analytics[("tmi_analytics.*")]
+    lake[("HDFS raw·clean·mart")]
+  end
+  subgraph ads["광고 (v0.2)"]
+    advertisers --- ad_campaigns --- ad_groups --- ad_creatives
+  end
+  subgraph exp["실험 (v0.2)"]
+    experiments --- experiment_variants
+  end
+  users --> posts
+  users --> reports
+  posts --> event_outbox
+  event_outbox -. Kafka .-> lake
+  lake -. Spark .-> analytics
+  ad_creatives -. 심사 .-> moderation_incidents
+  advertisers --> users
+```
+
+## 3. 계정·관계 (account)
+
+```mermaid
+erDiagram
+  users ||--|| profiles : "has"
+  users ||--o{ user_sessions : "logs in"
+  users ||--o{ terms_agreements : "agrees"
+  users ||--o{ follows : "follower"
+  users ||--o{ follows : "followee"
+  users ||--o{ blocks : "blocker"
+  users ||--o{ blocks : "blocked"
+
+  users {
+    bigint id PK
+    varchar email UK "255, 타인에게 비공개"
+    varchar password_hash "255"
+    varchar handle UK "3-20, a-z0-9_"
+    varchar role "member/operator/analyst/ad_manager/admin"
+    varchar status "active/suspended/withdrawn"
+    boolean personalized_ads "기본 true, U28"
+    datetime suspended_until "NULL 가능"
+    datetime last_active_at "NULL 가능"
+    datetime withdrawn_at "NULL 가능"
+    datetime created_at
+    datetime updated_at
+  }
+  profiles {
+    bigint user_id PK,FK
+    varchar nickname "30"
+    varchar bio "160"
+    bigint avatar_media_id FK "NULL 가능"
+    datetime updated_at
+  }
+  user_sessions {
+    bigint id PK
+    bigint user_id FK
+    char token_hash UK "SHA-256 hex 64"
+    datetime expires_at
+    datetime revoked_at "NULL 가능"
+    datetime last_seen_at
+    datetime created_at
+  }
+  terms_agreements {
+    bigint id PK
+    bigint user_id FK
+    varchar terms_type "terms/privacy"
+    varchar terms_version "20"
+    datetime agreed_at
+  }
+  follows {
+    bigint follower_id PK,FK
+    bigint followee_id PK,FK
+    datetime created_at
+  }
+  blocks {
+    bigint blocker_id PK,FK
+    bigint blocked_id PK,FK
+    datetime created_at
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| users | U01·U02·U03·U28·A01·A02 | UK(email), UK(handle), IDX(status, created_at) | `ad_manager`는 광고 메뉴만 씁니다(기획서 §4.12). `personalized_ads=false`면 관심 태그 타겟팅에서 빠집니다. `role`은 관리자 페이지 권한입니다. 인프라 담당자는 Grafana 권한만 받으므로 역할을 두지 않습니다(§4.12). 탈퇴하면 email·handle을 익명화합니다(A06 확정 후). |
+| profiles | U04 | PK(user_id) | 사용자와 1:1입니다. 가입 트랜잭션에서 같이 만듭니다. |
+| user_sessions | U02·U03 | UK(token_hash), IDX(user_id, revoked_at) | 원문 토큰은 쿠키에만 있고, DB에는 해시만 저장합니다. 정지(R03)되면 `revoked_at`을 채워 기존 세션을 끊습니다. |
+| terms_agreements | U01 | IDX(user_id, terms_type) | 약관 버전별 동의 기록입니다. |
+| follows | U05 | PK(follower_id, followee_id), IDX(followee_id, created_at), CHECK(follower_id <> followee_id) | 팔로워 목록은 두 번째 인덱스를 씁니다. |
+| blocks | U16 | PK(blocker_id, blocked_id), IDX(blocked_id), CHECK(blocker_id <> blocked_id) | 차단 트랜잭션에서 양방향 `follows`를 함께 지웁니다. |
+
+## 4. 콘텐츠 (content)
+
+```mermaid
+erDiagram
+  users ||--o{ posts : "writes"
+  posts ||--o{ comments : "has"
+  users ||--o{ comments : "writes"
+  posts ||--o{ post_likes : "liked"
+  users ||--o{ post_likes : "likes"
+  posts ||--o{ post_hashtags : "tagged"
+  hashtags ||--o{ post_hashtags : "used"
+  users ||--o{ media_assets : "uploads"
+  posts ||--o{ media_assets : "attaches"
+  users ||--o{ bookmarks : "saves"
+  posts ||--o{ bookmarks : "saved"
+
+  posts {
+    bigint id PK
+    bigint author_id FK
+    varchar title "100"
+    text content "2000자"
+    varchar status "active/deleted/hidden"
+    int version "수정마다 1 증가, 탐지 버전"
+    int like_count
+    int comment_count
+    datetime created_at
+    datetime updated_at
+    datetime deleted_at "NULL 가능"
+  }
+  comments {
+    bigint id PK
+    bigint post_id FK
+    bigint author_id FK
+    varchar content "500"
+    varchar status "active/deleted/hidden"
+    int version
+    datetime created_at
+    datetime updated_at
+    datetime deleted_at "NULL 가능"
+  }
+  post_likes {
+    bigint post_id PK,FK
+    bigint user_id PK,FK
+    datetime created_at
+  }
+  hashtags {
+    bigint id PK
+    varchar name UK "50, 정규화 소문자"
+    varchar display_name "50"
+    varchar review_status "pending/approved/rejected"
+    datetime created_at
+  }
+  post_hashtags {
+    bigint post_id PK,FK
+    bigint hashtag_id PK,FK
+    tinyint position "0-4"
+  }
+  media_assets {
+    bigint id PK
+    bigint owner_id FK
+    bigint post_id FK "NULL 첨부 전"
+    varchar kind "image/video"
+    varchar storage_key UK "255"
+    varchar mime_type "50"
+    int byte_size
+    smallint width
+    smallint height
+    int duration_ms "영상만"
+    varchar status "uploaded/attached/processing/failed/deleted"
+    tinyint sort_order
+    datetime created_at
+  }
+  bookmarks {
+    bigint user_id PK,FK
+    bigint post_id PK,FK
+    datetime created_at
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| posts | U06·U07·U09 | IDX(status, created_at, id), IDX(author_id, created_at, id) | 피드 커서는 `(created_at, id)`로 정렬합니다. `hidden`은 작성자에게만 사유와 함께 보입니다(R04). |
+| comments | U10 | IDX(post_id, status, created_at, id), IDX(author_id, created_at) | 게시물이 `active`가 아니면 새 댓글을 거부합니다(앱 검사). |
+| post_likes | U11 | PK(post_id, user_id), IDX(user_id, created_at) | 좋아요는 PUT, 취소는 DELETE입니다. 반복 요청에도 행은 1개뿐입니다. |
+| hashtags | U12·U15 | UK(name) | `review_status=approved`인 태그만 공개 인기 태그에 나옵니다(U15). |
+| post_hashtags | U12 | PK(post_id, hashtag_id), IDX(hashtag_id, post_id) | 글을 수정하면 이 행들을 다시 계산합니다. 한 글에 최대 5개입니다. |
+| media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
+| bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
+
+신규 설치 시 `posts.author_id`는 필수이며 `users.id`를 참조한다. 작성자 없는 게시글은 저장할 수 없다.
+
+## 5. 탐색·소통 (discovery)
+
+```mermaid
+erDiagram
+  users ||--o{ notifications : "receives"
+  users ||--o{ notification_settings : "sets"
+  users ||--o{ chat_rooms : "creates"
+  chat_rooms ||--o{ chat_room_members : "has"
+  users ||--o{ chat_room_members : "joins"
+  chat_rooms ||--o{ chat_messages : "contains"
+  users ||--o{ chat_messages : "sends"
+  chat_messages ||--o{ chat_message_reactions : "receives"
+  users ||--o{ chat_message_reactions : "reacts"
+
+  search_keywords {
+    bigint id PK
+    varchar normalized UK "50, NFKC·소문자·공백정리"
+    varchar review_status "pending/approved/rejected/excluded"
+    bigint reviewed_by FK "NULL 가능"
+    datetime reviewed_at
+    datetime first_seen_at
+  }
+  notifications {
+    bigint id PK
+    bigint recipient_id FK
+    bigint actor_id FK "NULL 가능"
+    varchar type "comment/like/follow/invite/moderation"
+    varchar target_type "post/comment/user/room/action"
+    bigint target_id
+    varchar group_key "중복 묶기"
+    int group_count
+    datetime read_at "NULL 가능"
+    datetime created_at
+  }
+  notification_settings {
+    bigint user_id PK,FK
+    varchar type PK
+    boolean enabled
+  }
+  chat_rooms {
+    bigint id PK
+    varchar kind "direct/group"
+    varchar title "50, 그룹만"
+    bigint created_by FK
+    bigint last_seq
+    datetime created_at
+  }
+  chat_room_members {
+    bigint room_id PK,FK
+    bigint user_id PK,FK
+    varchar state "invited/joined/left"
+    bigint last_read_seq
+    datetime joined_at
+    datetime left_at
+  }
+  chat_messages {
+    bigint id PK
+    bigint room_id FK
+    bigint seq "방 안 순번"
+    bigint sender_id FK
+    varchar client_request_id "36, 중복 방지"
+    varchar message_type "text/post_share/image/video"
+    varchar body "1000"
+    bigint ref_id "공유 글·미디어"
+    datetime created_at
+  }
+  chat_message_reactions {
+    bigint message_id PK, FK
+    bigint user_id PK, FK
+    varchar reaction "12, heart/like/laugh/wow/sad"
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| search_keywords | U13·U15·S10·S11 | UK(normalized) | 검색어 사전입니다. 사용자와 연결하지 않습니다. 순위·건수는 `tmi_analytics.search_hourly`에 저장합니다. |
+| notifications | U20 (P1) | IDX(recipient_id, read_at, created_at), UK(recipient_id, group_key) | 자기 행동은 알림을 만들지 않습니다. 같은 `group_key`가 오면 `group_count`를 올립니다. |
+| notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
+| chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
+| chat_room_members | U23 | PK(room_id, user_id), IDX(user_id, state) | 읽지 않은 수는 `chat_rooms.last_seq - last_read_seq`로 계산합니다. |
+| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). |
+| chat_message_reactions | U23 | PK(message_id, user_id), IDX(user_id), CK(reaction) | 참여 회원은 메시지당 공감 하나를 선택·변경·취소할 수 있습니다. |
+
+검색 결과 자체는 MariaDB `FULLTEXT`(ngram 파서 없음 → `LIKE` 접두 검색 또는 별도 색인) 중에서 정합니다. 결정 사항 D-3을 봅니다.
+
+## 6. 안전·운영 (ops)
+
+```mermaid
+erDiagram
+  users ||--o{ reports : "reports"
+  moderation_incidents ||--o{ reports : "groups"
+  detection_policies ||--o{ moderation_incidents : "detects"
+  users ||--o{ moderation_incidents : "assigned"
+  moderation_incidents ||--o{ moderation_actions : "resolved by"
+  users ||--o{ moderation_actions : "operator"
+  moderation_actions ||--o| appeals : "appealed"
+  users ||--o{ appeals : "files"
+  users ||--o{ admin_audit_logs : "acts"
+
+  reports {
+    bigint id PK
+    bigint reporter_id FK
+    varchar target_type "post/comment/user"
+    bigint target_id
+    varchar reason_code "spam/abuse/hate/sexual/privacy/etc"
+    varchar detail "500"
+    varchar status "received/pending/in_review/actioned/dismissed"
+    bigint incident_id FK "NULL 가능"
+    tinyint active_marker "생성열: 미종결 1 아니면 NULL"
+    datetime created_at
+    datetime resolved_at
+  }
+  detection_policies {
+    bigint id PK
+    varchar rule_code "M02/M03/N01/N02/N03/N05/N07"
+    int version
+    varchar target "post/comment/user/search/report"
+    int window_seconds
+    int threshold
+    varchar severity "low/medium/high/critical"
+    boolean is_active
+    json config "금칙어 목록 등"
+    bigint created_by FK
+    datetime created_at
+  }
+  moderation_incidents {
+    bigint id PK
+    varchar source "content_rule/anomaly_rule/report"
+    bigint policy_id FK "NULL 신고만"
+    varchar target_type "post/comment/user"
+    bigint target_id
+    int target_version
+    varchar severity
+    varchar status "open/in_review/actioned/dismissed"
+    varchar dedup_key UK "규칙 plus 대상 plus 창"
+    int hit_count
+    decimal observed_value
+    decimal threshold_value
+    json evidence "적중 규칙·근거"
+    bigint assignee_id FK "NULL 가능"
+    datetime first_event_at
+    datetime detected_at
+    datetime resolved_at
+  }
+  moderation_actions {
+    bigint id PK
+    bigint incident_id FK "NULL 가능"
+    varchar action_type "warn/hide/restore/suspend/unsuspend/dismiss"
+    varchar target_type
+    bigint target_id
+    varchar reason "500"
+    datetime expires_at "정지만"
+    bigint operator_id FK
+    varchar idempotency_key UK "36"
+    bigint reverts_action_id FK "복원 대상"
+    datetime created_at
+  }
+  appeals {
+    bigint id PK
+    bigint action_id FK,UK
+    bigint user_id FK
+    varchar reason "1000"
+    varchar status "received/in_review/upheld/reversed"
+    bigint reviewer_id FK
+    varchar decision_note "500"
+    datetime decided_at
+    datetime created_at
+  }
+  admin_audit_logs {
+    bigint id PK
+    bigint actor_id FK
+    varchar action "action.apply/policy.update/role.change 등"
+    varchar target_type
+    bigint target_id
+    json before_state
+    json after_state
+    varchar reason "500"
+    varchar request_id "36"
+    datetime created_at
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| reports | U17·R01·S15 | UK(reporter_id, target_type, target_id, active_marker), IDX(status, created_at), IDX(target_type, target_id) | `active_marker`는 `STORED` 생성 열입니다. 미종결 신고에서만 1이고, 종결되면 NULL입니다. 그래서 진행 중인 중복 신고만 막고, 종결 뒤 다시 신고하는 것은 허용합니다. SQLite 테스트에서는 앱 검사로 같은 규칙을 확인합니다. |
+| detection_policies | A03·M02·N01–N07 | UK(rule_code, version) | 정책을 바꾸면 행을 고치지 않고 새 버전 행을 추가합니다. 사건에는 적용한 정책 버전이 남습니다. 초기값은 설정 파일로 시드합니다. |
+| moderation_incidents | M01·M05·M06·N01–N05·R02 | UK(dedup_key), IDX(status, severity, detected_at), IDX(target_type, target_id) | 탐지 결과(Spark·규칙 모듈)는 이 테이블에 upsert합니다. 같은 사건이면 `hit_count`를 올립니다. N06(API 트래픽)은 Grafana에서만 다루므로 여기에 넣지 않습니다. |
+| moderation_actions | R03·R06·S15 | UK(idempotency_key), IDX(target_type, target_id, created_at) | 조치를 적용하면 대상 상태(`posts.status`·`users.status`·`suspended_until`)와 감사 로그를 같은 트랜잭션에서 바꿉니다. |
+| appeals | U19·R05 | UK(action_id) | 조치 하나에 이의제기는 한 번만 받습니다. `reversed`가 되면 `restore`·`unsuspend` 조치를 새로 기록합니다. |
+| admin_audit_logs | A05·O06 | IDX(created_at), IDX(actor_id, created_at), IDX(target_type, target_id) | 추가만 합니다. 앱 DB 계정에서 이 테이블의 UPDATE·DELETE 권한을 뺍니다(DB 관리자 작업). |
+
+## 7. 이벤트·분석 (insight)
+
+```mermaid
+erDiagram
+  event_outbox {
+    bigint id PK
+    char event_id UK "UUID 36"
+    varchar event_type "post.created 등 5.2"
+    smallint schema_version
+    varchar aggregate_type
+    bigint aggregate_id
+    json payload "개인정보 제외"
+    datetime occurred_at
+    datetime published_at "NULL 미발행"
+    int attempts
+    varchar last_error "255"
+  }
+  activity_hourly {
+    datetime bucket_start PK
+    varchar metric PK "dau/posts_created 등"
+    varchar dimension PK "all/new/existing 등"
+    bigint value
+    boolean is_provisional
+    datetime computed_at
+  }
+  search_hourly {
+    datetime bucket_start PK
+    bigint keyword_id PK
+    int searches
+    int unique_searchers
+    int zero_results
+    int clicks
+    boolean is_provisional
+  }
+  content_hourly {
+    datetime bucket_start PK
+    varchar content_type PK "text/image/video"
+    int posts_created
+    int posts_deleted
+    int posts_hidden
+    int comments_created
+    int likes_added
+    int views
+  }
+  retention_cohort {
+    date cohort_date PK
+    smallint day_n PK "1/7/30"
+    int cohort_size
+    int retained
+    boolean is_final
+  }
+  incident_summary {
+    datetime bucket_start PK
+    varchar rule_code PK
+    varchar severity PK
+    int new_incidents
+    int raw_hits
+    int confirmed
+    int false_positive
+  }
+  aggregation_freshness {
+    varchar pipeline PK
+    datetime last_event_at
+    datetime computed_at
+    int lag_seconds
+  }
+```
+
+| 테이블 | 스키마 | 기능 | 비고 |
+|---|---|---|---|
+| event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. IDX(published_at, id). |
+| activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
+| aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
+
+열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.
+
+## 8. 광고 (ads, v0.2)
+
+가상 예산 자체 광고입니다(기획서 §4.15·§4.16). 실제 결제·과금 테이블은 두지 않습니다. 노출·클릭 원본은 MariaDB가 아니라 Kafka → 레이크로 가고, 서빙에 꼭 필요한 카운터만 MariaDB에 둡니다.
+
+```mermaid
+erDiagram
+  users ||--o| advertisers : "광고주 프로필 계정"
+  advertisers ||--o{ ad_campaigns : "owns"
+  ad_campaigns ||--o{ ad_groups : "has"
+  ad_groups ||--o{ ad_group_targets : "targets"
+  ad_groups ||--o{ ad_creatives : "has"
+  ad_creatives }o--o| posts : "연결 게시물"
+  ad_creatives }o--o| media_assets : "이미지"
+  ad_campaigns ||--o{ ad_daily_delivery : "pacing"
+  users ||--o{ ad_user_frequency : "capped"
+  users ||--o{ ad_hidden_creatives : "hides"
+  ad_creatives ||--o{ ad_hidden_creatives : "hidden"
+
+  advertisers {
+    bigint id PK
+    varchar name "100"
+    bigint profile_user_id FK "광고주 SNS 계정, 전환 대상"
+    varchar status "active/suspended"
+    bigint created_by FK
+    datetime created_at
+    datetime updated_at
+  }
+  ad_campaigns {
+    bigint id PK
+    bigint advertiser_id FK
+    varchar name "100"
+    varchar objective "awareness/traffic/engagement"
+    varchar bid_type "cpm/cpc"
+    int bid_amount "가상 포인트, CPM은 1000회당"
+    int daily_budget
+    int total_budget
+    datetime starts_at
+    datetime ends_at
+    varchar status "draft/review/active/paused/ended"
+    bigint created_by FK
+    datetime created_at
+    datetime updated_at
+  }
+  ad_groups {
+    bigint id PK
+    bigint campaign_id FK
+    varchar placement "feed/search/tag"
+    tinyint frequency_cap_daily "기본 3"
+    boolean use_interest "관심 태그 타겟팅"
+    varchar status "active/paused"
+    datetime created_at
+  }
+  ad_group_targets {
+    bigint id PK
+    bigint ad_group_id FK
+    varchar target_type "tag/keyword/segment"
+    bigint target_ref "hashtag_id, keyword_id"
+    varchar target_value "segment 이름"
+  }
+  ad_creatives {
+    bigint id PK
+    bigint ad_group_id FK
+    varchar headline "40"
+    varchar body "200"
+    bigint media_id FK "NULL 가능"
+    varchar landing_type "profile/post"
+    bigint landing_post_id FK "NULL 가능"
+    varchar review_status "pending/approved/rejected/suspended"
+    bigint reviewed_by FK
+    varchar review_note "300"
+    datetime reviewed_at
+    int version
+    datetime created_at
+    datetime updated_at
+  }
+  ad_daily_delivery {
+    bigint campaign_id PK,FK
+    date delivery_date PK "KST"
+    tinyint hour PK "0-23, KST"
+    int served
+    int spend "가상 포인트"
+    datetime updated_at
+  }
+  ad_user_frequency {
+    bigint user_id PK,FK
+    bigint campaign_id PK,FK
+    date delivery_date PK
+    smallint served
+  }
+  ad_hidden_creatives {
+    bigint user_id PK,FK
+    bigint creative_id PK,FK
+    datetime created_at
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| advertisers | AD01 | IDX(status) | `profile_user_id`는 광고주 SNS 계정입니다. 그 계정을 팔로우하는 행동이 전환입니다(AD05). 그 계정을 차단한 회원에게는 광고를 내보내지 않습니다. |
+| ad_campaigns | AD01 | IDX(status, starts_at, ends_at), IDX(advertiser_id) | 상태 전이: `draft → review → active ↔ paused → ended`. 소재가 하나도 승인되지 않으면 `active`가 될 수 없습니다(앱 검사). |
+| ad_groups | AD01·AD03 | IDX(campaign_id, status), IDX(placement, status) | 서빙은 `placement`와 상태로 후보를 고릅니다. |
+| ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
+| ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
+| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 Spark가 유효 클릭을 확정한 뒤 1분 주기로 반영합니다. 확정 지출은 `tmi_analytics.ad_hourly` 기준입니다. |
+| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
+| ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
+
+`moderation_incidents.target_type`과 `moderation_actions.target_type`에 `ad_creative`를 허용 값으로 추가합니다. 소재 심사도 기존 대기열(M05)에서 처리하기 위해서입니다.
+
+## 9. 실험 (experiments, v0.2)
+
+```mermaid
+erDiagram
+  experiments ||--o{ experiment_variants : "has"
+  experiments ||--o{ experiment_metrics : "measures"
+  metric_definitions ||--o{ experiment_metrics : "uses"
+  users ||--o{ experiments : "owner"
+
+  experiments {
+    bigint id PK
+    varchar exp_key UK "40, 해시 시드"
+    varchar title "100"
+    varchar hypothesis "500"
+    varchar surface "feed/search/ad_creative/onboarding"
+    tinyint traffic_pct "참여 비율 0-100"
+    varchar status "draft/running/stopped/concluded"
+    datetime started_at
+    datetime ended_at
+    bigint owner_id FK
+    datetime created_at
+  }
+  experiment_variants {
+    bigint id PK
+    bigint experiment_id FK
+    varchar variant_key "control/treatment_a"
+    tinyint weight_pct "합계 100"
+    json config "화면 플래그 값"
+  }
+  experiment_metrics {
+    bigint experiment_id PK,FK
+    varchar metric_key PK,FK
+    varchar role "primary/guardrail"
+    decimal min_detectable_effect
+  }
+```
+
+| 테이블 | 기능 | 제약·인덱스 | 비고 |
+|---|---|---|---|
+| experiments | BA04 | UK(exp_key), IDX(status) | `running`이 된 뒤에는 `traffic_pct`·변형 비율·지표를 바꿀 수 없습니다(앱 검사). 바꾸려면 새 실험을 만듭니다. |
+| experiment_variants | BA04 | UK(experiment_id, variant_key) | 배정은 `hash(user_id, exp_key) mod 100`으로 계산하므로 회원별 배정 테이블이 없습니다. 노출은 `experiment.exposed` 이벤트로 레이크에 남습니다. |
+| experiment_metrics | BA04 | PK(experiment_id, metric_key) | 주요 지표는 실험당 1개입니다(앱 검사). |
+
+## 10. 트렌드·데이터 품질·지표 정의 (insight, v0.2)
+
+`metric_definitions`·`data_assets`는 업무 DB(`tmi`)에 두고, 나머지는 Spark가 쓰는 `tmi_analytics`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
+
+```mermaid
+erDiagram
+  metric_definitions {
+    varchar metric_key PK "dau, ad_ctr 등"
+    int version PK
+    varchar title "100"
+    varchar unit "users/count/pct/points"
+    text definition_sql
+    varchar owner_service "insight 등"
+    boolean is_current
+    datetime created_at
+  }
+  trend_keywords_hourly {
+    datetime bucket_start PK
+    varchar source PK "content/search"
+    varchar term PK "50, 정규화"
+    int doc_count
+    int unique_authors "5 미만은 저장 안 함"
+    decimal growth_rate
+    decimal tfidf_score
+    boolean is_provisional
+  }
+  trend_topics {
+    bigint id PK
+    varchar label "50"
+    date period_start
+    varchar period "day/week"
+    json keywords "대표 키워드와 가중치"
+    decimal score
+    decimal search_to_post_ratio "콘텐츠 갭"
+    varchar review_status "pending/approved/rejected/held"
+    bigint reviewed_by "업무 DB users.id"
+    datetime reviewed_at
+    datetime computed_at
+  }
+  trend_cooccurrence_daily {
+    date day PK
+    varchar term_a PK
+    varchar term_b PK
+    int co_docs
+    decimal pmi
+  }
+  ad_hourly {
+    datetime bucket_start PK
+    bigint creative_id PK
+    bigint campaign_id
+    int served
+    int viewable
+    int clicks
+    int invalid_clicks
+    int conversions
+    int reach
+    int spend
+    boolean is_provisional
+  }
+  experiment_results {
+    varchar exp_key PK
+    varchar variant_key PK
+    varchar metric_key PK
+    date as_of PK
+    int exposed_users
+    decimal metric_value
+    decimal lift_pct
+    decimal ci_low
+    decimal ci_high
+    decimal p_value
+    boolean srm_flag
+  }
+  dq_checks {
+    varchar check_id PK "events_dup_rate 등"
+    varchar dataset "clean.events 등"
+    varchar rule "schema/not_null/unique/row_count_diff/freshness"
+    decimal threshold
+    varchar severity "warning/critical"
+    varchar affects_metrics "관련 metric_key 목록"
+  }
+  dq_check_runs {
+    bigint id PK
+    varchar check_id FK
+    date partition_dt
+    varchar status "pass/fail/error"
+    decimal observed
+    decimal expected
+    datetime run_at
+  }
+  pipeline_runs {
+    bigint id PK
+    varchar job "mart_user_daily 등"
+    date partition_dt
+    boolean is_backfill
+    varchar status "running/success/failed"
+    bigint rows_written
+    datetime started_at
+    datetime ended_at
+  }
+  external_trend_daily {
+    date day PK
+    varchar provider PK "naver_datalab 등"
+    varchar term PK "50, 정규화"
+    decimal ratio "기간 최댓값 100 기준 상대 지수"
+    datetime fetched_at
+  }
+  data_assets {
+    varchar asset_key PK "tmi.posts, mart.user_daily 등"
+    varchar layer "db/raw/clean/mart/analytics"
+    varchar owner_service "account/content/discovery/insight/ops"
+    varchar pii_level "none/pseudonymous/identifiable"
+    smallint retention_days
+    varchar access_roles "operator,analyst 등"
+    varchar description "300"
+    datetime reviewed_at
+  }
+  dq_checks ||--o{ dq_check_runs : "runs"
+```
+
+### 10.1 테이블 설명
+
+| 테이블 | 스키마 | 기능 | 비고 |
+|---|---|---|---|
+| metric_definitions | tmi | DE06·AD06 | 지표 사전의 단일 기준입니다. 통계 API는 `is_current=true` 버전을 응답에 함께 줍니다(`metric_version`). 정의를 바꾸면 새 버전 행을 추가합니다. |
+| trend_keywords_hourly | tmi_analytics | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
+| trend_topics | tmi_analytics | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
+| trend_cooccurrence_daily | tmi_analytics | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
+| ad_hourly | tmi_analytics | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
+| experiment_results | tmi_analytics | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
+| dq_checks·dq_check_runs | tmi_analytics | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |
+| external_trend_daily | tmi_analytics | DE09·TR08 | 외부 공식 API에서 받은 상대 지수입니다. 절대량이 아니므로 TMI 건수와 같은 축에 그리지 않고 상관·선행 비교에만 씁니다. 원본 응답은 `raw.external_<provider>`에 남깁니다. |
+| data_assets | tmi | DE08·DE10 | 데이터 카탈로그이자 거버넌스 등록부입니다. 새 마이그레이션이 테이블을 만들면 같은 PR에서 등록해야 하고, CI가 이를 확인합니다. `pii_level=identifiable`인 자산은 레이크 clean 계층으로 내려가지 않습니다. |
+| pipeline_runs | tmi_analytics | DE04·DE07 | 배치·백필 실행 기록입니다. 같은 `job`·`partition_dt`를 다시 돌리면 파티션을 덮어씁니다. |
+
+### 10.2 데이터 레이크 테이블 (HDFS, Parquet)
+
+| 계층 | 테이블 | 파티션 | 내용 |
+|---|---|---|---|
+| raw | `raw.events`, `raw.cdc_<table>` | `dt`(수신일, KST), `event_type` | Kafka 메시지 원본. CDC는 DE03(P1) |
+| clean | `clean.events` | `dt`(발생일 `occurred_at`, KST) | `event_id` 중복 제거, 스키마 검증, 개인정보 필드 제거 |
+| clean | `clean.posts_text` | `dt` | 공개 글의 형태소 분석 결과(TR01). 숨김·삭제 글은 다음 배치에서 빠짐 |
+| mart | `mart.user_daily`, `mart.post_daily`, `mart.session` | `dt` | BA02 분석 마트 |
+| mart | `mart.ad_events`, `mart.ad_attribution` | `dt` | 광고 노출·클릭·전환 귀속(AD05) |
+| mart | `mart.experiment_exposure` | `dt` | 회원·실험별 첫 노출(BA04) |
+| raw | `raw.external_<provider>` | `dt`(수집일) | 외부 공식 API 원본 응답(DE09) |
+
+raw·clean·mart는 레이크하우스의 bronze·silver·gold와 같은 뜻입니다.
+
+## 11. 결정이 필요한 사항
+
+| ID | 내용 | 제안 |
+|---|---|---|
+| D-1 | MariaDB 버전 | 운영 기준은 10.11.14로 확정했습니다. 로컬 Compose도 동일한 버전을 사용합니다. |
+| D-2 | 비밀번호 해시 | argon2id(`argon2-cffi`) 또는 bcrypt 중에서 정합니다. 의존성 추가 PR이 필요합니다. |
+| D-3 | 검색 구현 | 처음에는 `LIKE`와 해시태그·핸들 접두 일치로 시작합니다. 한국어 부분 일치가 필요하면 InnoDB FULLTEXT(ngram) 지원 여부를 확인하거나 별도 색인을 씁니다. |
+| D-4 | 분석 스키마 | `tmi_analytics`를 같은 서버의 별도 DB로 만들지 정합니다. 앱 계정은 분석 DB를 읽기만 하고, Spark 계정만 씁니다. |
+| D-5 | 탈퇴 처리 | 익명화 범위(email·handle·profile)와 콘텐츠 처리(유지·숨김) 보존 기간을 A06과 함께 정합니다. |
+| D-6 | 비회원 읽기 | 기획서 §3.2 결정에 따라 피드·상세 API의 인증 요구가 달라집니다. |
+| D-7 | 트렌드 심사 결과 위치 | 앱 계정에 분석 DB 쓰기 권한을 주지 않으려면 업무 DB에 `trend_topic_reviews(topic_id, status, reviewed_by)`를 두고 Spark가 읽게 합니다. |
+| D-8 | 광고 서빙 카운터 | `ad_daily_delivery`·`ad_user_frequency`를 MariaDB에 둘지 Redis로 옮길지 정합니다. 부하 측정 후 결정합니다. |
+| D-9 | 레이크 보존 기간 | raw 30일, clean 180일, mart 1년(제안). 실습 HDFS 용량을 확인합니다. |
+| D-10 | 외부 API 대상 | 네이버 데이터랩 검색어 트렌드(공식 API, 키 필요)를 1순위로 제안합니다. 키는 Jenkins 자격 증명·환경 변수로만 다룹니다. |

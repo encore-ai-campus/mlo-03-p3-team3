@@ -1,0 +1,910 @@
+-- MariaDB 10.11.14 / ERD v0.2. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
+-- 기존 설치와 병행 실행하지 않는다. DDL은 자동 커밋되므로 실패 시 README 참고.
+SET NAMES utf8mb4;
+SET SESSION time_zone = '+00:00';
+SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_VALUE_ON_ZERO,NO_ENGINE_SUBSTITUTION';
+SET SESSION foreign_key_checks = 1;
+SET SESSION check_constraint_checks = 1;
+
+DELIMITER //
+BEGIN NOT ATOMIC
+    IF EXISTS (SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ('tmi','tmi_analytics')) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Target database already exists. Stop.';
+    END IF;
+END//
+DELIMITER ;
+
+CREATE DATABASE tmi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE tmi;
+
+CREATE TABLE `users` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `email` VARCHAR(255) NOT NULL COMMENT '255, 타인에게 비공개',
+    `password_hash` VARCHAR(255) NOT NULL,
+    `handle` VARCHAR(20) NOT NULL COMMENT '3-20, a-z0-9_',
+    `role` VARCHAR(20) NOT NULL DEFAULT 'member' COMMENT 'member/operator/analyst/ad_manager/admin',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/suspended/withdrawn',
+    `personalized_ads` BOOLEAN NOT NULL DEFAULT 1 COMMENT '기본 true, U28',
+    `suspended_until` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `last_active_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `withdrawn_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_users_1` (`email`),
+    UNIQUE KEY `uk_users_2` (`handle`),
+    KEY `idx_users_3` (`status`, `created_at`),
+    CONSTRAINT ck_users_1 CHECK (role IN ('member','operator','analyst','ad_manager','admin')),
+    CONSTRAINT ck_users_2 CHECK (status IN ('active','suspended','withdrawn'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `profiles` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `nickname` VARCHAR(30) NOT NULL,
+    `bio` VARCHAR(160) NOT NULL DEFAULT '',
+    `avatar_media_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `user_sessions` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `token_hash` CHAR(64) COLLATE utf8mb4_bin NOT NULL COMMENT 'SHA-256 hex 64',
+    `expires_at` DATETIME(3) NOT NULL,
+    `revoked_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `last_seen_at` DATETIME(3) NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_sessions_1` (`token_hash`),
+    KEY `idx_user_sessions_2` (`user_id`, `revoked_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `terms_agreements` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `terms_type` VARCHAR(20) NOT NULL COMMENT 'terms/privacy',
+    `terms_version` VARCHAR(20) NOT NULL,
+    `agreed_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_terms_agreements_1` (`user_id`, `terms_type`),
+    CONSTRAINT ck_terms_agreements_1 CHECK (terms_type IN ('terms','privacy'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `follows` (
+    `follower_id` BIGINT UNSIGNED NOT NULL,
+    `followee_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`follower_id`, `followee_id`),
+    KEY `idx_follows_1` (`followee_id`, `created_at`),
+    CONSTRAINT ck_follows_1 CHECK (follower_id <> followee_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `blocks` (
+    `blocker_id` BIGINT UNSIGNED NOT NULL,
+    `blocked_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`blocker_id`, `blocked_id`),
+    KEY `idx_blocks_1` (`blocked_id`),
+    CONSTRAINT ck_blocks_1 CHECK (blocker_id <> blocked_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `posts` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `author_id` BIGINT UNSIGNED NOT NULL,
+    `title` VARCHAR(100) NOT NULL,
+    `content` TEXT NOT NULL COMMENT '2000자',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/deleted/hidden',
+    `version` INT NOT NULL DEFAULT 1 COMMENT '수정마다 1 증가, 탐지 버전',
+    `like_count` INT NOT NULL DEFAULT 0,
+    `comment_count` INT NOT NULL DEFAULT 0,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `deleted_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    PRIMARY KEY (`id`),
+    KEY `idx_posts_1` (`status`, `created_at`, `id`),
+    KEY `idx_posts_2` (`author_id`, `created_at`, `id`),
+    CONSTRAINT ck_posts_1 CHECK (status IN ('active','deleted','hidden')),
+    CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `comments` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `author_id` BIGINT UNSIGNED NOT NULL,
+    `content` VARCHAR(500) NOT NULL,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/deleted/hidden',
+    `version` INT NOT NULL DEFAULT 1,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `deleted_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    PRIMARY KEY (`id`),
+    KEY `idx_comments_1` (`post_id`, `status`, `created_at`, `id`),
+    KEY `idx_comments_2` (`author_id`, `created_at`),
+    CONSTRAINT ck_comments_1 CHECK (status IN ('active','deleted','hidden'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `post_likes` (
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`post_id`, `user_id`),
+    KEY `idx_post_likes_1` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `hashtags` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `name` VARCHAR(50) NOT NULL COMMENT '50, 정규화 소문자',
+    `display_name` VARCHAR(50) NOT NULL,
+    `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_hashtags_1` (`name`),
+    CONSTRAINT ck_hashtags_1 CHECK (review_status IN ('pending','approved','rejected'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `post_hashtags` (
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `hashtag_id` BIGINT UNSIGNED NOT NULL,
+    `position` TINYINT NOT NULL DEFAULT 0 COMMENT '0-4',
+    PRIMARY KEY (`post_id`, `hashtag_id`),
+    KEY `idx_post_hashtags_1` (`hashtag_id`, `post_id`),
+    CONSTRAINT ck_post_hashtags_1 CHECK (position BETWEEN 0 AND 4)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `media_assets` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `owner_id` BIGINT UNSIGNED NOT NULL,
+    `post_id` BIGINT UNSIGNED NULL COMMENT 'NULL 첨부 전',
+    `kind` VARCHAR(20) NOT NULL COMMENT 'image/video',
+    `storage_key` VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+    `mime_type` VARCHAR(50) NOT NULL,
+    `byte_size` INT NOT NULL,
+    `width` SMALLINT NOT NULL,
+    `height` SMALLINT NOT NULL,
+    `duration_ms` INT NULL COMMENT '영상만',
+    `status` VARCHAR(20) NOT NULL COMMENT 'uploaded/attached/processing/failed/deleted',
+    `sort_order` TINYINT NOT NULL DEFAULT 0,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_media_assets_1` (`storage_key`),
+    KEY `idx_media_assets_2` (`post_id`, `sort_order`),
+    KEY `idx_media_assets_3` (`owner_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `bookmarks` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`, `post_id`),
+    KEY `idx_bookmarks_1` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `search_keywords` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `normalized` VARCHAR(50) NOT NULL COMMENT '50, NFKC·소문자·공백정리',
+    `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected/excluded',
+    `reviewed_by` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `reviewed_at` DATETIME(3) NULL,
+    `first_seen_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_search_keywords_1` (`normalized`),
+    KEY ix_search_keywords_review (review_status),
+    CONSTRAINT ck_search_keywords_1 CHECK (review_status IN ('pending','approved','rejected','excluded'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `notifications` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `recipient_id` BIGINT UNSIGNED NOT NULL,
+    `actor_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `type` VARCHAR(20) NOT NULL COMMENT 'comment/like/follow/invite/moderation',
+    `target_type` VARCHAR(20) NOT NULL COMMENT 'post/comment/user/room/action',
+    `target_id` BIGINT UNSIGNED NOT NULL,
+    `group_key` VARCHAR(191) NOT NULL COMMENT '중복 묶기',
+    `group_count` INT NOT NULL DEFAULT 1,
+    `read_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_notifications_1` (`recipient_id`, `read_at`, `created_at`),
+    UNIQUE KEY `uk_notifications_2` (`recipient_id`, `group_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `notification_settings` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `type` VARCHAR(20) NOT NULL,
+    `enabled` BOOLEAN NOT NULL DEFAULT 1,
+    PRIMARY KEY (`user_id`, `type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `chat_rooms` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `kind` VARCHAR(20) NOT NULL COMMENT 'direct/group',
+    `title` VARCHAR(50) NULL COMMENT '50, 그룹만',
+    `created_by` BIGINT UNSIGNED NOT NULL,
+    `last_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_chat_rooms_1` (`created_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `chat_room_members` (
+    `room_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `state` VARCHAR(20) NOT NULL COMMENT 'invited/joined/left',
+    `last_read_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    `joined_at` DATETIME(3) NULL,
+    `left_at` DATETIME(3) NULL,
+    PRIMARY KEY (`room_id`, `user_id`),
+    KEY `idx_chat_room_members_1` (`user_id`, `state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `chat_messages` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `room_id` BIGINT UNSIGNED NOT NULL,
+    `seq` BIGINT UNSIGNED NOT NULL COMMENT '방 안 순번',
+    `sender_id` BIGINT UNSIGNED NOT NULL,
+    `client_request_id` VARCHAR(36) NOT NULL COMMENT '36, 중복 방지',
+    `message_type` VARCHAR(20) NOT NULL COMMENT 'text/post_share/image/video',
+    `body` VARCHAR(1000) NULL,
+    `ref_id` BIGINT UNSIGNED NULL COMMENT '공유 글·미디어',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_chat_messages_1` (`room_id`, `seq`),
+    UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `chat_message_reactions` (
+    `message_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `reaction` VARCHAR(12) NOT NULL,
+    PRIMARY KEY (`message_id`, `user_id`),
+    KEY `idx_chat_message_reactions_user_id` (`user_id`),
+    CONSTRAINT `fk_chat_message_reactions_message_id` FOREIGN KEY (`message_id`) REFERENCES `chat_messages` (`id`),
+    CONSTRAINT `fk_chat_message_reactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
+    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `reports` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `reporter_id` BIGINT UNSIGNED NOT NULL,
+    `target_type` VARCHAR(20) NOT NULL COMMENT 'post/comment/user',
+    `target_id` BIGINT UNSIGNED NOT NULL,
+    `reason_code` VARCHAR(32) NOT NULL COMMENT 'spam/abuse/hate/sexual/privacy/etc',
+    `detail` VARCHAR(500) NOT NULL DEFAULT '',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'received' COMMENT 'received/pending/in_review/actioned/dismissed',
+    `incident_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `active_marker` TINYINT AS (CASE WHEN status IN ('received','pending','in_review') THEN 1 ELSE NULL END) STORED COMMENT '생성열: 미종결 1 아니면 NULL',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `resolved_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_reports_1` (`reporter_id`, `target_type`, `target_id`, `active_marker`),
+    KEY `idx_reports_2` (`status`, `created_at`),
+    KEY `idx_reports_3` (`target_type`, `target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `detection_policies` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `rule_code` VARCHAR(20) NOT NULL COMMENT 'M02/M03/N01/N02/N03/N05/N07',
+    `version` INT NOT NULL,
+    `target` VARCHAR(20) NOT NULL COMMENT 'post/comment/user/search/report',
+    `window_seconds` INT NOT NULL,
+    `threshold` INT NOT NULL,
+    `severity` VARCHAR(20) NOT NULL COMMENT 'low/medium/high/critical',
+    `is_active` BOOLEAN NOT NULL,
+    `config` JSON NOT NULL COMMENT '금칙어 목록 등',
+    `created_by` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_detection_policies_1` (`rule_code`, `version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 신고 기반 사건은 규칙별 근거와 임계값이 없을 수 있다.
+CREATE TABLE `moderation_incidents` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `source` VARCHAR(20) NOT NULL DEFAULT 'report' COMMENT 'content_rule/anomaly_rule/report',
+    `policy_id` BIGINT UNSIGNED NULL COMMENT 'NULL 신고만',
+    `target_type` VARCHAR(20) NOT NULL COMMENT 'post/comment/user',
+    `target_id` BIGINT UNSIGNED NOT NULL,
+    `target_version` INT NULL,
+    `severity` VARCHAR(20) NULL,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'open' COMMENT 'open/in_review/actioned/dismissed',
+    `dedup_key` VARCHAR(191) NULL COMMENT '규칙 plus 대상 plus 창',
+    `hit_count` INT NOT NULL DEFAULT 1,
+    `observed_value` DECIMAL(24,10) NULL,
+    `threshold_value` DECIMAL(24,10) NULL,
+    `evidence` JSON NULL COMMENT '적중 규칙·근거',
+    `assignee_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `first_event_at` DATETIME(3) NULL,
+    `detected_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `resolved_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_moderation_incidents_1` (`dedup_key`),
+    KEY `idx_moderation_incidents_2` (`status`, `severity`, `detected_at`),
+    KEY `idx_moderation_incidents_3` (`target_type`, `target_id`),
+    KEY ix_incident_status (status, detected_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `moderation_actions` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `incident_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `action_type` VARCHAR(20) NOT NULL COMMENT 'warn/hide/restore/suspend/unsuspend/dismiss',
+    `target_type` VARCHAR(20) NOT NULL,
+    `target_id` BIGINT UNSIGNED NOT NULL,
+    `reason` VARCHAR(500) NOT NULL,
+    `expires_at` DATETIME(3) NULL COMMENT '정지만',
+    `operator_id` BIGINT UNSIGNED NOT NULL,
+    `idempotency_key` VARCHAR(36) NOT NULL,
+    `reverts_action_id` BIGINT UNSIGNED NULL COMMENT '복원 대상',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_moderation_actions_1` (`idempotency_key`),
+    KEY `idx_moderation_actions_2` (`target_type`, `target_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `appeals` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `action_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `reason` VARCHAR(1000) NOT NULL,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'received' COMMENT 'received/in_review/upheld/reversed',
+    `reviewer_id` BIGINT UNSIGNED NULL,
+    `decision_note` VARCHAR(500) NULL,
+    `decided_at` DATETIME(3) NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_appeals_1` (`action_id`),
+    KEY ix_appeals_user (user_id, created_at),
+    CONSTRAINT ck_appeals_1 CHECK (status IN ('received','in_review','upheld','reversed'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 앱 계정에 INSERT, SELECT만 부여한다. 상태 값은 JSON 문자열을 포함한 유효한 JSON이어야 한다.
+CREATE TABLE `admin_audit_logs` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `actor_id` BIGINT UNSIGNED NOT NULL,
+    `action` VARCHAR(80) NOT NULL COMMENT 'action.apply/policy.update/role.change 등',
+    `target_type` VARCHAR(20) NOT NULL,
+    `target_id` BIGINT UNSIGNED NOT NULL,
+    `before_state` JSON NOT NULL,
+    `after_state` JSON NOT NULL,
+    `reason` VARCHAR(500) NOT NULL,
+    `request_id` VARCHAR(36) NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_admin_audit_logs_1` (`created_at`),
+    KEY `idx_admin_audit_logs_2` (`actor_id`, `created_at`),
+    KEY `idx_admin_audit_logs_3` (`target_type`, `target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `event_outbox` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `event_id` CHAR(36) NOT NULL COMMENT 'UUID 36',
+    `event_type` VARCHAR(80) NOT NULL COMMENT 'post.created 등 5.2',
+    `schema_version` SMALLINT NOT NULL DEFAULT 1,
+    `aggregate_type` VARCHAR(64) NOT NULL,
+    `aggregate_id` BIGINT UNSIGNED NOT NULL,
+    `payload` JSON NOT NULL COMMENT '개인정보 제외',
+    `occurred_at` DATETIME(3) NOT NULL,
+    `published_at` DATETIME(3) NULL COMMENT 'NULL 미발행',
+    `attempts` INT NOT NULL DEFAULT 0,
+    `last_error` VARCHAR(255) NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_event_outbox_1` (`event_id`),
+    KEY `idx_event_outbox_2` (`published_at`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `advertisers` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `name` VARCHAR(100) NOT NULL,
+    `profile_user_id` BIGINT UNSIGNED NOT NULL COMMENT '광고주 SNS 계정, 전환 대상',
+    `status` VARCHAR(20) NOT NULL COMMENT 'active/suspended',
+    `created_by` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_advertisers_1` (`status`),
+    UNIQUE KEY `uk_advertisers_2` (`profile_user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_campaigns` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `advertiser_id` BIGINT UNSIGNED NOT NULL,
+    `name` VARCHAR(100) NOT NULL,
+    `objective` VARCHAR(20) NOT NULL COMMENT 'awareness/traffic/engagement',
+    `bid_type` VARCHAR(20) NOT NULL COMMENT 'cpm/cpc',
+    `bid_amount` INT NOT NULL COMMENT '가상 포인트, CPM은 1000회당',
+    `daily_budget` INT NOT NULL,
+    `total_budget` INT NOT NULL,
+    `starts_at` DATETIME(3) NOT NULL,
+    `ends_at` DATETIME(3) NOT NULL,
+    `status` VARCHAR(20) NOT NULL COMMENT 'draft/review/active/paused/ended',
+    `created_by` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_ad_campaigns_1` (`status`, `starts_at`, `ends_at`),
+    KEY `idx_ad_campaigns_2` (`advertiser_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_groups` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `placement` VARCHAR(20) NOT NULL COMMENT 'feed/search/tag',
+    `frequency_cap_daily` TINYINT NOT NULL DEFAULT 3 COMMENT '기본 3',
+    `use_interest` BOOLEAN NOT NULL COMMENT '관심 태그 타겟팅',
+    `status` VARCHAR(20) NOT NULL COMMENT 'active/paused',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_ad_groups_1` (`campaign_id`, `status`),
+    KEY `idx_ad_groups_2` (`placement`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_group_targets` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `ad_group_id` BIGINT UNSIGNED NOT NULL,
+    `target_type` VARCHAR(20) NOT NULL COMMENT 'tag/keyword/segment',
+    `target_ref` BIGINT UNSIGNED NULL COMMENT 'hashtag_id, keyword_id',
+    `target_value` VARCHAR(100) NULL COMMENT 'segment 이름',
+    PRIMARY KEY (`id`),
+    KEY `idx_ad_group_targets_1` (`ad_group_id`),
+    KEY `idx_ad_group_targets_2` (`target_type`, `target_ref`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_creatives` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `ad_group_id` BIGINT UNSIGNED NOT NULL,
+    `headline` VARCHAR(40) NOT NULL,
+    `body` VARCHAR(200) NOT NULL,
+    `media_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `landing_type` VARCHAR(20) NOT NULL COMMENT 'profile/post',
+    `landing_post_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected/suspended',
+    `reviewed_by` BIGINT UNSIGNED NULL,
+    `review_note` VARCHAR(300) NULL,
+    `reviewed_at` DATETIME(3) NULL,
+    `version` INT NOT NULL DEFAULT 1,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_ad_creatives_1` (`ad_group_id`, `review_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_daily_delivery` (
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `delivery_date` DATE NOT NULL COMMENT 'KST',
+    `hour` TINYINT NOT NULL COMMENT '0-23, KST',
+    `served` INT NOT NULL DEFAULT 0,
+    `spend` INT NOT NULL DEFAULT 0 COMMENT '가상 포인트',
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`campaign_id`, `delivery_date`, `hour`),
+    CONSTRAINT ck_ad_daily_delivery_1 CHECK (`hour` BETWEEN 0 AND 23)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_user_frequency` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `delivery_date` DATE NOT NULL,
+    `served` SMALLINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (`user_id`, `campaign_id`, `delivery_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_hidden_creatives` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `creative_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`, `creative_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `experiments` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `exp_key` VARCHAR(40) NOT NULL COMMENT '40, 해시 시드',
+    `title` VARCHAR(100) NOT NULL,
+    `hypothesis` VARCHAR(500) NOT NULL,
+    `surface` VARCHAR(20) NOT NULL COMMENT 'feed/search/ad_creative/onboarding',
+    `traffic_pct` TINYINT NOT NULL COMMENT '참여 비율 0-100',
+    `status` VARCHAR(20) NOT NULL COMMENT 'draft/running/stopped/concluded',
+    `started_at` DATETIME(3) NULL,
+    `ended_at` DATETIME(3) NULL,
+    `owner_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_experiments_1` (`exp_key`),
+    KEY `idx_experiments_2` (`status`),
+    CONSTRAINT ck_experiments_1 CHECK (traffic_pct BETWEEN 0 AND 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `experiment_variants` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `experiment_id` BIGINT UNSIGNED NOT NULL,
+    `variant_key` VARCHAR(40) NOT NULL COMMENT 'control/treatment_a',
+    `weight_pct` TINYINT NOT NULL COMMENT '합계 100',
+    `config` JSON NOT NULL COMMENT '화면 플래그 값',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_experiment_variants_1` (`experiment_id`, `variant_key`),
+    CONSTRAINT ck_experiment_variants_1 CHECK (weight_pct BETWEEN 0 AND 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 지표 코드만 참조한다. (metric_key, version) 중 특정 버전으로 고정하지 않는다.
+CREATE TABLE `experiment_metrics` (
+    `experiment_id` BIGINT UNSIGNED NOT NULL,
+    `metric_key` VARCHAR(64) NOT NULL COMMENT '지표 코드 참조, 버전 미지정',
+    `role` VARCHAR(20) NOT NULL COMMENT 'primary/guardrail',
+    `min_detectable_effect` DECIMAL(24,10) NULL,
+    PRIMARY KEY (`experiment_id`, `metric_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `metric_definitions` (
+    `metric_key` VARCHAR(64) NOT NULL COMMENT 'dau, ad_ctr 등',
+    `version` INT NOT NULL,
+    `title` VARCHAR(100) NOT NULL,
+    `unit` VARCHAR(20) NOT NULL COMMENT 'users/count/pct/points',
+    `definition_sql` TEXT NOT NULL,
+    `owner_service` VARCHAR(64) NOT NULL COMMENT 'insight 등',
+    `is_current` BOOLEAN NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`metric_key`, `version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `data_assets` (
+    `asset_key` VARCHAR(191) NOT NULL COMMENT 'tmi.posts, mart.user_daily 등',
+    `layer` VARCHAR(20) NOT NULL COMMENT 'db/raw/clean/mart/analytics',
+    `owner_service` VARCHAR(20) NOT NULL COMMENT 'account/content/discovery/insight/ops',
+    `pii_level` VARCHAR(20) NOT NULL COMMENT 'none/pseudonymous/identifiable',
+    `retention_days` SMALLINT NULL,
+    `access_roles` VARCHAR(255) NULL COMMENT 'operator,analyst 등',
+    `description` VARCHAR(300) NOT NULL,
+    `reviewed_at` DATETIME(3) NULL,
+    PRIMARY KEY (`asset_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 모든 부모 테이블 생성 후 외래 키 연결
+ALTER TABLE `profiles`
+    ADD CONSTRAINT `fk_profiles_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `profiles`
+    ADD CONSTRAINT `fk_profiles_avatar_media_id` FOREIGN KEY (`avatar_media_id`) REFERENCES `media_assets` (`id`);
+ALTER TABLE `user_sessions`
+    ADD CONSTRAINT `fk_user_sessions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `terms_agreements`
+    ADD CONSTRAINT `fk_terms_agreements_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `follows`
+    ADD CONSTRAINT `fk_follows_follower_id` FOREIGN KEY (`follower_id`) REFERENCES `users` (`id`);
+ALTER TABLE `follows`
+    ADD CONSTRAINT `fk_follows_followee_id` FOREIGN KEY (`followee_id`) REFERENCES `users` (`id`);
+ALTER TABLE `blocks`
+    ADD CONSTRAINT `fk_blocks_blocker_id` FOREIGN KEY (`blocker_id`) REFERENCES `users` (`id`);
+ALTER TABLE `blocks`
+    ADD CONSTRAINT `fk_blocks_blocked_id` FOREIGN KEY (`blocked_id`) REFERENCES `users` (`id`);
+ALTER TABLE `posts`
+    ADD CONSTRAINT `fk_posts_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`);
+ALTER TABLE `comments`
+    ADD CONSTRAINT `fk_comments_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `comments`
+    ADD CONSTRAINT `fk_comments_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`);
+ALTER TABLE `post_likes`
+    ADD CONSTRAINT `fk_post_likes_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `post_likes`
+    ADD CONSTRAINT `fk_post_likes_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `post_hashtags`
+    ADD CONSTRAINT `fk_post_hashtags_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `post_hashtags`
+    ADD CONSTRAINT `fk_post_hashtags_hashtag_id` FOREIGN KEY (`hashtag_id`) REFERENCES `hashtags` (`id`);
+ALTER TABLE `media_assets`
+    ADD CONSTRAINT `fk_media_assets_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`);
+ALTER TABLE `media_assets`
+    ADD CONSTRAINT `fk_media_assets_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `bookmarks`
+    ADD CONSTRAINT `fk_bookmarks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `bookmarks`
+    ADD CONSTRAINT `fk_bookmarks_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `search_keywords`
+    ADD CONSTRAINT `fk_search_keywords_reviewed_by` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`);
+ALTER TABLE `notifications`
+    ADD CONSTRAINT `fk_notifications_recipient_id` FOREIGN KEY (`recipient_id`) REFERENCES `users` (`id`);
+ALTER TABLE `notifications`
+    ADD CONSTRAINT `fk_notifications_actor_id` FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`);
+ALTER TABLE `notification_settings`
+    ADD CONSTRAINT `fk_notification_settings_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `chat_rooms`
+    ADD CONSTRAINT `fk_chat_rooms_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
+ALTER TABLE `chat_room_members`
+    ADD CONSTRAINT `fk_chat_room_members_room_id` FOREIGN KEY (`room_id`) REFERENCES `chat_rooms` (`id`);
+ALTER TABLE `chat_room_members`
+    ADD CONSTRAINT `fk_chat_room_members_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `chat_messages`
+    ADD CONSTRAINT `fk_chat_messages_room_id` FOREIGN KEY (`room_id`) REFERENCES `chat_rooms` (`id`);
+ALTER TABLE `chat_messages`
+    ADD CONSTRAINT `fk_chat_messages_sender_id` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`);
+ALTER TABLE `reports`
+    ADD CONSTRAINT `fk_reports_reporter_id` FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`);
+ALTER TABLE `reports`
+    ADD CONSTRAINT `fk_reports_incident_id` FOREIGN KEY (`incident_id`) REFERENCES `moderation_incidents` (`id`);
+ALTER TABLE `detection_policies`
+    ADD CONSTRAINT `fk_detection_policies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
+ALTER TABLE `moderation_incidents`
+    ADD CONSTRAINT `fk_moderation_incidents_policy_id` FOREIGN KEY (`policy_id`) REFERENCES `detection_policies` (`id`);
+ALTER TABLE `moderation_incidents`
+    ADD CONSTRAINT `fk_moderation_incidents_assignee_id` FOREIGN KEY (`assignee_id`) REFERENCES `users` (`id`);
+ALTER TABLE `moderation_actions`
+    ADD CONSTRAINT `fk_moderation_actions_incident_id` FOREIGN KEY (`incident_id`) REFERENCES `moderation_incidents` (`id`);
+ALTER TABLE `moderation_actions`
+    ADD CONSTRAINT `fk_moderation_actions_operator_id` FOREIGN KEY (`operator_id`) REFERENCES `users` (`id`);
+ALTER TABLE `moderation_actions`
+    ADD CONSTRAINT `fk_moderation_actions_reverts_action_id` FOREIGN KEY (`reverts_action_id`) REFERENCES `moderation_actions` (`id`);
+ALTER TABLE `appeals`
+    ADD CONSTRAINT `fk_appeals_action_id` FOREIGN KEY (`action_id`) REFERENCES `moderation_actions` (`id`);
+ALTER TABLE `appeals`
+    ADD CONSTRAINT `fk_appeals_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `appeals`
+    ADD CONSTRAINT `fk_appeals_reviewer_id` FOREIGN KEY (`reviewer_id`) REFERENCES `users` (`id`);
+ALTER TABLE `admin_audit_logs`
+    ADD CONSTRAINT `fk_admin_audit_logs_actor_id` FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`);
+ALTER TABLE `advertisers`
+    ADD CONSTRAINT `fk_advertisers_profile_user_id` FOREIGN KEY (`profile_user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `advertisers`
+    ADD CONSTRAINT `fk_advertisers_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
+ALTER TABLE `ad_campaigns`
+    ADD CONSTRAINT `fk_ad_campaigns_advertiser_id` FOREIGN KEY (`advertiser_id`) REFERENCES `advertisers` (`id`);
+ALTER TABLE `ad_campaigns`
+    ADD CONSTRAINT `fk_ad_campaigns_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`);
+ALTER TABLE `ad_groups`
+    ADD CONSTRAINT `fk_ad_groups_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `ad_campaigns` (`id`);
+ALTER TABLE `ad_group_targets`
+    ADD CONSTRAINT `fk_ad_group_targets_ad_group_id` FOREIGN KEY (`ad_group_id`) REFERENCES `ad_groups` (`id`);
+ALTER TABLE `ad_creatives`
+    ADD CONSTRAINT `fk_ad_creatives_ad_group_id` FOREIGN KEY (`ad_group_id`) REFERENCES `ad_groups` (`id`);
+ALTER TABLE `ad_creatives`
+    ADD CONSTRAINT `fk_ad_creatives_media_id` FOREIGN KEY (`media_id`) REFERENCES `media_assets` (`id`);
+ALTER TABLE `ad_creatives`
+    ADD CONSTRAINT `fk_ad_creatives_landing_post_id` FOREIGN KEY (`landing_post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `ad_creatives`
+    ADD CONSTRAINT `fk_ad_creatives_reviewed_by` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`);
+ALTER TABLE `ad_daily_delivery`
+    ADD CONSTRAINT `fk_ad_daily_delivery_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `ad_campaigns` (`id`);
+ALTER TABLE `ad_user_frequency`
+    ADD CONSTRAINT `fk_ad_user_frequency_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `ad_user_frequency`
+    ADD CONSTRAINT `fk_ad_user_frequency_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `ad_campaigns` (`id`);
+ALTER TABLE `ad_hidden_creatives`
+    ADD CONSTRAINT `fk_ad_hidden_creatives_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `ad_hidden_creatives`
+    ADD CONSTRAINT `fk_ad_hidden_creatives_creative_id` FOREIGN KEY (`creative_id`) REFERENCES `ad_creatives` (`id`);
+ALTER TABLE `experiments`
+    ADD CONSTRAINT `fk_experiments_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`);
+ALTER TABLE `experiment_variants`
+    ADD CONSTRAINT `fk_experiment_variants_experiment_id` FOREIGN KEY (`experiment_id`) REFERENCES `experiments` (`id`);
+ALTER TABLE `experiment_metrics`
+    ADD CONSTRAINT `fk_experiment_metrics_experiment_id` FOREIGN KEY (`experiment_id`) REFERENCES `experiments` (`id`);
+ALTER TABLE `experiment_metrics`
+    ADD CONSTRAINT `fk_experiment_metrics_metric_key` FOREIGN KEY (`metric_key`) REFERENCES `metric_definitions` (`metric_key`);
+
+CREATE DATABASE tmi_analytics CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE tmi_analytics;
+
+CREATE TABLE `activity_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `metric` VARCHAR(64) NOT NULL COMMENT 'dau/posts_created 등',
+    `dimension` VARCHAR(64) NOT NULL COMMENT 'all/new/existing 등',
+    `value` BIGINT UNSIGNED NOT NULL,
+    `is_provisional` BOOLEAN NOT NULL,
+    `computed_at` DATETIME(3) NOT NULL,
+    PRIMARY KEY (`bucket_start`, `metric`, `dimension`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `search_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `keyword_id` BIGINT UNSIGNED NOT NULL,
+    `searches` INT NOT NULL,
+    `unique_searchers` INT NOT NULL,
+    `zero_results` INT NOT NULL,
+    `clicks` INT NOT NULL,
+    `is_provisional` BOOLEAN NOT NULL,
+    PRIMARY KEY (`bucket_start`, `keyword_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `content_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `content_type` VARCHAR(20) NOT NULL COMMENT 'text/image/video',
+    `posts_created` INT NOT NULL,
+    `posts_deleted` INT NOT NULL,
+    `posts_hidden` INT NOT NULL,
+    `comments_created` INT NOT NULL,
+    `likes_added` INT NOT NULL,
+    `views` INT NOT NULL,
+    PRIMARY KEY (`bucket_start`, `content_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `retention_cohort` (
+    `cohort_date` DATE NOT NULL,
+    `day_n` SMALLINT NOT NULL COMMENT '1/7/30',
+    `cohort_size` INT NOT NULL,
+    `retained` INT NOT NULL,
+    `is_final` BOOLEAN NOT NULL,
+    PRIMARY KEY (`cohort_date`, `day_n`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `incident_summary` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `rule_code` VARCHAR(20) NOT NULL,
+    `severity` VARCHAR(20) NOT NULL,
+    `new_incidents` INT NOT NULL,
+    `raw_hits` INT NOT NULL,
+    `confirmed` INT NOT NULL,
+    `false_positive` INT NOT NULL,
+    PRIMARY KEY (`bucket_start`, `rule_code`, `severity`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `aggregation_freshness` (
+    `pipeline` VARCHAR(128) NOT NULL,
+    `last_event_at` DATETIME(3) NULL,
+    `computed_at` DATETIME(3) NOT NULL,
+    `lag_seconds` INT NOT NULL,
+    PRIMARY KEY (`pipeline`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `trend_keywords_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `source` VARCHAR(20) NOT NULL COMMENT 'content/search',
+    `term` VARCHAR(50) NOT NULL COMMENT '50, 정규화',
+    `doc_count` INT NOT NULL,
+    `unique_authors` INT NOT NULL COMMENT '5 미만은 저장 안 함',
+    `growth_rate` DECIMAL(24,10) NULL,
+    `tfidf_score` DECIMAL(24,10) NOT NULL,
+    `is_provisional` BOOLEAN NOT NULL,
+    PRIMARY KEY (`bucket_start`, `source`, `term`),
+    CONSTRAINT ck_trend_keywords_hourly_1 CHECK (unique_authors >= 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `trend_topics` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `label` VARCHAR(50) NOT NULL,
+    `period_start` DATE NOT NULL,
+    `period` VARCHAR(20) NOT NULL COMMENT 'day/week',
+    `keywords` JSON NOT NULL COMMENT '대표 키워드와 가중치',
+    `score` DECIMAL(24,10) NOT NULL,
+    `search_to_post_ratio` DECIMAL(24,10) NULL COMMENT '콘텐츠 갭',
+    `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected/held',
+    `reviewed_by` BIGINT UNSIGNED NULL COMMENT '업무 DB users.id',
+    `reviewed_at` DATETIME(3) NULL,
+    `computed_at` DATETIME(3) NOT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `trend_cooccurrence_daily` (
+    `day` DATE NOT NULL,
+    `term_a` VARCHAR(50) NOT NULL,
+    `term_b` VARCHAR(50) NOT NULL,
+    `co_docs` INT NOT NULL,
+    `pmi` DECIMAL(24,10) NOT NULL,
+    PRIMARY KEY (`day`, `term_a`, `term_b`),
+    CONSTRAINT ck_trend_cooccurrence_daily_1 CHECK (term_a < term_b)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `ad_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL,
+    `creative_id` BIGINT UNSIGNED NOT NULL,
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `served` INT NOT NULL DEFAULT 0,
+    `viewable` INT NOT NULL,
+    `clicks` INT NOT NULL,
+    `invalid_clicks` INT NOT NULL,
+    `conversions` INT NOT NULL,
+    `reach` INT NOT NULL,
+    `spend` INT NOT NULL DEFAULT 0,
+    `is_provisional` BOOLEAN NOT NULL,
+    PRIMARY KEY (`bucket_start`, `creative_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `experiment_results` (
+    `exp_key` VARCHAR(40) NOT NULL,
+    `variant_key` VARCHAR(40) NOT NULL,
+    `metric_key` VARCHAR(64) NOT NULL,
+    `as_of` DATE NOT NULL,
+    `exposed_users` INT NOT NULL,
+    `metric_value` DECIMAL(24,10) NOT NULL,
+    `lift_pct` DECIMAL(24,10) NULL,
+    `ci_low` DECIMAL(24,10) NULL,
+    `ci_high` DECIMAL(24,10) NULL,
+    `p_value` DECIMAL(24,10) NULL,
+    `srm_flag` BOOLEAN NOT NULL,
+    PRIMARY KEY (`exp_key`, `variant_key`, `metric_key`, `as_of`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `dq_checks` (
+    `check_id` VARCHAR(80) NOT NULL COMMENT 'events_dup_rate 등',
+    `dataset` VARCHAR(128) NOT NULL COMMENT 'clean.events 등',
+    `rule` VARCHAR(20) NOT NULL COMMENT 'schema/not_null/unique/row_count_diff/freshness',
+    `threshold` DECIMAL(24,10) NOT NULL,
+    `severity` VARCHAR(20) NOT NULL COMMENT 'warning/critical',
+    `affects_metrics` VARCHAR(500) NOT NULL COMMENT '관련 metric_key 목록',
+    PRIMARY KEY (`check_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `dq_check_runs` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `check_id` VARCHAR(80) NOT NULL COMMENT '논리 참조 dq_checks.check_id',
+    `partition_dt` DATE NOT NULL,
+    `status` VARCHAR(20) NOT NULL COMMENT 'pass/fail/error',
+    `observed` DECIMAL(24,10) NULL,
+    `expected` DECIMAL(24,10) NULL,
+    `run_at` DATETIME(3) NOT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `pipeline_runs` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `job` VARCHAR(128) NOT NULL COMMENT 'mart_user_daily 등',
+    `partition_dt` DATE NOT NULL,
+    `is_backfill` BOOLEAN NOT NULL,
+    `status` VARCHAR(20) NOT NULL COMMENT 'running/success/failed',
+    `rows_written` BIGINT UNSIGNED NOT NULL,
+    `started_at` DATETIME(3) NOT NULL,
+    `ended_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `external_trend_daily` (
+    `day` DATE NOT NULL,
+    `provider` VARCHAR(64) NOT NULL COMMENT 'naver_datalab 등',
+    `term` VARCHAR(50) NOT NULL COMMENT '50, 정규화',
+    `ratio` DECIMAL(24,10) NOT NULL COMMENT '기간 최댓값 100 기준 상대 지수',
+    `fetched_at` DATETIME(3) NOT NULL,
+    PRIMARY KEY (`day`, `provider`, `term`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 자산 등록. 검토 전에는 보수적으로 identifiable로 분류해 clean 반출 차단.
+-- reviewed_at, retention_days, access_roles는 담당자 검토 전까지 NULL로 둔다.
+INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, description) VALUES
+    ('tmi.users', 'db', 'account', 'identifiable', 'ERD v0.2 · users'),
+    ('tmi.profiles', 'db', 'account', 'identifiable', 'ERD v0.2 · profiles'),
+    ('tmi.user_sessions', 'db', 'account', 'identifiable', 'ERD v0.2 · user_sessions'),
+    ('tmi.terms_agreements', 'db', 'account', 'identifiable', 'ERD v0.2 · terms_agreements'),
+    ('tmi.follows', 'db', 'account', 'identifiable', 'ERD v0.2 · follows'),
+    ('tmi.blocks', 'db', 'account', 'identifiable', 'ERD v0.2 · blocks'),
+    ('tmi.posts', 'db', 'content', 'identifiable', 'ERD v0.2 · posts'),
+    ('tmi.comments', 'db', 'content', 'identifiable', 'ERD v0.2 · comments'),
+    ('tmi.post_likes', 'db', 'content', 'identifiable', 'ERD v0.2 · post_likes'),
+    ('tmi.hashtags', 'db', 'content', 'identifiable', 'ERD v0.2 · hashtags'),
+    ('tmi.post_hashtags', 'db', 'content', 'identifiable', 'ERD v0.2 · post_hashtags'),
+    ('tmi.media_assets', 'db', 'content', 'identifiable', 'ERD v0.2 · media_assets'),
+    ('tmi.bookmarks', 'db', 'content', 'identifiable', 'ERD v0.2 · bookmarks'),
+    ('tmi.search_keywords', 'db', 'discovery', 'identifiable', 'ERD v0.2 · search_keywords'),
+    ('tmi.notifications', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notifications'),
+    ('tmi.notification_settings', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notification_settings'),
+    ('tmi.chat_rooms', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_rooms'),
+    ('tmi.chat_room_members', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_room_members'),
+    ('tmi.chat_messages', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_messages'),
+    ('tmi.chat_message_reactions', 'db', 'discovery', 'identifiable', '채팅 메시지 공감'),
+    ('tmi.reports', 'db', 'ops', 'identifiable', 'ERD v0.2 · reports'),
+    ('tmi.detection_policies', 'db', 'ops', 'identifiable', 'ERD v0.2 · detection_policies'),
+    ('tmi.moderation_incidents', 'db', 'ops', 'identifiable', 'ERD v0.2 · moderation_incidents'),
+    ('tmi.moderation_actions', 'db', 'ops', 'identifiable', 'ERD v0.2 · moderation_actions'),
+    ('tmi.appeals', 'db', 'ops', 'identifiable', 'ERD v0.2 · appeals'),
+    ('tmi.admin_audit_logs', 'db', 'ops', 'identifiable', 'ERD v0.2 · admin_audit_logs'),
+    ('tmi.event_outbox', 'db', 'insight', 'identifiable', 'ERD v0.2 · event_outbox'),
+    ('tmi_analytics.activity_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · activity_hourly'),
+    ('tmi_analytics.search_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · search_hourly'),
+    ('tmi_analytics.content_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · content_hourly'),
+    ('tmi_analytics.retention_cohort', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · retention_cohort'),
+    ('tmi_analytics.incident_summary', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · incident_summary'),
+    ('tmi_analytics.aggregation_freshness', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · aggregation_freshness'),
+    ('tmi.advertisers', 'db', 'insight', 'identifiable', 'ERD v0.2 · advertisers'),
+    ('tmi.ad_campaigns', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_campaigns'),
+    ('tmi.ad_groups', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_groups'),
+    ('tmi.ad_group_targets', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_group_targets'),
+    ('tmi.ad_creatives', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_creatives'),
+    ('tmi.ad_daily_delivery', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_daily_delivery'),
+    ('tmi.ad_user_frequency', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_user_frequency'),
+    ('tmi.ad_hidden_creatives', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_hidden_creatives'),
+    ('tmi.experiments', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiments'),
+    ('tmi.experiment_variants', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_variants'),
+    ('tmi.experiment_metrics', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_metrics'),
+    ('tmi.metric_definitions', 'db', 'insight', 'identifiable', 'ERD v0.2 · metric_definitions'),
+    ('tmi_analytics.trend_keywords_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_keywords_hourly'),
+    ('tmi_analytics.trend_topics', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_topics'),
+    ('tmi_analytics.trend_cooccurrence_daily', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_cooccurrence_daily'),
+    ('tmi_analytics.ad_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · ad_hourly'),
+    ('tmi_analytics.experiment_results', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · experiment_results'),
+    ('tmi_analytics.dq_checks', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · dq_checks'),
+    ('tmi_analytics.dq_check_runs', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · dq_check_runs'),
+    ('tmi_analytics.pipeline_runs', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · pipeline_runs'),
+    ('tmi_analytics.external_trend_daily', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · external_trend_daily'),
+    ('tmi.data_assets', 'db', 'insight', 'identifiable', 'ERD v0.2 · data_assets');
