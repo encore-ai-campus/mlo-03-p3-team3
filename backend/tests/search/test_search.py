@@ -5,6 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.accounts.models import User
 from app.modules.events.models import EventOutbox
 from app.modules.posts.models import Hashtag, Post
 from app.modules.search import service
@@ -258,3 +259,17 @@ def test_search_sql_has_no_lower_call():
 
     for stmt in (service._posts_stmt(None, set(), "a"), service._users_stmt(set(), "a")):
         assert "lower(" not in str(stmt.compile(dialect=mysql.dialect()))
+
+
+def test_user_matching_both_conditions_appears_once(new_client, client, engine):
+    signed_up(new_client(), "lunch_a")
+    signed_up(new_client(), "gone")
+    with Session(engine) as session:
+        for user in session.scalars(select(User)):
+            user.profile.nickname = f"Lunch {user.handle}"
+            if user.handle == "gone":
+                user.status = "withdrawn"
+        session.commit()
+
+    body = search(client, q="lunch", scope="users")
+    assert [u["handle"] for u in body["items"]] == ["lunch_a"] and body["counts"]["users"] == 1
