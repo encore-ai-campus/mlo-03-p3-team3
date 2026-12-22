@@ -70,8 +70,12 @@ def _keyword_id(db: Session, normalized: str) -> int:
             db.add(keyword)
         return keyword.id
     except IntegrityError:
+        # 같은 새 검색어를 다른 요청이 먼저 저장했다. MariaDB 기본 격리 수준에서는 이 트랜잭션의
+        # 일반 조회에 그 행이 보이지 않으므로, 최신 행을 읽는 잠금 조회를 쓴다.
         return db.scalars(
-            select(SearchKeyword.id).where(SearchKeyword.normalized == normalized)
+            select(SearchKeyword.id)
+            .where(SearchKeyword.normalized == normalized)
+            .with_for_update(read=True)
         ).one()
 
 
