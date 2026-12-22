@@ -30,7 +30,9 @@ def search(
 ) -> SearchResponse:
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     limiter.consume(f"search:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
-    response, record = service.search(db, q, scope, viewer, limit, cursor, sort)
+    response, record = service.search(
+        db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
+    )
     if record is not None:
         background.add_task(service.record_search, db.get_bind(), record)
     return response

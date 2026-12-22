@@ -33,6 +33,12 @@ def _list(name: str) -> list[str]:
 class Settings:
     # DB가 없으면 /api/health만 동작하고 DB를 쓰는 API는 503을 보낸다.
     database_url: str | None = None
+    search_backend: str = "mariadb"
+    elasticsearch_url: str = ""
+    elasticsearch_post_index: str = "tmi-posts-v1"
+    elasticsearch_api_key: str = field(default="", repr=False)
+    elasticsearch_ca_cert: str | None = None
+    elasticsearch_timeout_seconds: int = 2
     session_cookie_name: str = "tmi_session"
     session_ttl_days: int = 14
     # 로컬 http 개발에서만 0으로 끈다. 운영은 HTTPS라 기본값 1을 유지한다.
@@ -55,6 +61,12 @@ class Settings:
 def load_settings() -> Settings:
     settings = Settings(
         database_url=getenv("DATABASE_URL") or None,
+        search_backend=getenv("SEARCH_BACKEND") or "mariadb",
+        elasticsearch_url=(getenv("ELASTICSEARCH_URL") or "").rstrip("/"),
+        elasticsearch_post_index=getenv("ELASTICSEARCH_POST_INDEX") or "tmi-posts-v1",
+        elasticsearch_api_key=getenv("ELASTICSEARCH_API_KEY") or "",
+        elasticsearch_ca_cert=getenv("ELASTICSEARCH_CA_CERT") or None,
+        elasticsearch_timeout_seconds=_int("ELASTICSEARCH_TIMEOUT_SECONDS", 2),
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
@@ -66,6 +78,10 @@ def load_settings() -> Settings:
         profile_media_path=getenv("PROFILE_MEDIA_PATH") or "profiles/{user_id}/{uuid}.{ext}",
         media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
     )
+    if settings.search_backend not in ("mariadb", "elasticsearch"):
+        raise RuntimeError("SEARCH_BACKEND는 mariadb 또는 elasticsearch여야 합니다.")
+    if settings.elasticsearch_timeout_seconds < 1:
+        raise RuntimeError("ELASTICSEARCH_TIMEOUT_SECONDS는 1 이상이어야 합니다.")
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
     if settings.storage_backend != "local":

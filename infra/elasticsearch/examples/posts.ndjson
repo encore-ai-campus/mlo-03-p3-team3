@@ -1,0 +1,16 @@
+{"index":{"_id":"101"}}
+{"post_id":101,"author_id":1,"status":"active","created_at":"2026-12-22T10:00:00.123Z","title":"길고양이 사진","content":"100% 만족"}
+{"index":{"_id":"102"}}
+{"post_id":102,"author_id":2,"status":"active","created_at":"2026-12-22T10:00:00.123Z","title":"TMI 카페","content":"오늘 고양이를 만났다"}
+{"index":{"_id":"103"}}
+{"post_id":103,"author_id":3,"status":"active","created_at":"2026-12-22T10:01:00.000Z","title":"고양 사진과 양이","content":"1000원"}
+{"index":{"_id":"104"}}
+{"post_id":104,"author_id":4,"status":"active","created_at":"2026-12-22T10:02:00.000Z","title":"고양","content":"양이"}
+{"index":{"_id":"105"}}
+{"post_id":105,"author_id":15,"status":"active","created_at":"2026-12-22T10:03:00.000Z","title":"고양이","content":"차단 관계 예시"}
+{"index":{"_id":"106"}}
+{"post_id":106,"author_id":6,"status":"hidden","created_at":"2026-12-22T10:04:00.000Z","title":"고양이","content":"숨김 반영 지연 예시"}
+{"index":{"_id":"107"}}
+{"post_id":107,"author_id":7,"status":"deleted","created_at":"2026-12-22T10:05:00.000Z","title":"고양이","content":"삭제 반영 지연 예시"}
+{"index":{"_id":"108"}}
+{"post_id":108,"author_id":8,"status":"active","created_at":"2026-12-21T10:00:00.000Z","title":"고양이카페","content":"서울_맛집 🐱☕"}
