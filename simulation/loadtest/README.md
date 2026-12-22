@@ -1,10 +1,12 @@
 # 검색 부하 테스트
 
-팀 통합 검색 `/api/search`(LIKE + scope별 COUNT)의 성능을 재고, 페르소나 성장 시나리오로 용량을 추정한다.
-측정 결과와 요구사항: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+팀 통합 검색 `/api/search`의 성능을 재고, 검색 엔진(MariaDB·Elasticsearch)이나 버전을 바꾼 결과를 같은 조건으로 비교한다. 페르소나 성장 시나리오로 용량도 추정한다.
+요구사항과 첫 측정 결과: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
 
 | 파일 | 하는 일 |
 |---|---|
+| `run_stages.py` | 비교용 전체 단계(약 1시간 40분)를 한 번에 실행하고 서버 CPU와 조건을 함께 남긴다 |
+| `compare.py` | 측정 결과 여러 개를 단계별로 나란히 비교한다 |
 | `locustfile.py` | 로그인 사용자 검색·추천 피드 부하. 지속(`steady`) 또는 계단(`ladder`, 중단 기준 포함) |
 | `burst.py` | 비로그인 동시성 계단. 동시 요청 c건을 한꺼번에 보내 처리량 상한을 찾는다 |
 | `analyze.py` | 단계별 p50/p95/p99, 부트스트랩 95% 신뢰구간, 처리량, 서버 CPU 집계 |
@@ -12,9 +14,38 @@
 | `seed_tmi.py` | 가상 사용자·게시물을 `tmi` DB에 넣어 규모를 키운다(1년·2년 후 재현) |
 | `queries.py` | 검색어 6종(흔함·중간·드묾·태그·사용자·없음). 운영 DB에서 뽑은 `queries_import.json`이 있으면 그것을, 없으면 페르소나 검색어로 흉내 낸다. 이 파일은 수집 데이터에서 나온 단어라 커밋하지 않는다 |
 
-## 2026-12-21~22 측정 요약
+## 측정 기록
 
-운영 경로 HAProxy → fastapi-01(1 vCPU, uvicorn 1프로세스) → MariaDB(1 vCPU, 2GB), 게시물 약 2.1만 건.
+| 측정 | 검색 엔진 | 버전 | MariaDB 서버 | 처리량 상한 | 초당 3건에서 p95 |
+|---|---|---|---|---:|---:|
+| 2026-12-22 오전 | MariaDB | v0.6.0 | 1 vCPU, 2GB | 3.2건/초 | 1,748ms |
+| 2026-12-22 오후 | MariaDB | v0.7.0 | 2 vCPU, 4GB | **9.7건/초** | 427ms |
+| 예정 | Elasticsearch | v0.9.0 이후 | 2 vCPU, 4GB, 버퍼 풀 2GB | - | - |
+
+오후 측정은 29,003건에 실패가 없었다. 상한에서 MariaDB CPU는 100%, FastAPI는 37~47%였다. 단계별 값은 [검색 성능 계획](../../docs/design/search-performance-plan.md)에 있다.
+
+## Elasticsearch와 비교하기 ([#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144))
+
+v0.7.0 결과와 바로 비교하면 **Elasticsearch만의 효과를 알 수 없다.** 그 뒤에 사용자 검색 개선(#179), 검색 기록 분리(#147), 버퍼 풀 확대(#145)도 들어갔기 때문이다. 같은 버전에서 엔진만 바꿔 두 번 잰다.
+
+| 순서 | `--label` | 서버 설정 | 알 수 있는 것 |
+|---|---|---|---|
+| A | `mariadb` | `SEARCH_BACKEND=mariadb` | v0.7.0 이후 코드·설정 개선 효과 |
+| B | `es` | `SEARCH_BACKEND=elasticsearch` | A와 비교해 **Elasticsearch의 효과** |
+
+시작 전에 확인한다.
+- 두 측정의 버전, 게시물 수, 받는 백엔드(fastapi-01 또는 02), 검색어 파일이 같은지. `compare.py`는 검색어 파일의 해시를 대조한다.
+- 색인 건수가 공개 게시물 수와 맞는지. 새 글은 색인에 자동으로 들어가지 않으므로, 어긋났으면 [일괄 색인](../../infra/elasticsearch/README.md)을 다시 실행한다. 빠진 글이 있으면 결과가 적어져 실제보다 빠르게 나온다.
+- 측정 중 배포, 색인, 백업이 없는지.
+
+결과를 읽을 때 주의한다.
+- 엔진이 바뀌는 것은 두 글자 이상 검색어의 `all`·`posts` 범위뿐이다(전체 요청의 약 85%). `users`·`tags`와 한 글자 검색은 계속 MariaDB를 쓰고, `all`도 회원·태그는 MariaDB에서 찾는다. `compare.py`의 "글 검색 전체"가 해당 요청만 모은 값이다.
+- Elasticsearch가 응답하지 못하면 MariaDB로 대신하지 않고 503을 준다. 실패로 집계되며, 5%를 넘으면 그 단계에서 멈춘다.
+- 병목이 DB에서 FastAPI나 Elasticsearch로 옮겨 갈 수 있으므로 서버 세 대의 CPU를 모두 기록한다.
+
+## 2026-12-22 오전 측정 상세 (개선 전)
+
+운영 경로 HAProxy → fastapi-01(1 vCPU, uvicorn 1프로세스) → MariaDB(1 vCPU, 2GB). 게시물은 당시 약 2.1만 건으로 계산했으나, 같은 날 확인한 실제 수는 35,768건이다.
 
 | 측정 | 결과 |
 |---|---|
@@ -23,9 +54,7 @@
 | `locustfile.py` ladder 로그인 (2–24명 × 0.5건/초, 2회) | 3건/초까지 처리, **상한 3.23건/초**. 12명(6건/초)에서 p95 5.8s로 중단 |
 | 서버 CPU (ladder 중 `top`) | 상한에서 **MariaDB CPU 100%**, FastAPI 13%. 디스크 대기 0% → **병목은 DB CPU** |
 
-로그인 p50은 617ms로 비로그인 374ms보다 길었지만 원인은 확정하지 못했다. 로그인 2명 단계는 요청이 거의 모두 겹쳐 실행됐다. `LT_STEPS=1`로 다시 재야 한다.
-
-검색 개선과 DB 증설(2 vCPU·4GB) 뒤의 측정 순서와 통과 기준은 [검색 성능 개선과 부하 테스트 계획](../../docs/design/search-performance-plan.md)에 있다.
+로그인 p50은 617ms로 비로그인 374ms보다 길었지만 원인은 확정하지 못했다. 로그인 2명 단계는 요청이 거의 모두 겹쳐 실행됐다. 개선 뒤 로그인 1명으로 잰 p50은 192ms였다.
 
 ### 용량 추정 (`capacity.py`)
 
@@ -41,7 +70,7 @@
 - 흔한 단어는 게시물이 늘어도 거의 느려지지 않는다. 결과가 적거나 없는 단어가 글 전체를 훑어 느려진다.
 - 코어를 늘려도 한 건의 속도는 그대로라, 게시물이 약 13만 건을 넘으면 코어 수와 관계없이 p95 1초를 지키기 어렵다.
 - 추정치다. 표가 버퍼 풀(2GB)을 넘으면 실제가 더 나쁘다. 운영 PC의 물리 코어가 2개라 코어를 늘린 효과도 이보다 작을 수 있다.
-- Elasticsearch는 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 따로 다룬다.
+- MariaDB 검색만 추정한다. Elasticsearch는 측정한 뒤 모델을 따로 만든다.
 
 ## 준비
 
@@ -59,7 +88,14 @@ export LOAD_PASSWORD=...     # 부하용 계정 공통 비밀번호. 터미널�
 ```bash
 cd simulation/loadtest
 
-# 1) 비로그인 처리량 상한 (약 2.5시간, 비로그인 검색 한도를 나눠 쓰므로 사용량 적은 시간에)
+# 0) 비교용 전체 단계 (약 1시간 40분). 비밀번호는 실행하면 차례로 물어본다
+python run_stages.py --label es --note "v0.9.0, 게시물 35,770건" \
+  --accounts accounts.txt --queries queries_import.json \
+  --monitor app=계정@192.168.0.204 --monitor db=계정@192.168.0.206 --monitor es=계정@192.168.0.230
+python compare.py 기준결과폴더 runs/mariadb-1223-1000 runs/es-1223-1400
+# 도구만 점검할 때: --smoke, 50명까지 멈추지 않아 상한을 더 찾을 때: --stages 7
+
+# 1) 비로그인 처리량 상한 (약 2.5시간)
 python burst.py --out burst-out
 python analyze.py burst-out
 
@@ -112,7 +148,8 @@ python seed_tmi.py --cleanup                                   # 부하 데이�
 ## 주의
 
 - 운영 대상에 부하를 줄 때는 팀과 시간을 맞춘다(AGENTS.md). 측정 중 실제 사용자 검색도 느려진다.
-- 비로그인 검색 한도 키가 HAProxy IP라 비로그인 사용자 전체가 분당 60건을 나눠 쓴다([#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143)). `burst.py`는 61초당 54건으로 묶어 두었다.
+- 비로그인 검색은 접속 IP마다 1분 60건까지다(#143에서 HAProxy IP로 묶이던 문제를 고침). `burst.py`는 한 PC에서 보내므로 61초당 54건으로 묶어 두었다.
 - 검색할 때마다 `event_outbox`에 `search.completed`가, 처음 보는 검색어는 `search_keywords`에 행이 생긴다. `--cleanup`은 지우지 않으므로 테스트 시각을 기록해 두고 정리 방법을 팀과 정한다.
+- Elasticsearch 검색을 켠 서버에서 `seed_tmi.py`로 넣은 글은 일괄 색인을 다시 해야 검색된다. `--cleanup`은 색인에 들어간 문서를 지우지 않는다.
 - 부하 데이터는 ID 1,000,000부터, 이메일 `load*@example.test`로 넣는다. `--grow-to`로 복제한 게시물에는 해시태그 연결이 없다.
-- 360만 건 단계 전에 DB 디스크 여유(게시물 테이블만 약 1.5~2GB)를 확인한다. 206은 메모리 2GB라 버퍼 풀이 표를 담지 못해 측정값이 크게 나빠질 수 있다.
+- 360만 건 단계 전에 DB 디스크 여유(게시물 테이블만 약 1.5~2GB)를 확인한다. 206의 버퍼 풀은 2GB라 표와 인덱스가 이를 넘으면 측정값이 크게 나빠질 수 있다.
