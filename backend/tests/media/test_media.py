@@ -92,7 +92,10 @@ def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root
     assert response.status_code == 200
     assert response.json()["avatar_url"] == photo["thumb_url"]
     assert auth_client.get("/api/auth/me").json()["avatar_url"] == photo["thumb_url"]
-    assert client.get("/api/users/tester1").json()["avatar_url"] == photo["thumb_url"]
+    profile = client.get("/api/users/tester1").json()
+    assert profile["avatar_url"] == photo["thumb_url"]
+    # 확대 보기(#202)는 줄이지 않은 사진을 쓴다.
+    assert profile["avatar_detail_url"] == response.json()["avatar_detail_url"] == photo["url"]
     assert auth_client.patch(path, json={"avatar_media_id": photo["id"]}).status_code == 200
     assert auth_client.delete(f"/api/media/{photo['id']}").status_code == 409
     assert len(files_in(media_root)) == 2
@@ -110,7 +113,8 @@ def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root
 
     removed = auth_client.patch(path, json={"avatar_media_id": None})
     assert removed.status_code == 200 and removed.json()["avatar_url"] is None
-    assert client.get("/api/users/tester1").json()["avatar_url"] is None
+    profile = client.get("/api/users/tester1").json()
+    assert profile["avatar_url"] is None and profile["avatar_detail_url"] is None
     assert not files_in(media_root)
 
 

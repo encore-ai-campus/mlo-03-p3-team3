@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, update
@@ -109,6 +110,47 @@ def test_missing_post_returns_404(client):
 
 
 # ---- 수정 ----
+
+
+def test_edit_indicator_in_detail_and_feed(auth_client, other_client, engine):
+    post = create(auth_client)
+    assert post["is_edited"] is False
+    path = f"/api/posts/{post['id']}"
+
+    # 작성 시각과 갱신 시각의 차이가 생기도록 테스트 게시물의 시각을 고정한다.
+    with Session(engine) as session:
+        original = session.get(Post, post["id"])
+        original.created_at = original.updated_at = datetime(2026, 1, 1)
+        session.commit()
+
+    assert other_client.post(f"{path}/comments", json={"content": "댓글"}).status_code == 201
+    assert other_client.put(f"{path}/like").status_code == 204
+    detail = auth_client.get(path).json()
+    assert detail["created_at"] != detail["updated_at"]
+    assert detail["is_edited"] is False
+
+    set_user(engine, "tester2", role="admin")
+    for action_type in ("hide", "restore"):
+        result = other_client.post(
+            "/api/admin/actions",
+            json={
+                "target_type": "post",
+                "target_id": post["id"],
+                "action_type": action_type,
+                "reason": "수정 표시 회귀 테스트",
+            },
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert result.status_code == 201, result.text
+        assert auth_client.get(path).json()["is_edited"] is False
+
+    before = auth_client.get("/api/feed").json()["items"]
+    assert [item["is_edited"] for item in before] == [False]
+    edited = auth_client.patch(path, json={"content": "수정한 본문"})
+    assert edited.status_code == 200 and edited.json()["is_edited"] is True
+    assert auth_client.get(path).json()["is_edited"] is True
+    after = auth_client.get("/api/feed").json()["items"]
+    assert [item["is_edited"] for item in after] == [True]
 
 
 def test_update_saves_only_submitted_fields(auth_client, engine):
@@ -225,3 +267,35 @@ def test_post_requires_author(engine):
         session.add(Post(title="글", content="작성자 없음"))
         with pytest.raises(IntegrityError):
             session.flush()
+
+
+# ---- 배경색 (#190) ----
+
+
+def test_background_color_is_saved_and_returned(auth_client, client):
+    post = create(auth_client, background_color="#E8EEFF")
+    plain = create(auth_client)
+
+    assert post["background_color"] == "#e8eeff" and plain["background_color"] is None
+    assert client.get(f"/api/posts/{post['id']}").json()["background_color"] == "#e8eeff"
+    items = client.get("/api/feed").json()["items"]
+    colors = {item["id"]: item["background_color"] for item in items}
+    assert colors == {post["id"]: "#e8eeff", plain["id"]: None}
+
+
+@pytest.mark.parametrize("color", ["", "red", "#fff", "#12345g", "#1234567", "#123456;", 1])
+def test_rejects_invalid_background_color(auth_client, color):
+    response = auth_client.post("/api/posts", json={**BODY, "background_color": color})
+    assert response.status_code == 422
+
+
+def test_update_background_color(auth_client):
+    post = create(auth_client, background_color="#e8eeff")
+    url = f"/api/posts/{post['id']}"
+
+    assert auth_client.patch(url, json={"title": "새 제목"}).json()["background_color"] == "#e8eeff"
+    changed = auth_client.patch(url, json={"background_color": "#123456"}).json()
+    assert changed["background_color"] == "#123456"
+    assert (
+        auth_client.patch(url, json={"background_color": None}).json()["background_color"] is None
+    )

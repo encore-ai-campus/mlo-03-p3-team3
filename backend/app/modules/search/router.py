@@ -27,13 +27,17 @@ def search(
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
     sort: Literal["latest", "popular"] = "latest",
+    suggest: bool = False,
 ) -> SearchResponse:
+    """suggest는 @ 자동 완성용 회원 찾기다. 검색 통계에 남기지 않고 횟수도 따로 센다(#196)."""
+    suggest = suggest and scope == "users"
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
-    limiter.consume(f"search:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+    bucket = "suggest" if suggest else "search"
+    limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
     response, record = service.search(
         db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
     )
-    if record is not None:
+    if record is not None and not suggest:
         background.add_task(service.record_search, db.get_bind(), record)
     return response
 

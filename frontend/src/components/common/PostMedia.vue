@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { postColorStyle } from './postColor'
 
 // 작성 중 사진 미리보기, 상세 첨부 파일, 목록 썸네일 순으로 사용한다.
 const props = defineProps({ post: { type: Object, required: true }, thumbnail: Boolean })
@@ -18,6 +19,8 @@ const sources = computed(() => {
   return url ? [{ url, kind }] : []
 })
 const current = computed(() => sources.value[index.value])
+// 사진이 없는 글만 저장한 배경색을 쓴다.
+const cardStyle = computed(() => current.value ? undefined : postColorStyle(props.post.background_color))
 const isVideo = computed(() => current.value?.kind === 'video'
   || (!current.value?.kind && /\.(mp4|webm)(?:[?#]|$)/i.test(current.value?.url || '')))
 watch(sources, () => { index.value = 0; broken.value = false })
@@ -27,7 +30,7 @@ function step(delta) {
 }
 </script>
 <template>
-  <div class="media" :class="{ blueText: post.id === 8, mintText: post.id === 14 }">
+  <div class="media" :style="cardStyle">
     <template v-if="current">
       <p v-if="broken" class="broken">미디어를 불러오지 못했어요</p>
       <video
@@ -58,8 +61,6 @@ function step(delta) {
 .media { position: relative; width: 100%; aspect-ratio: 1; background: #f6efdf; color: #563d24; display: grid; place-items: center; overflow: hidden; container-type: inline-size; }
 img, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .video-preview { pointer-events: none; }
-.blueText { background: #e8eeff; color: #0b3ba8; }
-.mintText { background: #e3f4ee; color: #0f4535; }
 strong { padding: 12%; font-size: 5.5cqw; letter-spacing: -.035em; word-break: keep-all; text-align: center; }
 .broken { position: absolute; inset: 0; display: grid; place-items: center; background: #efefef; color: var(--muted); font-size: 13px; }
 .prev, .next { position: absolute; top: 50%; translate: 0 -50%; width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 50%; background: #fffd; color: #000; font-size: 22px; line-height: 1; }

@@ -180,7 +180,7 @@ def _preview_url(asset: MediaAsset) -> str:
     return storage.url_for(key)
 
 
-def avatar_url(profile: Profile) -> str | None:
+def _avatar_asset(profile: Profile) -> MediaAsset | None:
     asset = profile.avatar_media
     if (
         asset is None
@@ -190,7 +190,18 @@ def avatar_url(profile: Profile) -> str | None:
         or asset.post_id is not None
     ):
         return None
-    return _preview_url(asset)
+    return asset
+
+
+def avatar_url(profile: Profile) -> str | None:
+    asset = _avatar_asset(profile)
+    return _preview_url(asset) if asset else None
+
+
+def avatar_detail_url(profile: Profile) -> str | None:
+    """프로필 사진 확대 보기용. 480px로 줄이지 않은 사진이다(#202)."""
+    asset = _avatar_asset(profile)
+    return storage.url_for(asset.storage_key) if asset else None
 
 
 def thumbnails(db: Session, post_ids: list[int]) -> dict[int, tuple[str, str]]:

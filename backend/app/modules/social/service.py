@@ -100,6 +100,7 @@ def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
         nickname=user.profile.nickname,
         bio=user.profile.bio,
         avatar_url=media_service.avatar_url(user.profile),
+        avatar_detail_url=media_service.avatar_detail_url(user.profile),
         post_count=count(
             select(func.count()).where(Post.author_id == user.id, Post.status == "active")
         ),

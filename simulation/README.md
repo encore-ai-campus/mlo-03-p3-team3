@@ -32,6 +32,6 @@ python plan_day.py --simulate 7                                # 1주 분포 확
 
 ## 부하 테스트
 
-[loadtest/README.md](loadtest/README.md): Locust 계단·지속 부하, 비로그인 동시성 계단, 결과 집계, 성장 시나리오 용량 추정.
+[loadtest/README.md](loadtest/README.md): 전체 단계 실행(`run_stages.py`)과 측정 비교(`compare.py`), 비로그인 동시성 계단, 성장 시나리오 용량 추정.
 
-검색 개선과 DB 증설 뒤 운영 측정에서 처리량 상한은 초당 3.2건에서 9.7건으로 늘었고, 병목은 여전히 MariaDB CPU다. `capacity.py`로 추정하면 게시물 약 3.9만 건까지 목표(초당 9건)를 지킨다. 자세한 내용은 [loadtest/README.md](loadtest/README.md)에 있다.
+2026-12-22 v0.7.0의 MariaDB 검색은 초당 9.7건이 상한이었고 병목은 MariaDB CPU였다. `capacity.py`로 추정하면 게시물 약 3.9만 건까지 목표(초당 9건)를 지킨다. Elasticsearch 검색은 같은 조건으로 잴 준비를 마쳤고 아직 측정하지 않았다. 자세한 내용은 [loadtest/README.md](loadtest/README.md)에 있다.

@@ -6,7 +6,7 @@
 from typing import BinaryIO
 
 from sqlalchemy import and_, case, delete, func, or_, select, update
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 
 from app.core.errors import AppError, forbidden, not_found
@@ -332,6 +332,11 @@ def edit_message(
 
 def delete_message(db: Session, room_id: int, message_id: int, user: User) -> MessageResponse:
     message = _owned_message(db, room_id, message_id, user)
+    try:
+        db.execute(delete(ChatMessageReaction).where(ChatMessageReaction.message_id == message.id))
+    except DBAPIError as error:
+        if not _reaction_table_unavailable(error):
+            raise
     asset = _message_asset(db, message)
     base = None
     if asset is not None:
@@ -343,12 +348,24 @@ def delete_message(db: Session, room_id: int, message_id: int, user: User) -> Me
             pass
     key = asset.storage_key if asset is not None else None
     message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
-    db.execute(delete(ChatMessageReaction).where(ChatMessageReaction.message_id == message.id))
     result = to_message(message)
     db.commit()
     if key and base is not None:
         storage.remove([key], base=base)
     return result
+
+
+def _reaction_table_unavailable(error: DBAPIError) -> bool:
+    detail = str(error.orig).lower()
+    if detail == "no such table: chat_message_reactions":
+        return True
+    args = getattr(error.orig, "args", ())
+    # MariaDB: 1142는 테이블 권한 누락, 1146은 테이블 미설치다.
+    return bool(args and args[0] in (1142, 1146) and "chat_message_reactions" in detail)
+
+
+def _reactions_unavailable() -> AppError:
+    return AppError(503, "CHAT_REACTIONS_UNAVAILABLE", "메시지 공감을 잠시 사용할 수 없어요.")
 
 
 def _reaction_counts(
@@ -365,10 +382,14 @@ def _reaction_counts(
     ).where(row.message_id.in_(message_ids))
     if hidden:
         visible = visible.where(row.user_id.notin_(hidden))
+    try:
+        counts = db.execute(visible.group_by(row.message_id, row.reaction).order_by(row.reaction))
+    except DBAPIError as error:
+        if not _reaction_table_unavailable(error):
+            raise
+        return {}
     grouped: dict[int, MessageReactions] = {}
-    for message_id, reaction, count, is_mine in db.execute(
-        visible.group_by(row.message_id, row.reaction).order_by(row.reaction)
-    ):
+    for message_id, reaction, count, is_mine in counts:
         result = grouped.setdefault(message_id, MessageReactions())
         result.reactions.append(ReactionCount(reaction=reaction, count=count))
         if is_mine:
@@ -383,16 +404,22 @@ def change_reaction(
     hidden = blocked_user_ids(db, user.id)
     if message.message_type == DELETED_MESSAGE or message.sender_id in hidden:
         raise not_found("메시지를 찾을 수 없습니다.")
-    current = db.get(ChatMessageReaction, (message_id, user.id), with_for_update=True)
-    if reaction is None:
-        if current is not None:
-            db.delete(current)
-    elif current is None:
-        db.add(ChatMessageReaction(message_id=message_id, user_id=user.id, reaction=reaction))
-    else:
-        current.reaction = reaction
     seq = message.seq
-    db.commit()
+    try:
+        current = db.get(ChatMessageReaction, (message_id, user.id), with_for_update=True)
+        if reaction is None:
+            if current is not None:
+                db.delete(current)
+        elif current is None:
+            db.add(ChatMessageReaction(message_id=message_id, user_id=user.id, reaction=reaction))
+        else:
+            current.reaction = reaction
+        db.commit()
+    except DBAPIError as error:
+        if not _reaction_table_unavailable(error):
+            raise
+        db.rollback()
+        raise _reactions_unavailable() from error
     summary = _reaction_counts(db, user, [message_id], hidden).get(message_id, MessageReactions())
     return seq, summary
 

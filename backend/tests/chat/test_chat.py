@@ -1,12 +1,18 @@
 import io
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from starlette.websockets import WebSocketDisconnect
 
+from app.common.ratelimit import limiter
 from app.core.config import settings
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
 from app.modules.chat.models import ChatMessageReaction
 from tests.helpers import set_user, signed_up
 from tests.posts.test_reactions import create
@@ -106,6 +112,54 @@ def _png() -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (4, 4)).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def test_messages_and_attachments_work_without_reactions_table(monkeypatch, tmp_path):
+    db_engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    tables = [
+        table for table in Base.metadata.sorted_tables if table != ChatMessageReaction.__table__
+    ]
+    Base.metadata.create_all(db_engine, tables=tables)
+
+    def get_legacy_db():
+        with Session(db_engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, get_legacy_db)
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path))
+    limiter.reset()
+    try:
+        with TestClient(app) as sender, TestClient(app) as recipient:
+            signed_up(sender, "legacy_sender")
+            signed_up(recipient, "legacy_recipient")
+            room_id = direct(sender, "legacy_recipient")["id"]
+            history = f"/api/rooms/{room_id}/messages"
+            text = send(sender, room_id, "보존할 메시지", "legacy-text").json()
+            path = f"{history}/{text['id']}"
+            photo = sender.post(
+                f"{history}/attachment",
+                data={"client_request_id": "legacy-photo"},
+                files={"file": ("photo.png", _png())},
+            )
+            assert photo.status_code == 201, photo.text
+
+            page = recipient.get(history)
+            assert page.status_code == 200 and page.json()["items"] == [text, photo.json()]
+            assert recipient.get(f"{history}/{photo.json()['id']}/attachment").status_code == 200
+            for response in (
+                recipient.put(f"{path}/reaction", json={"reaction": "heart"}),
+                recipient.delete(f"{path}/reaction"),
+            ):
+                assert response.status_code == 503
+                assert response.json()["code"] == "CHAT_REACTIONS_UNAVAILABLE"
+            assert sender.patch(path, json={"body": "수정"}).status_code == 200
+            assert sender.delete(path).json()["message_type"] == "deleted"
+    finally:
+        limiter.reset()
+        db_engine.dispose()
 
 
 def test_room_members_can_change_one_reaction_and_see_each_others_counts(

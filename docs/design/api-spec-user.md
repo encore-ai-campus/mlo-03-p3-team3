@@ -94,7 +94,8 @@
 | GET | /api/posts/{id} | - | P0 | 상세(U09) |
 | PATCH | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 수정 |
 | DELETE | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 본인 삭제 → `status=deleted` |
-| GET | /api/posts/{id}/comments | - | P0 | 댓글 목록(U10), 오래된 순 |
+| GET | /api/posts/{id}/comments | - | P0 | 원댓글 목록(U10), 오래된 순 |
+| GET | /api/comments/{id}/replies | - | P1 | 원댓글 하나의 답글 목록, 오래된 순 |
 | POST | /api/posts/{id}/comments | 회원 | P0 | 댓글 작성 |
 | PATCH · DELETE | /api/comments/{id} | 작성자 | P0 | 댓글 수정·삭제 |
 | PUT · DELETE | /api/posts/{id}/like | 회원 | P0 | 좋아요·취소(U11) |
@@ -119,10 +120,19 @@
 | content | 1–2000자(구현) |
 | tags | 선택, 최대 5개, 각 1–50자. 본문의 `#태그`와 합쳐 정규화(NFKC·소문자) |
 | media_ids | 선택, 최대 4개. 본인이 올린 `status=uploaded` 미디어만 |
+| background_color | 선택, `#rrggbb`. 사진 없는 글의 카드 배경색. 없으면 `null`(기본색). 글자색은 화면이 밝기로 정함 |
 
 응답 `201`: `PostDetail`.
 부수 효과: 한 트랜잭션에서 `posts`·`post_hashtags`·`media_assets.post_id`와 outbox `post.created`를 씁니다.
 콘텐츠 탐지(M01·M07): 저장 후 규칙 탐지를 돌립니다. 확정되지 않은 의심 결과는 저장을 막지 않고, 응답의 `warnings: [{ "code": "SUSPECTED_ABUSE", "detail": "…" }]`로 수정을 안내합니다. 작성 전에 미리 경고할지는 Q-6에서 정합니다.
+
+### GET /api/posts
+
+로그인 없이 공개 게시글 목록을 조회할 수 있습니다. 등록 시각 내림차순으로 정렬하고, 등록 시각이 같으면 ID 내림차순으로 정렬합니다. 숨김·삭제된 글과 로그인한 요청자와 차단 관계인 작성자의 글은 목록에서 제외합니다.
+
+- `limit`은 기본 20건이며 1–50건을 지정할 수 있습니다. 다음 페이지를 조회하려면 앞선 응답의 `next_cursor`를 `cursor`로 전달합니다.
+- 응답은 `200 { "items": [PostSummary, …], "next_cursor": "…" }`입니다. 조회할 글이 없으면 `{ "items": [], "next_cursor": null }`을 반환합니다.
+- 잘못된 `limit`이나 `cursor`는 422를, DB를 사용할 수 없으면 503을 반환합니다.
 
 ### GET /api/posts/{id}
 
@@ -135,7 +145,7 @@
 
 ### PATCH /api/posts/{id}
 
-요청은 `title`·`content`·`tags`·`media_ids` 중 1개 이상입니다(구현: 빈 본문이면 422). 작성자가 아니면 403, 숨김 상태면 409 `INVALID_STATE`를 보냅니다. 수정하면 `version`이 1 오르고 `post.updated`가 기록되며 탐지를 다시 돌립니다.
+요청은 `title`·`content`·`tags`·`media_ids`·`background_color` 중 1개 이상입니다(구현: 빈 본문이면 422). 작성자가 아니면 403, 숨김 상태면 409 `INVALID_STATE`를 보냅니다. 수정하면 `version`이 1 오르고 `post.updated`가 기록되며 탐지를 다시 돌립니다.
 - 태그(구현): `content`나 `tags`가 요청에 있으면 새 본문의 `#태그`와 이번 요청의 `tags`로 다시 계산합니다. 수정 화면은 태그 입력값을 함께 보내야 합니다. 제목만 바꾸면 태그는 그대로입니다.
 
 ### DELETE /api/posts/{id}
@@ -144,9 +154,12 @@
 
 ### 댓글
 
-- `POST /api/posts/{id}/comments` `{ "content": "1–500자" }` → `201 { id, status, content, author, is_mine, created_at, updated_at }`.
+- `POST /api/posts/{id}/comments` `{ "content": "1–500자", "reply_to_id": 12 }` → `201 { id, status, content, author, is_mine, parent_id, reply_count, created_at, updated_at }`.
+- 답글: `reply_to_id`(선택)에 답글을 달 댓글이나 답글의 id를 넣습니다. 답글에 단 답글도 같은 원댓글 아래에 저장하고 `parent_id`는 항상 원댓글의 id입니다. 없거나 다른 게시물의 댓글이면 404, 그 댓글이나 원댓글이 삭제·숨김 상태면 409를 보냅니다.
+- `GET /api/comments/{id}/replies`는 원댓글의 답글을 커서로 줍니다. 삭제한 답글과 차단 관계 작성자의 답글은 목록과 `reply_count`에서 뺍니다. 원댓글을 지우거나 숨겨도 답글은 남고, `comment_count`에는 답글도 포함합니다.
+- 답글을 받은 사람에게 `reply` 알림이 가고, 켜고 끄는 설정은 `comment`를 따릅니다. 한 댓글로 한 사람에게 하나만, `reply` → `mention` → `comment` 순으로 보냅니다.
 - 게시물이 `active`가 아니면 409 `INVALID_STATE`, 볼 수 없는 글(삭제·남의 숨김·차단 관계)이면 404를 보냅니다. 회원별 1분 20건까지입니다.
-- 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
+- 원댓글 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
 - `PATCH·DELETE /api/comments/{id}`: 작성자만(403), 숨김 댓글 수정은 409, 삭제하면 `comment_count`가 줄어듭니다(구현).
 
 ### 북마크 (P1, 구현)
@@ -242,7 +255,7 @@
 - `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
 - `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
-- `PUT /api/rooms/{id}/messages/{message_id}/reaction` `{ "reaction": "heart" }` → `200`. 참여 회원은 메시지당 공감 1개를 선택하거나 바꿉니다. `DELETE` 같은 경로로 취소합니다. 허용 값은 `heart`, `like`, `laugh`, `wow`, `sad`이며 빈도는 회원별 10초 30건입니다. 응답과 메시지 목록에 `{ reactions: [{ reaction, count }], my_reaction }`가 포함됩니다. 삭제된 메시지와 차단 관계의 작성자 메시지는 404입니다. 차단 관계 사용자에게 받은 공감은 집계에서 제외합니다. 변경 시 `message_changed`를 보냅니다.
+- `PUT /api/rooms/{id}/messages/{message_id}/reaction` `{ "reaction": "heart" }` → `200`. 참여 회원은 메시지당 공감 1개를 선택하거나 바꿉니다. `DELETE` 같은 경로로 취소합니다. 허용 값은 `heart`, `like`, `laugh`, `wow`, `sad`이며 빈도는 회원별 10초 30건입니다. 응답과 메시지 목록에 `{ reactions: [{ reaction, count }], my_reaction }`가 포함됩니다. 삭제된 메시지와 차단 관계의 작성자 메시지는 404입니다. 차단 관계 사용자에게 받은 공감은 집계에서 제외합니다. 변경 시 `message_changed`를 보냅니다. 공감 테이블이 없거나 접근 권한이 없으면 메시지는 계속 조회되고, 공감 등록·취소 요청에는 503 `CHAT_REACTIONS_UNAVAILABLE`을 반환합니다.
 - 1:1에서 상대가 나갔어도 새 메시지가 오면 상대 목록에 다시 보입니다. 정지 회원은 읽기만 됩니다.
 
 ### WebSocket /api/ws/rooms/{id} (P1)

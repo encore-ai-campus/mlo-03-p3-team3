@@ -101,11 +101,13 @@ CREATE TABLE `posts` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `deleted_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `background_color` CHAR(7) NULL COMMENT '#rrggbb, NULL이면 기본색',
     PRIMARY KEY (`id`),
     KEY `idx_posts_1` (`status`, `created_at`, `id`),
     KEY `idx_posts_2` (`author_id`, `created_at`, `id`),
     CONSTRAINT ck_posts_1 CHECK (status IN ('active','deleted','hidden')),
-    CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0)
+    CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0),
+    CONSTRAINT ck_posts_3 CHECK (background_color REGEXP '^#[0-9a-f]{6}$')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `comments` (
@@ -118,9 +120,11 @@ CREATE TABLE `comments` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `deleted_at` DATETIME(3) NULL COMMENT 'NULL 가능',
+    `parent_id` BIGINT UNSIGNED NULL COMMENT 'NULL이면 원댓글, 답글이면 항상 원댓글의 id',
     PRIMARY KEY (`id`),
     KEY `idx_comments_1` (`post_id`, `status`, `created_at`, `id`),
     KEY `idx_comments_2` (`author_id`, `created_at`),
+    KEY `idx_comments_3` (`parent_id`, `created_at`, `id`),
     CONSTRAINT ck_comments_1 CHECK (status IN ('active','deleted','hidden'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -577,6 +581,8 @@ ALTER TABLE `posts`
     ADD CONSTRAINT `fk_posts_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`);
 ALTER TABLE `comments`
     ADD CONSTRAINT `fk_comments_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `comments`
+    ADD CONSTRAINT `fk_comments_parent_id` FOREIGN KEY (`parent_id`) REFERENCES `comments` (`id`);
 ALTER TABLE `comments`
     ADD CONSTRAINT `fk_comments_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`);
 ALTER TABLE `post_likes`

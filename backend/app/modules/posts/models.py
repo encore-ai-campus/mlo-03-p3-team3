@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, SmallInteger, String, Text
+from sqlalchemy import CHAR, ForeignKey, Index, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDateTime, utcnow
@@ -37,6 +37,8 @@ class Post(TimestampMixin, Base):
     like_count: Mapped[int] = mapped_column(Integer, default=0)
     comment_count: Mapped[int] = mapped_column(Integer, default=0)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    # 사진 없는 글의 카드 배경. "#rrggbb" 소문자, None이면 화면의 기본색
+    background_color: Mapped[str | None] = mapped_column(CHAR(7), default=None)
 
     author: Mapped[User] = relationship(lazy="joined")
 
@@ -66,6 +68,7 @@ class Comment(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_comments_post_status_created", "post_id", "status", "created_at", "id"),
         Index("ix_comments_author_created", "author_id", "created_at"),
+        Index("ix_comments_parent_created", "parent_id", "created_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
@@ -75,6 +78,8 @@ class Comment(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="active")
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    # None이면 원댓글. 답글에 단 답글도 같은 원댓글을 가리켜 한 단계만 유지한다.
+    parent_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("comments.id"), default=None)
 
     author: Mapped[User] = relationship(lazy="joined")
 

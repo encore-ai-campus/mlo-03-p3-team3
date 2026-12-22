@@ -8,5 +8,6 @@ personas/plans/
 loadtest/*.html
 loadtest/*.csv
 loadtest/out/
+loadtest/runs/
 loadtest/burst-*/
 loadtest/queries_import.json

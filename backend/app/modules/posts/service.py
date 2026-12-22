@@ -11,6 +11,8 @@ from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.media import service as media_service
 from app.modules.media import storage as media_storage
+from app.modules.moderation.models import Action
+from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
@@ -63,6 +65,29 @@ def bookmarked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -
     )
 
 
+def edited_post_ids(db: Session, posts: list[Post]) -> set[int]:
+    versions = {post.id: post.version for post in posts if post.version > 1}
+    if not versions:
+        return set()
+    # 작성자 수정과 운영자 숨김·복원은 모두 버전을 올린다.
+    moderation_counts = dict(
+        db.execute(
+            select(Action.target_id, func.count())
+            .where(
+                Action.target_type == "post",
+                Action.target_id.in_(versions),
+                Action.action_type.in_(("hide", "restore")),
+            )
+            .group_by(Action.target_id)
+        ).all()
+    )
+    return {
+        post_id
+        for post_id, version in versions.items()
+        if version > 1 + moderation_counts.get(post_id, 0)
+    }
+
+
 def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
     return PostDetail(
         id=post.id,
@@ -71,12 +96,14 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         author=author_summary(post.author),
         tags=tags_by_post(db, [post.id]).get(post.id, []),
         media=media_service.media_items(db, post.id),
+        background_color=post.background_color,
         like_count=post.like_count,
         comment_count=post.comment_count,
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
         bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
+        is_edited=post.id in edited_post_ids(db, [post]),
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
@@ -87,6 +114,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
+    edited = edited_post_ids(db, posts)
     thumbnails = media_service.thumbnails(db, ids)
     items = []
     for post in posts:
@@ -103,11 +131,13 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 tags=tags.get(post.id, []),
                 thumbnail_url=thumbnail_url,
                 thumbnail_kind=thumbnail_kind,
+                background_color=post.background_color,
                 like_count=post.like_count,
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
                 bookmarked_by_me=post.id in bookmarked,
                 status=post.status,
+                is_edited=post.id in edited,
                 created_at=post.created_at,
                 updated_at=post.updated_at,
             )
@@ -189,7 +219,12 @@ def ranked_page(
 
 
 def create_post(db: Session, author: User, payload: PostCreate) -> Post:
-    post = Post(author_id=author.id, title=payload.title, content=payload.content)
+    post = Post(
+        author_id=author.id,
+        title=payload.title,
+        content=payload.content,
+        background_color=payload.background_color,
+    )
     db.add(post)
     db.flush()
     tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
@@ -201,6 +236,14 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
         "post",
         post.id,
         {"post_id": post.id, "author_id": author.id, "tags": tags},
+    )
+    notify_mentions(
+        db,
+        actor_id=author.id,
+        text=post.content,
+        post_id=post.id,
+        post_author_id=author.id,
+        source=f"post:{post.id}",
     )
     db.commit()
     db.refresh(post)
@@ -218,13 +261,25 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
 
     if "title" in payload:
         post.title = payload["title"]
+    previous = post.content
     if "content" in payload:
         post.content = payload["content"]
+    if "background_color" in payload:
+        post.background_color = payload["background_color"]
     if "content" in payload or "tags" in payload:
         # 수정 화면은 태그 입력값을 함께 보낸다. 보내지 않으면 본문의 #태그만으로 다시 계산한다.
         replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
     post.version += 1
     write_event(db, "post.updated", "post", post.id, {"post_id": post.id, "version": post.version})
+    notify_mentions(
+        db,
+        actor_id=user.id,
+        text=post.content,
+        previous=previous,
+        post_id=post.id,
+        post_author_id=user.id,
+        source=f"post:{post.id}",
+    )
     db.commit()
     db.refresh(post)
     return post

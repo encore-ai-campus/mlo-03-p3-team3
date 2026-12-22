@@ -34,7 +34,9 @@ export const posts = {
   byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
   byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
   comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
-  comment: (id, content) => api(`posts/${id}/comments`, { method: 'POST', body: { content } }),
+  // replyTo는 '답글 달기'를 누른 댓글이나 답글의 id. 서버가 원댓글 아래에 붙인다.
+  comment: (id, content, replyTo) => api(`posts/${id}/comments`, { method: 'POST', body: replyTo ? { content, reply_to_id: replyTo } : { content } }),
+  replies: (id, cursor) => api(`comments/${id}/replies` + query({ cursor })),
   editComment: (id, content) => api('comments/' + id, { method: 'PATCH', body: { content } }),
   removeComment: id => api('comments/' + id, { method: 'DELETE' }),
 }
@@ -64,6 +66,8 @@ export async function collectPages(load, pages = 5) {
 
 export const discovery = {
   search: (q, scope = 'all', cursor, sort) => api('search' + query({ q, scope, cursor, sort })),
+  // @ 자동 완성. 검색 통계에 남지 않고 검색 횟수 제한도 쓰지 않는다.
+  suggestPeople: async q => (await api('search' + query({ q, scope: 'users', suggest: true, limit: 6 }))).items,
   trendingTags: () => api('trends/tags'),
   notifications: cursor => api('me/notifications' + query({ cursor })),
   readNotifications: body => api('me/notifications/read', { method: 'POST', body }),

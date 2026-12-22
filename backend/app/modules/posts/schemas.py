@@ -13,6 +13,10 @@ PostContent = Annotated[
 # 태그는 서비스에서 NFKC·소문자로 정규화한다. 여기서는 길이와 개수만 막는다.
 TagInput = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=51)]
 TagList = Annotated[list[TagInput], Field(max_length=5)]
+# 글자색은 화면이 배경 밝기로 정하므로 배경색만 받는다.
+BackgroundColor = Annotated[
+    str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True, max_length=7)
+]
 CommentContent = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
 ]
@@ -24,6 +28,7 @@ class PostCreate(BaseModel):
     tags: TagList = []
     # POST /api/media로 먼저 올린 본인 사진 ID, 화면 순서대로 최대 4개
     media_ids: Annotated[list[int], Field(max_length=4)] = []
+    background_color: BackgroundColor | None = None
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -31,6 +36,8 @@ class PostUpdate(TypedDict, total=False):
     title: PostTitle
     content: PostContent
     tags: TagList
+    # null이면 기본색으로 되돌린다.
+    background_color: BackgroundColor | None
 
 
 class PostResponse(BaseModel):
@@ -47,12 +54,14 @@ class PostDetail(PostResponse):
     author: UserSummary | None
     tags: list[str] = []
     media: list[MediaItem] = []
+    background_color: str | None = None
     like_count: int
     comment_count: int
     liked_by_me: bool = False
     bookmarked_by_me: bool = False
     is_mine: bool
     status: str
+    is_edited: bool
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 
@@ -70,12 +79,14 @@ class PostSummary(BaseModel):
     tags: list[str] = []
     thumbnail_url: str | None = None
     thumbnail_kind: MediaKind | None = None
+    background_color: str | None = None
     like_count: int
     comment_count: int
     liked_by_me: bool = False
     bookmarked_by_me: bool = False
     # 작성 글 목록에서 본인에게만 hidden이 보인다. 그 밖의 목록은 항상 active.
     status: str = "active"
+    is_edited: bool
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 
@@ -87,6 +98,8 @@ class PostPage(BaseModel):
 
 class CommentCreate(BaseModel):
     content: CommentContent
+    # 답글이면 "답글 달기"를 누른 댓글이나 답글의 id
+    reply_to_id: Annotated[int, Field(gt=0)] | None = None
 
 
 class CommentUpdate(BaseModel):
@@ -103,6 +116,9 @@ class CommentResponse(BaseModel):
     content: str | None
     author: UserSummary | None
     is_mine: bool
+    # 답글이면 원댓글의 id. reply_count는 원댓글에만 센다.
+    parent_id: int | None = None
+    reply_count: int = 0
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 
