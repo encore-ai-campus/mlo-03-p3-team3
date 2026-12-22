@@ -4,6 +4,7 @@ import { people, posts, otherName } from '../../api/user'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { session } from '../../stores/session'
+import AvatarViewer from '../../components/common/AvatarViewer.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
@@ -16,6 +17,7 @@ const saved = ref(false)
 const list = ref([])
 const cursor = ref(null)
 const panel = ref('')
+const zoomed = ref(false)
 const accounts = ref([])
 const error = ref('')
 const loading = ref(false)
@@ -85,7 +87,9 @@ loadPosts()
 <template>
   <section v-if="user" class="profile">
     <header>
-      <div class="portrait"><UserAvatar :handle="handle" :name="user.nickname" :src="user.avatar_url || ''" /></div>
+      <component :is="user.avatar_url ? 'button' : 'div'" class="portrait" :aria-label="user.avatar_url ? handle + '님의 프로필 사진 크게 보기' : undefined" @click="zoomed = !!user.avatar_url">
+        <UserAvatar :handle="handle" :name="user.nickname" :src="user.avatar_url || ''" />
+      </component>
       <div class="stack">
         <div class="row">
           <h1>{{ handle }}</h1>
@@ -127,6 +131,7 @@ loadPosts()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     <p v-if="!list.length" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
+    <AvatarViewer v-if="zoomed" :handle="handle" :src="user.avatar_url" :detail="user.avatar_detail_url || ''" @close="zoomed = false" />
     <div v-if="panel" class="shade" @click.self="panel = ''">
       <section class="dialog" role="dialog" :aria-label="panel">
         <h2>{{ panel }}</h2>
@@ -151,7 +156,7 @@ loadPosts()
 <style scoped>
 .profile { max-width: 935px; margin: 12px auto 0; }
 header { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 80px; padding: 8px 40px 44px; }
-.portrait { --size: 150px; font-size: 56px; justify-self: center; }
+.portrait { --size: 150px; font-size: 56px; justify-self: center; border-radius: 50%; }
 .stack { gap: 18px; }
 .row { flex-wrap: wrap; }
 h1 { font-size: 20px; font-weight: 400; margin-right: 12px; }

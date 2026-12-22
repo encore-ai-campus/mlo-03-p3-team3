@@ -21,6 +21,7 @@ class ProfileResponse(BaseModel):
     nickname: str
     bio: str
     avatar_url: str | None = None
+    avatar_detail_url: str | None = None
     post_count: int
     follower_count: int
     following_count: int
