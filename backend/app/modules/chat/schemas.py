@@ -12,6 +12,9 @@ from pydantic import (
 from app.common.schemas import UserSummary, UtcTimestamp
 
 HANDLE_LIST = Field(min_length=1, max_length=19)
+RequestId = Annotated[
+    str, StringConstraints(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")
+]
 
 
 class RoomCreate(BaseModel):
@@ -49,7 +52,7 @@ class MessageCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    client_request_id: str = Field(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")
+    client_request_id: RequestId
     message_type: Literal["text", "post_share"] = "text"
     body: str = Field(default="", max_length=1000)
     ref_id: int | None = None

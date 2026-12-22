@@ -3,13 +3,16 @@
 채팅 본문은 이벤트·로그에 남기지 않는다(ERD §5.3).
 """
 
+from typing import BinaryIO
+
 from sqlalchemy import and_, delete, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 
 from app.core.errors import AppError, forbidden, not_found
 from app.db.base import utcnow
 from app.modules.accounts.models import User
+from app.modules.chat import attachments
 from app.modules.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.modules.chat.schemas import (
     Invite,
@@ -21,8 +24,10 @@ from app.modules.chat.schemas import (
     RoomList,
     RoomResponse,
 )
+from app.modules.media import storage
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import notify
+from app.modules.posts.models import MediaAsset
 from app.modules.posts.service import invalid_state, visible_post
 from app.modules.social.service import blocked_user_ids, is_blocked_between, summary, visible_user
 
@@ -314,10 +319,53 @@ def edit_message(
 
 def delete_message(db: Session, room_id: int, message_id: int, user: User) -> MessageResponse:
     message = _owned_message(db, room_id, message_id, user)
+    asset = _message_asset(db, message)
+    base = None
+    if asset is not None:
+        asset.status = "deleted"
+        try:
+            base = attachments.media_root()
+        except AppError:
+            # 마운트 장애 중에도 대화에서 첨부 접근 권한을 즉시 없앤다.
+            pass
+    key = asset.storage_key if asset is not None else None
     message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
     result = to_message(message)
     db.commit()
+    if key and base is not None:
+        storage.remove([key], base=base)
     return result
+
+
+def _message_asset(db: Session, message: ChatMessage) -> MediaAsset | None:
+    if message.message_type not in attachments.MEDIA_TYPES or message.ref_id is None:
+        return None
+    asset = db.get(MediaAsset, message.ref_id)
+    if (
+        asset is None
+        or asset.owner_id != message.sender_id
+        or asset.post_id is not None
+        or asset.status != "attached"
+        or asset.kind != message.message_type
+        or not asset.storage_key.startswith(attachments.PRIVATE_PREFIX)
+    ):
+        return None
+    return asset
+
+
+def get_attachment(db: Session, room_id: int, message_id: int, user: User) -> MediaAsset:
+    joined_room(db, room_id, user)
+    message = db.get(ChatMessage, message_id)
+    if (
+        message is None
+        or message.room_id != room_id
+        or is_blocked_between(db, user.id, message.sender_id)
+    ):
+        raise not_found("첨부 파일을 찾을 수 없어요.")
+    asset = _message_asset(db, message)
+    if asset is None:
+        raise not_found("첨부 파일을 찾을 수 없어요.")
+    return asset
 
 
 def list_messages(
@@ -361,18 +409,13 @@ def _existing_request(db: Session, user: User, client_request_id: str) -> ChatMe
     )
 
 
-def send_message(
-    db: Session, room_id: int, user: User, payload: MessageCreate
-) -> tuple[MessageResponse, bool]:
-    """저장한 뒤에 전송한다. 같은 client_request_id는 처음 저장한 메시지를 그대로 돌려준다."""
-    existing = _existing_request(db, user, payload.client_request_id)
-    if existing is not None:
-        if existing.room_id != room_id:
-            raise AppError(409, "DUPLICATE_REQUEST", "이미 다른 대화방에 쓴 요청 번호입니다.")
-        return to_message(existing), False
+def _duplicate_response(message: ChatMessage, room_id: int) -> tuple[MessageResponse, bool]:
+    if message.room_id != room_id:
+        raise AppError(409, "DUPLICATE_REQUEST", "이미 다른 대화방에 쓴 요청 번호입니다.")
+    return to_message(message), False
 
-    room, member = joined_room(db, room_id, user, lock=True)
-    now = utcnow()
+
+def _prepare_room(room: ChatRoom, db: Session, user: User) -> None:
     if room.kind == "direct":
         other = next((m for m in room.members if m.user_id != user.id), None)
         if other is not None:
@@ -380,35 +423,84 @@ def send_message(
                 raise _blocked()
             if other.state == "left":
                 # 상대가 나간 1:1 방에 새 메시지가 오면 상대 목록에 다시 보이게 한다.
-                other.state, other.joined_at, other.left_at = "joined", now, None
+                other.state, other.joined_at, other.left_at = "joined", utcnow(), None
+
+
+def send_message(
+    db: Session, room_id: int, user: User, payload: MessageCreate
+) -> tuple[MessageResponse, bool]:
+    """같은 client_request_id는 처음 저장한 메시지의 현재 상태를 돌려준다."""
+    room, member = joined_room(db, room_id, user, lock=True)
+    existing = _existing_request(db, user, payload.client_request_id)
+    if existing is not None:
+        return _duplicate_response(existing, room_id)
+    _prepare_room(room, db, user)
     if payload.message_type == "post_share":
         post = visible_post(db, payload.ref_id, user)
         if post.status != "active":
             raise invalid_state("숨김 처리된 글은 공유할 수 없습니다.")
 
-    room.last_seq += 1
-    member.last_read_seq = max(member.last_read_seq, room.last_seq)
     message = ChatMessage(
         room_id=room.id,
-        seq=room.last_seq,
         sender_id=user.id,
         client_request_id=payload.client_request_id,
         message_type=payload.message_type,
         body=payload.body,
         ref_id=payload.ref_id,
-        created_at=now,
     )
-    db.add(message)
     try:
-        db.commit()
+        return _save_message(db, room, member, message), True
     except IntegrityError:
         db.rollback()
         existing = _existing_request(db, user, payload.client_request_id)
         if existing is None:
             raise
-        return to_message(existing), False
-    db.refresh(message)
-    return to_message(message), True
+        return _duplicate_response(existing, room_id)
+
+
+def send_attachment(
+    db: Session, room_id: int, user: User, request_id: str, body: str, file: BinaryIO
+) -> tuple[MessageResponse, bool]:
+    room, member = joined_room(db, room_id, user, lock=True)
+    existing = _existing_request(db, user, request_id)
+    if existing is not None:
+        return _duplicate_response(existing, room_id)
+    _prepare_room(room, db, user)
+    asset, base = attachments.store(file, user.id)
+    key = asset.storage_key
+    try:
+        db.add(asset)
+        db.flush()
+        message = ChatMessage(
+            room_id=room.id,
+            sender_id=user.id,
+            client_request_id=request_id,
+            message_type=asset.kind,
+            body=body.strip(),
+            ref_id=asset.id,
+        )
+        return _save_message(db, room, member, message), True
+    except SQLAlchemyError as error:
+        db.rollback()
+        storage.remove([key], base=base)
+        if isinstance(error, IntegrityError):
+            existing = _existing_request(db, user, request_id)
+            if existing is not None:
+                return _duplicate_response(existing, room_id)
+        raise
+
+
+def _save_message(
+    db: Session, room: ChatRoom, member: ChatRoomMember, message: ChatMessage
+) -> MessageResponse:
+    room.last_seq += 1
+    member.last_read_seq = max(member.last_read_seq, room.last_seq)
+    message.seq = room.last_seq
+    db.add(message)
+    db.flush()
+    result = to_message(message)
+    db.commit()
+    return result
 
 
 def mark_read(db: Session, room_id: int, user: User, seq: int) -> None:

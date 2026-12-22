@@ -1,6 +1,10 @@
+import io
+
 import pytest
+from PIL import Image
 from starlette.websockets import WebSocketDisconnect
 
+from app.core.config import settings
 from tests.helpers import set_user, signed_up
 from tests.posts.test_reactions import create
 
@@ -93,6 +97,91 @@ def test_edit_and_delete_message_for_all_members(client, auth_client, other_clie
     retried = send(auth_client, room_id, "오타", "edit-1")
     assert retried.status_code == 200 and retried.json() == deleted.json()
     assert send(auth_client, room_id, "다음 메시지", "edit-2").json()["seq"] == 2
+
+
+def _png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _box(kind: bytes, content: bytes) -> bytes:
+    return (len(content) + 8).to_bytes(4, "big") + kind + content
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_send_read_and_delete_attachment(
+    client, auth_client, other_client, new_client, monkeypatch, tmp_path, kind
+):
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path))
+    origin = direct(auth_client)["id"]
+    stranger = signed_up(new_client(), "stranger")
+    other_room = direct(auth_client, "stranger")["id"]
+    messages = f"/api/rooms/{origin}/messages"
+    file = (
+        _png()
+        if kind == "image"
+        else (_box(b"ftyp", b"isom\0\0\0\0") + _box(b"moov", b"metadata") + _box(b"mdat", b"media"))
+    )
+    form = {"client_request_id": "media-1", "body": " 설명 "}
+    with other_client.websocket_connect(f"/api/ws/rooms/{origin}") as socket:
+        assert socket.receive_json()["type"] == "ready"
+        sent = auth_client.post(
+            f"{messages}/attachment", data=form, files={"file": ("attachment", file)}
+        )
+        assert sent.status_code == 201, sent.text
+        message = sent.json()
+        assert socket.receive_json() == {"type": "message", **message}
+
+    assert message["message_type"] == kind and message["body"] == "설명"
+    assert other_client.get(messages).json()["items"] == [message]
+    retry = auth_client.post(
+        f"{messages}/attachment", data=form, files={"file": ("attachment", file)}
+    )
+    assert retry.status_code == 200 and retry.json() == message
+    assert len(list((tmp_path / "chat").iterdir())) == 1
+
+    path = f"{messages}/{message['id']}"
+    download = f"{path}/attachment"
+    assert client.get(download).status_code == 401
+    assert stranger.get(download).status_code == 404
+    assert (
+        auth_client.get(f"/api/rooms/{other_room}/messages/{message['id']}/attachment").status_code
+        == 404
+    )
+    rendition = other_client.get(download, headers={"Range": "bytes=0-3"})
+    assert rendition.status_code == 206
+    assert rendition.content == (b"RIFF" if kind == "image" else file[:4])
+    assert rendition.headers["cache-control"] == "private, no-store"
+    assert other_client.delete(path).status_code == 403
+
+    removed = auth_client.delete(path)
+    assert removed.status_code == 200 and removed.json()["ref_id"] is None
+    assert removed.json()["message_type"] == "deleted"
+    assert other_client.get(download).status_code == 404
+    assert not list((tmp_path / "chat").iterdir())
+
+
+def test_chat_rejects_invalid_attachments_and_shared_public_storage(
+    auth_client, other_client, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path))
+    room_id = direct(auth_client)["id"]
+    path = f"/api/rooms/{room_id}/messages/attachment"
+    form = {"client_request_id": "invalid-1"}
+    invalid = auth_client.post(
+        path, data=form, files={"file": ("false.mp4", b"wrong", "video/mp4")}
+    )
+    assert invalid.status_code == 422
+    assert (
+        auth_client.post(
+            path, data={"client_request_id": "not a valid id"}, files={"file": ("a.png", _png())}
+        ).status_code
+        == 422
+    )
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    assert auth_client.post(path, data=form, files={"file": ("a.png", _png())}).status_code == 503
+    assert other_client.get(f"/api/rooms/{room_id}/messages").json()["items"] == []
 
 
 def test_delete_empty_room_removes_invites(client, auth_client, other_client):

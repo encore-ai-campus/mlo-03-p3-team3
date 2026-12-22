@@ -82,6 +82,14 @@ export const chat = {
   deleteRoom: id => api(`rooms/${id}`, { method: 'DELETE' }),
   messages: (id, params = {}) => api(`rooms/${id}/messages` + query(params)),
   send: (id, body) => api(`rooms/${id}/messages`, { method: 'POST', body }),
+  sendAttachment(id, file, caption, requestId) {
+    const body = new FormData()
+    body.append('file', file)
+    body.append('body', caption)
+    body.append('client_request_id', requestId)
+    return api(`rooms/${id}/messages/attachment`, { method: 'POST', body })
+  },
+  attachmentUrl: (id, messageId) => `/api/rooms/${id}/messages/${messageId}/attachment`,
   editMessage: (id, messageId, body) => api(`rooms/${id}/messages/${messageId}`, { method: 'PATCH', body: { body } }),
   deleteMessage: (id, messageId) => api(`rooms/${id}/messages/${messageId}`, { method: 'DELETE' }),
   read: (id, seq) => api(`rooms/${id}/read`, { method: 'POST', body: { seq } }),

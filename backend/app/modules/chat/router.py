@@ -1,8 +1,19 @@
 import logging
 from contextlib import contextmanager
+from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Form,
+    Query,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -14,7 +25,7 @@ from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.modules.accounts.models import User
-from app.modules.chat import service
+from app.modules.chat import attachments, service
 from app.modules.chat.hub import hub
 from app.modules.chat.schemas import (
     Invite,
@@ -23,6 +34,7 @@ from app.modules.chat.schemas import (
     MessageList,
     MessageResponse,
     ReadMark,
+    RequestId,
     RoomCreate,
     RoomList,
     RoomResponse,
@@ -112,6 +124,42 @@ async def send_message(
     else:
         response.status_code = status.HTTP_200_OK
     return message
+
+
+@router.post("/{room_id}/messages/attachment", response_model=MessageResponse, status_code=201)
+async def send_attachment(
+    room_id: int,
+    file: UploadFile,
+    client_request_id: Annotated[RequestId, Form()],
+    user: ActiveUser,
+    db: Db,
+    response: Response,
+    body: Annotated[str, Form(max_length=1000)] = "",
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    limiter.consume(f"chat-upload:{user.id}", 10, 60)
+    message, created = await run_in_threadpool(
+        service.send_attachment, db, room_id, user, client_request_id, body, file.file
+    )
+    if created:
+        await hub.broadcast(room_id, _message_event(message))
+    else:
+        response.status_code = status.HTTP_200_OK
+    return message
+
+
+@router.api_route(
+    "/{room_id}/messages/{message_id}/attachment",
+    methods=["GET", "HEAD"],
+    response_class=FileResponse,
+)
+def read_attachment(room_id: int, message_id: int, user: CurrentUser, db: Db) -> FileResponse:
+    asset = service.get_attachment(db, room_id, message_id, user)
+    return FileResponse(
+        attachments.file_path(asset),
+        media_type=asset.mime_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.patch("/{room_id}/messages/{message_id}", response_model=MessageResponse)
