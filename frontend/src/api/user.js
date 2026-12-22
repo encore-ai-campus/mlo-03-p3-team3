@@ -63,7 +63,7 @@ export async function collectPages(load, pages = 5) {
 }
 
 export const discovery = {
-  search: (q, scope = 'all', cursor) => api('search' + query({ q, scope, cursor })),
+  search: (q, scope = 'all', cursor, sort) => api('search' + query({ q, scope, cursor, sort })),
   trendingTags: () => api('trends/tags'),
   notifications: cursor => api('me/notifications' + query({ cursor })),
   readNotifications: body => api('me/notifications/read', { method: 'POST', body }),
