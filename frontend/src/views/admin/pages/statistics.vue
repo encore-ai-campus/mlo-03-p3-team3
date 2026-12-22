@@ -6,7 +6,7 @@ import MetricCards from "../../../components/admin/MetricCards.vue"
 import ActivityGrid from '../../../components/admin/ActivityGrid.vue'
 import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
 import {label} from '../format'
-const {data,busy,error,reload}=useReport("members")
+const {data,busy,error,reload}=useReport("members", { refreshOnSameQuery: true })
 
 </script>
 <template>
