@@ -100,12 +100,13 @@
   "id": 101, "title": "오늘 점심", "excerpt": "본문 앞 120자…",
   "author": { /* UserSummary */ },
   "tags": ["점심", "맛집"], "thumbnail_url": null,
-  "like_count": 3, "comment_count": 1, "liked_by_me": false,
+  "like_count": 3, "comment_count": 1, "liked_by_me": false, "is_edited": false,
   "created_at": "2026-12-18T03:00:00Z", "updated_at": "2026-12-18T03:00:00Z"
 }
 
 // PostDetail = PostSummary − excerpt − thumbnail_url
 //            + content, media[], bookmarked_by_me, is_mine, moderation_notice
+// is_edited: 작성자 수정이 저장된 경우 true. 댓글·좋아요와 숨김·복원은 제외.
 // moderation_notice: 작성자에게만, 숨김 상태일 때만
 { "action_id": 55, "action_type": "hide", "reason": "욕설·비방", "appealable": true }
 ```
