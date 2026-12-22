@@ -15,7 +15,7 @@ import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
-const emit = defineEmits(['logout', 'post-deleted'])
+const emit = defineEmits(['post-deleted'])
 const TABS = { 추천: 'recommended', 최신: 'latest', 팔로잉: 'following' }
 const SCOPES = { 전체: 'all', 게시글: 'posts', 사용자: 'users', 해시태그: 'tags' }
 const SORTS = { 최신순: 'latest', 인기순: 'popular' }
@@ -28,7 +28,6 @@ const loading = ref(false)
 const error = ref('')
 const fresh = ref(0)
 const result = ref(null)
-const trending = ref([])
 const isTag = props.param.startsWith('#')
 // 탭이나 정렬을 바꾼 뒤 늦게 도착한 이전 응답은 버린다.
 let ticket = 0
@@ -73,6 +72,8 @@ function switchTab(label) {
   tab.value = label
   list.value = []
   cursor.value = null
+  fresh.value = 0
+  window.scrollTo(0, 0)
   load()
 }
 function switchScope(label) {
@@ -87,9 +88,12 @@ function switchSort(label) {
 }
 async function checkNew() {
   // 추천은 최신순이 아니라서 "새 게시물" 수를 셀 기준이 없다.
-  if (!list.value.length || tab.value === '추천') return
+  const currentTab = tab.value
+  const newest = list.value[0]?.id
+  if (newest == null || currentTab === '추천') return
   try {
-    fresh.value = (await posts.newCount(TABS[tab.value], list.value[0].id)).count
+    const { count } = await posts.newCount(TABS[currentTab], newest)
+    if (tab.value === currentTab && list.value[0]?.id === newest) fresh.value = count
   } catch {
     // 배너 숫자는 실패해도 화면을 막지 않는다.
   }
@@ -127,7 +131,6 @@ if (kept) {
   list.value = kept.list
   result.value = kept.result
   cursor.value = kept.cursor
-  if (props.page === 'home') loadTrending()
 } else if (props.page === 'post') {
   posts.get(props.param).then(post => { single.value = post }).catch(err => { error.value = err.message })
 } else if (props.page === 'search') {
@@ -137,10 +140,6 @@ if (kept) {
   load()
 } else {
   load()
-  loadTrending()
-}
-function loadTrending() {
-  discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
 }
 const timer = props.page === 'home' ? setInterval(checkNew, 30000) : null
 onUnmounted(() => clearInterval(timer))
@@ -152,7 +151,7 @@ const foundUsers = computed(() => sections.value?.users || (scope.value === '사
 const foundTags = computed(() => sections.value?.tags || (scope.value === '해시태그' ? result.value?.items || [] : []))
 const foundPosts = computed(() => isTag ? list.value
   : sections.value?.posts || (scope.value === '게시글' ? result.value?.items || [] : []))
-const suggestedTags = computed(() => result.value?.suggestions?.tags || trending.value.map(item => item.name))
+const suggestedTags = computed(() => result.value?.suggestions?.tags || [])
 
 // 게시물 상세는 모달이라 Esc로 닫고, 열기 전 화면으로 돌아간다.
 function closePost() {
@@ -237,50 +236,81 @@ function removedHere(id, blocked) {
       <div class="suggest"><b>이 주제로 첫 글 쓰기</b><a class="primary" :href="'#/create/' + encodeURIComponent(param.replace(/^#/, ''))">글쓰기</a></div>
     </div>
   </section>
-  <div v-else class="home-layout">
-    <section class="stack">
-      <div class="tabs">
-        <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
+  <section v-else class="home-layout stack" aria-labelledby="home-heading">
+    <h1 id="home-heading" class="sr-only">홈</h1>
+    <div class="home-controls">
+      <div class="home-tabs" role="group" aria-label="홈 피드 선택">
+        <button v-for="(_, label) in TABS" :key="label" type="button" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
       </div>
-      <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
-      <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
-      <p v-else-if="error" role="alert">{{ error }}</p>
-      <div v-if="loading && !list.length" class="stack loading" role="status" aria-label="게시물을 불러오는 중">
-        <PostSkeleton v-for="n in 2" :key="n" />
-      </div>
-      <div v-else-if="!list.length && tab === '팔로잉' && !error" class="empty stack">
-        <h2>팔로우한 사람의 게시물이 없어요</h2>
-        <button class="blue" @click="switchTab('최신')">최신 글 둘러보기</button>
-      </div>
-      <div v-else-if="!list.length && !error" class="empty stack">
-        <h2>아직 게시물이 없어요</h2>
-        <a class="blue" href="#/create">첫 게시물 만들기</a>
-      </div>
-      <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
-      <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
-<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <a href="#/profile" class="home-profile" aria-label="내 프로필">
+        <UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
+        <span>내 프로필</span>
+      </a>
+    </div>
+    <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
+    <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
+    <p v-else-if="error" role="alert">{{ error }}</p>
+    <div v-if="loading && !list.length" class="stack loading" role="status" aria-label="게시물을 불러오는 중">
+      <PostSkeleton v-for="n in 2" :key="n" />
+    </div>
+    <div v-else-if="!list.length && tab === '팔로잉' && !error" class="empty stack">
+      <h2>팔로우한 사람의 게시물이 없어요</h2>
+      <button class="blue" @click="switchTab('최신')">최신 글 둘러보기</button>
+    </div>
+    <div v-else-if="!list.length && !error" class="empty stack">
+      <h2>아직 게시물이 없어요</h2>
+      <a class="blue" href="#/create">첫 게시물 만들기</a>
+    </div>
+    <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
+    <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
+    <div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
       <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
-    </section>
-    <aside class="stack">
-      <div class="row">
-        <UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
-        <a class="grow" href="#/profile"><b>{{ session.user.handle }}</b><template v-if="otherName(session.user)"><br><span class="muted">{{ otherName(session.user) }}</span></template></a>
-        <button class="blue" @click="$emit('logout')">로그아웃</button>
-      </div>
-      <b class="muted">지금 많이 쓰는 태그</b>
-      <p v-if="!trending.length" class="muted">아직 집계된 태그가 없어요.</p>
-      <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)">{{ i + 1 }} <b class="grow">#{{ tag.name }}</b><small>24시간 {{ tag.post_count_24h }}개</small></button>
-      <small>© 2026 tmi</small>
-    </aside>
-  </div>
+  </section>
 </template>
 <style scoped>
-.home-layout { display: grid; grid-template-columns: minmax(0,470px) 319px; gap: 64px; justify-content: center; }
-aside { padding-top: 22px; --size: 44px; }
-aside button { font-size: 12px; text-align: left; }
-aside > b { margin-top: 20px; }
+.home-layout { width: min(100%, 560px); margin-inline: auto; }
+.home-controls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.home-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #f2f4f7;
+}
+.home-tabs button {
+  min-height: 44px;
+  border-radius: 9px;
+  font-weight: 700;
+  color: #424956;
+  white-space: nowrap;
+}
+.home-tabs button[aria-pressed=true] { background: white; color: #174b9f; box-shadow: 0 1px 3px rgb(15 23 42 / .14); }
+.home-controls .home-profile {
+  --size: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 6px;
+  border-radius: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.home-profile:hover { background: #f2f4f7; opacity: 1; }
 .banner { justify-self: center; border-radius: 24px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
 .explore { width: min(1460px,100%); margin: 4px auto 0; }
@@ -301,8 +331,16 @@ aside > b { margin-top: 20px; }
 @media(max-width: 1100px) {
   .explore .grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
 }
-@media(max-width: 995px) {
-  .home-layout { grid-template-columns: minmax(0,470px); }
-  aside { display: none; }
+@media(max-width: 720px) {
+  .home-layout { padding-bottom: calc(65px + env(safe-area-inset-bottom)); }
+  .home-controls {
+    position: fixed;
+    inset: auto 0 calc(57px + env(safe-area-inset-bottom));
+    gap: 6px;
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+  }
+  .home-profile { font-size: 13px; }
 }
 </style>
