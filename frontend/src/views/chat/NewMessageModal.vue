@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { chat, discovery, otherName } from '../../api/user'
+import { chat, collectPages, discovery, otherName, people } from '../../api/user'
 import { session } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
 import UserAvatar from '../../components/common/UserAvatar.vue'
@@ -27,7 +27,29 @@ const me = session.user.handle
 const members = computed(() => new Set((props.room?.members || [])
   .filter(member => member.state !== 'left').map(member => member.user.handle)))
 const limit = computed(() => props.mode === 'invite' ? MAX_OTHERS + 1 - members.value.size : MAX_OTHERS)
-const candidates = computed(() => (query.value.trim() ? found.value : props.suggestions)
+// 추천: 맞팔로우한 사람을 먼저, 그다음 최근 1:1 대화 상대(중복 제거)
+const mutuals = ref([])
+const loadingMutuals = ref(true)
+async function loadMutuals() {
+  try {
+    const [following, followers] = await Promise.all([
+      collectPages(cursor => people.following(me, cursor)),
+      collectPages(cursor => people.followers(me, cursor)),
+    ])
+    const back = new Set(followers.map(user => user.handle))
+    mutuals.value = following.filter(user => back.has(user.handle))
+  } catch {
+    mutuals.value = []
+  } finally {
+    loadingMutuals.value = false
+  }
+}
+const suggested = computed(() => {
+  const seen = new Map()
+  for (const user of [...mutuals.value, ...props.suggestions]) if (!seen.has(user.handle)) seen.set(user.handle, user)
+  return [...seen.values()]
+})
+const candidates = computed(() => (query.value.trim() ? found.value : suggested.value)
   .filter(user => user.handle !== me && !members.value.has(user.handle)))
 const group = computed(() => props.mode === 'invite' || picked.value.length > 1)
 const action = computed(() => props.mode === 'invite'
@@ -83,13 +105,14 @@ async function submit() {
 }
 useEscape(() => emit('close'))
 onMounted(() => input.value.focus())
+loadMutuals()
 </script>
 
 <template>
   <div class="shade" @click.self="emit('close')">
     <section class="modal" role="dialog" aria-modal="true" :aria-label="mode === 'invite' ? '사람 초대하기' : '새 메시지'">
       <header class="row"><h2 class="grow">{{ mode === 'invite' ? '사람 초대하기' : '새 메시지' }}</h2><button aria-label="닫기" @click="emit('close')">×</button></header>
-      <label class="row to">
+      <label class="row to bare-field">
         <b>받는 사람:</b>
         <span v-for="user in picked" :key="user.handle" class="chip">{{ user.handle }}<button :aria-label="user.handle + ' 빼기'" @click="toggle(user)">×</button></span>
         <input ref="input" v-model="query" class="grow" placeholder="검색..." aria-label="받는 사람 검색" @input="lookup">
@@ -100,12 +123,15 @@ onMounted(() => input.value.focus())
       </div>
       <div class="people">
         <h3>{{ query.trim() ? '검색 결과' : '추천' }}</h3>
-        <p v-if="searching" class="muted">찾는 중…</p>
+        <p v-if="searching || (!query.trim() && loadingMutuals)" class="muted">불러오는 중…</p>
         <p v-else-if="query.trim() && !candidates.length" class="muted">계정을 찾지 못했어요.</p>
         <p v-else-if="!candidates.length" class="muted">이름이나 핸들로 대화할 사람을 찾아 보세요.</p>
         <button v-for="user in candidates" :key="user.handle" class="row person" :aria-pressed="isPicked(user)" @click="toggle(user)">
           <UserAvatar :handle="user.handle" :name="user.nickname" :src="user.avatar_url || ''" />
-          <span class="grow"><b>{{ user.handle }}</b><template v-if="otherName(user)"><br><small>{{ otherName(user) }}</small></template></span>
+          <span class="grow who">
+            <span>{{ otherName(user) || user.handle }}</span>
+            <small v-if="otherName(user)">{{ user.handle }}</small>
+          </span>
           <i class="check" aria-hidden="true">{{ isPicked(user) ? '✓' : '' }}</i>
         </button>
       </div>
@@ -132,6 +158,9 @@ h3 { font-size: 14px; padding: 8px 16px; }
 .people > p { padding: 8px 16px; }
 .person { width: 100%; padding: 8px 16px; text-align: left; --size: 44px; }
 .person:hover { background: #f5f5f5; opacity: 1; }
+.who { display: grid; line-height: 1.35; }
+.who > span { font-size: 15px; }
+.who small { font-size: 14px; }
 .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; color: white; font-size: 13px; font-weight: 700; flex: none; }
 .person[aria-pressed=true] .check { background: var(--blue); border-color: var(--blue); }
 [role=alert] { margin: 0 16px 8px; }

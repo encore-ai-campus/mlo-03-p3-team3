@@ -49,6 +49,19 @@ export const people = {
   blocks: cursor => api('me/blocks' + query({ cursor })),
 }
 
+// 커서 목록을 끝까지(최대 pages쪽) 모은다. 맞팔로우 추천·팔로우 상태 확인처럼 전체 집합이 필요한 곳에서 쓴다.
+export async function collectPages(load, pages = 5) {
+  const items = []
+  let cursor
+  for (let i = 0; i < pages; i++) {
+    const page = await load(cursor)
+    items.push(...page.items)
+    cursor = page.next_cursor
+    if (!cursor) break
+  }
+  return items
+}
+
 export const discovery = {
   search: (q, scope = 'all', cursor) => api('search' + query({ q, scope, cursor })),
   trendingTags: () => api('trends/tags'),
