@@ -11,12 +11,16 @@ import SafetyView from './views/safety/SafetyView.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
 import { session, loadSession, refreshCounts, signOut } from './stores/session'
+import { trackRoute } from './stores/postOrigin'
+import { leavePlace } from './composables/place'
 import './assets/user.css'
 
 // 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 안전 센터 · 프로필, 맨 아래 설정
 const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', safety: '안전 센터', profile: '프로필', settings: '설정' }
 const route = ref(location.hash)
 const notice = ref('')
+const postDeleted = ref(0)
+let postNoticeTimer
 const page = computed(() => route.value.split('/')[1] || 'home')
 const param = computed(() => {
   try { return decodeURIComponent(route.value.split('/')[2] || '') }
@@ -28,8 +32,9 @@ const alerting = computed(() => page.value === 'alerts')
 const menuLink = id => id === 'alerts' && alerting.value ? '#/home' : '#/' + id
 
 function navigate() {
+  trackRoute(route.value, location.hash)
   route.value = location.hash
-  window.scrollTo(0, 0)
+  leavePlace()
 }
 window.addEventListener('hashchange', navigate)
 // 다른 탭에서 로그아웃했거나 세션이 만료되면 다음 요청에서 401이 온다. 일정 주기로 배지 숫자만 갱신한다.
@@ -37,6 +42,7 @@ const timer = setInterval(refreshCounts, 30000)
 onUnmounted(() => {
   window.removeEventListener('hashchange', navigate)
   clearInterval(timer)
+  clearTimeout(postNoticeTimer)
 })
 watchEffect(() => {
   const heading = session.user ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
@@ -50,12 +56,20 @@ async function enter() {
   location.hash = '/home'
 }
 async function logout() {
+  postDeleted.value = 0
+  clearTimeout(postNoticeTimer)
   await signOut()
   location.hash = '/login'
 }
 function registered() {
   notice.value = ''
   enter()
+}
+
+function showPostDeleted() {
+  clearTimeout(postNoticeTimer)
+  postDeleted.value += 1
+  postNoticeTimer = setTimeout(() => { postDeleted.value = 0 }, 5000)
 }
 </script>
 
@@ -64,7 +78,7 @@ function registered() {
   <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
     <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
   </AuthView>
-  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages' }">
+  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages', 'home-page': page === 'home' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
@@ -84,7 +98,36 @@ function registered() {
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />
-      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" />
+      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @post-deleted="showPostDeleted" />
+    </div>
+    <div class="post-notice" role="status">
+      <span v-if="postDeleted" :key="postDeleted"><span aria-hidden="true">✓</span> 게시물을 삭제했어요.</span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.post-notice {
+  position: fixed;
+  z-index: 6;
+  inset-inline: 16px;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.post-notice > span {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #202623;
+  color: white;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .18);
+}
+.post-notice [aria-hidden] { margin-inline-end: 4px; color: #9ce1be; }
+@media (min-width: 721px) {
+  .post-notice { justify-content: flex-end; inset-inline-end: 24px; bottom: 24px; }
+}
+@media (max-width: 720px) {
+  .home-page .post-notice { bottom: calc(133px + env(safe-area-inset-bottom)); }
+}
+</style>

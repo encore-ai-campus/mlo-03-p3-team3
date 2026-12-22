@@ -1,6 +1,6 @@
 # 검색에서 FastAPI, MariaDB, Elasticsearch의 관계
 
-세 서버가 지금 어떻게 함께 동작하는지 조사하고, 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교합니다. 방법은 아직 정하지 않았습니다.
+세 서버가 지금 어떻게 함께 동작하는지 조사하고, 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교합니다. 방법은 C(Outbox를 읽는 프로그램)로 정해 [sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)로 만들었고, 운영에는 아직 적용하지 않았습니다.
 
 - 조사일: 2026-12-22, 운영 v0.9.0
 - 관련: [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144), [ES 인덱스 문서](../../infra/elasticsearch/README.md), [검색 성능 계획](search-performance-plan.md)
@@ -96,13 +96,13 @@ FastAPI가 MariaDB와 ES에 각각 쓰면, 한쪽만 성공했을 때 둘이 어
 | D. `posts.updated_at`을 주기적으로 조회 | 수 초~분 | [Elastic이 소개하는 방식](https://www.elastic.co/blog/how-to-keep-elasticsearch-synchronized-with-a-relational-database-using-logstash) | 좋아요·댓글에도 `updated_at`이 바뀌어 불필요한 작업이 많음. 인덱스가 없어 매번 전체를 훑음 | DB 인덱스, 쓰기 키 |
 | E. Debezium + Kafka | 수 초 | 다른 데이터 작업에도 쓸 수 있음 | 지금 규모에 비해 서버와 운영 부담이 큼 | Kafka, Debezium |
 
-### 제안: C와 하루 한 번 A
+### 결정: C와 하루 한 번 전체 대조
 
 - 필요한 이벤트(`post.created`·`post.updated`·`post.deleted`, 숨김·복구의 `moderation.action_applied`)가 이미 쌓이고 있어 **백엔드와 DB 구조를 바꾸지 않아도 됩니다.**
-- 하루 한 번 전체를 대조하면 놓친 글이 있어도 바로잡힙니다.
+- 처음 시작할 때와 하루 한 번 전체를 대조하면 놓친 글이 있어도 바로잡힙니다.
 - 나중에 Kafka를 붙여도 읽는 곳만 바꾸면 됩니다.
 
-만들 때 지킬 것:
+구현이 지키는 것:
 
 1. **이벤트는 글 번호를 아는 데만 쓰고 내용은 `posts`에서 다시 읽습니다.** 공개 글이면 덮어쓰고 아니면 ES에서 지웁니다. 같은 이벤트를 두 번 처리하거나 순서가 바뀌어도 마지막 상태로 맞춰집니다. Outbox는 [같은 메시지를 두 번 보낼 수 있어](https://microservices.io/patterns/data/transactional-outbox.html) 이 성질이 필요합니다.
 2. `posts.version`으로 순서를 판단하지 않습니다. 삭제할 때는 올라가지 않습니다.
@@ -110,6 +110,27 @@ FastAPI가 MariaDB와 ES에 각각 쓰면, 한쪽만 성공했을 때 둘이 어
 4. 늦게 커밋된 이벤트를 놓치지 않도록 최근 몇 분은 겹쳐서 다시 읽습니다.
 5. `moderation.action_applied`의 `target_id`는 글 번호가 아닐 수 있습니다. `moderation_actions`에서 대상 종류를 확인합니다.
 6. **한 번에 하나만** 실행합니다.
+
+### 나중에 Kafka를 쓰면
+
+Kafka가 있어도 Outbox는 필요합니다. FastAPI가 MariaDB와 Kafka에 각각 쓰면 같은 이중 쓰기 문제가 생기기 때문입니다.
+
+```mermaid
+flowchart LR
+    subgraph 지금
+        O1[(event_outbox)] --> S1[sync.py] --> E1[(ES)]
+    end
+    subgraph Kafka 도입 뒤
+        O2[(event_outbox)] --> P2[발행기 BE-EVT-02] --> K[[Kafka]]
+        K --> S2[sync.py] --> E2[(ES)]
+        K --> A2[통계]
+        K --> D2[이상 탐지]
+    end
+```
+
+- **ES 하나만 보면 더 간단해지지 않습니다.** 발행기와 Kafka가 늘어 살펴볼 곳이 많아집니다.
+- **같은 이벤트를 쓰는 곳이 여럿이면 유리합니다.** 통계와 탐지가 DB를 각자 읽지 않고, 놓친 구간을 다시 읽을 수 있습니다.
+- 바꿀 때는 `sync.py`의 `read_changes()`와 위치 저장만 Kafka용으로 바꿉니다. 글 번호를 메시지 키로 써야 같은 글의 순서가 유지됩니다. 내용은 그대로 `posts`에서 읽고, 하루 한 번 대조도 유지합니다.
 
 ES는 새 문서를 [기본 1초마다](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/refresh-parameter) 검색에 반영하므로 매번 새로 고침을 요청할 필요는 없습니다.
 
@@ -121,7 +142,7 @@ ES는 새 문서를 [기본 1초마다](https://www.elastic.co/docs/reference/el
 
 ## 6. 정할 것
 
-- [ ] 동기화 방법 (제안: C + 하루 한 번 A)
-- [ ] 만들 사람과 실행할 서버, 색인용 키 관리
+- [x] 동기화 방법: C + 하루 한 번 전체 대조
+- [ ] 실행할 서버와 색인용 키 관리
 - [ ] ES 장애 시 503을 유지할지, MariaDB 검색으로 대신할지. 대신하면 검색은 되지만 DB에 부하가 한꺼번에 몰립니다.
 - [ ] ES를 기다리는 동안 DB 연결을 놓을지. 부하 테스트 결과를 보고 정합니다.

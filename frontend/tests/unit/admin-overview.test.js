@@ -86,7 +86,7 @@ describe('운영 개요 갱신', () => {
     expect(dashboard.data.value.posts.value).toBe(30)
   })
 
-  it('직접 지정 기간 갱신은 개요만, 상대 기간 갱신은 이용자 트래픽도 한 번 다시 조회한다', async () => {
+  it('갱신 옵션이 없는 리포트는 상대 기간의 조회 주소가 바뀔 때 한 번 다시 조회한다', async () => {
     scope.run(() => useReport('members'))
     refresh()
     await flush()

@@ -26,9 +26,25 @@ python -m uvicorn app.main:app --app-dir backend --port 8000
 
 - **최초 실행** 시 `--create-index`가 매핑을 포함해 새 인덱스를 만든다. 기존 인덱스에서는 이 옵션을 뺀다. `--index`로 쓰기 대상을 지정할 수 있다. 생략하면 `ELASTICSEARCH_POST_INDEX`를 사용하며 기본값은 `tmi-posts-v1`이다. 쓰기는 물리 인덱스 하나만 허용한다.
 - **재개**할 때 마지막 성공 ID가 12000이라면 `python data-pipelines/ingestion/elasticsearch/backfill.py --after-id 12000`을 실행한다. 시작 시점의 최대 ID까지 공개 글을 ID 오름차순으로 읽는다. 기본 500건씩 처리하며 `--batch-size`는 1~1000이다. 일시적인 오류는 최대 두 번 재시도한다. 개별 실패가 확인되면 실패한 문서만 다시 보낸다. 성공한 묶음마다 마지막 ID를 출력하고 종료 전에 새로 고침을 요청한다.
-- **변경분은 자동 반영되지 않는다.** 전체를 다시 실행하면 같은 ID의 공개 문서는 덮어쓴다. `--after-id`는 이전 ID의 수정이나 복원을 반영하지 않는다. 숨김·삭제된 글은 API에서 걸러지지만 기존 색인에 원문이 남는다. 원문이 남지 않아야 하면 새 인덱스에 전체를 적재하고 검증 후 읽기 대상을 전환해 이전 인덱스를 별도로 정리한다. 스크립트는 삭제와 별칭 전환을 실행하지 않는다.
+- **이 스크립트는 변경분을 이어서 반영하지 않는다.** 계속 반영하려면 아래 [변경분 동기화](#변경분-동기화)를 실행한다. 동기화가 켜져 있을 때는 이 스크립트를 함께 실행하지 않는다. 읽어 둔 옛 내용으로 방금 고친 글을 덮어쓸 수 있다. 전체를 다시 실행하면 같은 ID의 공개 문서는 덮어쓴다. `--after-id`는 이전 ID의 수정이나 복원을 반영하지 않는다. 숨김·삭제된 글은 API에서 걸러지지만 기존 색인에 원문이 남는다. 원문이 남지 않아야 하면 새 인덱스에 전체를 적재하고 검증 후 읽기 대상을 전환해 이전 인덱스를 별도로 정리한다. 스크립트는 삭제와 별칭 전환을 실행하지 않는다.
 - **인증**이 필요하면 HTTPS 주소와 `ELASTICSEARCH_API_KEY`에 인코딩된 키 값만 설정한다. 사설 CA는 `ELASTICSEARCH_CA_CERT`에 인증서 파일 경로를 넣는다. API에는 읽기 권한을, 적재 작업에는 매핑 조회·색인·새로 고침 및 필요 시 생성 권한을 따로 준다. API 요청 타임아웃은 `ELASTICSEARCH_TIMEOUT_SECONDS`로 설정하며 기본 2초다. 적재 작업은 30초를 사용한다.
 - **로컬 Compose**는 ES를 따로 실행하지 않는다. 호스트에서 적재한 뒤 `infra/local/.env`에 백엔드 컨테이너가 접근할 수 있는 ES 주소와 인덱스, 검색 설정을 넣고 백엔드 컨테이너를 다시 만든다. Docker Desktop에서 호스트의 ES를 가리킬 때는 컨테이너 내부의 `127.0.0.1` 대신 `host.docker.internal`로 연결 가능한지 확인한다.
+
+## 변경분 동기화
+
+[sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)는 `event_outbox`를 3초마다 읽어 바뀐 글만 ES에 반영한다. 고른 이유와 다른 방법은 [검색 구조 문서](../../docs/design/search-architecture.md)에 있다.
+
+```bash
+python data-pipelines/ingestion/elasticsearch/sync.py --state state.json          # 계속 실행
+python data-pipelines/ingestion/elasticsearch/sync.py --state state.json --once   # 한 번만 반영
+```
+
+- **처음 시작할 때와 하루에 한 번** 전체를 대조해 빠진 글을 넣고, 공개가 아닌데 남은 문서를 지운다. 인덱스는 `backfill.py --create-index`로 먼저 만들어 둔다.
+- **DB 권한**은 `posts`, `event_outbox`, `moderation_actions`의 `SELECT`만 있으면 된다. DB에는 쓰지 않는다.
+- **ES 키**는 인덱스에 `read`, `write`, `view_index_metadata`가 있는 색인용 키를 쓴다. 백엔드의 읽기 전용 키와 따로 둔다.
+- **하나만 실행된다.** 두 번째로 켠 쪽은 바로 끝난다. DB 연결이 끊기면 스스로 끝나므로 [systemd 예시](../systemd/tmi-search-sync.service)처럼 자동으로 다시 시작하게 둔다.
+- **ES가 멈추면** 위치를 옮기지 않고 최대 60초 간격으로 다시 시도한다. 멈춘 동안의 변경도 복구 뒤 반영된다.
+- **동작 확인:** 상태 파일의 수정 시각이 1~2분 넘게 그대로면 멈춘 것이다(전체 대조 중에는 끝날 때 갱신된다). ES가 거부한 글은 번호만 오류 로그에 남기고 건너뛴다.
 
 ```mermaid
 flowchart LR
@@ -78,7 +94,7 @@ ID는 MariaDB의 `BIGINT UNSIGNED` 범위를 따른다. [기존 인기순 커서
 
 [예시 쿼리](queries/posts-latest.json)의 `고양이` 두 곳과 차단 ID `[15, 28]`은 아래 합성 데이터 전용이다. 실제 요청은 JSON 객체로 구성하고 두 필드에 같은 정규화 검색어를 넣는다. 차단 목록은 서버가 [blocked_user_ids()](../../backend/app/modules/social/service.py)로 구하고 비어 있으면 `must_not`을 생략한다.
 
-1. 일괄 적재 시 `active` 문서만 색인한다. 실시간 동기화는 구현 범위에 포함하지 않았다.
+1. 일괄 적재 시 `active` 문서만 색인한다. 이후 변경은 [변경분 동기화](#변경분-동기화)가 반영한다.
 2. ES는 `_source: false`로 원문 전송을 생략한다. `hits.hits[]._id`를 정수로 바꾸고 [게시물 공개 조건](../../backend/app/modules/posts/service.py#L146)과 기존 제목·본문 조건을 **후보 ID에 한정해** MariaDB에서 일괄 재확인한다. ES 순서를 복원한다. 색인 지연 중 차단·숨김·삭제된 글이나 수정 전 검색어가 목록과 건수에 남지 않게 한다. 새 글의 색인 누락은 별도 대조 및 재색인이 필요하다.
 3. 제외된 후보가 있으면 마지막으로 검사한 후보의 `sort` 값으로 다음 묶음을 가져온다. 최대 5회 조회 후에도 페이지나 건수를 확정할 수 없거나 시간 초과·샤드 실패가 발생하면 503을 반환한다. 이때 무결과로 기록하지 않는다.
 4. 현재 응답 형식과 검색 이벤트를 유지한다. 첫 쪽의 성공한 검색에만 `search.completed`를 한 번 기록한다. SQL 대조 요청과 내부 보충 조회는 이벤트를 남기지 않는다.

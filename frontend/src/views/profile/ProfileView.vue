@@ -3,7 +3,10 @@ import { computed, ref } from 'vue'
 import { people, posts, otherName } from '../../api/user'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
+import { useKeepPlace } from '../../composables/place'
 import { session } from '../../stores/session'
+import { cameBack } from '../../stores/postOrigin'
+import { recall, rememberFeed } from '../feed/list'
 import AvatarViewer from '../../components/common/AvatarViewer.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -80,8 +83,24 @@ async function openList(kind) {
   }
 }
 useEscape(() => { panel.value = '' })
+
+const owner = session.user.handle
+const keepKey = 'profile/' + props.handle
+const kept = cameBack() ? recall(keepKey, owner) : null
+useKeepPlace(kept, top => {
+  if (!user.value || !list.value.length) return
+  rememberFeed(keepKey, { user: user.value, saved: saved.value, list: list.value, cursor: cursor.value, top, owner })
+})
+if (kept) {
+  user.value = kept.user
+  saved.value = kept.saved
+  list.value = kept.list
+  cursor.value = kept.cursor
+} else {
+  loadPosts()
+}
+// 게시물 수 등은 그사이 바뀌었을 수 있어 되살린 화면에서도 다시 읽는다.
 loadProfile()
-loadPosts()
 </script>
 
 <template>

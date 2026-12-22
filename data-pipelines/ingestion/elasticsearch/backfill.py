@@ -38,7 +38,8 @@ def prepare(client: httpx2.Client, index: str, create: bool) -> None:
             raise RuntimeError(f"물리 인덱스의 {name} 매핑을 확인하세요.")
 
 
-def read_batch(db: Session, after_id: int, until_id: int, batch_size: int) -> list[dict]:
+def documents(db: Session, *conditions, limit: int | None = None) -> list[dict]:
+    """조건에 맞는 공개 글을 색인 문서로 만든다."""
     rows = db.execute(
         select(
             Post.id,
@@ -48,9 +49,9 @@ def read_batch(db: Session, after_id: int, until_id: int, batch_size: int) -> li
             Post.title,
             Post.content,
         )
-        .where(Post.status == "active", Post.id > after_id, Post.id <= until_id)
+        .where(Post.status == "active", *conditions)
         .order_by(Post.id)
-        .limit(batch_size)
+        .limit(limit)
     )
     return [
         {
@@ -63,6 +64,10 @@ def read_batch(db: Session, after_id: int, until_id: int, batch_size: int) -> li
         }
         for row in rows
     ]
+
+
+def read_batch(db: Session, after_id: int, until_id: int, batch_size: int) -> list[dict]:
+    return documents(db, Post.id > after_id, Post.id <= until_id, limit=batch_size)
 
 
 def bulk(client: httpx2.Client, documents: list[dict]) -> None:
