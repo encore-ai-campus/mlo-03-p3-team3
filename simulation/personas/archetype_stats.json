@@ -1,0 +1,1102 @@
+{
+ "authors": 16761,
+ "lang": {
+  "en": 13628,
+  "ja": 1963,
+  "ko": 1156,
+  "de": 3,
+  "fr": 3
+ },
+ "overall": {
+  "n": 16761,
+  "rate": {
+   "p25": 0.671,
+   "p50": 2.134,
+   "p75": 6.51,
+   "mean": 7.37
+  },
+  "media_ratio": {
+   "p25": 1.0,
+   "p50": 1.0,
+   "p75": 1.0,
+   "mean": 0.942
+  },
+  "images_per_post": {
+   "p25": 1.0,
+   "p50": 1.0,
+   "p75": 1.0,
+   "mean": 1.129
+  },
+  "video_ratio": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.113
+  },
+  "text_len": {
+   "p25": 24.0,
+   "p50": 81,
+   "p75": 200,
+   "mean": 113.263
+  },
+  "emoji": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.197
+  },
+  "laugh": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.057
+  },
+  "question": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.108
+  },
+  "hashtags": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 1.0,
+   "mean": 0.903
+  },
+  "reply_ratio": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.198
+  },
+  "followers": {
+   "p25": 46,
+   "p50": 245,
+   "p75": 1233,
+   "mean": 2973.364
+  },
+  "follows": {
+   "p25": 23,
+   "p50": 134,
+   "p75": 542,
+   "mean": 1521.132
+  },
+  "tone": {
+   "T05": 4327,
+   "T10": 3676,
+   "T04": 3148,
+   "T02": 2443,
+   "T03": 1069,
+   "T08": 1048,
+   "T07": 853,
+   "T06": 197
+  },
+  "freq": {
+   "regular": 6302,
+   "heavy": 5093,
+   "light": 3388,
+   "power": 1937,
+   "unknown": 41
+  },
+  "fol": {
+   "micro": 6053,
+   "nano": 6040,
+   "mid": 3727,
+   "large": 941
+  },
+  "main_interest": {
+   "DAILY_LIFE": 7874,
+   "ART": 1286,
+   "TECH": 889,
+   "BOOK": 858,
+   "GAME": 801,
+   "PHOTO": 704,
+   "FILM": 661,
+   "HOLIDAY": 651,
+   "MUSIC": 599,
+   "PET": 584,
+   "NATURE": 427,
+   "FITNESS": 324,
+   "TRAVEL": 318,
+   "FOOD": 239,
+   "SPORTS": 213,
+   "CAFE": 141,
+   "PLANT": 89,
+   "CRAFT": 69,
+   "FASHION": 34
+  },
+  "pair": [
+   "PHOTO+NATURE",
+   "ART+TECH",
+   "TECH+ART",
+   "GAME+TECH",
+   "ART+BOOK",
+   "NATURE+PHOTO",
+   "GAME+ART",
+   "ART+GAME",
+   "BOOK+ART",
+   "FILM+BOOK"
+  ]
+ },
+ "by_type": {
+  "RECORDER": {
+   "n": 4612,
+   "rate": {
+    "p25": 1.236,
+    "p50": 3.16,
+    "p75": 8.48,
+    "mean": 8.146
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.0
+   },
+   "images_per_post": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.137
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.086
+   },
+   "text_len": {
+    "p25": 7.5,
+    "p50": 27,
+    "p75": 51.0,
+    "mean": 30.309
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.151
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.015
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.037
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.355
+   },
+   "reply_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.002
+   },
+   "followers": {
+    "p25": 77,
+    "p50": 366,
+    "p75": 1622,
+    "mean": 3360.582
+   },
+   "follows": {
+    "p25": 38,
+    "p50": 185,
+    "p75": 698,
+    "mean": 2203.554
+   },
+   "tone": {
+    "T10": 1870,
+    "T05": 1579,
+    "T04": 719,
+    "T07": 218,
+    "T03": 127,
+    "T08": 78,
+    "T06": 21
+   },
+   "freq": {
+    "regular": 1969,
+    "heavy": 1693,
+    "power": 679,
+    "light": 258,
+    "unknown": 13
+   },
+   "fol": {
+    "micro": 1762,
+    "nano": 1332,
+    "mid": 1184,
+    "large": 334
+   },
+   "main_interest": {
+    "DAILY_LIFE": 2489,
+    "ART": 432,
+    "PHOTO": 264,
+    "BOOK": 215,
+    "FILM": 194,
+    "GAME": 167,
+    "TECH": 166,
+    "MUSIC": 153,
+    "HOLIDAY": 132,
+    "NATURE": 112,
+    "FOOD": 71,
+    "SPORTS": 49,
+    "TRAVEL": 45,
+    "FITNESS": 43,
+    "CAFE": 40,
+    "PLANT": 20,
+    "CRAFT": 15,
+    "FASHION": 5
+   },
+   "pair": [
+    "PHOTO+NATURE",
+    "ART+TECH",
+    "TECH+ART",
+    "ART+GAME",
+    "NATURE+PHOTO",
+    "FILM+BOOK",
+    "BOOK+PET",
+    "BOOK+ART",
+    "ART+MUSIC",
+    "ART+BOOK"
+   ]
+  },
+  "DAILY": {
+   "n": 2782,
+   "rate": {
+    "p25": 1.159,
+    "p50": 2.805,
+    "p75": 7.044,
+    "mean": 8.803
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.896
+   },
+   "images_per_post": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.095
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.123
+   },
+   "text_len": {
+    "p25": 94,
+    "p50": 119,
+    "p75": 148.0,
+    "mean": 117.41
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.224
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.075
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.124
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 2.0,
+    "mean": 1.256
+   },
+   "reply_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.009
+   },
+   "followers": {
+    "p25": 49,
+    "p50": 250,
+    "p75": 1053,
+    "mean": 2817.068
+   },
+   "follows": {
+    "p25": 16,
+    "p50": 113,
+    "p75": 475,
+    "mean": 1231.909
+   },
+   "tone": {
+    "T05": 1331,
+    "T04": 584,
+    "T07": 301,
+    "T08": 227,
+    "T03": 213,
+    "T10": 91,
+    "T06": 35
+   },
+   "freq": {
+    "regular": 1269,
+    "heavy": 991,
+    "power": 342,
+    "light": 173,
+    "unknown": 7
+   },
+   "fol": {
+    "micro": 1077,
+    "nano": 983,
+    "mid": 593,
+    "large": 129
+   },
+   "main_interest": {
+    "DAILY_LIFE": 1128,
+    "ART": 249,
+    "GAME": 175,
+    "FILM": 162,
+    "BOOK": 162,
+    "TECH": 150,
+    "PHOTO": 139,
+    "HOLIDAY": 128,
+    "MUSIC": 106,
+    "NATURE": 83,
+    "TRAVEL": 69,
+    "FITNESS": 61,
+    "FOOD": 51,
+    "SPORTS": 45,
+    "CAFE": 22,
+    "PLANT": 19,
+    "CRAFT": 16,
+    "FASHION": 10,
+    "PET": 7
+   },
+   "pair": [
+    "PHOTO+NATURE",
+    "ART+TECH",
+    "NATURE+PHOTO",
+    "TECH+ART",
+    "ART+BOOK",
+    "GAME+TECH",
+    "GAME+ART",
+    "BOOK+ART",
+    "ART+PET",
+    "GAME+FILM"
+   ]
+  },
+  "WEEKENDER": {
+   "n": 332,
+   "rate": {
+    "p25": 0.123,
+    "p50": 0.231,
+    "p75": 0.359,
+    "mean": 0.241
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.0
+   },
+   "images_per_post": {
+    "p25": 2.0,
+    "p50": 2.0,
+    "p75": 3.0,
+    "mean": 2.616
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.0
+   },
+   "text_len": {
+    "p25": 45,
+    "p50": 136,
+    "p75": 251,
+    "mean": 144.294
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 1.0,
+    "mean": 0.279
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.045
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.081
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 2.0,
+    "mean": 1.407
+   },
+   "reply_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.0
+   },
+   "followers": {
+    "p25": 17,
+    "p50": 61,
+    "p75": 212,
+    "mean": 509.015
+   },
+   "follows": {
+    "p25": 13,
+    "p50": 45,
+    "p75": 131,
+    "mean": 176.572
+   },
+   "tone": {
+    "T04": 90,
+    "T02": 77,
+    "T05": 76,
+    "T10": 33,
+    "T07": 25,
+    "T08": 16,
+    "T06": 8,
+    "T03": 7
+   },
+   "freq": {
+    "light": 332
+   },
+   "fol": {
+    "nano": 203,
+    "micro": 98,
+    "mid": 26,
+    "large": 5
+   },
+   "main_interest": {
+    "DAILY_LIFE": 150,
+    "ART": 46,
+    "HOLIDAY": 19,
+    "BOOK": 15,
+    "GAME": 14,
+    "NATURE": 11,
+    "FILM": 10,
+    "MUSIC": 10,
+    "FOOD": 9,
+    "TRAVEL": 8,
+    "PHOTO": 8,
+    "TECH": 8,
+    "FITNESS": 7,
+    "CAFE": 6,
+    "CRAFT": 5,
+    "SPORTS": 3,
+    "PLANT": 3
+   },
+   "pair": [
+    "NATURE+PHOTO",
+    "ART+BOOK",
+    "ART+TECH",
+    "MUSIC+GAME",
+    "FILM+GAME",
+    "GAME+PHOTO",
+    "CAFE+ART",
+    "ART+HOLIDAY",
+    "PHOTO+FILM",
+    "BOOK+HOLIDAY"
+   ]
+  },
+  "CURATOR": {
+   "n": 5113,
+   "rate": {
+    "p25": 0.238,
+    "p50": 1.0,
+    "p75": 3.513,
+    "mean": 6.173
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.984
+   },
+   "images_per_post": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.128
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.177
+   },
+   "text_len": {
+    "p25": 191,
+    "p50": 237,
+    "p75": 277,
+    "mean": 214.219
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 1.0,
+    "mean": 0.274
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.1
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.191
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 2.5,
+    "mean": 1.688
+   },
+   "reply_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.001
+   },
+   "followers": {
+    "p25": 18,
+    "p50": 96,
+    "p75": 612,
+    "mean": 2532.683
+   },
+   "follows": {
+    "p25": 8,
+    "p50": 56,
+    "p75": 262,
+    "mean": 714.351
+   },
+   "tone": {
+    "T02": 1991,
+    "T04": 1254,
+    "T08": 534,
+    "T03": 521,
+    "T05": 366,
+    "T10": 256,
+    "T06": 97,
+    "T07": 94
+   },
+   "freq": {
+    "light": 1881,
+    "regular": 1789,
+    "heavy": 1081,
+    "power": 346,
+    "unknown": 16
+   },
+   "fol": {
+    "nano": 2578,
+    "micro": 1546,
+    "mid": 813,
+    "large": 176
+   },
+   "main_interest": {
+    "DAILY_LIFE": 2078,
+    "TECH": 437,
+    "ART": 351,
+    "GAME": 346,
+    "HOLIDAY": 328,
+    "BOOK": 313,
+    "MUSIC": 225,
+    "FILM": 185,
+    "PHOTO": 183,
+    "TRAVEL": 147,
+    "FITNESS": 136,
+    "NATURE": 134,
+    "SPORTS": 77,
+    "FOOD": 68,
+    "CAFE": 38,
+    "PLANT": 30,
+    "CRAFT": 22,
+    "FASHION": 14,
+    "PET": 1
+   },
+   "pair": [
+    "GAME+TECH",
+    "ART+TECH",
+    "GAME+ART",
+    "NATURE+PHOTO",
+    "PHOTO+NATURE",
+    "TECH+FITNESS",
+    "HOLIDAY+MUSIC",
+    "ART+BOOK",
+    "GAME+FILM",
+    "BOOK+HOLIDAY"
+   ]
+  },
+  "TALKER": {
+   "n": 3355,
+   "rate": {
+    "p25": 0.72,
+    "p50": 2.748,
+    "p75": 8.726,
+    "mean": 7.475
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.819
+   },
+   "images_per_post": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.992
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.054
+   },
+   "text_len": {
+    "p25": 6.5,
+    "p50": 33,
+    "p75": 102,
+    "mean": 70.535
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.112
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.041
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.071
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.139
+   },
+   "reply_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.937
+   },
+   "followers": {
+    "p25": 100,
+    "p50": 427,
+    "p75": 1813,
+    "mean": 3224.199
+   },
+   "follows": {
+    "p25": 75,
+    "p50": 267,
+    "p75": 846,
+    "mean": 1827.519
+   },
+   "tone": {
+    "T10": 1280,
+    "T05": 809,
+    "T04": 386,
+    "T02": 330,
+    "T07": 180,
+    "T08": 171,
+    "T03": 171,
+    "T06": 28
+   },
+   "freq": {
+    "heavy": 1123,
+    "regular": 1076,
+    "light": 666,
+    "power": 486,
+    "unknown": 4
+   },
+   "fol": {
+    "micro": 1358,
+    "mid": 927,
+    "nano": 831,
+    "large": 239
+   },
+   "main_interest": {
+    "DAILY_LIFE": 2029,
+    "ART": 208,
+    "BOOK": 153,
+    "TECH": 128,
+    "FILM": 110,
+    "PHOTO": 110,
+    "MUSIC": 105,
+    "GAME": 99,
+    "NATURE": 87,
+    "FITNESS": 77,
+    "TRAVEL": 49,
+    "HOLIDAY": 44,
+    "FOOD": 40,
+    "SPORTS": 39,
+    "CAFE": 35,
+    "PLANT": 17,
+    "CRAFT": 11,
+    "PET": 9,
+    "FASHION": 5
+   },
+   "pair": [
+    "ART+BOOK",
+    "PHOTO+NATURE",
+    "TECH+ART",
+    "ART+MUSIC",
+    "ART+TECH",
+    "BOOK+FILM",
+    "GAME+ART",
+    "GAME+TECH",
+    "ART+NATURE",
+    "MUSIC+ART"
+   ]
+  },
+  "PET_DIARY": {
+   "n": 567,
+   "rate": {
+    "p25": 1.0,
+    "p50": 3.151,
+    "p75": 9.156,
+    "mean": 8.371
+   },
+   "media_ratio": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 0.997
+   },
+   "images_per_post": {
+    "p25": 1.0,
+    "p50": 1.0,
+    "p75": 1.0,
+    "mean": 1.173
+   },
+   "video_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.104
+   },
+   "text_len": {
+    "p25": 19,
+    "p50": 59,
+    "p75": 136,
+    "mean": 91.942
+   },
+   "emoji": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.21
+   },
+   "laugh": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.034
+   },
+   "question": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.091
+   },
+   "hashtags": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 1.0,
+    "mean": 0.773
+   },
+   "reply_ratio": {
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "mean": 0.216
+   },
+   "followers": {
+    "p25": 162,
+    "p50": 699,
+    "p75": 2802,
+    "mean": 4523.233
+   },
+   "follows": {
+    "p25": 70,
+    "p50": 435,
+    "p75": 1526,
+    "mean": 3638.988
+   },
+   "tone": {
+    "T05": 166,
+    "T10": 146,
+    "T04": 115,
+    "T02": 45,
+    "T07": 35,
+    "T03": 30,
+    "T08": 22,
+    "T06": 8
+   },
+   "freq": {
+    "heavy": 205,
+    "regular": 199,
+    "power": 84,
+    "light": 78,
+    "unknown": 1
+   },
+   "fol": {
+    "micro": 212,
+    "mid": 184,
+    "nano": 113,
+    "large": 58
+   },
+   "main_interest": {
+    "PET": 567
+   },
+   "pair": [
+    "PET+BOOK",
+    "PET+ART",
+    "PET+MUSIC",
+    "PET+NATURE",
+    "PET+HOLIDAY",
+    "PET+PHOTO",
+    "PET+TECH",
+    "PET+FOOD",
+    "PET+FILM",
+    "PET+FITNESS"
+   ]
+  }
+ },
+ "ko": {
+  "n": 1156,
+  "rate": {
+   "p25": 0.23,
+   "p50": 1.128,
+   "p75": 3.863,
+   "mean": 4.096
+  },
+  "media_ratio": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.153
+  },
+  "images_per_post": {
+   "p25": 0,
+   "p50": 0,
+   "p75": 0,
+   "mean": 0.311
+  },
+  "video_ratio": {
+   "p25": 0,
+   "p50": 0,
+   "p75": 0,
+   "mean": 0.019
+  },
+  "text_len": {
+   "p25": 10,
+   "p50": 22,
+   "p75": 49,
+   "mean": 42.345
+  },
+  "emoji": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.091
+  },
+  "laugh": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.08
+  },
+  "question": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.119
+  },
+  "hashtags": {
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.0,
+   "mean": 0.23
+  },
+  "reply_ratio": {
+   "p25": 0.0,
+   "p50": 0.5,
+   "p75": 1.0,
+   "mean": 0.527
+  },
+  "followers": {
+   "p25": 14,
+   "p50": 49,
+   "p75": 153,
+   "mean": 221.049
+  },
+  "follows": {
+   "p25": 12,
+   "p50": 50,
+   "p75": 201,
+   "mean": 227.048
+  },
+  "tone": {
+   "T10": 486,
+   "T05": 245,
+   "T08": 115,
+   "T04": 101,
+   "T03": 100,
+   "T07": 71,
+   "T02": 28,
+   "T06": 10
+  },
+  "freq": {
+   "regular": 409,
+   "light": 393,
+   "heavy": 270,
+   "power": 77,
+   "unknown": 7
+  },
+  "fol": {
+   "nano": 757,
+   "micro": 344,
+   "mid": 54,
+   "large": 1
+  },
+  "main_interest": {
+   "DAILY_LIFE": 775,
+   "ART": 69,
+   "TECH": 59,
+   "GAME": 48,
+   "MUSIC": 27,
+   "BOOK": 25,
+   "PET": 25,
+   "FITNESS": 23,
+   "PHOTO": 22,
+   "FILM": 20,
+   "NATURE": 12,
+   "TRAVEL": 11,
+   "CAFE": 10,
+   "FOOD": 9,
+   "CRAFT": 8,
+   "HOLIDAY": 8,
+   "PLANT": 3,
+   "SPORTS": 2
+  },
+  "pair": [
+   "GAME+TECH",
+   "TECH+ART",
+   "ART+GAME",
+   "ART+FILM",
+   "TRAVEL+TECH",
+   "GAME+PET",
+   "ART+HOLIDAY",
+   "BOOK+ART",
+   "PET+NATURE",
+   "MUSIC+PHOTO"
+  ]
+ },
+ "ko_formality": {
+  "polite_p50": 0.0,
+  "mostly_polite": 263,
+  "mostly_casual": 178,
+  "ko_authors": 1156
+ },
+ "ko_type": {
+  "TALKER": 641,
+  "DAILY": 324,
+  "CURATOR": 125,
+  "RECORDER": 54,
+  "PET_DIARY": 8,
+  "WEEKENDER": 4
+ },
+ "type_interest": {
+  "RECORDER": {
+   "DAILY_LIFE": 2489,
+   "ART": 432,
+   "PHOTO": 264,
+   "BOOK": 215,
+   "FILM": 194,
+   "GAME": 167,
+   "TECH": 166,
+   "MUSIC": 153
+  },
+  "DAILY": {
+   "DAILY_LIFE": 1128,
+   "ART": 249,
+   "GAME": 175,
+   "FILM": 162,
+   "BOOK": 162,
+   "TECH": 150,
+   "PHOTO": 139,
+   "HOLIDAY": 128
+  },
+  "WEEKENDER": {
+   "DAILY_LIFE": 150,
+   "ART": 46,
+   "HOLIDAY": 19,
+   "BOOK": 15,
+   "GAME": 14,
+   "NATURE": 11,
+   "FILM": 10,
+   "MUSIC": 10
+  },
+  "CURATOR": {
+   "DAILY_LIFE": 2078,
+   "TECH": 437,
+   "ART": 351,
+   "GAME": 346,
+   "HOLIDAY": 328,
+   "BOOK": 313,
+   "MUSIC": 225,
+   "FILM": 185
+  },
+  "TALKER": {
+   "DAILY_LIFE": 2029,
+   "ART": 208,
+   "BOOK": 153,
+   "TECH": 128,
+   "FILM": 110,
+   "PHOTO": 110,
+   "MUSIC": 105,
+   "GAME": 99
+  },
+  "PET_DIARY": {
+   "PET": 567
+  }
+ },
+ "note": "post times reflect collection window (KST 19-03, Fri/Sat), not user habits"
+}

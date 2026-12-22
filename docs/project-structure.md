@@ -13,6 +13,7 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 ├── frontend/              # Vue 사용자 웹 + 통합 관제 웹(/admin)
 ├── contracts/events/      # 서비스 간 이벤트 스키마
 ├── data-pipelines/        # Kafka·Spark 수집·집계·탐지
+├── simulation/            # 가상 페르소나 생성·부하 테스트 도구(배포 대상 아님)
 ├── infra/                 # 서버·프록시·배포·모니터링 설정(비밀값 제외)
 ├── docs/                  # 기획·팀 규칙·기능 문서
 ├── meetings/              # 데일리 회의록
