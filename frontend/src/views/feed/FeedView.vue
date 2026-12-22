@@ -258,7 +258,7 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
     </section>
     <aside class="stack">
       <div class="row">
-        <UserAvatar :handle="session.user.handle" :name="session.user.nickname" />
+        <UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <a class="grow" href="#/profile"><b>{{ session.user.handle }}</b><template v-if="otherName(session.user)"><br><span class="muted">{{ otherName(session.user) }}</span></template></a>
         <button class="blue" @click="$emit('logout')">로그아웃</button>
       </div>

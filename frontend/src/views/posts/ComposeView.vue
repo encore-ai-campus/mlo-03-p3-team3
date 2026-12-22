@@ -192,7 +192,7 @@ async function publish(confirmed = false) {
           </div>
         </div>
         <div class="stack fields" @input="warning = false">
-          <div class="row"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" /><b>{{ session.user.handle }}</b></div>
+          <div class="row"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" /><b>{{ session.user.handle }}</b></div>
           <label><input v-model="title" aria-label="제목" placeholder="제목" maxlength="100"><small>{{ title.length }}/100</small></label>
           <label><textarea v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
           <small v-if="edit" class="muted">사진은 수정할 수 없어요. 글과 태그만 바꿀 수 있어요.</small>
