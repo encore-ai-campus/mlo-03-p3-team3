@@ -34,10 +34,12 @@ def notify_mentions(
     post_id: int,
     post_author_id: int | None,
     source: str,
+    exclude: int | None = None,
 ) -> set[int]:
     """새로 태그된 사람에게 알리고, 알림을 받은 회원 id를 돌려준다.
 
     source는 태그가 적힌 곳(`post:3`, `comment:7`)이다. 수정할 때는 이전 본문을 previous로 넘긴다.
+    exclude는 답글을 받는 회원처럼 이미 다른 알림을 보낸 사람이다.
     이전 본문에 있었거나 같은 곳에서 이미 알린 사람에게는 다시 알리지 않는다.
     """
     before = set(find_handles(previous))
@@ -57,6 +59,8 @@ def notify_mentions(
 
     notified = set()
     for recipient_id in recipients:
+        if recipient_id == exclude:
+            continue
         # 글 작성자와 차단 관계면 알림을 눌러도 글을 볼 수 없다.
         if post_author_id is not None and is_blocked_between(db, recipient_id, post_author_id):
             continue

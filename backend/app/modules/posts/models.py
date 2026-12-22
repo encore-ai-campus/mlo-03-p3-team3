@@ -68,6 +68,7 @@ class Comment(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_comments_post_status_created", "post_id", "status", "created_at", "id"),
         Index("ix_comments_author_created", "author_id", "created_at"),
+        Index("ix_comments_parent_created", "parent_id", "created_at", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
@@ -77,6 +78,8 @@ class Comment(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="active")
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    # None이면 원댓글. 답글에 단 답글도 같은 원댓글을 가리켜 한 단계만 유지한다.
+    parent_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("comments.id"), default=None)
 
     author: Mapped[User] = relationship(lazy="joined")
 

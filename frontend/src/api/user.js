@@ -34,7 +34,9 @@ export const posts = {
   byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
   byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
   comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
-  comment: (id, content) => api(`posts/${id}/comments`, { method: 'POST', body: { content } }),
+  // replyTo는 '답글 달기'를 누른 댓글이나 답글의 id. 서버가 원댓글 아래에 붙인다.
+  comment: (id, content, replyTo) => api(`posts/${id}/comments`, { method: 'POST', body: replyTo ? { content, reply_to_id: replyTo } : { content } }),
+  replies: (id, cursor) => api(`comments/${id}/replies` + query({ cursor })),
   editComment: (id, content) => api('comments/' + id, { method: 'PATCH', body: { content } }),
   removeComment: id => api('comments/' + id, { method: 'DELETE' }),
 }

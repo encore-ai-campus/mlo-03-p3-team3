@@ -98,6 +98,8 @@ class PostPage(BaseModel):
 
 class CommentCreate(BaseModel):
     content: CommentContent
+    # 답글이면 "답글 달기"를 누른 댓글이나 답글의 id
+    reply_to_id: Annotated[int, Field(gt=0)] | None = None
 
 
 class CommentUpdate(BaseModel):
@@ -114,6 +116,9 @@ class CommentResponse(BaseModel):
     content: str | None
     author: UserSummary | None
     is_mine: bool
+    # 답글이면 원댓글의 id. reply_count는 원댓글에만 센다.
+    parent_id: int | None = None
+    reply_count: int = 0
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 

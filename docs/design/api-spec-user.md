@@ -94,7 +94,8 @@
 | GET | /api/posts/{id} | - | P0 | 상세(U09) |
 | PATCH | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 수정 |
 | DELETE | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 본인 삭제 → `status=deleted` |
-| GET | /api/posts/{id}/comments | - | P0 | 댓글 목록(U10), 오래된 순 |
+| GET | /api/posts/{id}/comments | - | P0 | 원댓글 목록(U10), 오래된 순 |
+| GET | /api/comments/{id}/replies | - | P1 | 원댓글 하나의 답글 목록, 오래된 순 |
 | POST | /api/posts/{id}/comments | 회원 | P0 | 댓글 작성 |
 | PATCH · DELETE | /api/comments/{id} | 작성자 | P0 | 댓글 수정·삭제 |
 | PUT · DELETE | /api/posts/{id}/like | 회원 | P0 | 좋아요·취소(U11) |
@@ -153,9 +154,12 @@
 
 ### 댓글
 
-- `POST /api/posts/{id}/comments` `{ "content": "1–500자" }` → `201 { id, status, content, author, is_mine, created_at, updated_at }`.
+- `POST /api/posts/{id}/comments` `{ "content": "1–500자", "reply_to_id": 12 }` → `201 { id, status, content, author, is_mine, parent_id, reply_count, created_at, updated_at }`.
+- 답글: `reply_to_id`(선택)에 답글을 달 댓글이나 답글의 id를 넣습니다. 답글에 단 답글도 같은 원댓글 아래에 저장하고 `parent_id`는 항상 원댓글의 id입니다. 없거나 다른 게시물의 댓글이면 404, 그 댓글이나 원댓글이 삭제·숨김 상태면 409를 보냅니다.
+- `GET /api/comments/{id}/replies`는 원댓글의 답글을 커서로 줍니다. 삭제한 답글과 차단 관계 작성자의 답글은 목록과 `reply_count`에서 뺍니다. 원댓글을 지우거나 숨겨도 답글은 남고, `comment_count`에는 답글도 포함합니다.
+- 답글을 받은 사람에게 `reply` 알림이 가고, 켜고 끄는 설정은 `comment`를 따릅니다. 한 댓글로 한 사람에게 하나만, `reply` → `mention` → `comment` 순으로 보냅니다.
 - 게시물이 `active`가 아니면 409 `INVALID_STATE`, 볼 수 없는 글(삭제·남의 숨김·차단 관계)이면 404를 보냅니다. 회원별 1분 20건까지입니다.
-- 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
+- 원댓글 목록은 오래된 순 커서입니다. 삭제 댓글(누구에게나)과 숨김 댓글(작성자 외)은 자리만 남기고 `content`·`author`를 `null`로 줍니다. `status`로 구분합니다(Q-7). 차단 관계 작성자의 댓글은 목록에서 뺍니다.
 - `PATCH·DELETE /api/comments/{id}`: 작성자만(403), 숨김 댓글 수정은 409, 삭제하면 `comment_count`가 줄어듭니다(구현).
 
 ### 북마크 (P1, 구현)

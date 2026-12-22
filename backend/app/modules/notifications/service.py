@@ -21,9 +21,12 @@ from app.modules.social.service import blocked_user_ids, is_blocked_between, sum
 
 # 회원이 끌 수 있는 종류. moderation(운영 조치) 알림은 끌 수 없다.
 SETTABLE_TYPES = ("comment", "mention", "like", "follow", "invite")
+# 따로 끄고 켜지 않고 다른 종류의 설정을 따르는 알림
+_SETTING_OF = {"reply": "comment"}
 
 
 def _enabled(db: Session, user_id: int, type_: str) -> bool:
+    type_ = _SETTING_OF.get(type_, type_)
     if type_ not in SETTABLE_TYPES:
         return True
     setting = db.get(NotificationSetting, (user_id, type_))
