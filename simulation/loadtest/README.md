@@ -41,7 +41,7 @@ v0.7.0 결과와 바로 비교하면 **Elasticsearch만의 효과를 알 수 없
 결과를 읽을 때 주의한다.
 - 엔진이 바뀌는 것은 두 글자 이상 검색어의 `all`·`posts` 범위뿐이다(전체 요청의 약 85%). `users`·`tags`와 한 글자 검색은 계속 MariaDB를 쓰고, `all`도 회원·태그는 MariaDB에서 찾는다. `compare.py`의 "글 검색 전체"가 해당 요청만 모은 값이다.
 - Elasticsearch가 응답하지 못하면 MariaDB로 대신하지 않고 503을 준다. 실패로 집계되며, 5%를 넘으면 그 단계에서 멈춘다.
-- 병목이 DB에서 FastAPI나 Elasticsearch로 옮겨 갈 수 있으므로 서버 세 대의 CPU를 모두 기록한다.
+- 병목이 DB에서 FastAPI나 Elasticsearch로 옮겨 갈 수 있으므로 서버 세 대의 CPU를 모두 기록한다. ES(192.168.0.231)는 MariaDB·FastAPI와 다른 PC에서 돌기 때문에, 엔진을 바꾸면 DB의 일이 다른 PC로 옮겨 간다.
 
 ## 2026-12-22 오전 측정 상세 (개선 전)
 
@@ -91,7 +91,7 @@ cd simulation/loadtest
 # 0) 비교용 전체 단계 (약 1시간 40분). 비밀번호는 실행하면 차례로 물어본다
 python run_stages.py --label es --note "v0.9.0, 게시물 35,770건" \
   --accounts accounts.txt --queries queries_import.json \
-  --monitor app=계정@192.168.0.204 --monitor db=계정@192.168.0.206 --monitor es=계정@192.168.0.230
+  --monitor app=계정@192.168.0.204 --monitor db=계정@192.168.0.206 --monitor es=계정@192.168.0.231
 python compare.py 기준결과폴더 runs/mariadb-1223-1000 runs/es-1223-1400
 # 도구만 점검할 때: --smoke, 50명까지 멈추지 않아 상한을 더 찾을 때: --stages 7
 

@@ -3,7 +3,7 @@
 2026-12-22 v0.7.0 측정과 같은 단계다. 지속·혼합 부하의 인원도 그때와 같게 고정한다.
 
   python run_stages.py --label es --accounts accounts.txt --queries queries.json \\
-    --monitor app=계정@192.168.0.204 --monitor db=계정@192.168.0.206 --monitor es=계정@192.168.0.230
+    --monitor app=계정@192.168.0.204 --monitor db=계정@192.168.0.206 --monitor es=계정@192.168.0.231
   python compare.py ../../../reports/이전결과 runs/es-1222-1900
 
 - 비밀번호는 실행할 때 물어보고 파일에 남기지 않는다. LOAD_PASSWORD 환경변수가 있으면 그것을 쓴다.
