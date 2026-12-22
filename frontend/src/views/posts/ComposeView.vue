@@ -21,10 +21,12 @@ const tags = computed(() => [...new Set([
 const error = ref('')
 const warning = ref(false)
 const busy = ref(false)
-const writing = ref(true)
+// 새 글은 사진 고르기 → 글쓰기 두 단계. 수정은 사진을 바꾸지 않으므로 바로 글쓰기.
+const writing = ref(props.edit)
 const photos = ref([])
 const dragging = ref(false)
 const picker = ref(null)
+const started = computed(() => Boolean(title.value || content.value || photos.value.length))
 const previews = computed(() => photos.value.map(photo => photo.url))
 const previewColors = [
   { label: '기본', background: '#f6efdf', color: '#563d24' },
@@ -146,7 +148,7 @@ async function publish(confirmed = false) {
         <h1>사진을 여기에 끌어다 놓으세요</h1>
         <p class="muted">JPEG, PNG, WebP 사진을 최대 4장까지, 장당 5MB 이하로 올릴 수 있어요.</p>
         <button class="primary" @click="picker.click()">컴퓨터에서 선택</button>
-        <button class="blue" @click="writing = true">글쓰기로 돌아가기</button>
+        <button class="blue" @click="writing = true">{{ started ? '글쓰기로 돌아가기' : '사진 없이 글만 쓰기' }}</button>
         <p v-if="error" role="alert">{{ error }}</p>
       </div>
     </section>
