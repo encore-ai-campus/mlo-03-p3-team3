@@ -145,7 +145,7 @@ mariadb-01(192.168.0.206)을 **1 vCPU·2GB에서 2 vCPU·4GB**로 늘립니다. 
 - 초당 7건을 20분 유지해도 느려지는 추세는 없었습니다(p95 1,126ms).
 - 추천 피드는 초당 8건에서 p95 337ms, DB CPU 5%, 백엔드 CPU 42%입니다. 피드가 몰리면 백엔드가 먼저 막힐 수 있습니다.
 - 20분 유지 단계가 끝날 무렵 v0.8.0이 배포돼 추천 피드와 섞은 부하는 v0.8.0에서 쟀습니다. 두 버전의 검색 응답 차이는 +6ms(95% 신뢰구간 −10~+21ms)였습니다.
-- 버퍼 풀은 측정할 때 기본값 128MB였습니다.
+- 버퍼 풀은 측정할 때 기본값 128MB였고, 측정 뒤 2GB로 바꿨습니다. MariaDB 10.11.14에서는 `SET GLOBAL`로 바뀌지 않아 `/etc/mysql/mariadb.conf.d/90-tmi.cnf`에 적고 재시작했습니다.
 - .47 PC(실제 코어 2개)에서 mariadb-01과 FastAPI 두 대가 함께 돌아, PC 상태에 따라 응답 시간이 달라질 수 있습니다.
 
 ## 7. 남은 이슈
@@ -154,5 +154,5 @@ mariadb-01(192.168.0.206)을 **1 vCPU·2GB에서 2 vCPU·4GB**로 늘립니다. 
 |---|---|
 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) 비로그인 제한이 HAProxy IP로 묶임 | 남음. 추천 피드에는 제한이 없지만 비로그인 검색 스크롤은 한도를 나눠 씀 |
 | [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) Elasticsearch | 초당 6건을 자주 넘거나 글이 두 배가 되면 도입 검토. Outbox 발행기가 먼저 필요 |
-| [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) MariaDB 사양 | 2 vCPU·4GB 증설과 재측정 완료. 버퍼 풀 설정이 남음 |
+| [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) MariaDB 사양 | 완료. 2 vCPU·4GB, 버퍼 풀 2GB |
 | [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) 검색 이벤트를 outbox에서 분리 | 남음. 속도 영향은 작지만 기획서와 다름 |
