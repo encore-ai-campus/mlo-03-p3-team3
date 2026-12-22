@@ -21,10 +21,12 @@ const tags = computed(() => [...new Set([
 const error = ref('')
 const warning = ref(false)
 const busy = ref(false)
-const writing = ref(true)
+// 새 글은 사진 고르기 → 글쓰기 두 단계. 수정은 사진을 바꾸지 않으므로 바로 글쓰기.
+const writing = ref(props.edit)
 const photos = ref([])
 const dragging = ref(false)
 const picker = ref(null)
+const started = computed(() => Boolean(title.value || content.value || photos.value.length))
 const previews = computed(() => photos.value.map(photo => photo.url))
 const previewColors = [
   { label: '기본', background: '#f6efdf', color: '#563d24' },
@@ -146,7 +148,7 @@ async function publish(confirmed = false) {
         <h1>사진을 여기에 끌어다 놓으세요</h1>
         <p class="muted">JPEG, PNG, WebP 사진을 최대 4장까지, 장당 5MB 이하로 올릴 수 있어요.</p>
         <button class="primary" @click="picker.click()">컴퓨터에서 선택</button>
-        <button class="blue" @click="writing = true">글쓰기로 돌아가기</button>
+        <button class="blue" @click="writing = true">{{ started ? '글쓰기로 돌아가기' : '사진 없이 글만 쓰기' }}</button>
         <p v-if="error" role="alert">{{ error }}</p>
       </div>
     </section>
@@ -159,35 +161,28 @@ async function publish(confirmed = false) {
       </header>
       <div class="editor">
         <div class="preview">
-          <fieldset v-if="showPreviewColors" class="preview-colors">
-            <legend>미리보기 배경색</legend>
-            <div class="swatches">
-              <label v-for="color in previewColors" :key="color.label">
-                <input
-                  v-model="previewColor"
-                  type="radio"
-                  name="compose-preview-color"
-                  :value="color"
-                  :style="{ '--swatch': color.background, '--swatch-ink': color.color }"
-                >
-                <span>{{ color.label }}</span>
-              </label>
-              <label :class="{ 'custom-selected': !previewColor }">
-                <input
-                  v-model="customBackground"
-                  type="color"
-                  aria-label="미리보기 배경색 직접 선택"
-                  @input="previewColor = null"
-                >
-                <span>직접 선택</span>
-              </label>
-            </div>
-          </fieldset>
           <PostMedia
             class="preview-media"
             :post="edit && original ? original : { title: showPreviewColors && !title.trim() ? '제목 미리보기' : title, images: previews }"
             :style="showPreviewColors ? previewStyle : undefined"
           />
+          <fieldset v-if="showPreviewColors" class="swatches">
+            <legend class="sr">미리보기 배경색</legend>
+            <label v-for="color in previewColors" :key="color.label" :title="color.label">
+              <input v-model="previewColor" type="radio" name="compose-preview-color" :value="color" :aria-label="color.label" :style="{ background: color.background }">
+            </label>
+            <label title="직접 선택">
+              <input
+                v-model="customBackground"
+                type="color"
+                aria-label="배경색 직접 선택"
+                :class="{ picked: !previewColor }"
+                :style="previewColor ? undefined : { background: customBackground }"
+                @click="previewColor = null"
+              >
+            </label>
+            <small>미리보기에만 적용돼요</small>
+          </fieldset>
           <div v-if="photos.length" class="thumbs">
             <span v-for="(photo, i) in photos" :key="photo.url">
               <img :src="photo.url" :alt="'선택한 사진 ' + (i + 1)">
@@ -227,7 +222,8 @@ header h2 { font-size: 16px; text-align: center; }
 .pick h1 { font-size: clamp(17px, 4vw, 22px); font-weight: 400; }
 .art { width: 96px; height: 96px; stroke-width: 1; }
 .editor { display: grid; grid-template-columns: minmax(0,720px) minmax(320px,1fr); align-items: start; }
-.preview-media { width: calc(100% - 24px); margin: 12px auto; border-radius: 16px; }
+/* 창이 낮아도 미리보기와 색 선택이 스크롤 없이 함께 보이도록 높이에도 맞춘다. */
+.preview-media { width: min(100% - 24px, 90dvh - 120px); margin: 12px auto; border-radius: 16px; transition: background-color .15s ease, color .15s ease; }
 .thumbs { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
 .thumbs span { position: relative; width: 64px; height: 64px; }
 .thumbs img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
@@ -239,33 +235,17 @@ header h2 { font-size: 16px; text-align: center; }
 .fields input[aria-label] { font-size: 17px; font-weight: bold; }
 .fields small { float: right; }
 .fields label { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
-.preview-colors { min-width: 0; margin: 12px; padding: 8px 12px; border: 0; border-radius: 16px; background: #f7f8fa; }
-.preview-colors legend { float: left; width: 100%; margin-bottom: 4px; padding: 0; font-weight: 700; }
-.swatches { display: flex; flex-wrap: wrap; gap: 4px; }
-.swatches label { display: grid; justify-items: center; gap: 4px; min-width: 44px; border: 0; padding: 4px; cursor: pointer; }
-.swatches input[type="radio"] {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--swatch);
-  color: var(--swatch-ink);
-  cursor: pointer;
-}
-.swatches input:checked { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
-.swatches input:checked::after { content: ''; width: 10px; height: 6px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; }
-.swatches input[type="color"] { width: 32px; height: 32px; padding: 3px; border-radius: 50%; background: white; cursor: pointer; }
-.swatches input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.swatches input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
-.swatches input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
-.swatches .custom-selected input { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-.swatches span { color: var(--muted); font-size: 12px; }
-.swatches input:checked + span, .swatches .custom-selected span { color: inherit; font-weight: 700; }
+/* 미리보기 아래 색 동그라미 한 줄. 동그라미는 28px이고 누르는 영역은 40px이다. */
+.swatches { display: flex; align-items: center; justify-content: center; min-width: 0; margin: 0 12px 12px; padding: 0; border: 0; }
+.swatches label { display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
+.swatches input { appearance: none; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid #0002; border-radius: 50%; cursor: pointer; transition: transform .15s var(--ease-out), box-shadow .15s ease; }
+.swatches label:active input { transform: scale(.92); }
+.swatches :is(input:checked, .picked) { box-shadow: 0 0 0 2px white, 0 0 0 4px #262626; }
+.swatches input[type=color] { background: conic-gradient(#ff5f6d, #ffc371, #7ed957, #38b6ff, #a066ff, #ff5f6d); }
+.swatches input[type=color]::-webkit-color-swatch-wrapper { opacity: 0; }
+.swatches input[type=color]::-moz-color-swatch { opacity: 0; }
+.swatches small { margin-left: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .warning { color: #754514; background: #fff6e8; border-color: #f0cc88; }
 .hidden { display: none; }
 @media(max-width: 760px) {
@@ -274,4 +254,5 @@ header h2 { font-size: 16px; text-align: center; }
   .fields { max-height: none; }
   .preview-media { max-width: 240px; }
 }
+@media(prefers-reduced-motion: reduce) { .swatches label:active input { transform: none; } }
 </style>

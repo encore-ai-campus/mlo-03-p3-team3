@@ -6,7 +6,7 @@ from sqlalchemy.sql import Select
 from app.common.outbox import write_event
 from app.common.schemas import UserSummary
 from app.core.errors import AppError, forbidden, not_found
-from app.core.pagination import older_than, split_page
+from app.core.pagination import encode_ids, older_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.media import service as media_service
@@ -164,6 +164,25 @@ def page_of(
     )
     page, next_cursor = split_page(rows, limit, key=lambda post: (post.created_at, post.id))
     return PostPage(items=to_summaries(db, page, viewer), next_cursor=next_cursor)
+
+
+def posts_in_order(
+    db: Session, ids: list[int], viewer: User | None, hidden_authors: set[int]
+) -> list[Post]:
+    """id 순서대로 글을 읽는다. 그 사이 숨김·삭제됐거나 차단 관계인 글은 빠진다."""
+    if not ids:
+        return []
+    stmt = public_posts(viewer, hidden_authors).where(Post.id.in_(ids))
+    found = {post.id: post for post in db.scalars(stmt).unique()}
+    return [found[i] for i in ids if i in found]
+
+
+def ranked_page(
+    db: Session, ids: list[int], viewer: User | None, hidden_authors: set[int], limit: int
+) -> PostPage:
+    """이미 순서가 정해진 id 목록의 한 쪽. 남은 순서는 커서에 담는다."""
+    posts = posts_in_order(db, ids[:limit], viewer, hidden_authors)
+    return PostPage(items=to_summaries(db, posts, viewer), next_cursor=encode_ids(ids[limit:]))
 
 
 # ---- 작성·조회·수정·삭제 ----

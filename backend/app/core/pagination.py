@@ -39,6 +39,33 @@ def decode_cursor(cursor: str) -> tuple[datetime, int]:
     return created_at, row_id
 
 
+# 섞거나 점수로 정렬한 목록은 (created_at, id)로 이어 갈 수 없어 남은 순서를 커서에 담는다.
+MAX_CURSOR_IDS = 200
+
+
+def encode_ids(ids: list[int]) -> str | None:
+    if not ids:
+        return None
+    raw = json.dumps({"ids": ids}, separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def decode_ids(cursor: str) -> list[int]:
+    """클라이언트가 바꿀 수 있는 값이다. 글을 읽을 때 공개·차단 조건을 다시 확인해야 한다."""
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        ids = json.loads(base64.urlsafe_b64decode(padded.encode()))["ids"]
+    except (binascii.Error, ValueError, KeyError, TypeError) as error:
+        raise invalid_cursor() from error
+    if (
+        not isinstance(ids, list)
+        or not 0 < len(ids) <= MAX_CURSOR_IDS
+        or any(type(i) is not int or not 0 < i < 2**63 for i in ids)
+    ):
+        raise invalid_cursor()
+    return ids
+
+
 def older_than(created_col, id_col, cursor: str | None) -> ColumnElement[bool] | None:
     """커서 위치보다 뒤(더 오래된) 행만 남기는 조건. 같은 시각이면 id로 가른다."""
     if cursor is None:

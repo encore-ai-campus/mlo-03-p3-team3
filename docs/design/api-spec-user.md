@@ -162,7 +162,7 @@
 ## 3. 탐색·소통 (discovery)
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
-| GET | /api/feed?tab=latest\|following | latest `-`, following `회원` | P0 | 홈 피드(U06) |
+| GET | /api/feed?tab=latest\|following\|recommended | latest·recommended `-`, following `회원` | P0 | 홈 피드(U06), 추천(U26) |
 | GET | /api/feed/new-count?since_id=&tab= | latest `-`, following `회원` | P0 | 새 글 배너 수 `{ "count": 0–99 }` |
 | GET | /api/search?q=&scope=all\|posts\|users\|tags | - | P0 | 통합 검색(U13·U14) |
 | GET | /api/trends/tags | - | P0 | 공개 인기 태그(U15) |
@@ -179,7 +179,8 @@
 
 - `tab=latest`: `status=active`인 전체 공개 글을 보여 줍니다.
 - `tab=following`: 내가 팔로우한 사람과 내 글을 보여 줍니다.
-- 두 탭 모두 차단 관계가 있는 작성자의 글은 빼고 `PostSummary` 목록과 커서를 줍니다.
+- `tab=recommended`: 인기 글, 팔로우한 사람의 글, 무작위 발굴 글을 섞어 최대 200개를 보여 줍니다. 커서 없이 부를 때마다 다시 섞고, 커서로 이어 받는 동안에는 순서가 유지됩니다. 내 글은 나오지 않습니다. 계산 방법은 [참고 기록](recommendation-reference.md)에 있습니다.
+- 모든 탭에서 차단 관계가 있는 작성자의 글은 빼고 `PostSummary` 목록과 커서를 줍니다.
 - 상세를 보고 돌아왔을 때 스크롤 위치를 복원하는 것은 프론트 상태로 처리합니다(U06).
 - (v0.2, P1) 응답에 `ads` 배열이 더해질 수 있습니다: `{"items": [...], "next_cursor": "…", "ads": [ /* AdSlot, §6.2 */ ]}`. `items`는 바뀌지 않으므로 광고를 모르는 구버전 프론트도 그대로 동작합니다.
 - (v0.2) 실험 배정(§7)에 따라 정렬 방식이 달라질 수 있고, 이때 서버가 `experiment.exposed`를 기록합니다.
@@ -190,16 +191,18 @@
 |---|---|
 | q | 1–50자, 공백·대소문자·유니코드 정규화 |
 | scope | `all`(각 범위에서 상위 5개) 또는 `posts`·`users`·`tags`(커서 목록) |
+| sort | `latest`(기본) 또는 `popular`. `scope=posts`에만 적용하며, `popular`는 최신 일치 글 200개 안에서 정렬 |
 
 ```json
 { "search_id": "b3c1…uuid", "q": "점심", "scope": "posts",
-  "counts": { "posts": 42, "users": 1, "tags": 2 },
+  "counts": { "posts": 42, "users": null, "tags": null }, "counts_capped": [],
   "items": [ /* PostSummary */ ], "next_cursor": "…" }
 ```
+- `counts`는 요청한 범위만 100건까지 셉니다. 100건을 넘으면 값은 100이고 `counts_capped`에 범위 이름이 들어갑니다. 세지 않은 범위와 커서로 이어 받는 쪽은 `null`입니다.
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
 - 구현: `scope=all`이면 `items`는 빈 배열이고 `sections: { posts: [PostSummary], users: [UserSummary], tags: [{name, post_count}] }`(각 최대 5개)를 줍니다. `scope=tags`는 글 수 순 상위 `limit`개이며 커서가 없습니다. 게시물은 제목·본문 부분 일치, 회원은 handle 접두·닉네임 부분 일치, 태그는 접두 일치이고 `%`·`_`는 문자 그대로 찾습니다. 회원·IP별 1분 60회까지입니다.
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
-- 서버는 `search.completed`를 수집합니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
+- 서버는 첫 쪽에서만 `search.completed`를 수집합니다. 커서로 이어 받는 쪽은 새 검색으로 세지 않습니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
 - (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
 
 ### GET /api/trends/tags

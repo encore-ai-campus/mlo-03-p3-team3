@@ -1,20 +1,25 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { session, search } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
+import { useInfiniteScroll } from '../../composables/infinite'
+import { appendNew, countLabel, enterPage, rememberFeed } from './list'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
+import PostSkeleton from '../../components/common/PostSkeleton.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
 defineEmits(['logout'])
-const TABS = { 최신: 'latest', 팔로잉: 'following' }
+const TABS = { 추천: 'recommended', 최신: 'latest', 팔로잉: 'following' }
 const SCOPES = { 전체: 'all', 게시글: 'posts', 사용자: 'users', 해시태그: 'tags' }
-const tab = ref('최신')
+const SORTS = { 최신순: 'latest', 인기순: 'popular' }
+const tab = ref('추천')
 const scope = ref('전체')
+const sort = ref('최신순')
 const list = ref([])
 const cursor = ref(null)
 const loading = ref(false)
@@ -23,57 +28,101 @@ const fresh = ref(0)
 const result = ref(null)
 const trending = ref([])
 const isTag = props.param.startsWith('#')
+// 탭이나 정렬을 바꾼 뒤 늦게 도착한 이전 응답은 버린다.
+let ticket = 0
 
 async function load(more = false) {
+  const mine = ++ticket
   loading.value = true
   error.value = ''
   try {
     const next = more ? cursor.value : undefined
     const page = props.page === 'search' && isTag
       ? await posts.byTag(props.param.slice(1), next)
-      : await posts.feed(props.page === 'explore' ? 'latest' : TABS[tab.value], next)
-    list.value = more ? [...list.value, ...page.items] : page.items
+      : await posts.feed(props.page === 'explore' ? 'recommended' : TABS[tab.value], next)
+    if (mine !== ticket) return
+    list.value = more ? appendNew(list.value, page.items) : page.items
     cursor.value = page.next_cursor
     fresh.value = 0
   } catch (err) {
-    error.value = err.message
+    if (mine === ticket) error.value = err.message
   } finally {
-    loading.value = false
+    if (mine === ticket) loading.value = false
   }
 }
-async function runSearch() {
+// 추천을 새로 섞고 맨 위부터 보여 준다.
+async function reshuffle() {
+  await load()
+  window.scrollTo({ top: 0 })
+}
+async function runSearch(more = false) {
+  const mine = ++ticket
   loading.value = true
   error.value = ''
   try {
-    result.value = await discovery.search(props.param, SCOPES[scope.value])
+    const page = await discovery.search(props.param, SCOPES[scope.value], more ? cursor.value : undefined,
+      scope.value === '게시글' ? SORTS[sort.value] : undefined)
+    if (mine !== ticket) return
+    // 개수는 첫 쪽에만 오므로 이어 받을 때는 항목만 붙인다.
+    result.value = more ? { ...result.value, items: appendNew(result.value.items, page.items) } : page
+    cursor.value = page.next_cursor
   } catch (err) {
-    error.value = err.message
+    if (mine === ticket) error.value = err.message
   } finally {
-    loading.value = false
+    if (mine === ticket) loading.value = false
   }
 }
 function switchTab(label) {
   tab.value = label
+  list.value = []
+  cursor.value = null
   load()
 }
 function switchScope(label) {
   scope.value = label
+  result.value = null
+  cursor.value = null
   runSearch()
 }
+function switchSort(label) {
+  sort.value = label
+  switchScope(scope.value)
+}
 async function checkNew() {
-  if (!list.value.length) return
+  // 추천은 최신순이 아니라서 "새 게시물" 수를 셀 기준이 없다.
+  if (!list.value.length || tab.value === '추천') return
   try {
     fresh.value = (await posts.newCount(TABS[tab.value], list.value[0].id)).count
   } catch {
     // 배너 숫자는 실패해도 화면을 막지 않는다.
   }
 }
+// 피드·탐색·검색 목록은 끝까지 스크롤하면 다음 쪽을 자동으로 불러온다.
+function next() {
+  return props.page === 'search' && !isTag ? runSearch(true) : load(true)
+}
+function more() {
+  if (!loading.value && cursor.value && !error.value) next()
+}
+const { sentinel } = useInfiniteScroll(more, loading)
 function removed(id) {
   list.value = list.value.filter(item => item.id !== id)
 }
 
 const single = ref(null)
-if (props.page === 'post') {
+const owner = session.user?.handle
+const kept = enterPage(props.page, owner)
+// 화면을 옮길 때 App이 먼저 맨 위로 올리므로, 떠나기 전 위치를 스크롤할 때마다 적어 둔다.
+let top = kept?.top || 0
+const trackTop = () => { top = window.scrollY }
+window.addEventListener('scroll', trackTop, { passive: true })
+if (kept) {
+  tab.value = kept.tab
+  list.value = kept.list
+  cursor.value = kept.cursor
+  nextTick(() => window.scrollTo({ top: kept.top }))
+  if (props.page === 'home') loadTrending()
+} else if (props.page === 'post') {
   posts.get(props.param).then(post => { single.value = post }).catch(err => { error.value = err.message })
 } else if (props.page === 'search') {
   if (isTag) load()
@@ -82,18 +131,23 @@ if (props.page === 'post') {
   load()
 } else {
   load()
+  loadTrending()
+}
+function loadTrending() {
   discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
 }
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', trackTop)
+  if (['home', 'explore'].includes(props.page) && list.value.length) {
+    rememberFeed(props.page, { tab: tab.value, list: list.value, cursor: cursor.value, top, owner })
+  }
+})
 const timer = props.page === 'home' ? setInterval(checkNew, 30000) : null
 onUnmounted(() => clearInterval(timer))
 
 const sections = computed(() => result.value?.sections || null)
-const resultCount = computed(() => {
-  if (isTag) return list.value.length
-  const counts = result.value?.counts || {}
-  const key = SCOPES[scope.value]
-  return key === 'all' ? (counts.posts || 0) + (counts.users || 0) + (counts.tags || 0) : counts[key] || 0
-})
+const resultCount = computed(() => isTag ? list.value.length : countLabel(result.value, SCOPES[scope.value]))
+const noResult = computed(() => isTag ? !list.value.length : !!result.value && parseInt(resultCount.value) === 0)
 const foundUsers = computed(() => sections.value?.users || (scope.value === '사용자' ? result.value?.items || [] : []))
 const foundTags = computed(() => sections.value?.tags || (scope.value === '해시태그' ? result.value?.items || [] : []))
 const foundPosts = computed(() => isTag ? list.value
@@ -116,7 +170,7 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
     <h1 class="sr-only">탐색</h1>
     <SearchBar autofocus />
     <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
-    <div v-else-if="loading && !list.length" class="grid" aria-busy="true"><span v-for="n in 9" :key="n" class="tile skeleton"></span></div>
+    <div v-else-if="loading && !list.length" class="grid loading" role="status" aria-label="게시물을 불러오는 중"><span v-for="n in 15" :key="n" class="tile skeleton"></span></div>
     <p v-else-if="!list.length" class="empty">아직 둘러볼 게시물이 없어요.</p>
     <div v-else class="grid">
       <a v-for="item in list" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
@@ -124,13 +178,16 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
       </a>
     </div>
-    <button v-if="cursor" class="secondary more" :disabled="loading" @click="load(true)">{{ loading ? '불러오는 중…' : '더 보기' }}</button>
+<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
   </section>
   <section v-else-if="page === 'search'" class="explore stack results">
     <SearchBar :value="param" />
     <h1>{{ param }}</h1>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else class="muted">{{ loading ? '찾는 중…' : '검색 결과 ' + resultCount + '건' }}</p>
+    <p v-else class="muted">{{ !isTag && !result || isTag && loading && !list.length ? '찾는 중…' : '검색 결과 ' + resultCount + '건' }}</p>
     <div v-if="!isTag" class="tabs">
       <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" @click="switchScope(label)">{{ label }}</button>
     </div>
@@ -143,7 +200,11 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
       <button v-for="tag in foundTags" :key="tag.name" class="row" @click="search('#' + tag.name)">#{{ tag.name }} · 게시물 {{ tag.post_count }}</button>
     </template>
     <template v-if="foundPosts.length">
-      <h2>게시글</h2>
+      <div class="row"><h2 class="grow">게시글</h2>
+        <div v-if="scope === '게시글'" class="tabs sorts">
+          <button v-for="(_, label) in SORTS" :key="label" :aria-pressed="sort === label" @click="switchSort(label)">{{ label }}</button>
+        </div>
+      </div>
       <div class="grid">
         <a v-for="item in foundPosts" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
           <PostMedia :post="item" thumbnail />
@@ -151,9 +212,12 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         </a>
       </div>
       <button v-if="scope === '전체' && !isTag && (result?.counts?.posts || 0) > foundPosts.length" class="secondary" @click="switchScope('게시글')">게시글 더 보기</button>
-      <button v-if="isTag && cursor" class="secondary" :disabled="loading" @click="load(true)">더 보기</button>
     </template>
-    <div v-if="!loading && !error && !resultCount" class="empty stack">
+    <div v-if="cursor && (isTag || result)" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; next()">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
+    <div v-if="!loading && !error && noResult" class="empty stack">
       <h2>‘{{ param }}’ 검색 결과가 없어요</h2>
       <p>검색어의 철자를 확인하거나 비슷한 태그로 검색해 보세요.</p>
       <div v-if="suggestedTags.length" class="suggest"><b>비슷한 공개 태그</b>
@@ -167,9 +231,13 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
       <div class="tabs">
         <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
       </div>
+      <button v-if="tab === '추천' && list.length" class="secondary banner" :disabled="loading" @click="reshuffle()">{{ loading ? '불러오는 중…' : '추천 새로 섞기' }}</button>
       <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <p v-if="loading && !list.length" class="empty muted">불러오는 중…</p>
+      <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
+      <p v-else-if="error" role="alert">{{ error }}</p>
+      <div v-if="loading && !list.length" class="stack loading" role="status" aria-label="게시물을 불러오는 중">
+        <PostSkeleton v-for="n in 2" :key="n" />
+      </div>
       <div v-else-if="!list.length && tab === '팔로잉' && !error" class="empty stack">
         <h2>팔로우한 사람의 게시물이 없어요</h2>
         <button class="blue" @click="switchTab('최신')">최신 글 둘러보기</button>
@@ -179,7 +247,14 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
       <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
-      <button v-if="cursor" class="secondary" :disabled="loading" @click="load(true)">{{ loading ? '불러오는 중…' : '더 보기' }}</button>
+      <div v-if="tab === '추천' && list.length && !cursor && !loading" class="empty stack">
+        <p>준비한 추천을 모두 봤어요.</p>
+        <button class="blue" @click="reshuffle()">새로 섞어 보기</button>
+      </div>
+<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
     </section>
     <aside class="stack">
       <div class="row">
@@ -201,18 +276,15 @@ aside button { font-size: 12px; text-align: left; }
 aside > b { margin-top: 20px; }
 .banner { justify-self: center; border-radius: 24px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
-.explore { width: min(1460px,100%); margin: 0 auto; }
+.explore { width: min(1460px,100%); margin: 4px auto 0; }
 .explore .grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
 .results { gap: 12px; }
-.results .searchbar { margin-bottom: 12px; }
-.explore .more { display: flex; margin: 16px auto; }
+.results .searchbar { margin-bottom: 24px; }
 .tile { display: block; position: relative; aspect-ratio: 1; opacity: 1; overflow: hidden; }
 .tile > span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }
 .tile > span svg { fill: currentColor; }
 .tile:is(:hover,:focus-visible) > span { display: flex; }
-.skeleton { background: #efefef; animation: pulse 1.3s infinite; }
-@keyframes pulse { 50% { opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+.tile.skeleton { border-radius: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .results .empty { width: min(650px,100%); margin: auto; }
 .suggest { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 16px 0; }

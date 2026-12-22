@@ -34,18 +34,31 @@ export async function signOut() {
 }
 
 // 최근 검색은 개인 기기 기록이라 서버에 보내지 않고 이 브라우저에만 둔다.
-const RECENT_KEY = 'tmi.recent-search.v1'
+// 같은 브라우저에서 다른 계정으로 로그인해도 섞이지 않게 계정(handle)별 키에 저장한다.
+const RECENT_KEY = 'tmi.recent-search.v2'
+const LEGACY_RECENT_KEY = 'tmi.recent-search.v1'
+const recentKey = () => session.user ? RECENT_KEY + ':' + session.user.handle : ''
 export function recentSearches() {
+  const key = recentKey()
+  if (!key) return []
   try {
-    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    // 예전 버전은 계정 구분 없이 저장했으므로 누구의 기록인지 알 수 없어 지운다.
+    localStorage.removeItem?.(LEGACY_RECENT_KEY)
+  } catch {
+    // 지우지 못해도 이 계정의 기록은 계속 읽는다.
+  }
+  try {
+    const list = JSON.parse(localStorage.getItem(key) || '[]')
     return Array.isArray(list) ? list.filter(item => typeof item === 'string') : []
   } catch {
     return []
   }
 }
 export function saveRecent(list) {
+  const key = recentKey()
+  if (!key) return
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8)))
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 8)))
   } catch {
     // 저장 공간이 없으면 기록 없이 계속한다.
   }

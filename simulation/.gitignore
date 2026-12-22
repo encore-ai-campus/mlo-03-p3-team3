@@ -1,0 +1,12 @@
+# 생성 결과물은 커밋하지 않는다(시드 고정이라 명령으로 다시 만든다).
+personas/personas.csv
+personas/personas/
+personas/personas_data*.csv
+personas/personas_v2*.csv
+personas/personas_v2/
+personas/plans/
+loadtest/*.html
+loadtest/*.csv
+loadtest/out/
+loadtest/burst-*/
+loadtest/queries_import.json

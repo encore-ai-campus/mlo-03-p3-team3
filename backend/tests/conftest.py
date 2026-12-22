@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+from app.modules.feed.recommend import popular_cache
 from tests.helpers import signed_up
 
 
@@ -37,6 +38,7 @@ def engine(monkeypatch) -> Iterator[Engine]:
     # TestClient는 http라서 Secure 쿠키를 보내지 않는다.
     monkeypatch.setattr(settings, "cookie_secure", False)
     limiter.reset()
+    popular_cache.clear()
     try:
         yield test_engine
     finally:
