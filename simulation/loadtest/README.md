@@ -27,16 +27,21 @@
 
 검색 개선과 DB 증설(2 vCPU·4GB) 뒤의 측정 순서와 통과 기준은 [검색 성능 개선과 부하 테스트 계획](../../docs/design/search-performance-plan.md)에 있다.
 
-### 용량 추정 (`capacity.py`, 목표: 피크 p95 1초 이하)
+### 용량 추정 (`capacity.py`)
 
-| 가정 | 현재(82만 건, 0.7건/초) | 1년 후(360만, 1.4건/초) | 2년 후(920만, 2.8건/초) |
-|---|---|---|---|
-| 지금 그대로 (LIKE, DB 1코어) | 상한 0.13건/초 → 포화 | 0.03 → 포화 | 0.01 → 포화 |
-| COUNT 제거 ([#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142)) | 0.51 → 포화 | 0.12 → 포화 | 0.05 → 포화 |
-| COUNT 제거 + DB 4코어 ([#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145)) | 2.05, p95 3.1s | 0.49 → 포화 | 0.19 → 포화 |
-| Elasticsearch ([#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)) | 약 25건/초, p95 약 150ms | 같음 | 같음 |
+2026-12-22 개선 후 측정값(v0.7.0, MariaDB 2 vCPU, 게시물 35,768건, 상한 9.7건/초)을 기준으로 한다. 임시 MariaDB에서 게시물을 3.6만 → 28.8만 건으로 늘리니 검색 1건의 DB CPU가 59ms → 355ms로 거의 직선으로 늘었다. 모델은 실측 1~8건/초의 p95와 11% 안에서 맞는다(`--check`).
 
-추정치다. DB CPU 시간을 고정분 + 게시물 수에 비례하는 스캔분으로 나눴고, 스캔분 비율은 로컬 실습(같은 LIKE가 240만 행에서 5.4초)으로 맞췄다. 표가 버퍼 풀을 넘는 순간의 디스크 I/O는 넣지 않아 큰 규모에서는 실제가 더 나쁘다.
+| 지키려는 목표 (지금 구조, DB 2코어) | 최대 게시물 수(추정) |
+|---|---:|
+| 처리량 9건/초 이상 (SR-P3) | **약 3.9만 건** |
+| 피크 3건/초에서 p95 1초 이하 (SR-P2) | 약 7.5만 건 |
+| 피크 0.7건/초에서 p95 1초 이하 | 약 12.5만 건 |
+
+- 게시물이 두 배(약 7.2만 건)가 되면 처리량 상한은 약 5.7건/초로 줄어든다.
+- 흔한 단어는 게시물이 늘어도 거의 느려지지 않는다. 결과가 적거나 없는 단어가 글 전체를 훑어 느려진다.
+- 코어를 늘려도 한 건의 속도는 그대로라, 게시물이 약 13만 건을 넘으면 코어 수와 관계없이 p95 1초를 지키기 어렵다.
+- 추정치다. 표가 버퍼 풀(2GB)을 넘으면 실제가 더 나쁘다. 운영 PC의 물리 코어가 2개라 코어를 늘린 효과도 이보다 작을 수 있다.
+- Elasticsearch는 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 따로 다룬다.
 
 ## 준비
 
@@ -68,8 +73,8 @@ PER_USER_RPS=0.17 locust -f locustfile.py --host https://192.168.0.201 --headles
 
 # 4) 용량 추정
 python capacity.py
-python capacity.py --count-removed --db-cores 4
-python capacity.py --es
+python capacity.py --db-cores 4
+python capacity.py --check    # 모델과 실측 비교
 ```
 
 | 환경변수 | 기본값 | 뜻 |
