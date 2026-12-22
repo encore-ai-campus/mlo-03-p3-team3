@@ -178,8 +178,10 @@
 | POST | /api/me/notifications/read | 회원 | P1 | `{ "ids": [...] }` 또는 `{ "all": true }` |
 | GET · PUT | /api/me/notification-settings | 회원 | P1 | 알림 설정(U25) |
 | GET · POST | /api/rooms | 회원 | P1 | 내 대화방·방 생성(U23) |
+| DELETE | /api/rooms/{id} | 생성자 | P1 | 전송 내역이 없는 대화방 삭제 |
 | POST | /api/rooms/{id}/invites · /accept · /leave | 회원 | P1 | 초대·수락·나가기 |
 | GET | /api/rooms/{id}/messages?after_seq= | 멤버 | P1 | 누락 메시지 복구 |
+| PATCH · DELETE | /api/rooms/{id}/messages/{message_id} | 보낸 회원 | P1 | 본문 수정·전송 취소 |
 | WS | /api/ws/rooms/{id} | 멤버 | P1 | 실시간 송수신 |
 
 ### GET /api/feed
@@ -227,11 +229,16 @@
 ### 대화방·메시지 (P1, 구현)
 
 - `POST /api/rooms`: 1:1 `{ "kind": "direct", "handles": ["상대"] }`, 그룹 `{ "kind": "group", "title": "선택 ≤50", "handles": [...] }`. 1:1은 같은 상대와의 방이 있으면 `200`으로 그 방을 다시 열고, 새로 만들면 `201`입니다. 그룹은 만든 사람만 `joined`, 나머지는 `invited`(초대 알림)이고 최대 20명(422 `ROOM_FULL`)입니다. 자기 자신은 422 `SELF_TARGET`, 차단 관계는 403입니다.
-- `RoomResponse`: `{ id, kind, title, state, members: [{ user, state }], last_seq, unread_count, last_message, last_activity_at }`. `last_activity_at`은 마지막 메시지 시각(없으면 방 생성 시각)이고 목록은 이 순서입니다. 읽지 않은 수는 `last_seq - last_read_seq`입니다.
+- `RoomResponse`: `{ id, kind, title, state, members: [{ user, state }], last_seq, unread_count, last_message, last_activity_at, can_delete }`. `last_activity_at`은 마지막 메시지 시각(없으면 방 생성 시각)이고 목록은 이 순서입니다. 읽지 않은 수는 `last_seq - last_read_seq`입니다.
 - `GET /api/rooms`: 참여·초대 중인 방을 최근 대화 순으로(최대 100개). 차단 관계인 상대와의 1:1 방은 숨깁니다. `GET /api/rooms/{id}`: 방 하나.
 - `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
+- `DELETE /api/rooms/{id}` → `204`. 만든 회원이 참여 중이며 전송 내역이 없는 방(`can_delete: true`)을 모든 목록에서 제거하고 그룹 초대 알림을 정리합니다. 다른 회원은 403, 전송 내역이 있으면 409, 이미 삭제된 방은 404입니다.
 - `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.
-- `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id }` → `201`(같은 요청 번호면 `200`과 원래 메시지). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다. 회원별 10초 30건까지입니다.
+- `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id }` → `201`(같은 요청 번호면 `200`과 해당 메시지의 현재 상태). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다.
+- `POST /api/rooms/{id}/messages/attachment` → `201`과 메시지. `multipart/form-data`로 `file` 한 개, `client_request_id`, 선택 본문 `body`(1000자 이하)를 받습니다. JPEG·PNG·WebP 사진 최대 5 MiB, MP4 동영상 최대 20 MiB이며 파일 형식은 내용 기준으로 확인합니다. 동영상 재생은 브라우저가 지원하는 코덱에 따릅니다. 응답의 `message_type`은 `image` 또는 `video`, `ref_id`는 미디어 ID입니다. 같은 요청 번호를 다시 보내면 `200`과 저장된 메시지의 현재 상태를 돌려줍니다. 회원별 분당 최대 10건입니다.
+- `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. 서버는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
+- `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
+- `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
 - 1:1에서 상대가 나갔어도 새 메시지가 오면 상대 목록에 다시 보입니다. 정지 회원은 읽기만 됩니다.
 
@@ -242,6 +249,7 @@
 - 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`
 - 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
 - 같은 `client_request_id`를 다시 보내면 원래 `seq`로 응답합니다(중복 방지).
+- 메시지 수정·삭제 시 `{ "type": "message_changed", "room_id": 1, "seq": 120 }`, 빈 방 삭제 시 `{ "type": "room_deleted", "room_id": 1 }`을 보냅니다. 웹 화면은 저장된 대화 내역을 다시 읽고 재접속 및 주기 조회로 다른 서버에서 생긴 변경도 반영합니다.
 - 읽음: `{ "type": "read", "seq": 120 }`. 실패는 `{ "type": "error", "code", "detail", "client_request_id" }`로 받고, 방에서 나가거나 로그인이 풀리면 4403·4401로 닫힙니다.
 - FastAPI 2대 사이에서 메시지를 전달할 방법이 필요합니다(Q-3). 구현은 같은 서버 연결끼리만 바로 전달하고, 다른 서버 연결은 `after_seq` 복구로 받습니다.
 

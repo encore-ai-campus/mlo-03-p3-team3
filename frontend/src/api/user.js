@@ -79,8 +79,19 @@ export const chat = {
   invite: (id, handles) => api(`rooms/${id}/invites`, { method: 'POST', body: { handles } }),
   accept: id => api(`rooms/${id}/accept`, { method: 'POST' }),
   leave: id => api(`rooms/${id}/leave`, { method: 'POST' }),
+  deleteRoom: id => api(`rooms/${id}`, { method: 'DELETE' }),
   messages: (id, params = {}) => api(`rooms/${id}/messages` + query(params)),
   send: (id, body) => api(`rooms/${id}/messages`, { method: 'POST', body }),
+  sendAttachment(id, file, caption, requestId) {
+    const body = new FormData()
+    body.append('file', file)
+    body.append('body', caption)
+    body.append('client_request_id', requestId)
+    return api(`rooms/${id}/messages/attachment`, { method: 'POST', body })
+  },
+  attachmentUrl: (id, messageId) => `/api/rooms/${id}/messages/${messageId}/attachment`,
+  editMessage: (id, messageId, body) => api(`rooms/${id}/messages/${messageId}`, { method: 'PATCH', body: { body } }),
+  deleteMessage: (id, messageId) => api(`rooms/${id}/messages/${messageId}`, { method: 'DELETE' }),
   read: (id, seq) => api(`rooms/${id}/read`, { method: 'POST', body: { seq } }),
   socketUrl: id => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/rooms/${id}`,
 }

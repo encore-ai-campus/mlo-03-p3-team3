@@ -1,6 +1,10 @@
+import io
+
 import pytest
+from PIL import Image
 from starlette.websockets import WebSocketDisconnect
 
+from app.core.config import settings
 from tests.helpers import set_user, signed_up
 from tests.posts.test_reactions import create
 
@@ -50,6 +54,171 @@ def test_duplicate_request_id_returns_original(auth_client, other_client):
     again = send(auth_client, room["id"], "한 번만", "same-id")
     assert again.status_code == 200 and again.json()["id"] == first["id"]
     assert auth_client.get(f"/api/rooms/{room['id']}").json()["last_seq"] == 1
+
+
+def test_edit_and_delete_message_for_all_members(client, auth_client, other_client):
+    room_id = direct(auth_client)["id"]
+    history = f"/api/rooms/{room_id}/messages"
+    original = send(auth_client, room_id, "오타", "edit-1").json()
+    path = f"{history}/{original['id']}"
+    assert client.patch(path, json={"body": "수정"}).status_code == 401
+    assert client.delete(path).status_code == 401
+    assert other_client.patch(path, json={"body": "수정"}).status_code == 403
+    assert other_client.delete(path).status_code == 403
+    for body in ("  ", "가" * 1001):
+        assert auth_client.patch(path, json={"body": body}).status_code == 422
+
+    with other_client.websocket_connect(f"/api/ws/rooms/{room_id}") as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        for _ in range(2):
+            edited = auth_client.patch(path, json={"body": " 수정 내용 "})
+            assert edited.status_code == 200
+            assert edited.json() == {**original, "body": "수정 내용"}
+            assert socket.receive_json() == {
+                "type": "message_changed",
+                "room_id": room_id,
+                "seq": 1,
+            }
+        assert other_client.get(history).json()["items"] == [edited.json()]
+        assert other_client.get("/api/rooms").json()["items"][0]["last_message"] == edited.json()
+
+        for _ in range(2):
+            deleted = auth_client.delete(path)
+            assert deleted.status_code == 200
+            assert deleted.json() == {
+                **original,
+                "message_type": "deleted",
+                "body": "삭제된 메시지예요.",
+            }
+            assert socket.receive_json()["type"] == "message_changed"
+        assert other_client.get(history).json()["items"] == [deleted.json()]
+
+    assert auth_client.patch(path, json={"body": "복원"}).status_code == 409
+    retried = send(auth_client, room_id, "오타", "edit-1")
+    assert retried.status_code == 200 and retried.json() == deleted.json()
+    assert send(auth_client, room_id, "다음 메시지", "edit-2").json()["seq"] == 2
+
+
+def _png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _box(kind: bytes, content: bytes) -> bytes:
+    return (len(content) + 8).to_bytes(4, "big") + kind + content
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_send_read_and_delete_attachment(
+    client, auth_client, other_client, new_client, monkeypatch, tmp_path, kind
+):
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path))
+    origin = direct(auth_client)["id"]
+    stranger = signed_up(new_client(), "stranger")
+    other_room = direct(auth_client, "stranger")["id"]
+    messages = f"/api/rooms/{origin}/messages"
+    file = (
+        _png()
+        if kind == "image"
+        else (_box(b"ftyp", b"isom\0\0\0\0") + _box(b"moov", b"metadata") + _box(b"mdat", b"media"))
+    )
+    form = {"client_request_id": "media-1", "body": " 설명 "}
+    with other_client.websocket_connect(f"/api/ws/rooms/{origin}") as socket:
+        assert socket.receive_json()["type"] == "ready"
+        sent = auth_client.post(
+            f"{messages}/attachment", data=form, files={"file": ("attachment", file)}
+        )
+        assert sent.status_code == 201, sent.text
+        message = sent.json()
+        assert socket.receive_json() == {"type": "message", **message}
+
+    assert message["message_type"] == kind and message["body"] == "설명"
+    assert other_client.get(messages).json()["items"] == [message]
+    retry = auth_client.post(
+        f"{messages}/attachment", data=form, files={"file": ("attachment", file)}
+    )
+    assert retry.status_code == 200 and retry.json() == message
+    assert len(list((tmp_path / "chat").iterdir())) == 1
+
+    path = f"{messages}/{message['id']}"
+    download = f"{path}/attachment"
+    assert client.get(download).status_code == 401
+    assert stranger.get(download).status_code == 404
+    assert (
+        auth_client.get(f"/api/rooms/{other_room}/messages/{message['id']}/attachment").status_code
+        == 404
+    )
+    rendition = other_client.get(download, headers={"Range": "bytes=0-3"})
+    assert rendition.status_code == 206
+    assert rendition.content == (b"RIFF" if kind == "image" else file[:4])
+    assert rendition.headers["cache-control"] == "private, no-store"
+    assert other_client.delete(path).status_code == 403
+
+    removed = auth_client.delete(path)
+    assert removed.status_code == 200 and removed.json()["ref_id"] is None
+    assert removed.json()["message_type"] == "deleted"
+    assert other_client.get(download).status_code == 404
+    assert not list((tmp_path / "chat").iterdir())
+
+
+def test_chat_rejects_invalid_attachments_and_shared_public_storage(
+    auth_client, other_client, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(settings, "chat_media_root", str(tmp_path))
+    room_id = direct(auth_client)["id"]
+    path = f"/api/rooms/{room_id}/messages/attachment"
+    form = {"client_request_id": "invalid-1"}
+    invalid = auth_client.post(
+        path, data=form, files={"file": ("false.mp4", b"wrong", "video/mp4")}
+    )
+    assert invalid.status_code == 422
+    assert (
+        auth_client.post(
+            path, data={"client_request_id": "not a valid id"}, files={"file": ("a.png", _png())}
+        ).status_code
+        == 422
+    )
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    assert auth_client.post(path, data=form, files={"file": ("a.png", _png())}).status_code == 503
+    assert other_client.get(f"/api/rooms/{room_id}/messages").json()["items"] == []
+
+
+def test_delete_empty_room_removes_invites(client, auth_client, other_client):
+    room = auth_client.post("/api/rooms", json={"kind": "group", "handles": ["tester2"]}).json()
+    path = f"/api/rooms/{room['id']}"
+    assert room["can_delete"] is True
+    assert client.delete(path).status_code == 401
+    assert other_client.get(path).json()["can_delete"] is False
+    assert other_client.delete(path).status_code == 403
+    assert other_client.post(f"{path}/accept").status_code == 204
+    with other_client.websocket_connect(f"/api/ws/rooms/{room['id']}") as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        assert auth_client.delete(path).status_code == 204
+        assert socket.receive_json() == {"type": "room_deleted", "room_id": room["id"]}
+    assert auth_client.delete(path).status_code == 404
+    assert other_client.get(path).status_code == 404
+    assert other_client.get("/api/rooms").json()["items"] == []
+    assert other_client.get("/api/me/notifications").json()["items"] == []
+
+
+def test_room_with_sent_messages_cannot_be_deleted(auth_client, other_client):
+    room = direct(auth_client)
+    path = f"/api/rooms/{room['id']}"
+    assert other_client.delete(path).status_code == 403
+    message = send(auth_client, room["id"], "안녕", "room-1").json()
+    assert auth_client.delete(f"{path}/messages/{message['id']}").status_code == 200
+    assert auth_client.get(path).json()["can_delete"] is False
+    assert auth_client.delete(path).status_code == 409
+
+
+def test_deleted_direct_room_can_be_created_again(auth_client, other_client):
+    room = direct(auth_client)
+    assert auth_client.delete(f"/api/rooms/{room['id']}").status_code == 204
+    assert other_client.get("/api/rooms").json()["items"] == []
+    reopened = auth_client.post("/api/rooms", json={"kind": "direct", "handles": ["tester2"]})
+    assert reopened.status_code == 201
+    assert reopened.json()["can_delete"] is True
 
 
 def test_message_history_after_and_before_seq(auth_client, other_client):

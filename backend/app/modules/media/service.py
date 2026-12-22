@@ -31,15 +31,18 @@ def busy() -> AppError:
     return AppError(503, "MEDIA_BUSY", "사진을 처리하는 중이에요. 잠시 후 다시 시도해 주세요.")
 
 
-def upload(db: Session, owner: User, data: bytes, *, for_profile: bool = False) -> MediaUploaded:
-    base = storage.root()
+def prepare_image(data: bytes) -> images.Processed:
     if not _CONVERT_SLOTS.acquire(timeout=_CONVERT_WAIT_SECONDS):
         raise busy()
     try:
-        processed = images.process(data)
+        return images.process(data)
     finally:
         _CONVERT_SLOTS.release()
 
+
+def upload(db: Session, owner: User, data: bytes, *, for_profile: bool = False) -> MediaUploaded:
+    base = storage.root()
+    processed = prepare_image(data)
     key = storage.new_profile_key(owner.id) if for_profile else storage.new_post_key(owner.id)
     thumb = storage.thumb_key(key)
     written: list[str] = []

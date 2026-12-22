@@ -43,6 +43,31 @@ it('채팅 소켓 주소는 https에서 wss를 쓴다', async () => {
   expect(chat.socketUrl(7)).toBe('wss://tmi.example/api/ws/rooms/7')
 })
 
+it('채팅 수정과 삭제는 방과 메시지 번호를 사용한다', async () => {
+  const { chat } = await import('../../src/api/user')
+  await chat.editMessage(7, 12, '수정')
+  await chat.deleteMessage(7, 12)
+  await chat.deleteRoom(7)
+  expect(calls).toEqual([
+    { url: '/api/rooms/7/messages/12', method: 'PATCH', body: JSON.stringify({ body: '수정' }) },
+    { url: '/api/rooms/7/messages/12', method: 'DELETE', body: undefined },
+    { url: '/api/rooms/7', method: 'DELETE', body: undefined },
+  ])
+})
+
+it('채팅 첨부는 파일과 설명, 요청 번호를 multipart로 보낸다', async () => {
+  const { chat } = await import('../../src/api/user')
+  const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' })
+  await chat.sendAttachment(7, file, '설명', 'req-1')
+  const [call] = calls
+  expect(call.url).toBe('/api/rooms/7/messages/attachment')
+  expect(call.method).toBe('POST')
+  expect(call.body.get('file')).toBe(file)
+  expect(call.body.get('body')).toBe('설명')
+  expect(call.body.get('client_request_id')).toBe('req-1')
+  expect(chat.attachmentUrl(7, 12)).toBe('/api/rooms/7/messages/12/attachment')
+})
+
 it('최근 검색은 중복 없이 최신순 8개만 이 브라우저에 남긴다', async () => {
   const { search, recentSearches, session } = await import('../../src/stores/session')
   // 최근 검색은 로그인한 계정별로 저장한다.

@@ -89,11 +89,12 @@ def write(base: Path, key: str, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def remove(keys: list[str]) -> None:
+def remove(keys: list[str], *, base: Path | None = None) -> None:
     """파일 삭제는 실패해도 요청을 실패시키지 않는다. 남은 파일은 정리 배치(BE-MED-03)가 지운다."""
-    if not settings.media_root:
-        return
-    base = Path(settings.media_root)
+    if base is None:
+        if not settings.media_root:
+            return
+        base = Path(settings.media_root)
     for key in keys:
         try:
             _path(base, key).unlink(missing_ok=True)
