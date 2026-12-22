@@ -90,6 +90,8 @@ docker compose ps
 | 병목 | MariaDB 서버 CPU(1 vCPU)가 100%, FastAPI 서버는 13% |
 | 원인 | `LIKE '%검색어%'` 전체 스캔과 개수용 `COUNT` 3회. 비용이 게시물 수에 비례 |
 
+개선 내용과 다음 부하 테스트는 [검색 성능 개선과 부하 테스트 계획](docs/design/search-performance-plan.md), 추천·인기순에 참고한 알고리즘은 [X 추천 알고리즘 참고 기록](docs/design/recommendation-reference.md)에 있습니다.
+
 | 개선 작업 | 이슈 |
 | --- | --- |
 | 개수 COUNT 제거·캐시 | [#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142) |
