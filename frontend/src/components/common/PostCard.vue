@@ -108,7 +108,7 @@ async function removePost() {
 <template>
   <article :class="{ detail }">
     <div class="row author">
-      <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" /><b>{{ author.handle }}</b></a>
+      <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>
       <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.updated_at !== item.created_at ? ' · 수정됨' : '' }}</span>
       <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
@@ -134,7 +134,7 @@ async function removePost() {
       <template v-else>
         <div v-for="entry in comments" :key="entry.id" class="row reply">
           <template v-if="entry.author">
-            <UserAvatar :handle="entry.author.handle" :name="entry.author.nickname" />
+            <UserAvatar :handle="entry.author.handle" :name="entry.author.nickname" :src="entry.author.avatar_url || ''" />
             <p>
               <a :href="'#/profile/' + entry.author.handle"><b>{{ entry.author.handle }}</b></a> {{ entry.content }}
               <br><small>{{ timeAgo(entry.created_at) }}</small>
