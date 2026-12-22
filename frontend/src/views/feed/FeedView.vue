@@ -50,11 +50,6 @@ async function load(more = false) {
     if (mine === ticket) loading.value = false
   }
 }
-// 추천을 새로 섞고 맨 위부터 보여 준다.
-async function reshuffle() {
-  await load()
-  window.scrollTo({ top: 0 })
-}
 async function runSearch(more = false) {
   const mine = ++ticket
   loading.value = true
@@ -231,7 +226,6 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
       <div class="tabs">
         <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
       </div>
-      <button v-if="tab === '추천' && list.length" class="secondary banner" :disabled="loading" @click="reshuffle()">{{ loading ? '불러오는 중…' : '추천 새로 섞기' }}</button>
       <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
       <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
       <p v-else-if="error" role="alert">{{ error }}</p>
@@ -247,10 +241,7 @@ useEscape(() => { if (props.page === 'post') location.hash = '/home' })
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
       <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
-      <div v-if="tab === '추천' && list.length && !cursor && !loading" class="empty stack">
-        <p>준비한 추천을 모두 봤어요.</p>
-        <button class="blue" @click="reshuffle()">새로 섞어 보기</button>
-      </div>
+      <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
 <div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
       <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
