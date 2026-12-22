@@ -4,6 +4,7 @@ import { media, posts } from '../../api/user'
 import { session } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
 import PostMedia from '../../components/common/PostMedia.vue'
+import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import { MAX_IMAGES, pickImages } from './images'
@@ -28,29 +29,13 @@ const dragging = ref(false)
 const picker = ref(null)
 const started = computed(() => Boolean(title.value || content.value || photos.value.length))
 const previews = computed(() => photos.value.map(photo => photo.url))
-const previewColors = [
-  { label: '기본', background: '#f6efdf', color: '#563d24' },
-  { label: '파랑', background: '#e8eeff', color: '#0b3ba8' },
-  { label: '민트', background: '#e3f4ee', color: '#0f4535' },
-  { label: '분홍', background: '#fce9ef', color: '#74233d' },
-]
-const previewColor = ref(previewColors[0])
+// 고른 배경색. 직접 고르면 custom이 true이고 customBackground를 쓴다.
+const presetColor = ref(null)
+const custom = ref(false)
 const customBackground = ref('#ded5fa')
-const previewStyle = computed(() => {
-  if (previewColor.value) {
-    const { background, color } = previewColor.value
-    return { background, color }
-  }
-
-  const channels = [1, 3, 5].map(index => {
-    const component = Number.parseInt(customBackground.value.slice(index, index + 2), 16) / 255
-    return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4
-  })
-  const [red, green, blue] = channels
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-  return { background: customBackground.value, color: luminance > 0.179 ? '#000' : '#fff' }
-})
-const showPreviewColors = computed(() => !props.edit && !photos.value.length)
+const backgroundColor = computed(() => custom.value ? customBackground.value : presetColor.value)
+// 사진이 있으면 배경색이 보이지 않으므로 고르지 않는다.
+const showColors = computed(() => !photos.value.length && (!props.edit || Boolean(original.value && !original.value.media?.length)))
 
 if (props.edit) {
   posts.get(props.param).then(post => {
@@ -62,6 +47,12 @@ if (props.edit) {
     title.value = post.title
     content.value = post.content
     labels.value = post.tags.join(' ')
+    if (POST_COLORS.some(item => item.value === post.background_color)) {
+      presetColor.value = post.background_color
+    } else if (post.background_color) {
+      custom.value = true
+      customBackground.value = post.background_color
+    }
   }).catch(() => { blocked.value = true })
 }
 
@@ -107,6 +98,7 @@ async function publish(confirmed = false) {
     return
   }
   const body = { title: title.value.trim(), content: content.value.trim(), tags: tags.value }
+  if (showColors.value) body.background_color = backgroundColor.value
   busy.value = true
   try {
     if (photos.value.length) {
@@ -163,25 +155,30 @@ async function publish(confirmed = false) {
         <div class="preview">
           <PostMedia
             class="preview-media"
-            :post="edit && original ? original : { title: showPreviewColors && !title.trim() ? '제목 미리보기' : title, images: previews }"
-            :style="showPreviewColors ? previewStyle : undefined"
+            :post="showColors ? { title: title.trim() || '제목 미리보기', background_color: backgroundColor } : edit && original ? original : { title, images: previews }"
           />
-          <fieldset v-if="showPreviewColors" class="swatches">
-            <legend class="sr">미리보기 배경색</legend>
-            <label v-for="color in previewColors" :key="color.label" :title="color.label">
-              <input v-model="previewColor" type="radio" name="compose-preview-color" :value="color" :aria-label="color.label" :style="{ background: color.background }">
+          <fieldset v-if="showColors" class="swatches">
+            <legend class="sr">배경색</legend>
+            <label v-for="item in POST_COLORS" :key="item.label" :title="item.label">
+              <input
+                type="radio"
+                name="compose-color"
+                :checked="!custom && presetColor === item.value"
+                :aria-label="item.label"
+                :style="{ background: item.background }"
+                @change="presetColor = item.value; custom = false"
+              >
             </label>
             <label title="직접 선택">
               <input
                 v-model="customBackground"
                 type="color"
                 aria-label="배경색 직접 선택"
-                :class="{ picked: !previewColor }"
-                :style="previewColor ? undefined : { background: customBackground }"
-                @click="previewColor = null"
+                :class="{ picked: custom }"
+                :style="custom ? { background: customBackground } : undefined"
+                @click="custom = true"
               >
             </label>
-            <small>미리보기에만 적용돼요</small>
           </fieldset>
           <div v-if="photos.length" class="thumbs">
             <span v-for="(photo, i) in photos" :key="photo.url">
@@ -195,7 +192,7 @@ async function publish(confirmed = false) {
           <div class="row"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" /><b>{{ session.user.handle }}</b></div>
           <label><input v-model="title" aria-label="제목" placeholder="제목" maxlength="100"><small>{{ title.length }}/100</small></label>
           <label><textarea v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
-          <small v-if="edit" class="muted">사진은 수정할 수 없어요. 글과 태그만 바꿀 수 있어요.</small>
+          <small v-if="edit" class="muted">사진은 수정할 수 없어요. {{ showColors ? '글, 태그, 배경색을 바꿀 수 있어요.' : '글과 태그만 바꿀 수 있어요.' }}</small>
           <button v-else-if="!photos.length" class="blue photo-link" @click="picker.click()">사진 추가하기</button>
           <div v-if="warning" class="stack warning" role="alert">
             <b>다른 사람에게 상처가 될 수 있는 표현이 있어요.</b>‘멍청이’를 다시 확인해 주세요.
@@ -244,7 +241,6 @@ header h2 { font-size: 16px; text-align: center; }
 .swatches input[type=color] { background: conic-gradient(#ff5f6d, #ffc371, #7ed957, #38b6ff, #a066ff, #ff5f6d); }
 .swatches input[type=color]::-webkit-color-swatch-wrapper { opacity: 0; }
 .swatches input[type=color]::-moz-color-swatch { opacity: 0; }
-.swatches small { margin-left: 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .warning { color: #754514; background: #fff6e8; border-color: #f0cc88; }
 .hidden { display: none; }

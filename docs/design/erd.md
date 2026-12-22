@@ -174,6 +174,7 @@ erDiagram
     datetime created_at
     datetime updated_at
     datetime deleted_at "NULL 가능"
+    char background_color "#rrggbb, NULL이면 기본색"
   }
   comments {
     bigint id PK
@@ -227,7 +228,7 @@ erDiagram
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
 |---|---|---|---|
-| posts | U06·U07·U09 | IDX(status, created_at, id), IDX(author_id, created_at, id) | 피드 커서는 `(created_at, id)`로 정렬합니다. `hidden`은 작성자에게만 사유와 함께 보입니다(R04). |
+| posts | U06·U07·U09 | IDX(status, created_at, id), IDX(author_id, created_at, id) | 피드 커서는 `(created_at, id)`로 정렬합니다. `hidden`은 작성자에게만 사유와 함께 보입니다(R04). `background_color`는 사진 없는 글의 카드 배경색이고, 글자색은 화면이 밝기로 정합니다. |
 | comments | U10 | IDX(post_id, status, created_at, id), IDX(author_id, created_at) | 게시물이 `active`가 아니면 새 댓글을 거부합니다(앱 검사). |
 | post_likes | U11 | PK(post_id, user_id), IDX(user_id, created_at) | 좋아요는 PUT, 취소는 DELETE입니다. 반복 요청에도 행은 1개뿐입니다. |
 | hashtags | U12·U15 | UK(name) | `review_status=approved`인 태그만 공개 인기 태그에 나옵니다(U15). |

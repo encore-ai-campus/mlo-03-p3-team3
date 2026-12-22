@@ -99,7 +99,7 @@
 {
   "id": 101, "title": "오늘 점심", "excerpt": "본문 앞 120자…",
   "author": { /* UserSummary */ },
-  "tags": ["점심", "맛집"], "thumbnail_url": null,
+  "tags": ["점심", "맛집"], "thumbnail_url": null, "background_color": "#e8eeff",
   "like_count": 3, "comment_count": 1, "liked_by_me": false,
   "created_at": "2026-12-18T03:00:00Z", "updated_at": "2026-12-18T03:00:00Z"
 }

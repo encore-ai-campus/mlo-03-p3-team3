@@ -119,6 +119,7 @@
 | content | 1–2000자(구현) |
 | tags | 선택, 최대 5개, 각 1–50자. 본문의 `#태그`와 합쳐 정규화(NFKC·소문자) |
 | media_ids | 선택, 최대 4개. 본인이 올린 `status=uploaded` 미디어만 |
+| background_color | 선택, `#rrggbb`. 사진 없는 글의 카드 배경색. 없으면 `null`(기본색). 글자색은 화면이 밝기로 정함 |
 
 응답 `201`: `PostDetail`.
 부수 효과: 한 트랜잭션에서 `posts`·`post_hashtags`·`media_assets.post_id`와 outbox `post.created`를 씁니다.
@@ -143,7 +144,7 @@
 
 ### PATCH /api/posts/{id}
 
-요청은 `title`·`content`·`tags`·`media_ids` 중 1개 이상입니다(구현: 빈 본문이면 422). 작성자가 아니면 403, 숨김 상태면 409 `INVALID_STATE`를 보냅니다. 수정하면 `version`이 1 오르고 `post.updated`가 기록되며 탐지를 다시 돌립니다.
+요청은 `title`·`content`·`tags`·`media_ids`·`background_color` 중 1개 이상입니다(구현: 빈 본문이면 422). 작성자가 아니면 403, 숨김 상태면 409 `INVALID_STATE`를 보냅니다. 수정하면 `version`이 1 오르고 `post.updated`가 기록되며 탐지를 다시 돌립니다.
 - 태그(구현): `content`나 `tags`가 요청에 있으면 새 본문의 `#태그`와 이번 요청의 `tags`로 다시 계산합니다. 수정 화면은 태그 입력값을 함께 보내야 합니다. 제목만 바꾸면 태그는 그대로입니다.
 
 ### DELETE /api/posts/{id}
