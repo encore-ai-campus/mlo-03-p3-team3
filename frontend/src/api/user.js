@@ -92,6 +92,8 @@ export const chat = {
   attachmentUrl: (id, messageId) => `/api/rooms/${id}/messages/${messageId}/attachment`,
   editMessage: (id, messageId, body) => api(`rooms/${id}/messages/${messageId}`, { method: 'PATCH', body: { body } }),
   deleteMessage: (id, messageId) => api(`rooms/${id}/messages/${messageId}`, { method: 'DELETE' }),
+  setReaction: (id, messageId, reaction) => api(`rooms/${id}/messages/${messageId}/reaction`, { method: 'PUT', body: { reaction } }),
+  clearReaction: (id, messageId) => api(`rooms/${id}/messages/${messageId}/reaction`, { method: 'DELETE' }),
   read: (id, seq) => api(`rooms/${id}/read`, { method: 'POST', body: { seq } }),
   socketUrl: id => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/rooms/${id}`,
 }

@@ -81,7 +81,25 @@ class ReadMark(BaseModel):
     seq: int = Field(ge=0)
 
 
-class MessageResponse(BaseModel):
+ReactionKind = Literal["heart", "like", "laugh", "wow", "sad"]
+
+
+class ReactionSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reaction: ReactionKind
+
+
+class ReactionCount(BaseModel):
+    reaction: ReactionKind
+    count: int
+
+
+class MessageReactions(BaseModel):
+    reactions: list[ReactionCount] = Field(default_factory=list)
+    my_reaction: ReactionKind | None = None
+
+
+class MessageResponse(MessageReactions):
     id: int
     room_id: int
     seq: int

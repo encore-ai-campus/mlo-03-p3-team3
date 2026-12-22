@@ -253,6 +253,17 @@ CREATE TABLE `chat_messages` (
     UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `chat_message_reactions` (
+    `message_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `reaction` VARCHAR(12) NOT NULL,
+    PRIMARY KEY (`message_id`, `user_id`),
+    KEY `idx_chat_message_reactions_user_id` (`user_id`),
+    CONSTRAINT `fk_chat_message_reactions_message_id` FOREIGN KEY (`message_id`) REFERENCES `chat_messages` (`id`),
+    CONSTRAINT `fk_chat_message_reactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
+    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `reports` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `reporter_id` BIGINT UNSIGNED NOT NULL,
@@ -861,6 +872,7 @@ INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, descrip
     ('tmi.chat_rooms', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_rooms'),
     ('tmi.chat_room_members', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_room_members'),
     ('tmi.chat_messages', 'db', 'discovery', 'identifiable', 'ERD v0.2 · chat_messages'),
+    ('tmi.chat_message_reactions', 'db', 'discovery', 'identifiable', '채팅 메시지 공감'),
     ('tmi.reports', 'db', 'ops', 'identifiable', 'ERD v0.2 · reports'),
     ('tmi.detection_policies', 'db', 'ops', 'identifiable', 'ERD v0.2 · detection_policies'),
     ('tmi.moderation_incidents', 'db', 'ops', 'identifiable', 'ERD v0.2 · moderation_incidents'),

@@ -32,6 +32,15 @@ const stickers = [
   { symbol: '😮', label: '놀람' },
   { symbol: '🎉', label: '축하' },
 ]
+const reactions = {
+  heart: { symbol: '❤️', label: '하트' },
+  like: { symbol: '👍', label: '좋아요' },
+  laugh: { symbol: '😂', label: '웃음' },
+  wow: { symbol: '😮', label: '놀람' },
+  sad: { symbol: '😢', label: '슬픔' },
+}
+const reactionTarget = ref(null)
+const reactionPending = ref(false)
 const failedMedia = ref(new Set())
 const info = ref(false)
 const error = ref('')
@@ -101,6 +110,7 @@ function resetComposer() {
   text.value = ''
   uploading.value = false
   stickersOpen.value = false
+  reactionTarget.value = null
   failedMedia.value.clear()
 }
 
@@ -139,6 +149,44 @@ function toggleStickers() {
 function closeStickers() {
   stickersOpen.value = false
   nextTick(() => stickerButton.value?.focus())
+}
+
+function closeReactions(messageId) {
+  reactionTarget.value = null
+  nextTick(() => document.getElementById(`react-message-${messageId}`)?.focus())
+}
+
+function toggleReactions(messageId) {
+  if (reactionTarget.value === messageId) {
+    closeReactions(messageId)
+    return
+  }
+  reactionTarget.value = messageId
+  nextTick(() => document.querySelector(`#reaction-options-${messageId} button`)?.focus())
+}
+
+async function changeReaction(message, reaction) {
+  if (reactionPending.value || !room.value) return
+  const version = roomVersion
+  const id = room.value.id
+  reactionPending.value = true
+  error.value = ''
+  try {
+    const result = message.my_reaction === reaction
+      ? await chat.clearReaction(id, message.id)
+      : await chat.setReaction(id, message.id, reaction)
+    if (version !== roomVersion) return
+    const current = messages.value.find(entry => entry.id === message.id)
+    if (current && current.message_type !== 'deleted') {
+      ++refreshVersion
+      applyMessage({ ...current, ...result })
+    }
+    closeReactions(message.id)
+  } catch (err) {
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    reactionPending.value = false
+  }
 }
 function inviter(item) {
   return item.members.find(member => member.state === 'joined' && member.user.handle !== me.value)?.user || lead(item)
@@ -609,9 +657,25 @@ onUnmounted(() => {
             <p v-else-if="stickerLabel(item)" class="sticker" role="img" :aria-label="stickerLabel(item) + ' 스티커'">{{ item.body }}</p>
             <p v-else>{{ item.body }}</p>
           </div>
-          <div v-if="mine(item) && item.message_type !== 'deleted' && editing !== item.id" class="row message-actions">
-            <button v-if="item.message_type === 'text'" :id="`edit-message-${item.id}`" :disabled="pending" @click="startEdit(item)">수정</button>
-            <button class="danger" :disabled="pending" aria-label="메시지 삭제" @click="changeMessage(item, true)">삭제</button>
+          <div v-if="item.message_type !== 'deleted' && editing !== item.id" class="row message-actions" :class="{ outgoing: mine(item) }">
+            <button v-for="entry in item.reactions" :key="entry.reaction" type="button" class="reaction-chip"
+              :aria-label="reactions[entry.reaction].label + ' 공감 ' + entry.count + '개'"
+              :aria-pressed="item.my_reaction === entry.reaction" :disabled="reactionPending"
+              @click="changeReaction(item, entry.reaction)">{{ reactions[entry.reaction].symbol }} {{ entry.count }}</button>
+            <button :id="`react-message-${item.id}`" type="button" class="reaction-trigger"
+              aria-label="메시지 공감" :aria-expanded="reactionTarget === item.id"
+              :aria-controls="reactionTarget === item.id ? `reaction-options-${item.id}` : undefined"
+              :disabled="reactionPending" @click="toggleReactions(item.id)"><UserIcon name="smile" /></button>
+            <template v-if="mine(item)">
+              <button v-if="item.message_type === 'text'" :id="`edit-message-${item.id}`" :disabled="pending" @click="startEdit(item)">수정</button>
+              <button class="danger" :disabled="pending" aria-label="메시지 삭제" @click="changeMessage(item, true)">삭제</button>
+            </template>
+          </div>
+          <div v-if="reactionTarget === item.id && item.message_type !== 'deleted'" :id="`reaction-options-${item.id}`"
+            class="row reaction-options" :class="{ outgoing: mine(item) }" role="group" aria-label="메시지 공감 고르기"
+            @keydown.esc.stop.prevent="closeReactions(item.id)">
+            <button v-for="(reaction, key) in reactions" :key="key" type="button" :aria-label="reaction.label + ' 공감'"
+              :aria-pressed="item.my_reaction === key" :disabled="reactionPending" @click="changeReaction(item, key)">{{ reaction.symbol }}</button>
           </div>
         </template>
       </div>
@@ -728,8 +792,17 @@ aside header { font-size: 19px; }
 .media-bubble img, .media-bubble video { display: block; width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
 .media-bubble p { max-width: none; border-radius: 0; }
 .deleted p { background: #efefef; color: var(--muted); }
-.message-actions { justify-content: flex-end; gap: 12px; margin: 0 8px 8px; font-size: 13px; }
+.message-actions { flex-wrap: wrap; gap: 6px; margin: 0 8px 8px 38px; font-size: 13px; }
+.message-actions.outgoing { justify-content: flex-end; margin-left: 8px; }
 .message-actions button { min-height: 32px; padding: 0 6px; }
+.reaction-trigger { width: 36px; display: grid; place-items: center; color: var(--muted); }
+.reaction-trigger svg { width: 18px; height: 18px; }
+.reaction-chip { border: 1px solid var(--line); border-radius: 99px; background: #f6f6f6; }
+.reaction-chip[aria-pressed="true"], .reaction-options button[aria-pressed="true"] { border-color: currentColor; color: var(--blue); background: #eef3ff; }
+.reaction-options { flex-wrap: wrap; width: fit-content; gap: 2px; margin: 0 8px 8px 38px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
+.reaction-options.outgoing { margin-left: auto; }
+.reaction-options button { width: 44px; height: 44px; border: 1px solid transparent; border-radius: 10px; font-size: 22px; }
+.reaction-options button:hover { background: #f6f6f6; }
 .message-edit { display: grid; gap: 4px; margin: 6px 0 10px auto; padding: 8px 12px; width: min(100%, 420px); border-radius: 12px; }
 .message-edit textarea { width: 100%; resize: vertical; }
 .message-edit .row { justify-content: flex-end; gap: 12px; }

@@ -68,6 +68,16 @@ it('채팅 첨부는 파일과 설명, 요청 번호를 multipart로 보낸다',
   expect(chat.attachmentUrl(7, 12)).toBe('/api/rooms/7/messages/12/attachment')
 })
 
+it('메시지 공감은 같은 주소에서 선택하거나 취소한다', async () => {
+  const { chat } = await import('../../src/api/user')
+  await chat.setReaction(7, 12, 'heart')
+  await chat.clearReaction(7, 12)
+  expect(calls).toEqual([
+    { url: '/api/rooms/7/messages/12/reaction', method: 'PUT', body: '{"reaction":"heart"}' },
+    { url: '/api/rooms/7/messages/12/reaction', method: 'DELETE', body: undefined },
+  ])
+})
+
 it('최근 검색은 중복 없이 최신순 8개만 이 브라우저에 남긴다', async () => {
   const { search, recentSearches, session } = await import('../../src/stores/session')
   // 최근 검색은 로그인한 계정별로 저장한다.
