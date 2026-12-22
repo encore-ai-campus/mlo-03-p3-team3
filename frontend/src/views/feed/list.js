@@ -19,13 +19,34 @@ const KEEP_MS = 10 * 60 * 1000
 const saved = new Map()
 let lastPage = ''
 
+const expired = state => Date.now() - state.at >= KEEP_MS
+
 export function rememberFeed(page, state) {
+  for (const [key, old] of saved) if (expired(old)) saved.delete(key)
   saved.set(page, { ...state, at: Date.now() })
 }
 
-export function enterPage(page, owner) {
-  const state = lastPage === 'post' || lastPage === page ? saved.get(page) : null
-  lastPage = page
+export function recall(page, owner) {
+  const state = saved.get(page)
   saved.delete(page)
-  return state && state.owner === owner && Date.now() - state.at < KEEP_MS ? state : null
+  return state && state.owner === owner && !expired(state) ? state : null
+}
+
+export function enterPage(page, owner) {
+  const state = recall(page, owner)
+  const back = lastPage === 'post' || lastPage === page
+  lastPage = page
+  return back ? state : null
+}
+
+// 상세에서 글을 지우면 보관한 목록에서도 뺀다. 검색 결과는 개수까지 바뀌므로 다시 찾는다.
+export function forgetPost(id) {
+  for (const [key, state] of saved) {
+    if (state.result) saved.delete(key)
+    else state.list = state.list.filter(item => item.id !== id)
+  }
+}
+
+export function forgetFeeds() {
+  saved.clear()
 }

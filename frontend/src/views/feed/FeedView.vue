@@ -1,10 +1,12 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { session, search } from '../../stores/session'
+import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
-import { appendNew, countLabel, enterPage, rememberFeed } from './list'
+import { useKeepPlace } from '../../composables/place'
+import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, recall, rememberFeed } from './list'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
@@ -106,16 +108,24 @@ function removed(id) {
 
 const single = ref(null)
 const owner = session.user?.handle
-const kept = enterPage(props.page, owner)
-// 화면을 옮길 때 App이 먼저 맨 위로 올리므로, 떠나기 전 위치를 스크롤할 때마다 적어 둔다.
-let top = kept?.top || 0
-const trackTop = () => { top = window.scrollY }
-window.addEventListener('scroll', trackTop, { passive: true })
+const origin = postOrigin()
+// 검색 결과는 검색어마다 따로 보관하고, 게시물을 닫고 돌아왔을 때만 되살린다.
+const keepKey = props.page === 'search' ? 'search/' + props.param : props.page
+const entered = enterPage(props.page, owner)
+const kept = props.page === 'search' ? cameBack() ? recall(keepKey, owner) : null : entered
+useKeepPlace(kept, top => {
+  if (props.page === 'post' || !list.value.length && !result.value) return
+  rememberFeed(keepKey, {
+    tab: tab.value, scope: scope.value, sort: sort.value, list: list.value, result: result.value, cursor: cursor.value, top, owner,
+  })
+})
 if (kept) {
   tab.value = kept.tab
+  scope.value = kept.scope
+  sort.value = kept.sort
   list.value = kept.list
+  result.value = kept.result
   cursor.value = kept.cursor
-  nextTick(() => window.scrollTo({ top: kept.top }))
   if (props.page === 'home') loadTrending()
 } else if (props.page === 'post') {
   posts.get(props.param).then(post => { single.value = post }).catch(err => { error.value = err.message })
@@ -131,12 +141,6 @@ if (kept) {
 function loadTrending() {
   discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
 }
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', trackTop)
-  if (['home', 'explore'].includes(props.page) && list.value.length) {
-    rememberFeed(props.page, { tab: tab.value, list: list.value, cursor: cursor.value, top, owner })
-  }
-})
 const timer = props.page === 'home' ? setInterval(checkNew, 30000) : null
 onUnmounted(() => clearInterval(timer))
 
@@ -149,21 +153,29 @@ const foundPosts = computed(() => isTag ? list.value
   : sections.value?.posts || (scope.value === '게시글' ? result.value?.items || [] : []))
 const suggestedTags = computed(() => result.value?.suggestions?.tags || trending.value.map(item => item.name))
 
-// 게시물 상세는 모달이라 Esc로 닫는다.
-useEscape(() => { if (props.page === 'post') location.hash = '/home' })
+// 게시물 상세는 모달이라 Esc로 닫고, 열기 전 화면으로 돌아간다.
+function closePost() {
+  location.hash = origin
+}
+useEscape(() => { if (props.page === 'post') closePost() })
+function removedHere(id, blocked) {
+  if (blocked) forgetFeeds()
+  else forgetPost(id)
+  closePost()
+}
 </script>
 <template>
   <div v-if="page === 'post'" class="shade">
     <div class="single">
-      <a href="#/home" aria-label="닫기">×</a>
-      <PostCard v-if="single" :post="single" detail />
+      <a :href="origin" aria-label="닫기">×</a>
+      <PostCard v-if="single" :post="single" detail @removed="removedHere" />
       <p v-else-if="error" class="empty">{{ error }}</p>
       <p v-else class="empty muted">불러오는 중…</p>
     </div>
   </div>
   <section v-else-if="page === 'explore'" class="explore">
     <h1 class="sr-only">탐색</h1>
-    <SearchBar autofocus />
+    <SearchBar />
     <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
     <div v-else-if="loading && !list.length" class="grid loading" role="status" aria-label="게시물을 불러오는 중"><span v-for="n in 15" :key="n" class="tile skeleton"></span></div>
     <p v-else-if="!list.length" class="empty">아직 둘러볼 게시물이 없어요.</p>

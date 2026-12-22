@@ -5,7 +5,7 @@ import { recentSearches, saveRecent, search } from '../../stores/session'
 import UserIcon from '../../components/common/UserIcon.vue'
 
 // 탐색·검색 결과 화면 맨 위 가운데 검색창. Enter로 검색하고, 비어 있을 때 최근 검색과 인기 태그를 펼친다.
-const props = defineProps({ value: { type: String, default: '' }, autofocus: Boolean })
+const props = defineProps({ value: { type: String, default: '' } })
 const query = ref(props.value)
 const open = ref(false)
 const recent = ref([])
@@ -37,7 +37,7 @@ function clear(entry) {
   <form class="searchbar" role="search" @submit.prevent="go(query)" @focusin="show" @focusout="hide" @keydown.esc="open = false">
     <label class="bare-field">
       <UserIcon name="search" />
-      <input v-model.trim="query" type="search" placeholder="검색" aria-label="검색어" maxlength="50" enterkeyhint="search" :autofocus="autofocus" required>
+      <input v-model.trim="query" type="search" placeholder="검색" aria-label="검색어" maxlength="50" enterkeyhint="search" required>
       <button v-if="query" type="button" class="clear" aria-label="검색어 지우기" @click="query = ''">×</button>
     </label>
     <div v-if="open && !query" class="dropdown">

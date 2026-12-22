@@ -36,3 +36,31 @@ it('다른 계정으로 바꾸면 이전 계정의 목록을 쓰지 않는다', 
   list.rememberFeed('home', { list: [{ id: 1 }], owner: 'a' })
   expect(list.enterPage('home', 'b')).toBeNull()
 })
+
+it('프로필·검색 결과 목록은 한 번 꺼내면 지우고 오래되면 쓰지 않는다', () => {
+  vi.useFakeTimers()
+  try {
+    list.rememberFeed('profile/minsu', { list: [{ id: 1 }], owner: 'a' })
+    expect(list.recall('profile/minsu', 'a')).toMatchObject({ list: [{ id: 1 }] })
+    expect(list.recall('profile/minsu', 'a')).toBeNull()
+    list.rememberFeed('profile/minsu', { list: [{ id: 1 }], owner: 'a' })
+    vi.advanceTimersByTime(11 * 60 * 1000)
+    expect(list.recall('profile/minsu', 'a')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('상세에서 지운 글은 되살린 목록에서 빼고, 검색 결과는 다시 찾게 한다', () => {
+  list.rememberFeed('profile/a', { list: [{ id: 1 }, { id: 2 }], owner: 'a' })
+  list.rememberFeed('search/점심', { list: [], result: { items: [{ id: 1 }] }, owner: 'a' })
+  list.forgetPost(1)
+  expect(list.recall('profile/a', 'a').list).toEqual([{ id: 2 }])
+  expect(list.recall('search/점심', 'a')).toBeNull()
+})
+
+it('차단하면 보관한 목록을 모두 버린다', () => {
+  list.rememberFeed('home', { list: [{ id: 1 }], owner: 'a' })
+  list.forgetFeeds()
+  expect(list.recall('home', 'a')).toBeNull()
+})

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { posts, people, safety, REPORT_REASONS, timeAgo } from '../../api/user'
 import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
@@ -169,17 +169,24 @@ async function report(reason) {
 async function block() {
   if (await attempt(() => people.block(author.value.handle, true).then(() => true))) {
     menu.value = ''
-    emit('removed', item.value.id)
-    if (props.detail) location.hash = '/home'
+    emit('removed', item.value.id, true)
   }
 }
 async function removePost() {
   if (await attempt(() => posts.remove(item.value.id).then(() => true))) {
     menu.value = ''
     emit('removed', item.value.id)
-    if (props.detail) location.hash = '/home'
   }
 }
+
+// 메뉴가 바뀔 때마다 포커스를 메뉴 안에 두어, Esc가 뒤의 게시물이 아니라 메뉴를 닫게 한다.
+const menuBox = ref(null)
+let opener = null
+watch(menu, (now, before) => {
+  if (!before) opener = document.activeElement
+  if (now) menuBox.value?.focus()
+  else opener?.focus({ preventScroll: true })
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -255,7 +262,7 @@ async function removePost() {
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.prevent="menu = ''">
-      <section class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
+      <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
         <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
           <template v-if="mine">
@@ -313,6 +320,7 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 form { position: relative; --size: 32px; }
 .answering form { margin-top: 8px; }
 .dialog { text-align: center; }
+.dialog:focus { outline: none; }
 .dialog button { min-height: 36px; }
 .dialog.options { width: min(400px, 100%); padding: 0; gap: 0; }
 .options > * { display: grid; place-items: center; min-height: 48px; border-radius: 0; background: white; }
