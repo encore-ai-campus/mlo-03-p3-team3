@@ -4,18 +4,20 @@
 정규화한 검색어 사전(search_keywords)의 ID만 이벤트에 넣는다.
 """
 
+import logging
 import math
 import re
 import time
 import unicodedata
 import uuid
 from datetime import timedelta
+from typing import NamedTuple
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.common.outbox import write_event
+from app.common.event_log import log_event
 from app.core.errors import AppError, not_found
 from app.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from app.db.base import utcnow
@@ -35,6 +37,8 @@ from app.modules.search.schemas import (
 )
 from app.modules.social.models import Follow
 from app.modules.social.service import blocked_user_ids, summary
+
+logger = logging.getLogger("app.search")
 
 MAX_QUERY_LENGTH = 50
 SECTION_SIZE = 5
@@ -215,6 +219,14 @@ def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
 # ---- 통합 검색 (BE-SRCH-02·03) ----
 
 
+class SearchRecord(NamedTuple):
+    search_id: str
+    normalized: str
+    scope: str
+    result_count: int
+    latency_ms: int
+
+
 def search(
     db: Session,
     raw_q: str,
@@ -223,7 +235,8 @@ def search(
     limit: int,
     cursor: str | None,
     sort: str = "latest",
-) -> SearchResponse:
+) -> tuple[SearchResponse, SearchRecord | None]:
+    """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
     started = time.perf_counter()
     q = normalize_query(raw_q)
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
@@ -270,7 +283,7 @@ def search(
 
     if cursor:
         # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
-        return response
+        return response, None
 
     response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
     response.counts = SearchCounts(
@@ -280,22 +293,31 @@ def search(
     if result_count == 0:
         response.suggestions = Suggestions(tags=approved_tag_names(db))
 
-    keyword_id = _keyword_id(db, q)
-    write_event(
-        db,
-        "search.completed",
-        "search_keyword",
-        keyword_id,
-        {
-            "search_id": response.search_id,
-            "keyword_id": keyword_id,
-            "scope": scope,
-            "result_count": result_count,
-            "latency_ms": round((time.perf_counter() - started) * 1000),
-        },
-    )
-    db.commit()
-    return response
+    latency_ms = round((time.perf_counter() - started) * 1000)
+    return response, SearchRecord(response.search_id, q, scope, result_count, latency_ms)
+
+
+def record_search(bind, record: SearchRecord) -> None:
+    """검색어 사전과 search.completed를 응답 뒤에 남긴다. 실패해도 검색 결과는 그대로다."""
+    try:
+        with Session(bind) as db:
+            keyword_id = _keyword_id(db, record.normalized)
+            db.commit()
+        log_event(
+            "search.completed",
+            "search_keyword",
+            keyword_id,
+            {
+                "search_id": record.search_id,
+                "keyword_id": keyword_id,
+                "scope": record.scope,
+                "result_count": record.result_count,
+                "latency_ms": record.latency_ms,
+            },
+        )
+    except Exception as error:
+        # 예외 메시지에 검색어가 들어갈 수 있어 종류만 남긴다.
+        logger.error("search record failed: %s", type(error).__name__)
 
 
 # ---- 공개 트렌드 (BE-SRCH-04·05) ----

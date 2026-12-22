@@ -209,7 +209,7 @@
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
 - 구현: `scope=all`이면 `items`는 빈 배열이고 `sections: { posts: [PostSummary], users: [UserSummary], tags: [{name, post_count}] }`(각 최대 5개)를 줍니다. `scope=tags`는 글 수 순 상위 `limit`개이며 커서가 없습니다. 게시물은 제목·본문 부분 일치, 회원은 handle 접두·닉네임 부분 일치, 태그는 접두 일치이고 `%`·`_`는 문자 그대로 찾습니다. 회원·IP별 1분 60회까지입니다.
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
-- 서버는 첫 쪽에서만 `search.completed`를 수집합니다. 커서로 이어 받는 쪽은 새 검색으로 세지 않습니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
+- 서버는 첫 쪽에서만 `search.completed`를 응답 뒤에 남깁니다. outbox에 쓰지 않고, Kafka를 연결하기 전까지 표준 출력 로그로 대신합니다. 커서로 이어 받는 쪽은 새 검색으로 세지 않습니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
 - (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
 
 ### GET /api/trends/tags

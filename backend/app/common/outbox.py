@@ -15,6 +15,12 @@ from app.modules.events.models import EventOutbox
 _FORBIDDEN_KEYS = {"email", "password", "password_hash", "token", "ip", "query"}
 
 
+def check_payload(payload: dict[str, Any]) -> None:
+    leaked = _FORBIDDEN_KEYS & payload.keys()
+    if leaked:
+        raise ValueError(f"이벤트에 넣을 수 없는 필드: {sorted(leaked)}")
+
+
 def write_event(
     db: Session,
     event_type: str,
@@ -23,10 +29,7 @@ def write_event(
     payload: dict[str, Any],
     schema_version: int = 1,
 ) -> EventOutbox:
-    leaked = _FORBIDDEN_KEYS & payload.keys()
-    if leaked:
-        raise ValueError(f"이벤트에 넣을 수 없는 필드: {sorted(leaked)}")
-
+    check_payload(payload)
     event = EventOutbox(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
