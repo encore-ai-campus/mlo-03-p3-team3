@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from socket import gethostname
 
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.common.middleware import register_middleware
 from app.core.config import settings
 from app.core.errors import register_error_handlers
+from app.db import elasticsearch
 from app.modules.accounts.router import router as accounts_router
 from app.modules.admin.router import router as admin_router
 from app.modules.chat.router import router as chat_router
@@ -19,7 +21,19 @@ from app.modules.posts.router import router as posts_router
 from app.modules.search.router import router as search_router
 from app.modules.social.router import router as social_router
 
-app = FastAPI(title="TMI API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.search_backend == "elasticsearch":
+        with elasticsearch.connect(
+            settings.elasticsearch_post_index, timeout=settings.elasticsearch_timeout_seconds
+        ) as client:
+            yield {"post_search": client}
+    else:
+        yield {}
+
+
+app = FastAPI(title="TMI API", lifespan=lifespan)
 register_error_handlers(app)
 register_middleware(app)
 

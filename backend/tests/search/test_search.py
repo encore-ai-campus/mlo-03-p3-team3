@@ -1,10 +1,14 @@
+import json
+
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.accounts.models import User
 from app.modules.events.models import EventOutbox
 from app.modules.posts.models import Hashtag, Post
+from app.modules.search import service
 from app.modules.search.models import SearchKeyword
 from app.modules.search.service import normalize_query
 from tests.helpers import signed_up
@@ -100,7 +104,12 @@ def test_empty_result_suggests_approved_tags(auth_client, client, engine):
     assert body["items"] == [] and body["suggestions"] == {"tags": ["맛집"]}
 
 
-def test_search_records_keyword_without_raw_query(client, engine):
+def search_events(caplog) -> list[dict]:
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.events"]
+    return [json.loads(line) for line in lines]
+
+
+def test_search_records_keyword_without_raw_query(client, engine, caplog):
     client.get("/api/search", params={"q": "  Secret  Term "})
     client.get("/api/search", params={"q": "secret term"})
 
@@ -108,12 +117,32 @@ def test_search_records_keyword_without_raw_query(client, engine):
         keywords = session.scalars(select(SearchKeyword)).all()
         assert [k.normalized for k in keywords] == ["secret term"]
         assert keywords[0].review_status == "pending"
-        events = session.scalars(
-            select(EventOutbox).where(EventOutbox.event_type == "search.completed")
-        ).all()
-        assert len(events) == 2
-        assert all("secret" not in str(e.payload).lower() for e in events)
-        assert events[0].payload["keyword_id"] == keywords[0].id
+        # 업무 데이터를 바꾸지 않는 이벤트라 outbox에는 쓰지 않는다(#147).
+        assert session.scalars(select(EventOutbox)).all() == []
+        keyword_id = keywords[0].id
+    events = search_events(caplog)
+    assert [e["event_type"] for e in events] == ["search.completed"] * 2
+    assert set(events[0]["payload"]) == {
+        "search_id",
+        "keyword_id",
+        "scope",
+        "result_count",
+        "latency_ms",
+    }
+    assert events[0]["payload"]["keyword_id"] == keyword_id
+    assert "secret" not in caplog.text.lower()
+
+
+def test_search_works_when_recording_fails(auth_client, client, monkeypatch, caplog):
+    create(auth_client, title="점심")
+
+    def fail(*args):
+        raise RuntimeError("점심")
+
+    monkeypatch.setattr(service, "_keyword_id", fail)
+    response = client.get("/api/search", params={"q": "점심", "scope": "posts"})
+    assert response.status_code == 200 and len(response.json()["items"]) == 1
+    assert "search record failed: RuntimeError" in caplog.text and "점심" not in caplog.text
 
 
 def test_search_validates_input(client):
@@ -190,13 +219,11 @@ def test_count_stops_at_cap(auth_client, client, engine, n, capped):
     assert len(body["sections"]["posts"]) == 5
 
 
-def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine):
+def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine, caplog):
     add_posts(engine, 30)
     first = search(client, scope="posts")
     search(client, scope="posts", cursor=first["next_cursor"])
-    with Session(engine) as session:
-        stmt = select(EventOutbox).where(EventOutbox.event_type == "search.completed")
-        assert len(session.scalars(stmt).all()) == 1
+    assert len(search_events(caplog)) == 1
 
 
 def test_user_results_continue_with_cursor(new_client, client):
@@ -230,7 +257,19 @@ def test_popular_sort_orders_by_reactions_and_keeps_pages_stable(auth_client, cl
 def test_search_sql_has_no_lower_call():
     from sqlalchemy.dialects import mysql
 
-    from app.modules.search import service
-
     for stmt in (service._posts_stmt(None, set(), "a"), service._users_stmt(set(), "a")):
         assert "lower(" not in str(stmt.compile(dialect=mysql.dialect()))
+
+
+def test_user_matching_both_conditions_appears_once(new_client, client, engine):
+    signed_up(new_client(), "lunch_a")
+    signed_up(new_client(), "gone")
+    with Session(engine) as session:
+        for user in session.scalars(select(User)):
+            user.profile.nickname = f"Lunch {user.handle}"
+            if user.handle == "gone":
+                user.status = "withdrawn"
+        session.commit()
+
+    body = search(client, q="lunch", scope="users")
+    assert [u["handle"] for u in body["items"]] == ["lunch_a"] and body["counts"]["users"] == 1

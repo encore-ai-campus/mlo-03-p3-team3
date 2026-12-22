@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, UtcDateTime, utcnow
@@ -62,3 +62,18 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
     sender: Mapped[User] = relationship(lazy="joined")
+
+
+class ChatMessageReaction(Base):
+    __tablename__ = "chat_message_reactions"
+    __table_args__ = (
+        CheckConstraint(
+            "reaction IN ('heart', 'like', 'laugh', 'wow', 'sad')",
+            name="ck_chat_message_reactions_reaction",
+        ),
+        Index("idx_chat_message_reactions_user_id", "user_id"),
+    )
+
+    message_id: Mapped[int] = mapped_column(BigId, ForeignKey("chat_messages.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    reaction: Mapped[str] = mapped_column(String(12))

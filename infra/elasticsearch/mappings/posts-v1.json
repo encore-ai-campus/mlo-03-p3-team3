@@ -1,0 +1,45 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s",
+    "analysis": {
+      "tokenizer": {
+        "tmi_bigram_tokenizer": {
+          "type": "ngram",
+          "min_gram": 2,
+          "max_gram": 2,
+          "token_chars": []
+        }
+      },
+      "analyzer": {
+        "tmi_bigram": {
+          "type": "custom",
+          "tokenizer": "tmi_bigram_tokenizer",
+          "filter": ["lowercase"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "post_id": { "type": "unsigned_long" },
+      "author_id": { "type": "unsigned_long" },
+      "status": { "type": "keyword" },
+      "created_at": { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+      "title": {
+        "type": "text",
+        "analyzer": "tmi_bigram",
+        "index_options": "positions",
+        "norms": false
+      },
+      "content": {
+        "type": "text",
+        "analyzer": "tmi_bigram",
+        "index_options": "positions",
+        "norms": false
+      }
+    }
+  }
+}

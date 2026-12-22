@@ -1,21 +1,24 @@
 """통합 검색·공개 트렌드 조회 (BE-SRCH-01–05).
 
-검색은 처음엔 LIKE로 한다(ERD D-3). 원문 검색어는 저장·로그·이벤트에 남기지 않고,
+ES를 켜면 두 글자 이상 게시물 검색에 사용한다. 원문 검색어는 저장·로그·이벤트에 남기지 않고,
 정규화한 검색어 사전(search_keywords)의 ID만 이벤트에 넣는다.
 """
 
+import logging
 import math
 import re
 import time
 import unicodedata
 import uuid
 from datetime import timedelta
+from typing import NamedTuple
 
-from sqlalchemy import case, func, or_, select
+import httpx2
+from sqlalchemy import case, func, or_, select, union
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.common.outbox import write_event
+from app.common.event_log import log_event
 from app.core.errors import AppError, not_found
 from app.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from app.db.base import utcnow
@@ -23,6 +26,7 @@ from app.modules.accounts.models import Profile, User
 from app.modules.posts.models import Hashtag, Post, PostHashtag
 from app.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from app.modules.posts.tags import normalize_tag
+from app.modules.search import es_repository
 from app.modules.search.models import SearchKeyword
 from app.modules.search.schemas import (
     SearchCounts,
@@ -35,6 +39,8 @@ from app.modules.search.schemas import (
 )
 from app.modules.social.models import Follow
 from app.modules.social.service import blocked_user_ids, summary
+
+logger = logging.getLogger("app.search")
 
 MAX_QUERY_LENGTH = 50
 SECTION_SIZE = 5
@@ -92,17 +98,15 @@ def _posts_stmt(viewer: User | None, hidden: set[int], q: str):
 
 
 def _users_stmt(hidden: set[int], q: str):
-    stmt = (
-        select(User)
-        .join(Profile, Profile.user_id == User.id)
-        .where(
-            User.status != "withdrawn",
-            or_(
-                User.handle.like(_like_pattern(q, prefix_only=True), escape="\\"),
-                Profile.nickname.like(_like_pattern(q), escape="\\"),
-            ),
-        )
-    )
+    # 두 조건을 OR로 묶으면 회원 전체를 profiles와 한 명씩 연결한다(#179).
+    # 닉네임은 profiles만 훑고 핸들은 인덱스로 찾은 뒤 합쳐서, 일치한 회원만 읽는다.
+    matched = union(
+        select(Profile.user_id.label("id")).where(
+            Profile.nickname.like(_like_pattern(q), escape="\\")
+        ),
+        select(User.id).where(User.handle.like(_like_pattern(q, prefix_only=True), escape="\\")),
+    ).subquery()
+    stmt = select(User).join(matched, matched.c.id == User.id).where(User.status != "withdrawn")
     if hidden:
         stmt = stmt.where(User.id.notin_(hidden))
     return stmt
@@ -123,20 +127,24 @@ def _tags_stmt(q: str):
     )
 
 
-def _page_ids(db: Session, stmt, model, limit: int, cursor: str | None):
+def _page_ids(
+    db: Session, stmt, model, limit: int, cursor: str | None, *, es=None, q="", hidden=None
+):
     """최신순 한 쪽의 id와 다음 커서, 첫 쪽이면 전체 개수(COUNT_CAP까지)를 조회 한 번으로 구한다.
 
     COUNT를 따로 실행하면 같은 스캔을 두 번 한다(#142). 이어지는 쪽에서는 개수를 세지 않는다.
     """
-    condition = older_than(model.created_at, model.id, cursor)
-    if condition is not None:
-        stmt = stmt.where(condition)
     fetch = limit + 1 if cursor else max(limit, COUNT_CAP) + 1
-    rows = db.execute(
-        stmt.with_only_columns(model.id, model.created_at)
-        .order_by(model.created_at.desc(), model.id.desc())
-        .limit(fetch)
-    ).all()
+    stmt = stmt.with_only_columns(model.id, model.created_at)
+    if es is not None:
+        rows = es_repository.verified_rows(es, db, stmt, q, hidden, fetch, cursor)
+    else:
+        condition = older_than(model.created_at, model.id, cursor)
+        if condition is not None:
+            stmt = stmt.where(condition)
+        rows = db.execute(
+            stmt.order_by(model.created_at.desc(), model.id.desc()).limit(fetch)
+        ).all()
     page = rows[:limit]
     next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None
     return [row.id for row in page], next_cursor, None if cursor else len(rows)
@@ -156,24 +164,26 @@ def _tag_rows(db: Session, stmt, limit: int) -> tuple[list[TagResult], int]:
     return [TagResult(name=name, post_count=count) for name, count in rows[:limit]], len(rows)
 
 
-def _popular_ids(db: Session, stmt, viewer: User | None, q: str) -> list[int]:
+def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int], es) -> list[int]:
     """최신 일치 글 POPULAR_WINDOW개를 글자 일치·반응·팔로우·시간으로 다시 정렬한다.
 
     참고한 원본과 바꾼 이유는 docs/design/recommendation-reference.md B1에 있다.
     """
     in_title = case((Post.title.like(_like_pattern(q), escape="\\"), 1), else_=0)
-    rows = db.execute(
-        stmt.with_only_columns(
-            Post.id,
-            Post.author_id,
-            Post.like_count,
-            Post.comment_count,
-            Post.created_at,
-            in_title.label("in_title"),
-        )
-        .order_by(Post.created_at.desc(), Post.id.desc())
-        .limit(POPULAR_WINDOW)
-    ).all()
+    stmt = stmt.with_only_columns(
+        Post.id,
+        Post.author_id,
+        Post.like_count,
+        Post.comment_count,
+        Post.created_at,
+        in_title.label("in_title"),
+    )
+    if es is not None:
+        rows = es_repository.verified_rows(es, db, stmt, q, hidden, POPULAR_WINDOW)
+    else:
+        rows = db.execute(
+            stmt.order_by(Post.created_at.desc(), Post.id.desc()).limit(POPULAR_WINDOW)
+        ).all()
     if not rows:
         return []
     ids = [row.id for row in rows]
@@ -215,6 +225,14 @@ def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
 # ---- 통합 검색 (BE-SRCH-02·03) ----
 
 
+class SearchRecord(NamedTuple):
+    search_id: str
+    normalized: str
+    scope: str
+    result_count: int
+    latency_ms: int
+
+
 def search(
     db: Session,
     raw_q: str,
@@ -223,16 +241,21 @@ def search(
     limit: int,
     cursor: str | None,
     sort: str = "latest",
-) -> SearchResponse:
+    *,
+    es: httpx2.Client | None = None,
+) -> tuple[SearchResponse, SearchRecord | None]:
+    """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
     started = time.perf_counter()
     q = normalize_query(raw_q)
+    if len(q) == 1:
+        es = None  # 2-gram으로 한 글자는 검색할 수 없다.
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
     response = SearchResponse(search_id=str(uuid.uuid4()), q=q, scope=scope, counts=SearchCounts())
     counts: dict[str, int | None] = {}
 
     if scope == "all":
         post_ids, _, counts["posts"] = _page_ids(
-            db, _posts_stmt(viewer, hidden, q), Post, SECTION_SIZE, None
+            db, _posts_stmt(viewer, hidden, q), Post, SECTION_SIZE, None, es=es, q=q, hidden=hidden
         )
         user_ids, _, counts["users"] = _page_ids(
             db, _users_stmt(hidden, q), User, SECTION_SIZE, None
@@ -245,17 +268,20 @@ def search(
         )
         cursor = None
     elif scope == "posts" and sort == "popular":
-        ids = (
-            decode_ids(cursor)
-            if cursor
-            else _popular_ids(db, _posts_stmt(viewer, hidden, q), viewer, q)
-        )
+        stmt = _posts_stmt(viewer, hidden, q)
+        if cursor:
+            ids = decode_ids(cursor)
+            if es is not None:
+                visible = set(db.scalars(stmt.with_only_columns(Post.id).where(Post.id.in_(ids))))
+                ids = [i for i in ids if i in visible]
+        else:
+            ids = _popular_ids(db, stmt, viewer, q, hidden, es)
         page = ranked_page(db, ids, viewer, hidden, limit)
         response.items, response.next_cursor = page.items, page.next_cursor
         counts["posts"] = None if cursor else len(ids)
     elif scope == "posts":
         ids, response.next_cursor, counts["posts"] = _page_ids(
-            db, _posts_stmt(viewer, hidden, q), Post, limit, cursor
+            db, _posts_stmt(viewer, hidden, q), Post, limit, cursor, es=es, q=q, hidden=hidden
         )
         response.items = to_summaries(db, posts_in_order(db, ids, viewer, hidden), viewer)
     elif scope == "users":
@@ -270,7 +296,7 @@ def search(
 
     if cursor:
         # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
-        return response
+        return response, None
 
     response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
     response.counts = SearchCounts(
@@ -280,22 +306,31 @@ def search(
     if result_count == 0:
         response.suggestions = Suggestions(tags=approved_tag_names(db))
 
-    keyword_id = _keyword_id(db, q)
-    write_event(
-        db,
-        "search.completed",
-        "search_keyword",
-        keyword_id,
-        {
-            "search_id": response.search_id,
-            "keyword_id": keyword_id,
-            "scope": scope,
-            "result_count": result_count,
-            "latency_ms": round((time.perf_counter() - started) * 1000),
-        },
-    )
-    db.commit()
-    return response
+    latency_ms = round((time.perf_counter() - started) * 1000)
+    return response, SearchRecord(response.search_id, q, scope, result_count, latency_ms)
+
+
+def record_search(bind, record: SearchRecord) -> None:
+    """검색어 사전과 search.completed를 응답 뒤에 남긴다. 실패해도 검색 결과는 그대로다."""
+    try:
+        with Session(bind) as db:
+            keyword_id = _keyword_id(db, record.normalized)
+            db.commit()
+        log_event(
+            "search.completed",
+            "search_keyword",
+            keyword_id,
+            {
+                "search_id": record.search_id,
+                "keyword_id": keyword_id,
+                "scope": record.scope,
+                "result_count": record.result_count,
+                "latency_ms": record.latency_ms,
+            },
+        )
+    except Exception as error:
+        # 예외 메시지에 검색어가 들어갈 수 있어 종류만 남긴다.
+        logger.error("search record failed: %s", type(error).__name__)
 
 
 # ---- 공개 트렌드 (BE-SRCH-04·05) ----

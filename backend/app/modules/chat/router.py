@@ -1,8 +1,19 @@
 import logging
 from contextlib import contextmanager
+from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Form,
+    Query,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -14,14 +25,19 @@ from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.modules.accounts.models import User
-from app.modules.chat import service
+from app.modules.chat import attachments, service
 from app.modules.chat.hub import hub
 from app.modules.chat.schemas import (
     Invite,
     MessageCreate,
+    MessageEdit,
     MessageList,
+    MessageReactions,
     MessageResponse,
+    ReactionKind,
+    ReactionSet,
     ReadMark,
+    RequestId,
     RoomCreate,
     RoomList,
     RoomResponse,
@@ -65,6 +81,12 @@ def read_room(room_id: int, user: CurrentUser, db: Db) -> RoomResponse:
     return service.get_room(db, room_id, user)
 
 
+@router.delete("/{room_id}", **NO_CONTENT)
+async def delete_room(room_id: int, user: ActiveUser, db: Db) -> None:
+    await run_in_threadpool(service.delete_room, db, room_id, user)
+    await hub.close_room(room_id)
+
+
 @router.post("/{room_id}/invites", **NO_CONTENT)
 def invite(room_id: int, payload: Invite, user: ActiveUser, db: Db) -> None:
     limiter.consume(f"room-create:{user.id}", ROOM_LIMIT, ROOM_WINDOW)
@@ -105,6 +127,93 @@ async def send_message(
     else:
         response.status_code = status.HTTP_200_OK
     return message
+
+
+@router.post("/{room_id}/messages/attachment", response_model=MessageResponse, status_code=201)
+async def send_attachment(
+    room_id: int,
+    file: UploadFile,
+    client_request_id: Annotated[RequestId, Form()],
+    user: ActiveUser,
+    db: Db,
+    response: Response,
+    body: Annotated[str, Form(max_length=1000)] = "",
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    limiter.consume(f"chat-upload:{user.id}", 10, 60)
+    message, created = await run_in_threadpool(
+        service.send_attachment, db, room_id, user, client_request_id, body, file.file
+    )
+    if created:
+        await hub.broadcast(room_id, _message_event(message))
+    else:
+        response.status_code = status.HTTP_200_OK
+    return message
+
+
+@router.api_route(
+    "/{room_id}/messages/{message_id}/attachment",
+    methods=["GET", "HEAD"],
+    response_class=FileResponse,
+)
+def read_attachment(room_id: int, message_id: int, user: CurrentUser, db: Db) -> FileResponse:
+    asset = service.get_attachment(db, room_id, message_id, user)
+    return FileResponse(
+        attachments.file_path(asset),
+        media_type=asset.mime_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.patch("/{room_id}/messages/{message_id}", response_model=MessageResponse)
+async def edit_message(
+    room_id: int, message_id: int, payload: MessageEdit, user: ActiveUser, db: Db
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    message = await run_in_threadpool(
+        service.edit_message, db, room_id, message_id, user, payload.body
+    )
+    await hub.broadcast(
+        room_id, {"type": "message_changed", "room_id": room_id, "seq": message.seq}
+    )
+    return message
+
+
+@router.delete("/{room_id}/messages/{message_id}", response_model=MessageResponse)
+async def delete_message(
+    room_id: int, message_id: int, user: ActiveUser, db: Db
+) -> MessageResponse:
+    limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
+    message = await run_in_threadpool(service.delete_message, db, room_id, message_id, user)
+    await hub.broadcast(
+        room_id, {"type": "message_changed", "room_id": room_id, "seq": message.seq}
+    )
+    return message
+
+
+async def _change_reaction(
+    room_id: int, message_id: int, user: User, db: Db, reaction: ReactionKind | None
+) -> MessageReactions:
+    limiter.consume(f"chat-reaction:{user.id}", 30, 10)
+    seq, summary = await run_in_threadpool(
+        service.change_reaction, db, room_id, message_id, user, reaction
+    )
+    await hub.broadcast(room_id, {"type": "message_changed", "room_id": room_id, "seq": seq})
+    return summary
+
+
+@router.put("/{room_id}/messages/{message_id}/reaction", response_model=MessageReactions)
+async def set_reaction(
+    room_id: int, message_id: int, payload: ReactionSet, user: ActiveUser, db: Db
+) -> MessageReactions:
+    return await _change_reaction(room_id, message_id, user, db, payload.reaction)
+
+
+@router.delete("/{room_id}/messages/{message_id}/reaction", response_model=MessageReactions)
+async def remove_reaction(
+    room_id: int, message_id: int, user: ActiveUser, db: Db
+) -> MessageReactions:
+    return await _change_reaction(room_id, message_id, user, db, None)
 
 
 @router.post("/{room_id}/read", **NO_CONTENT)

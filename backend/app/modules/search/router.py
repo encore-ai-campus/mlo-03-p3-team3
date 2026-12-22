@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from app.common.deps import Db, OptionalUser
 from app.common.ratelimit import limiter
@@ -19,6 +19,7 @@ SEARCH_WINDOW = 60
 @router.get("/search", response_model=SearchResponse)
 def search(
     request: Request,
+    background: BackgroundTasks,
     viewer: OptionalUser,
     db: Db,
     q: Annotated[str, Query(min_length=1, max_length=200)],
@@ -29,7 +30,12 @@ def search(
 ) -> SearchResponse:
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     limiter.consume(f"search:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
-    return service.search(db, q, scope, viewer, limit, cursor, sort)
+    response, record = service.search(
+        db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
+    )
+    if record is not None:
+        background.add_task(service.record_search, db.get_bind(), record)
+    return response
 
 
 @router.get("/trends/tags", response_model=TrendTagsResponse)

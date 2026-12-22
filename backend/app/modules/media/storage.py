@@ -6,6 +6,7 @@ MEDIA_ROOT 아래에 저장하고 DB에는 키(상대 경로)만 둔다. 목록�
 
 import logging
 import os
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -56,11 +57,32 @@ def thumb_key(key: str) -> str:
     return str(path.with_name(f"{path.stem}{THUMB_SUFFIX}{path.suffix}"))
 
 
+# 피드는 글과 프로필마다 작은 이미지가 있는지 묻는다. NFS 확인이 쌓여 백엔드 CPU를 쓰므로
+# 결과를 프로세스 메모리에 잠시 둔다(#180). 파일 이름은 새로 만들 때마다 달라 덮어쓰지 않는다.
+PREVIEW_FOUND_TTL = 3600
+PREVIEW_MISSING_TTL = 60
+PREVIEW_CACHE_SIZE = 50_000
+_previews: dict[tuple[str, str], tuple[bool, float]] = {}
+
+
+def _preview_exists(candidate: str) -> bool:
+    cache_key = (str(settings.media_root), candidate)
+    now = time.monotonic()
+    cached = _previews.get(cache_key)
+    if cached is not None and now < cached[1]:
+        return cached[0]
+    exists = _path(Path(settings.media_root), candidate).is_file()
+    if len(_previews) >= PREVIEW_CACHE_SIZE:
+        _previews.clear()
+    _previews[cache_key] = (exists, now + (PREVIEW_FOUND_TTL if exists else PREVIEW_MISSING_TTL))
+    return exists
+
+
 def image_preview_key(key: str) -> str:
     if not settings.media_root:
         return key
     candidate = thumb_key(key)
-    return candidate if _path(Path(settings.media_root), candidate).is_file() else key
+    return candidate if _preview_exists(candidate) else key
 
 
 def url_for(key: str) -> str:
@@ -89,12 +111,14 @@ def write(base: Path, key: str, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def remove(keys: list[str]) -> None:
+def remove(keys: list[str], *, base: Path | None = None) -> None:
     """파일 삭제는 실패해도 요청을 실패시키지 않는다. 남은 파일은 정리 배치(BE-MED-03)가 지운다."""
-    if not settings.media_root:
-        return
-    base = Path(settings.media_root)
+    if base is None:
+        if not settings.media_root:
+            return
+        base = Path(settings.media_root)
     for key in keys:
+        _previews.pop((str(settings.media_root), key), None)
         try:
             _path(base, key).unlink(missing_ok=True)
         except (OSError, ValueError):
