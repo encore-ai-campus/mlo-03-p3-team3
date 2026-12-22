@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { people, posts, otherName } from '../../api/user'
 import { useEscape } from '../../composables/escape'
+import { useInfiniteScroll } from '../../composables/infinite'
 import { session } from '../../stores/session'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -17,6 +18,7 @@ const cursor = ref(null)
 const panel = ref('')
 const accounts = ref([])
 const error = ref('')
+const loading = ref(false)
 
 async function loadProfile() {
   try {
@@ -26,6 +28,7 @@ async function loadProfile() {
   }
 }
 async function loadPosts(more = false) {
+  loading.value = true
   try {
     const next = more ? cursor.value : undefined
     const page = saved.value ? await posts.bookmarks(next) : await posts.byUser(props.handle, next)
@@ -33,8 +36,13 @@ async function loadPosts(more = false) {
     cursor.value = page.next_cursor
   } catch (err) {
     error.value = err.message
+  } finally {
+    loading.value = false
   }
 }
+const { sentinel } = useInfiniteScroll(() => {
+  if (!loading.value && cursor.value && !error.value) loadPosts(true)
+}, loading)
 function show(savedTab) {
   saved.value = savedTab
   loadPosts()
@@ -82,7 +90,7 @@ loadPosts()
         <div class="row">
           <h1>{{ handle }}</h1>
           <template v-if="mine">
-            <a class="secondary" href="#/settings">프로필 편집</a>
+            <a class="secondary" href="#/settings/profile">프로필 편집</a>
             <a class="mobile" href="#/safety">안전 센터</a>
             <a class="mobile" href="#/settings" aria-label="설정"><UserIcon name="settings" /></a>
           </template>
@@ -114,7 +122,10 @@ loadPosts()
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
       </a>
     </div>
-    <button v-if="cursor" class="secondary more" @click="loadPosts(true)">더 보기</button>
+<div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
+      <button v-if="error" class="secondary" @click="error = ''; loadPosts(true)">다시 시도</button>
+      <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
+    </div>
     <p v-if="!list.length" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
     <div v-if="panel" class="shade" @click.self="panel = ''">
       <section class="dialog" role="dialog" :aria-label="panel">
@@ -152,7 +163,6 @@ header .secondary, header .primary { min-height: 32px; padding-block: 4px; }
 .filters button { display: flex; align-items: center; gap: 6px; height: 52px; margin-top: -1px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .filters svg { width: 14px; }
 .filters [aria-pressed=true] { border-top: 1px solid; color: black; }
-.more { display: flex; margin: 16px auto; }
 .tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
 .tiles a[aria-label] { display: block; position: relative; opacity: 1; aspect-ratio: 1; }
 .tiles span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }

@@ -421,7 +421,7 @@ onUnmounted(() => {
         <a href="#/profile" class="row grow"><b>{{ me }}</b></a>
         <button aria-label="새 메시지" @click="modal = 'new'"><UserIcon name="compose" /></button>
       </header>
-      <label class="row finder">
+      <label class="row finder bare-field">
         <UserIcon name="search" /><input v-model="query" type="search" aria-label="대화 검색" placeholder="검색">
       </label>
       <div class="tabs" role="tablist">
@@ -475,13 +475,13 @@ onUnmounted(() => {
       <div v-else ref="log" class="messages" role="log" aria-label="대화 내용">
         <button v-if="hasMore" class="secondary older" @click="older">이전 메시지 보기</button>
         <div v-if="!messages.length" class="identity">
-          <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" /><h2>{{ title(room) }}</h2>
+          <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" /><h2>{{ title(room) }}</h2>
           <p>첫 메시지를 보내 보세요.</p>
         </div>
         <template v-for="(item, index) in messages" :key="item.seq">
           <small v-if="!index || day(messages[index - 1].created_at) !== day(item.created_at)" class="stamp">{{ day(item.created_at) }}</small>
           <a v-if="item.message_type === 'post_share' && shared[item.ref_id]" class="shared" :class="{ theirs: !mine(item) }" :href="'#/post/' + item.ref_id">
-            <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
+            <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" :src="shared[item.ref_id].author.avatar_url || ''" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
             <PostMedia :post="shared[item.ref_id]" thumbnail />
             <p>{{ shared[item.ref_id].title }}</p>
           </a>
@@ -494,7 +494,7 @@ onUnmounted(() => {
             </div>
           </form>
           <div v-else-if="item.body" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted' }" :title="time(item.created_at)">
-            <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" /></a>
+            <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" :src="item.sender.avatar_url || ''" /></a>
             <p>{{ item.body }}</p>
           </div>
           <div v-if="mine(item) && item.message_type !== 'deleted' && editing !== item.id" class="row message-actions">
@@ -504,7 +504,7 @@ onUnmounted(() => {
         </template>
       </div>
       <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
-      <form v-if="room.state === 'joined'" class="row" @submit.prevent="send">
+      <form v-if="room.state === 'joined'" class="row composer bare-field" @submit.prevent="send">
         <input v-model="text" placeholder="메시지 입력…" aria-label="메시지 입력" maxlength="1000" required>
         <button class="row" :disabled="!text.trim()"><UserIcon name="send" />보내기</button>
       </form>
@@ -598,7 +598,9 @@ aside header { font-size: 19px; }
 .message-edit { display: grid; gap: 4px; margin: 6px 0 10px auto; padding: 8px 12px; width: min(100%, 420px); border-radius: 12px; }
 .message-edit textarea { width: 100%; resize: vertical; }
 .message-edit .row { justify-content: flex-end; gap: 12px; }
-form { border: 1px solid var(--line); margin-bottom: 16px; }
+form { border: 1px solid var(--line); margin-bottom: 16px; transition: border-color .15s; }
+form:focus-within { border-color: #a8a8a8; }
+.finder:focus-within { background: #e6e6e6; }
 form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }
 .chat .back { display: none; }

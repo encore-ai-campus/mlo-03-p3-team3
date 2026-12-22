@@ -25,10 +25,11 @@ def search(
     scope: Literal["all", "posts", "users", "tags"] = "all",
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    sort: Literal["latest", "popular"] = "latest",
 ) -> SearchResponse:
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     limiter.consume(f"search:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
-    return service.search(db, q, scope, viewer, limit, cursor)
+    return service.search(db, q, scope, viewer, limit, cursor, sort)
 
 
 @router.get("/trends/tags", response_model=TrendTagsResponse)

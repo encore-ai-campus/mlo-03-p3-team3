@@ -57,7 +57,7 @@
 ### GET /api/auth/me
 
 ```json
-{ "handle": "tmi_kim", "nickname": "김티엠아이", "email": "user@example.com",
+{ "handle": "tmi_kim", "nickname": "김티엠아이", "avatar_url": null, "email": "user@example.com",
   "role": "member", "status": "active", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
 ```
 `email`은 본인 응답에만 들어갑니다.
@@ -71,6 +71,12 @@
 ```
 - 상대가 나를 차단했거나 탈퇴한 계정이면 404를 보냅니다.
 - 내가 상대를 차단한 경우에는 프로필은 보이고, 글 목록은 빈 목록과 `blocked_by_me: true`를 줍니다.
+
+### PATCH /api/me/profile
+
+`nickname`, `bio`, `avatar_media_id` 중 바꿀 항목을 보냅니다. `POST /api/media?purpose=profile`로 이미지를 올린 뒤 응답의 `id`를 `avatar_media_id`로 보내면 사진이 연결됩니다. `null`을 보내면 기본 아바타로 돌아갑니다.
+
+본인이 올린 미첨부 이미지만 연결할 수 있습니다. 응답 `200`은 공개 프로필과 같은 형식이고, 등록한 사진의 작은 이미지 URL을 `avatar_url`로 돌려줍니다. 사진을 바꾸거나 제거하면 이전 사진 연결과 파일을 정리합니다.
 
 ### PUT /api/users/{handle}/follow
 
@@ -155,6 +161,7 @@
 응답 `201`: `{ "id": 12, "url": "/media/…", "thumb_url": "/media/…_t480.webp", "width": 1080, "height": 720, "status": "uploaded" }`.
 - 구현: 파일 내용으로 형식을 판별하고(확장자 무시), EXIF 회전을 적용한 뒤 메타데이터를 지워 WebP로 저장합니다. `url`은 상세용(가로 최대 1600px), `thumb_url`은 목록용(가로 최대 480px)이며 원본보다 크게 늘리지 않습니다. `width`·`height`는 상세용 크기입니다.
 - 오류: 형식·손상·움직이는 사진 422, 5MB 초과 413, 해상도 초과(4천만 화소) 422, 미인증 401, 정지 회원 403, 저장소 미준비 503. 회원별 1분 20장.
+- 쿼리 `purpose=profile`을 보내면 프로필 사진용 경로에 저장합니다. 기본값 `post`는 게시물 사진용 경로를 사용합니다.
 - `DELETE /api/media/{id}` → `204`. 업로더 본인의 첨부 전 미디어만 지웁니다. 남의 것은 404, 이미 첨부된 것은 409입니다.
 - 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 작은 사진이 없는 기존 사진과 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
 24시간 안에 글에 붙지 않은 미디어는 정리 작업이 지웁니다(미구현, BE-MED-03). 영상(U22)은 P1이며 `kind=video`와 처리 상태 조회 API를 추가합니다.
@@ -162,7 +169,7 @@
 ## 3. 탐색·소통 (discovery)
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
-| GET | /api/feed?tab=latest\|following | latest `-`, following `회원` | P0 | 홈 피드(U06) |
+| GET | /api/feed?tab=latest\|following\|recommended | latest·recommended `-`, following `회원` | P0 | 홈 피드(U06), 추천(U26) |
 | GET | /api/feed/new-count?since_id=&tab= | latest `-`, following `회원` | P0 | 새 글 배너 수 `{ "count": 0–99 }` |
 | GET | /api/search?q=&scope=all\|posts\|users\|tags | - | P0 | 통합 검색(U13·U14) |
 | GET | /api/trends/tags | - | P0 | 공개 인기 태그(U15) |
@@ -181,7 +188,8 @@
 
 - `tab=latest`: `status=active`인 전체 공개 글을 보여 줍니다.
 - `tab=following`: 내가 팔로우한 사람과 내 글을 보여 줍니다.
-- 두 탭 모두 차단 관계가 있는 작성자의 글은 빼고 `PostSummary` 목록과 커서를 줍니다.
+- `tab=recommended`: 인기 글, 팔로우한 사람의 글, 무작위 발굴 글을 섞어 최대 200개를 보여 줍니다. 커서 없이 부를 때마다 다시 섞고, 커서로 이어 받는 동안에는 순서가 유지됩니다. 내 글은 나오지 않습니다. 계산 방법은 [참고 기록](recommendation-reference.md)에 있습니다.
+- 모든 탭에서 차단 관계가 있는 작성자의 글은 빼고 `PostSummary` 목록과 커서를 줍니다.
 - 상세를 보고 돌아왔을 때 스크롤 위치를 복원하는 것은 프론트 상태로 처리합니다(U06).
 - (v0.2, P1) 응답에 `ads` 배열이 더해질 수 있습니다: `{"items": [...], "next_cursor": "…", "ads": [ /* AdSlot, §6.2 */ ]}`. `items`는 바뀌지 않으므로 광고를 모르는 구버전 프론트도 그대로 동작합니다.
 - (v0.2) 실험 배정(§7)에 따라 정렬 방식이 달라질 수 있고, 이때 서버가 `experiment.exposed`를 기록합니다.
@@ -192,16 +200,18 @@
 |---|---|
 | q | 1–50자, 공백·대소문자·유니코드 정규화 |
 | scope | `all`(각 범위에서 상위 5개) 또는 `posts`·`users`·`tags`(커서 목록) |
+| sort | `latest`(기본) 또는 `popular`. `scope=posts`에만 적용하며, `popular`는 최신 일치 글 200개 안에서 정렬 |
 
 ```json
 { "search_id": "b3c1…uuid", "q": "점심", "scope": "posts",
-  "counts": { "posts": 42, "users": 1, "tags": 2 },
+  "counts": { "posts": 42, "users": null, "tags": null }, "counts_capped": [],
   "items": [ /* PostSummary */ ], "next_cursor": "…" }
 ```
+- `counts`는 요청한 범위만 100건까지 셉니다. 100건을 넘으면 값은 100이고 `counts_capped`에 범위 이름이 들어갑니다. 세지 않은 범위와 커서로 이어 받는 쪽은 `null`입니다.
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
 - 구현: `scope=all`이면 `items`는 빈 배열이고 `sections: { posts: [PostSummary], users: [UserSummary], tags: [{name, post_count}] }`(각 최대 5개)를 줍니다. `scope=tags`는 글 수 순 상위 `limit`개이며 커서가 없습니다. 게시물은 제목·본문 부분 일치, 회원은 handle 접두·닉네임 부분 일치, 태그는 접두 일치이고 `%`·`_`는 문자 그대로 찾습니다. 회원·IP별 1분 60회까지입니다.
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
-- 서버는 `search.completed`를 수집합니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
+- 서버는 첫 쪽에서만 `search.completed`를 수집합니다. 커서로 이어 받는 쪽은 새 검색으로 세지 않습니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
 - (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
 
 ### GET /api/trends/tags

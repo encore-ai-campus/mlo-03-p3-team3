@@ -56,7 +56,9 @@ it('채팅 수정과 삭제는 방과 메시지 번호를 사용한다', async (
 })
 
 it('최근 검색은 중복 없이 최신순 8개만 이 브라우저에 남긴다', async () => {
-  const { search, recentSearches } = await import('../../src/stores/session')
+  const { search, recentSearches, session } = await import('../../src/stores/session')
+  // 최근 검색은 로그인한 계정별로 저장한다.
+  session.user = { handle: 'tester' }
   for (let n = 0; n < 10; n++) search('검색어' + n)
   search('검색어5')
   const list = recentSearches()

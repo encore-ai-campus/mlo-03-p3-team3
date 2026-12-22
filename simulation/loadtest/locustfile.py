@@ -1,4 +1,4 @@
-"""TMI 통합 검색(/api/search) 부하 시나리오.
+"""TMI 통합 검색(/api/search)과 추천 피드(/api/feed) 부하 시나리오.
 
 - 경로: HAProxy(https://192.168.0.201) → fastapi-01/02 → MariaDB(206)
 - 검색 제한이 회원별 1분 60회라서 가상 사용자마다 다른 계정으로 로그인한다.
@@ -10,6 +10,8 @@
   - steady(기본): -u 명이 각자 PER_USER_RPS로 검색. 지속 부하용
   - ladder: LT_STEPS 사용자 수를 LT_STEP_SEC씩 올리고 LT_ROUNDS회 반복. p95 5초 또는 실패 5%를 넘으면
     그 회차 남은 단계를 건너뛴다(운영 대상 보호). 이때 -u/-t는 무시된다.
+- 대상(LT_TARGET): search(기본), feed(추천 피드), mix(검색 8 : 피드 2)
+  - feed는 새로 섞는 첫 쪽과 커서로 이어 받는 다음 쪽을 반반 보낸다
 - 요청마다 (시각, 회차, 단계 사용자 수, 분류, scope, 응답시간, 상태)를 LT_OUT/requests.csv에 남긴다 → analyze.py
 
   locust -f locustfile.py --host https://192.168.0.201 --headless -u 5 -r 1 -t 20m      # steady
@@ -35,6 +37,9 @@ from queries import CATEGORY_WEIGHTS, SCOPE_WEIGHTS, load_queries  # noqa: E402
 LOAD_PASSWORD = os.environ["LOAD_PASSWORD"]  # 부하용 계정 공통 비밀번호. 저장소·파일에 쓰지 않는다.
 QUERY_SOURCE = os.getenv("QUERY_SOURCE", "import")
 MODE = os.getenv("LT_MODE", "steady")
+TARGET = os.getenv("LT_TARGET", "search")
+if TARGET not in ("search", "feed", "mix"):
+    raise SystemExit(f"LT_TARGET은 search, feed, mix 중 하나입니다: {TARGET}")
 PER_USER_RPS = float(os.getenv("PER_USER_RPS", "0.5" if MODE == "ladder" else str(1 / 30)))
 
 # 계정: LT_ACCOUNTS 파일(한 줄에 이메일 하나)이 있으면 그 계정을, 없으면 seed_tmi.py의 load{n}@example.test
@@ -72,6 +77,7 @@ class Searcher(HttpUser):
     connection_timeout = 10
 
     def on_start(self):
+        self.cursor = None
         self.client.verify = False  # 사설 인증서
         if QUERY_SOURCE == "persona":
             self.persona = RNG.choice(PERSONAS)
@@ -89,25 +95,39 @@ class Searcher(HttpUser):
         return cat, RNG.choice(IMPORT_QUERIES[cat])
 
     @task
+    def act(self):
+        if TARGET == "feed" or (TARGET == "mix" and RNG.random() < 0.2):
+            self.feed()
+        else:
+            self.search()
+
     def search(self):
         cat, q = self._query()
         scope = _pick(SCOPE_WEIGHTS)
+        params = {"q": q, "scope": scope, "limit": 20}
+        self._get("/api/search", params, f"search:{scope}:{cat}", cat, scope)
+
+    def feed(self):
+        params, cat = {"tab": "recommended", "limit": 20}, "feed-first"
+        if self.cursor and RNG.random() < 0.5:
+            params["cursor"], cat = self.cursor, "feed-next"
+        body = self._get("/api/feed", params, f"feed:{cat}", cat, "recommended")
+        self.cursor = body.get("next_cursor") if body else None
+
+    def _get(self, path: str, params: dict, name: str, cat: str, scope: str) -> dict | None:
         t0 = time.perf_counter()
-        with self.client.get(
-            "/api/search",
-            params={"q": q, "scope": scope, "limit": 20},
-            name=f"search:{scope}:{cat}",
-            catch_response=True,
-        ) as r:
+        with self.client.get(path, params=params, name=name, catch_response=True) as r:
             ms = (time.perf_counter() - t0) * 1000
             ok = r.status_code == 200
             if not ok:
                 r.failure(f"HTTP {r.status_code}")
+            body = r.json() if ok else None
         now = time.time()
         _w.writerow(
             [f"{now:.3f}", _state["round"], _state["users"], cat, scope, f"{ms:.1f}", r.status_code]
         )
         _window.append((now, ms, ok))
+        return body
 
 
 @events.quitting.add_listener

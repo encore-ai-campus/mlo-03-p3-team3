@@ -49,8 +49,21 @@ export const people = {
   blocks: cursor => api('me/blocks' + query({ cursor })),
 }
 
+// 커서 목록을 끝까지(최대 pages쪽) 모은다. 맞팔로우 추천·팔로우 상태 확인처럼 전체 집합이 필요한 곳에서 쓴다.
+export async function collectPages(load, pages = 5) {
+  const items = []
+  let cursor
+  for (let i = 0; i < pages; i++) {
+    const page = await load(cursor)
+    items.push(...page.items)
+    cursor = page.next_cursor
+    if (!cursor) break
+  }
+  return items
+}
+
 export const discovery = {
-  search: (q, scope = 'all', cursor) => api('search' + query({ q, scope, cursor })),
+  search: (q, scope = 'all', cursor, sort) => api('search' + query({ q, scope, cursor, sort })),
   trendingTags: () => api('trends/tags'),
   notifications: cursor => api('me/notifications' + query({ cursor })),
   readNotifications: body => api('me/notifications/read', { method: 'POST', body }),
@@ -85,10 +98,11 @@ export const safety = {
 
 // 사진은 multipart라 JSON 공용 함수(api)를 쓰지 않는다. 계약은 api-spec-user.md §2 POST /api/media.
 export const media = {
-  async upload(file) {
+  async upload(file, purpose = 'post') {
     const form = new FormData()
     form.append('file', file)
-    const response = await fetch('/api/media', { method: 'POST', credentials: 'same-origin', body: form })
+    const path = purpose === 'profile' ? '/api/media?purpose=profile' : '/api/media'
+    const response = await fetch(path, { method: 'POST', credentials: 'same-origin', body: form })
     const data = await response.json().catch(() => null)
     if (!response.ok) {
       const error = new Error(typeof data?.detail === 'string' ? data.detail : '사진을 올리지 못했어요.')

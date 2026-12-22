@@ -45,6 +45,12 @@ def new_post_key(owner_id: int, ext: str = "webp") -> str:
     ).lstrip("/")
 
 
+def new_profile_key(owner_id: int) -> str:
+    return settings.profile_media_path.format(
+        user_id=owner_id, uuid=uuid.uuid4().hex, ext="webp"
+    ).lstrip("/")
+
+
 def thumb_key(key: str) -> str:
     path = PurePosixPath(key)
     return str(path.with_name(f"{path.stem}{THUMB_SUFFIX}{path.suffix}"))

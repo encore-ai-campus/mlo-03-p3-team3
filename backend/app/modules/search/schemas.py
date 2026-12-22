@@ -10,9 +10,11 @@ class TagResult(BaseModel):
 
 
 class SearchCounts(BaseModel):
-    posts: int
-    users: int
-    tags: int
+    """요청한 scope의 개수(최대 100). 세지 않은 범위와 이어지는 쪽은 null이다."""
+
+    posts: int | None = None
+    users: int | None = None
+    tags: int | None = None
 
 
 class SearchSections(BaseModel):
@@ -38,6 +40,8 @@ class SearchResponse(BaseModel):
     q: str
     scope: str
     counts: SearchCounts
+    # 100건을 넘어 다 세지 않은 범위. 화면은 "100+"로 보여 준다.
+    counts_capped: list[str] = []
     items: list[PostSummary] | list[UserSummary] | list[TagResult] = []
     next_cursor: str | None = None
     sections: SearchSections | None = None

@@ -11,7 +11,8 @@ PR #128에서 프론트는 사진 선택·검사·미리보기와 `POST /api/med
 | `POST /api/media`·`DELETE /api/media/{id}` (§2) | 구현. 상세용(가로 최대 1600px)과 목록용(480px) WebP 두 벌 저장, 응답에 `thumb_url` 추가 |
 | 설정 (§3) | 구현. 경로는 **선택 2** `posts/{year}/{month}/{uuid}.{ext}`(DB로만 게시물 연결). `{post_id}`를 넣으면 `pending`으로 채운다 |
 | `media_ids`·`PostDetail.media`·`thumbnail_url`·글 삭제 연동 (§4) | 구현. 작은 사진이 있으면 목록에서 먼저 사용한다 |
-| 프로필 사진·미첨부 정리 배치 (§4) | 미구현(계정·관계, BE-MED-03) |
+| 프로필 사진 (§4) | 구현. 올리기, 변경, 제거, 공개 프로필 응답 |
+| 미첨부 정리 배치 (§4) | 미구현(BE-MED-03) |
 | 로컬 Compose (§6) | 구현. `MEDIA_SERVE_LOCAL=1`이면 FastAPI가 `/media/` 제공 |
 | 서버 NFS·Nginx (§5) | 미적용(인프라 작업) |
 
