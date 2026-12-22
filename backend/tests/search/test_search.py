@@ -152,3 +152,85 @@ def test_trend_tags_show_only_approved_recent_tags(auth_client, client, engine):
 def test_trend_topics_are_empty_until_pipeline_ready(client):
     assert client.get("/api/trends/topics").json() == {"items": [], "computed_at": None}
     assert client.get("/api/trends/topics/1/posts").status_code == 404
+
+
+# ---- 개수·이어 보기·인기순 (#142·#156·#158) ----
+
+
+def add_posts(engine, n: int, **values) -> list[int]:
+    with Session(engine) as session:
+        rows = [Post(author_id=1, title=f"점심 {i}", content="본문", **values) for i in range(n)]
+        session.add_all(rows)
+        session.commit()
+        return [row.id for row in rows]
+
+
+def search(client, **params) -> dict:
+    response = client.get("/api/search", params={"q": "점심", **params})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_counts_only_requested_scope_and_first_page(auth_client, client, engine):
+    add_posts(engine, 30)
+
+    first = search(client, scope="posts")
+    second = search(client, scope="posts", cursor=first["next_cursor"])
+
+    assert first["counts"] == {"posts": 30, "users": None, "tags": None}
+    assert second["counts"] == {"posts": None, "users": None, "tags": None}
+    assert len(second["items"]) == 10 and second["next_cursor"] is None
+
+
+@pytest.mark.parametrize(("n", "capped"), [(100, []), (101, ["posts"])])
+def test_count_stops_at_cap(auth_client, client, engine, n, capped):
+    add_posts(engine, n)
+    body = search(client)
+    assert body["counts"]["posts"] == 100 and body["counts_capped"] == capped
+    assert len(body["sections"]["posts"]) == 5
+
+
+def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine):
+    add_posts(engine, 30)
+    first = search(client, scope="posts")
+    search(client, scope="posts", cursor=first["next_cursor"])
+    with Session(engine) as session:
+        stmt = select(EventOutbox).where(EventOutbox.event_type == "search.completed")
+        assert len(session.scalars(stmt).all()) == 1
+
+
+def test_user_results_continue_with_cursor(new_client, client):
+    for i in range(3):
+        signed_up(new_client(), f"lunch{i}")
+    first = search(client, q="lunch", scope="users", limit=2)
+    second = search(client, q="lunch", scope="users", limit=2, cursor=first["next_cursor"])
+    assert [u["handle"] for u in first["items"] + second["items"]] == ["lunch2", "lunch1", "lunch0"]
+
+
+def test_popular_sort_orders_by_reactions_and_keeps_pages_stable(auth_client, client, engine):
+    plain = add_posts(engine, 3)
+    liked = add_posts(engine, 1, like_count=50)
+    add_posts(engine, 2)
+
+    first = search(client, scope="posts", sort="popular", limit=2)
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == plain[0]).values(like_count=9999))
+        session.commit()
+    ids = [p["id"] for p in first["items"]]
+    cursor = first["next_cursor"]
+    while cursor:
+        page = search(client, scope="posts", sort="popular", limit=2, cursor=cursor)
+        ids += [p["id"] for p in page["items"]]
+        cursor = page["next_cursor"]
+
+    assert ids[0] == liked[0] and len(ids) == len(set(ids)) == 6
+    assert search(client, scope="posts")["items"][0]["id"] != liked[0]
+
+
+def test_search_sql_has_no_lower_call():
+    from sqlalchemy.dialects import mysql
+
+    from app.modules.search import service
+
+    for stmt in (service._posts_stmt(None, set(), "a"), service._users_stmt(set(), "a")):
+        assert "lower(" not in str(stmt.compile(dialect=mysql.dialect()))
