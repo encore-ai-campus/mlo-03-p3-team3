@@ -1,9 +1,13 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CHAR, Boolean, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
+
+if TYPE_CHECKING:
+    from app.modules.posts.models import MediaAsset
 
 
 class User(TimestampMixin, Base):
@@ -41,6 +45,9 @@ class Profile(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="profile")
+    avatar_media: Mapped["MediaAsset | None"] = relationship(
+        "MediaAsset", lazy="joined", viewonly=True
+    )
 
 
 class UserSession(Base):

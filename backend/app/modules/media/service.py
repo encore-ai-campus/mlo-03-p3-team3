@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, not_found
-from app.modules.accounts.models import User
+from app.modules.accounts.models import Profile, User
 from app.modules.media import images, storage
 from app.modules.media.schemas import MediaItem, MediaUploaded
 from app.modules.posts.models import MediaAsset
@@ -31,7 +31,7 @@ def busy() -> AppError:
     return AppError(503, "MEDIA_BUSY", "사진을 처리하는 중이에요. 잠시 후 다시 시도해 주세요.")
 
 
-def upload(db: Session, owner: User, data: bytes) -> MediaUploaded:
+def upload(db: Session, owner: User, data: bytes, *, for_profile: bool = False) -> MediaUploaded:
     base = storage.root()
     if not _CONVERT_SLOTS.acquire(timeout=_CONVERT_WAIT_SECONDS):
         raise busy()
@@ -40,7 +40,7 @@ def upload(db: Session, owner: User, data: bytes) -> MediaUploaded:
     finally:
         _CONVERT_SLOTS.release()
 
-    key = storage.new_post_key(owner.id)
+    key = storage.new_profile_key(owner.id) if for_profile else storage.new_post_key(owner.id)
     thumb = storage.thumb_key(key)
     written: list[str] = []
     try:
@@ -81,7 +81,7 @@ def delete(db: Session, owner: User, media_id: int) -> None:
     if asset is None or asset.owner_id != owner.id or asset.status == "deleted":
         raise media_not_found()
     if asset.status != "uploaded":
-        raise AppError(409, "INVALID_STATE", "글에 첨부된 사진은 여기서 지울 수 없습니다.")
+        raise AppError(409, "INVALID_STATE", "사용 중인 사진은 여기서 지울 수 없습니다.")
     asset.status = "deleted"
     key = asset.storage_key
     db.commit()
@@ -175,6 +175,19 @@ def _preview_url(asset: MediaAsset) -> str:
     if asset.kind == "image":
         key = storage.image_preview_key(key)
     return storage.url_for(key)
+
+
+def avatar_url(profile: Profile) -> str | None:
+    asset = profile.avatar_media
+    if (
+        asset is None
+        or asset.owner_id != profile.user_id
+        or asset.status != "attached"
+        or asset.kind != "image"
+        or asset.post_id is not None
+    ):
+        return None
+    return _preview_url(asset)
 
 
 def thumbnails(db: Session, post_ids: list[int]) -> dict[int, tuple[str, str]]:

@@ -80,6 +80,51 @@ def test_small_image_is_not_enlarged(auth_client, media_root):
         assert detail.size == thumb.size == (300, 200)
 
 
+def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root, engine):
+    first = auth_client.post(
+        "/api/media?purpose=profile", files={"file": ("avatar.png", make_image(), "image/png")}
+    )
+    assert first.status_code == 201, first.text
+    photo = first.json()
+    assert photo["url"].startswith("/media/profiles/")
+    path = "/api/me/profile"
+    response = auth_client.patch(path, json={"avatar_media_id": photo["id"], "bio": "소개"})
+    assert response.status_code == 200
+    assert response.json()["avatar_url"] == photo["thumb_url"]
+    assert auth_client.get("/api/auth/me").json()["avatar_url"] == photo["thumb_url"]
+    assert client.get("/api/users/tester1").json()["avatar_url"] == photo["thumb_url"]
+    assert auth_client.patch(path, json={"avatar_media_id": photo["id"]}).status_code == 200
+    assert auth_client.delete(f"/api/media/{photo['id']}").status_code == 409
+    assert len(files_in(media_root)) == 2
+
+    second = auth_client.post(
+        "/api/media?purpose=profile", files={"file": ("avatar.png", make_image(), "image/png")}
+    ).json()
+    changed = auth_client.patch(path, json={"avatar_media_id": second["id"]}).json()
+    assert changed["avatar_url"] == second["thumb_url"]
+    assert changed["bio"] == "소개"
+    old, current = assets(engine)
+    assert (old.status, current.status, current.post_id) == ("deleted", "attached", None)
+    assert not (media_root / old.storage_key).is_file()
+    assert not (media_root / storage.thumb_key(old.storage_key)).is_file()
+
+    removed = auth_client.patch(path, json={"avatar_media_id": None})
+    assert removed.status_code == 200 and removed.json()["avatar_url"] is None
+    assert client.get("/api/users/tester1").json()["avatar_url"] is None
+    assert not files_in(media_root)
+
+
+def test_profile_rejects_foreign_upload_and_post_attachment(auth_client, other_client, media_root):
+    foreign = upload(other_client, make_image()).json()["id"]
+    own = upload(auth_client, make_image()).json()["id"]
+    post = auth_client.post("/api/posts", json={**BODY, "media_ids": [own]})
+    assert post.status_code == 201
+    for media_id in (foreign, own):
+        response = auth_client.patch("/api/me/profile", json={"avatar_media_id": media_id})
+        assert response.status_code == 422
+    assert auth_client.get("/api/users/tester1").json()["avatar_url"] is None
+
+
 def test_exif_rotation_applied_and_metadata_removed(auth_client, media_root):
     image = Image.new("RGB", (300, 200), (0, 0, 255))
     image.paste((255, 0, 0), (0, 0, 150, 200))  # 왼쪽 절반 빨강
