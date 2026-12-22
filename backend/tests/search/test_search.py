@@ -1,10 +1,17 @@
 import json
 
 import pytest
-from sqlalchemy import select, update
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 
+from app.common.ratelimit import limiter
+from app.core.config import settings
 from app.core.errors import AppError
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
 from app.modules.accounts.models import User
 from app.modules.events.models import EventOutbox
 from app.modules.posts.models import Hashtag, Post
@@ -288,3 +295,36 @@ def test_user_matching_both_conditions_appears_once(new_client, client, engine):
 
     body = search(client, q="lunch", scope="users")
     assert [u["handle"] for u in body["items"]] == ["lunch_a"] and body["counts"]["users"] == 1
+
+
+def test_record_does_not_hold_second_connection(tmp_path, monkeypatch):
+    """응답 뒤 검색 기록을 남길 때 요청의 DB 연결을 먼저 돌려준다.
+
+    함께 쥐고 있으면 동시 검색이 연결 풀을 채운 순간 서로 기다리며 멈춘다.
+    """
+    pool = create_engine(
+        f"sqlite:///{tmp_path / 'pool.db'}",
+        poolclass=QueuePool,
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=0.5,
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(pool)
+
+    def one_connection_db():
+        with Session(pool) as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, one_connection_db)
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    limiter.reset()
+    try:
+        with TestClient(app) as api:
+            signed_up(api, "tester1")
+            assert api.get("/api/search", params={"q": "고양이"}).status_code == 200
+        with Session(pool) as db:
+            assert db.scalar(select(SearchKeyword.normalized)) == "고양이"
+    finally:
+        limiter.reset()
+        pool.dispose()
