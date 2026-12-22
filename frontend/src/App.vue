@@ -64,10 +64,10 @@ function registered() {
   <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
     <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
   </AuthView>
-  <div v-else class="shell" :class="{ compact: alerting || page === 'messages', messaging: page === 'messages' }">
+  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
-      <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="label" :class="id" :aria-current="id === page ? 'page' : null">
+      <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
         <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" />
         <i v-else class="icon">
           <UserIcon :name="id" />
