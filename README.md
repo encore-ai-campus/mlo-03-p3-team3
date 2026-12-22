@@ -79,6 +79,26 @@ docker compose ps
 | `/api/ws/rooms/{room_id}`에서 `{"type":"ready"}` 수신 | 인증과 채팅방 참여 확인을 마쳤습니다. |
 | WebSocket 종료 코드 `4401` · `4403` · `4503` | 각각 로그인 필요, 허용되지 않은 출처 또는 참여 권한 문제, 연결 확인 중 DB 장애를 뜻합니다. |
 
+## 검색 성능
+
+2026-12-21~22에 운영 경로(HAProxy → FastAPI → MariaDB)에서 Locust와 Playwright로 검색을 측정했습니다. 게시물 약 2.1만 건 기준입니다. 상세 결과와 요구사항은 [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)에 있습니다.
+
+| 항목 | 측정값 |
+| --- | --- |
+| 단건 응답 (p50 / p95) | 비로그인 374ms / 556ms · 로그인 617ms / 935ms |
+| 처리량 상한 | 초당 약 3.2건. 이후 지연만 늘어남 (동시 48에서 p95 15초) |
+| 병목 | MariaDB 서버 CPU(1 vCPU)가 100%, FastAPI 서버는 13% |
+| 원인 | `LIKE '%검색어%'` 전체 스캔과 개수용 `COUNT` 3회. 비용이 게시물 수에 비례 |
+
+| 개선 작업 | 이슈 |
+| --- | --- |
+| 개수 COUNT 제거·캐시 | [#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142) |
+| 비로그인 검색 제한이 HAProxy IP로 묶이는 문제 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) |
+| Elasticsearch 검색 도입 | [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) |
+| MariaDB 사양·버퍼 풀 조정 | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) |
+| 검색 기록 쓰기 분리 | [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) |
+| 부하 테스트 스크립트 저장소 추가 | [#148](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/148) |
+
 ## 테스트와 배포
 
 [개발 도구와 의존성](docs/development-guide.md)을 설치한 뒤 저장소 루트에서 `python scripts/verify.py`로 전체를 검사합니다. 문서·저장소 규칙만 확인할 때는 `python scripts/verify.py repo`를 실행합니다.
