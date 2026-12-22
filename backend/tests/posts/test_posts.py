@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, update
@@ -109,6 +110,47 @@ def test_missing_post_returns_404(client):
 
 
 # ---- 수정 ----
+
+
+def test_edit_indicator_in_detail_and_feed(auth_client, other_client, engine):
+    post = create(auth_client)
+    assert post["is_edited"] is False
+    path = f"/api/posts/{post['id']}"
+
+    # 작성 시각과 갱신 시각의 차이가 생기도록 테스트 게시물의 시각을 고정한다.
+    with Session(engine) as session:
+        original = session.get(Post, post["id"])
+        original.created_at = original.updated_at = datetime(2026, 1, 1)
+        session.commit()
+
+    assert other_client.post(f"{path}/comments", json={"content": "댓글"}).status_code == 201
+    assert other_client.put(f"{path}/like").status_code == 204
+    detail = auth_client.get(path).json()
+    assert detail["created_at"] != detail["updated_at"]
+    assert detail["is_edited"] is False
+
+    set_user(engine, "tester2", role="admin")
+    for action_type in ("hide", "restore"):
+        result = other_client.post(
+            "/api/admin/actions",
+            json={
+                "target_type": "post",
+                "target_id": post["id"],
+                "action_type": action_type,
+                "reason": "수정 표시 회귀 테스트",
+            },
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert result.status_code == 201, result.text
+        assert auth_client.get(path).json()["is_edited"] is False
+
+    before = auth_client.get("/api/feed").json()["items"]
+    assert [item["is_edited"] for item in before] == [False]
+    edited = auth_client.patch(path, json={"content": "수정한 본문"})
+    assert edited.status_code == 200 and edited.json()["is_edited"] is True
+    assert auth_client.get(path).json()["is_edited"] is True
+    after = auth_client.get("/api/feed").json()["items"]
+    assert [item["is_edited"] for item in after] == [True]
 
 
 def test_update_saves_only_submitted_fields(auth_client, engine):

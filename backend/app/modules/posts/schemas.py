@@ -61,6 +61,7 @@ class PostDetail(PostResponse):
     bookmarked_by_me: bool = False
     is_mine: bool
     status: str
+    is_edited: bool
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 
@@ -85,6 +86,7 @@ class PostSummary(BaseModel):
     bookmarked_by_me: bool = False
     # 작성 글 목록에서 본인에게만 hidden이 보인다. 그 밖의 목록은 항상 active.
     status: str = "active"
+    is_edited: bool
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 

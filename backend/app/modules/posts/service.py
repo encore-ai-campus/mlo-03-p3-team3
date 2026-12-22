@@ -11,6 +11,7 @@ from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.media import service as media_service
 from app.modules.media import storage as media_storage
+from app.modules.moderation.models import Action
 from app.modules.notifications.service import notify
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
@@ -63,6 +64,29 @@ def bookmarked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -
     )
 
 
+def edited_post_ids(db: Session, posts: list[Post]) -> set[int]:
+    versions = {post.id: post.version for post in posts if post.version > 1}
+    if not versions:
+        return set()
+    # 작성자 수정과 운영자 숨김·복원은 모두 버전을 올린다.
+    moderation_counts = dict(
+        db.execute(
+            select(Action.target_id, func.count())
+            .where(
+                Action.target_type == "post",
+                Action.target_id.in_(versions),
+                Action.action_type.in_(("hide", "restore")),
+            )
+            .group_by(Action.target_id)
+        ).all()
+    )
+    return {
+        post_id
+        for post_id, version in versions.items()
+        if version > 1 + moderation_counts.get(post_id, 0)
+    }
+
+
 def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
     return PostDetail(
         id=post.id,
@@ -78,6 +102,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
+        is_edited=post.id in edited_post_ids(db, [post]),
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
@@ -88,6 +113,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
+    edited = edited_post_ids(db, posts)
     thumbnails = media_service.thumbnails(db, ids)
     items = []
     for post in posts:
@@ -110,6 +136,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 liked_by_me=post.id in liked,
                 bookmarked_by_me=post.id in bookmarked,
                 status=post.status,
+                is_edited=post.id in edited,
                 created_at=post.created_at,
                 updated_at=post.updated_at,
             )

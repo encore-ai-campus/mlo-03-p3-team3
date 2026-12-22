@@ -110,7 +110,7 @@ async function removePost() {
     <div class="row author">
       <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>
-      <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.updated_at !== item.created_at ? ' · 수정됨' : '' }}</span>
+      <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.is_edited ? ' · 수정됨' : '' }}</span>
       <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
       <button class="more" aria-label="게시물 옵션" @click="target = null; menu = '게시물 옵션'">•••</button>
     </div>
