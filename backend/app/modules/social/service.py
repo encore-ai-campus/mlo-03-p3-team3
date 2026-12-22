@@ -6,8 +6,10 @@ from app.common.outbox import write_event
 from app.common.schemas import UserSummary
 from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import older_than, split_page
-from app.modules.accounts.models import User
-from app.modules.posts.models import Post
+from app.modules.accounts.models import Profile, User
+from app.modules.media import service as media_service
+from app.modules.media import storage as media_storage
+from app.modules.posts.models import MediaAsset, Post
 from app.modules.social.models import Block, Follow
 from app.modules.social.schemas import ProfileResponse, ProfileUpdate, UserPage
 
@@ -17,7 +19,11 @@ def user_not_found() -> AppError:
 
 
 def summary(user: User) -> UserSummary:
-    return UserSummary(handle=user.handle, nickname=user.profile.nickname)
+    return UserSummary(
+        handle=user.handle,
+        nickname=user.profile.nickname,
+        avatar_url=media_service.avatar_url(user.profile),
+    )
 
 
 # ---- 차단 필터 공용 함수 (BE-SOC-07) ----
@@ -93,6 +99,7 @@ def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
         handle=user.handle,
         nickname=user.profile.nickname,
         bio=user.profile.bio,
+        avatar_url=media_service.avatar_url(user.profile),
         post_count=count(
             select(func.count()).where(Post.author_id == user.id, Post.status == "active")
         ),
@@ -105,11 +112,44 @@ def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
 
 
 def update_profile(db: Session, user: User, payload: ProfileUpdate) -> None:
+    profile = db.get(Profile, user.id, with_for_update=True, populate_existing=True)
+    old_key = None
+    if "avatar_media_id" in payload:
+        old_key = replace_avatar(db, profile, payload["avatar_media_id"])
     if "nickname" in payload:
-        user.profile.nickname = payload["nickname"]
+        profile.nickname = payload["nickname"]
     if "bio" in payload:
-        user.profile.bio = payload["bio"]
+        profile.bio = payload["bio"]
     db.commit()
+    if old_key:
+        media_storage.remove([old_key, media_storage.thumb_key(old_key)])
+
+
+def replace_avatar(db: Session, profile: Profile, media_id: int | None) -> str | None:
+    if profile.avatar_media_id == media_id:
+        return None
+    if media_id is not None:
+        asset = db.get(MediaAsset, media_id, with_for_update=True, populate_existing=True)
+        if (
+            asset is None
+            or asset.owner_id != profile.user_id
+            or asset.kind != "image"
+            or asset.status != "uploaded"
+            or asset.post_id is not None
+        ):
+            raise AppError(422, "VALIDATION_ERROR", "프로필에 사용할 수 없는 사진이에요.")
+        asset.status = "attached"
+    previous = profile.avatar_media
+    profile.avatar_media_id = media_id
+    if (
+        previous is not None
+        and previous.owner_id == profile.user_id
+        and previous.status == "attached"
+        and previous.post_id is None
+    ):
+        previous.status = "deleted"
+        return previous.storage_key
+    return None
 
 
 # ---- 팔로우 (BE-SOC-03·04) ----

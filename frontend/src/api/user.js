@@ -95,10 +95,11 @@ export const safety = {
 
 // 사진은 multipart라 JSON 공용 함수(api)를 쓰지 않는다. 계약은 api-spec-user.md §2 POST /api/media.
 export const media = {
-  async upload(file) {
+  async upload(file, purpose = 'post') {
     const form = new FormData()
     form.append('file', file)
-    const response = await fetch('/api/media', { method: 'POST', credentials: 'same-origin', body: form })
+    const path = purpose === 'profile' ? '/api/media?purpose=profile' : '/api/media'
+    const response = await fetch(path, { method: 'POST', credentials: 'same-origin', body: form })
     const data = await response.json().catch(() => null)
     if (!response.ok) {
       const error = new Error(typeof data?.detail === 'string' ? data.detail : '사진을 올리지 못했어요.')

@@ -17,6 +17,7 @@ from app.core.security import (
 from app.db.base import utcnow
 from app.modules.accounts.models import Profile, TermsAgreement, User, UserSession
 from app.modules.accounts.schemas import MeResponse, SignupRequest
+from app.modules.media.service import avatar_url
 from app.modules.social.service import remove_follows_of
 
 
@@ -146,6 +147,7 @@ def me_response(user: User) -> MeResponse:
     return MeResponse(
         handle=user.handle,
         nickname=user.profile.nickname,
+        avatar_url=avatar_url(user.profile),
         email=user.email,
         role=user.role,
         # 정지 기간이 지난 계정은 활성으로 보여 준다.
