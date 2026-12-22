@@ -38,7 +38,11 @@ def search(
         db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
     )
     if record is not None and not suggest:
-        background.add_task(service.record_search, db.get_bind(), record)
+        bind = db.get_bind()
+        # 요청의 세션은 응답 뒤 작업까지 끝나야 닫힌다. 여기서 연결을 돌려주지 않으면 기록용 연결을
+        # 기다리는 검색끼리 연결 풀을 다 채우고 서로 멈춘다.
+        db.close()
+        background.add_task(service.record_search, bind, record)
     return response
 
 
