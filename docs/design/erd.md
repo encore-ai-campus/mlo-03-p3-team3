@@ -267,6 +267,7 @@ erDiagram
   chat_rooms ||--o{ chat_messages : "contains"
   users ||--o{ chat_messages : "sends"
   chat_messages ||--o{ chat_message_reactions : "receives"
+  chat_messages |o--o{ chat_messages : "replies"
   users ||--o{ chat_message_reactions : "reacts"
 
   search_keywords {
@@ -319,12 +320,13 @@ erDiagram
     varchar message_type "text/post_share/image/video"
     varchar body "1000"
     bigint ref_id "공유 글·미디어"
+    bigint reply_to_id FK "NULL 가능, 답장한 원본"
     datetime created_at
   }
   chat_message_reactions {
     bigint message_id PK, FK
     bigint user_id PK, FK
-    varchar reaction "12, heart/like/laugh/wow/sad"
+    varchar reaction "12, heart/like/laugh/wow/sad/angry"
   }
 ```
 
@@ -335,7 +337,7 @@ erDiagram
 | notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
 | chat_room_members | U23 | PK(room_id, user_id), IDX(user_id, state) | 읽지 않은 수는 `chat_rooms.last_seq - last_read_seq`로 계산합니다. |
-| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). |
+| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). `reply_to_id`는 같은 방의 메시지만 가리킵니다(앱 검사). |
 | chat_message_reactions | U23 | PK(message_id, user_id), IDX(user_id), CK(reaction) | 참여 회원은 메시지당 공감 하나를 선택·변경·취소할 수 있습니다. |
 
 검색 결과 자체는 MariaDB `FULLTEXT`(ngram 파서 없음 → `LIKE` 접두 검색 또는 별도 색인) 중에서 정합니다. 결정 사항 D-3을 봅니다.
