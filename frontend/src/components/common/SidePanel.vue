@@ -1,10 +1,12 @@
 <script setup>
 import { useEscape } from '../../composables/escape'
+import { useCover } from '../../composables/exposure'
 
 // 검색·알림 공용 397px 패널. 바깥을 누르거나 Esc를 누르면 닫힌다.
 defineProps({ label: { type: String, required: true } })
 const emit = defineEmits(['close'])
 useEscape(() => emit('close'))
+useCover()
 </script>
 
 <template>

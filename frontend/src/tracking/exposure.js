@@ -1,0 +1,119 @@
+import { GAP_MS, MAX_MS, MIN_VISIBLE } from './config'
+
+// 화면보다 몇 배 긴 글도 화면 절반을 채우는 순간을 놓치지 않게 촘촘히 나눈다.
+const THRESHOLDS = Array.from({ length: 51 }, (_, i) => i / 50)
+const millis = value => Math.min(MAX_MS, Math.round(value))
+
+// 관찰자 하나로 모든 게시물의 보인 시간을 잰다. 보이는 상태가 바뀔 때 시계의 차이만 더한다.
+export function createExposure({ clock, send, countView, uuid = () => crypto.randomUUID() }) {
+  const cards = new Map()
+  // 함께 보이는 글 가운데 가장 크게 보이는 글
+  let main = null
+  let mainFrom = 0
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(look)
+    pickMain()
+  }, { threshold: THRESHOLDS })
+  clock.onBreak(() => cards.forEach(settle))
+
+  function look(entry) {
+    const card = cards.get(entry.target)
+    if (!card) return
+    const { width, height } = entry.intersectionRect
+    const screen = entry.rootBounds?.height ?? window.innerHeight
+    card.area = width * height
+    card.ratio = entry.intersectionRatio
+    const inView = entry.isIntersecting
+      && (entry.intersectionRatio >= MIN_VISIBLE || height >= screen * MIN_VISIBLE)
+    if (inView && !card.inView) enter(card)
+    else if (!inView && card.inView) leave(card)
+    if (inView && card.shown) card.shown.ratio = Math.max(card.shown.ratio, card.ratio)
+  }
+  function enter(card) {
+    card.inView = true
+    clearTimeout(card.leaving)
+    card.shown ??= { ...card.describe(), ms: 0, longest: 0, primary: 0, ratio: card.ratio }
+    card.shown.from = clock.time()
+  }
+  function leave(card) {
+    settle(card)
+    card.inView = false
+    // 탭을 떠나 있는 동안 화면에서 벗어났으면 이미 보냈다.
+    if (!card.shown) return
+    card.shown.from = null
+    card.leaving = setTimeout(() => close(card, 'scroll'), GAP_MS)
+  }
+  // 끊기지 않고 본 구간 하나를 마무리한다.
+  function settle(card) {
+    const { shown } = card
+    if (!shown || shown.from === null) return
+    const time = clock.time()
+    shown.longest = Math.max(shown.longest, time - shown.from)
+    shown.ms += time - shown.from
+    shown.from = time
+  }
+  function setMain(card) {
+    const time = clock.time()
+    if (main?.shown) main.shown.primary += time - mainFrom
+    main = card
+    mainFrom = time
+  }
+  function pickMain() {
+    let best = null
+    cards.forEach(card => {
+      if (card.inView && card.shown && card.area > (best?.area ?? 0)) best = card
+    })
+    if (best !== main) setMain(best)
+  }
+  function close(card, reason) {
+    clearTimeout(card.leaving)
+    if (!card.shown) return
+    settle(card)
+    if (main === card) setMain(null)
+    const { post_id, content_type, surface, position, ms, longest, primary, ratio } = card.shown
+    const impression_id = card.id
+    card.shown = null
+    card.id = uuid()
+    const visible_ms = millis(ms)
+    // 메뉴에 가려져 있었거나 다른 창을 쓰던 동안만 떠 있던 글은 본 것이 아니다.
+    if (!visible_ms) return
+    send('post.exposed', {
+      impression_id, post_id, content_type, surface, position,
+      nth: countView(post_id),
+      visible_ms,
+      max_continuous_ms: Math.min(visible_ms, millis(longest)),
+      primary_ms: Math.min(visible_ms, millis(primary)),
+      max_ratio: Math.min(1, Math.round(ratio * 100) / 100),
+      exit_reason: reason,
+    })
+  }
+  function finish(element, reason) {
+    const card = cards.get(element)
+    if (!card) return
+    close(card, card.inView ? reason : 'scroll')
+    observer.unobserve(element)
+    cards.delete(element)
+    pickMain()
+  }
+  return {
+    // describe()는 보이기 시작할 때 읽는다. 돌려주는 값은 이번 노출의 번호다.
+    add(element, describe) {
+      const card = { id: uuid(), describe, inView: false, area: 0, ratio: 0, shown: null, leaving: 0 }
+      cards.set(element, card)
+      observer.observe(element)
+      return card.id
+    },
+    finish,
+    // 탭을 떠나면 돌아올지 알 수 없어 여기까지 보낸다. 돌아오면 새 노출로 잰다.
+    pause() {
+      cards.forEach(card => close(card, card.inView ? 'hidden' : 'scroll'))
+    },
+    resume() {
+      cards.forEach(card => { if (card.inView && !card.shown) enter(card) })
+      pickMain()
+    },
+    clear() {
+      [...cards.keys()].forEach(element => finish(element, 'navigate'))
+    },
+  }
+}
