@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from make_events import SESSION_PREFIX
-from send_events import check_topic, sent_log
+from send_events import check_topic, connection, sent_log
 
 COLUMNS = ("종류", "보냄", "저장", "유실", "유실률", "중복", "중복률", "p50", "p95", "최대")
 
@@ -80,8 +80,8 @@ def from_kafka(brokers: str, topic: str):
 
     check_topic(topic)
     consumer = Consumer(
-        {
-            "bootstrap.servers": brokers,
+        connection(brokers)
+        | {
             "group.id": f"tmi-sim-check-{uuid.uuid4()}",
             "enable.auto.commit": False,
         }
