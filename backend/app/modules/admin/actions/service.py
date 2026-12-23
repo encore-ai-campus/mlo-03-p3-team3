@@ -10,6 +10,7 @@ from app.modules.accounts.models import User, UserSession
 from app.modules.admin.actions.schemas import ActionRequest
 from app.modules.admin.models import AuditLog
 from app.modules.moderation.models import OPEN_REPORT_STATUSES, Action, Incident, Report
+from app.modules.posts.events import record_comment, record_post
 from app.modules.posts.models import Comment, Post
 
 
@@ -48,6 +49,9 @@ def change_post(db, payload):
         raise conflict()
     post.status = after
     post.version += 1
+    change = "hidden" if after == "hidden" else "restored"
+    record = record_comment if model is Comment else record_post
+    record(db, f"{payload.target_type}.{change}", post)
     return before, after
 
 

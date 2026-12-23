@@ -1,6 +1,8 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from functools import partial
 from typing import Annotated
 
 from fastapi import Depends
@@ -20,6 +22,8 @@ engine = (
         pool_pre_ping=True,
         pool_size=POOL_SIZE,
         max_overflow=MAX_OVERFLOW,
+        # 한글을 \uXXXX(6바이트)로 바꾸지 않고 그대로(3바이트) 저장한다. 이벤트에 본문이 들어간다.
+        json_serializer=partial(json.dumps, ensure_ascii=False, separators=(",", ":")),
     )
     if settings.database_url
     else None

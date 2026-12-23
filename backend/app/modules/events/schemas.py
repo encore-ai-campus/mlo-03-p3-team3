@@ -143,8 +143,7 @@ class AdClicked(ClientEvent):
     payload: AdClickedPayload
 
 
-POST_EVENTS = (PostExposed, PostViewed, VideoWatched)
-AD_EVENTS = (AdViewed, AdExposed, AdClicked)
+EVENT_TYPES = (PostExposed, PostViewed, VideoWatched, AdViewed, AdExposed, AdClicked)
 Event = TypeAdapter(
     Annotated[
         PostExposed | PostViewed | VideoWatched | AdViewed | AdExposed | AdClicked,
