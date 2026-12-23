@@ -10,8 +10,15 @@ import CommentSkeleton from './CommentSkeleton.vue'
 import MentionMenu from './MentionMenu.vue'
 import MentionText from './MentionText.vue'
 import { dropReplyTag, swapReplyTag } from './reply'
+import { contentType, useCover, useExposure } from '../../composables/exposure'
 
-const props = defineProps({ post: { type: Object, required: true }, detail: Boolean })
+const props = defineProps({
+  post: { type: Object, required: true },
+  detail: Boolean,
+  // 어느 목록의 몇 번째 글인지. 보인 시간을 잴 때 쓴다.
+  surface: { type: String, required: true },
+  position: { type: Number, default: null },
+})
 const emit = defineEmits(['removed'])
 const item = ref({ ...props.post })
 const comment = ref('')
@@ -35,6 +42,11 @@ const deleteConfirm = ref(null)
 const author = computed(() => item.value.author)
 const mine = computed(() => item.value.is_mine ?? author.value?.handle === session.user?.handle)
 const body = computed(() => item.value.content ?? item.value.excerpt)
+const card = ref(null)
+const endExposure = useExposure(card, () => ({
+  post_id: item.value.id, content_type: contentType(item.value), surface: props.surface, position: props.position,
+}))
+useCover(() => menu.value)
 
 async function attempt(action) {
   error.value = ''
@@ -176,6 +188,7 @@ async function report(reason) {
 async function block() {
   if (await attempt(() => people.block(author.value.handle, true).then(() => true))) {
     menu.value = ''
+    endExposure('removed')
     emit('removed', item.value.id, true)
   }
 }
@@ -187,6 +200,7 @@ async function removePost() {
   try {
     await posts.remove(item.value.id)
     menu.value = ''
+    endExposure('removed')
     emit('removed', item.value.id)
   } catch (err) {
     deleteError.value = err.message || '잠시 후 다시 시도해 주세요.'
@@ -213,7 +227,7 @@ watch(menu, (now, before) => {
 </script>
 
 <template>
-  <article :class="{ detail, answering: replying }">
+  <article ref="card" :class="{ detail, answering: replying }">
     <div class="row author">
       <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>

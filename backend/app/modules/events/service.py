@@ -4,9 +4,12 @@ from pydantic import ValidationError
 
 from app.common.event_log import publish
 from app.core.errors import service_unavailable
+from app.modules.ads import token
 from app.modules.events.schemas import BatchResult, Event, EventBatch
 
 MAX_AGE = timedelta(days=1)
+# 만료 직전에 본 광고도 모았다가 다시 보내는 시간(최대 95초)까지는 받는다.
+TOKEN_GRACE = 120
 
 
 def _stamp(value: datetime) -> str:
@@ -28,6 +31,18 @@ def collect(batch: EventBatch, user_id: int | None) -> BatchResult:
         if not timedelta(0) <= batch.sent_at - event.occurred_at <= MAX_AGE:
             continue
         payload = event.payload.model_dump(mode="json")
+        if signed := payload.pop("impression_token", None):
+            seen = token.read(signed, user_id, TOKEN_GRACE)
+            if seen is None:
+                continue
+            target = ("ad_creative", seen.creative_id)
+            payload |= {
+                "impression_id": seen.id,
+                "creative_id": seen.creative_id,
+                "campaign_id": seen.campaign_id,
+            }
+        else:
+            target = ("post", event.payload.post_id)
         message = {
             "event_id": str(event.event_id),
             "event_type": event.event_type,
@@ -36,8 +51,8 @@ def collect(batch: EventBatch, user_id: int | None) -> BatchResult:
             "received_at": _stamp(received),
             "session_id": str(batch.session_id),
             "device": batch.device,
-            "aggregate_type": "post",
-            "aggregate_id": event.payload.post_id,
+            "aggregate_type": target[0],
+            "aggregate_id": target[1],
             "payload": payload | {"user_id": user_id},
         }
         if not publish(message, user_id):

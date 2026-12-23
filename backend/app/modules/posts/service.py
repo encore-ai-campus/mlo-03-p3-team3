@@ -1,5 +1,4 @@
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
@@ -14,6 +13,7 @@ from app.modules.media import storage as media_storage
 from app.modules.moderation.models import Action
 from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
+from app.modules.posts.events import record_post
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
@@ -166,6 +166,17 @@ def visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = Fa
     return post
 
 
+def lock_post(db: Session, post_id: int, user: User) -> Post:
+    """좋아요·댓글처럼 글의 개수를 바꾸기 전에 부른다. 같은 글의 요청을 한 번에 하나씩 처리한다.
+
+    좋아요나 댓글을 먼저 넣으면 외래 키가 글을 읽기 잠금으로 잡아, 개수를 올릴 때 서로를 기다리다
+    실패한다. 잠그는 순서는 항상 글 → 댓글이다.
+    """
+    # 로그인 확인 때 정해진 읽기 시점을 버린다. 그대로 두면 기다리는 동안 바뀐 내용을 보지 못한다.
+    db.commit()
+    return visible_post(db, post_id, user, lock=True)
+
+
 def _owned_post(db: Session, post_id: int, user: User) -> Post:
     post = visible_post(db, post_id, user, lock=True)
     if post.author_id != user.id:
@@ -230,13 +241,7 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
     tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
     # 사진 연결도 같은 트랜잭션: 글 저장이 실패하면 사진은 uploaded로 남아 다시 붙일 수 있다.
     media_service.attach(db, author, post.id, payload.media_ids)
-    write_event(
-        db,
-        "post.created",
-        "post",
-        post.id,
-        {"post_id": post.id, "author_id": author.id, "tags": tags},
-    )
+    record_post(db, "post.created", post, tags)
     notify_mentions(
         db,
         actor_id=author.id,
@@ -266,11 +271,12 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
         post.content = payload["content"]
     if "background_color" in payload:
         post.background_color = payload["background_color"]
+    tags = None
     if "content" in payload or "tags" in payload:
         # 수정 화면은 태그 입력값을 함께 보낸다. 보내지 않으면 본문의 #태그만으로 다시 계산한다.
-        replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
+        tags = replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
     post.version += 1
-    write_event(db, "post.updated", "post", post.id, {"post_id": post.id, "version": post.version})
+    record_post(db, "post.updated", post, tags)
     notify_mentions(
         db,
         actor_id=user.id,
@@ -291,7 +297,7 @@ def delete_post(db: Session, post_id: int, user: User) -> None:
     post.status = "deleted"
     post.deleted_at = utcnow()
     media_keys = media_service.detach_for_deleted_post(db, post.id)
-    write_event(db, "post.deleted", "post", post.id, {"post_id": post.id})
+    record_post(db, "post.deleted", post)
     db.commit()
     media_storage.remove(media_keys)
 
@@ -305,7 +311,7 @@ def list_latest(db: Session, viewer: User | None, limit: int, cursor: str | None
 
 
 def _likeable_post(db: Session, post_id: int, user: User) -> Post:
-    post = visible_post(db, post_id, user)
+    post = lock_post(db, post_id, user)
     if post.status != "active":
         raise invalid_state("숨김 처리된 글에는 좋아요를 누를 수 없습니다.")
     return post
@@ -328,14 +334,11 @@ def like(db: Session, post_id: int, user: User) -> None:
         target_id=post.id,
         group_key=f"like:post:{post.id}",
     )
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
+    db.commit()
 
 
 def unlike(db: Session, post_id: int, user: User) -> None:
-    post = visible_post(db, post_id, user)
+    post = lock_post(db, post_id, user)
     result = db.execute(
         delete(PostLike).where(PostLike.post_id == post.id, PostLike.user_id == user.id)
     )

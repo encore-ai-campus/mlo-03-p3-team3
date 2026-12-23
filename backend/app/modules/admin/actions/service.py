@@ -10,6 +10,7 @@ from app.modules.accounts.models import User, UserSession
 from app.modules.admin.actions.schemas import ActionRequest
 from app.modules.admin.models import AuditLog
 from app.modules.moderation.models import OPEN_REPORT_STATUSES, Action, Incident, Report
+from app.modules.posts.events import record_comment, record_post
 from app.modules.posts.models import Comment, Post
 
 
@@ -34,20 +35,34 @@ def conflict():
     )
 
 
+def lock_parent_post(db, comment_id):
+    """댓글을 잠그기 전에 부른다. 댓글을 쓰고 지울 때와 같은 순서(글 → 댓글)로 잠근다.
+
+    순서가 다르면 서로를 기다리다 한쪽이 실패한다.
+    """
+    post_id = db.scalar(select(Comment.post_id).where(Comment.id == comment_id))
+    if post_id is None:
+        raise not_found()
+    return db.get(Post, post_id, with_for_update=True, populate_existing=True)
+
+
 def change_post(db, payload):
     model = Comment if payload.target_type == "comment" else Post
+    if model is Comment:
+        parent = lock_parent_post(db, payload.target_id)
+        if not parent or parent.status == "deleted":
+            raise conflict()
     post = db.get(model, payload.target_id, with_for_update=True, populate_existing=True)
     if not post:
         raise not_found()
-    if model is Comment:
-        parent = db.get(Post, post.post_id, with_for_update=True, populate_existing=True)
-        if not parent or parent.status == "deleted":
-            raise conflict()
     before, after = ("active", "hidden") if payload.action_type == "hide" else ("hidden", "active")
     if post.status != before or post.deleted_at is not None:
         raise conflict()
     post.status = after
     post.version += 1
+    change = "hidden" if after == "hidden" else "restored"
+    record = record_comment if model is Comment else record_post
+    record(db, f"{payload.target_type}.{change}", post)
     return before, after
 
 
@@ -114,6 +129,8 @@ def resolve_incident(db, incident, user, payload):
         and incident.target_type in ("post", "comment")
     ):
         model = Post if incident.target_type == "post" else Comment
+        if model is Comment:
+            lock_parent_post(db, incident.target_id)
         current = db.scalar(
             select(model.version).where(model.id == incident.target_id).with_for_update()
         )

@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "CommentPayload": {
+      "additionalProperties": false,
+      "description": "parent_id는 원댓글이면 null, 답글이면 늘 원댓글 번호. active가 아니면 content는 null.",
+      "properties": {
+        "comment_id": {
+          "title": "Comment Id",
+          "type": "integer"
+        },
+        "post_id": {
+          "title": "Post Id",
+          "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Id"
+        },
+        "author_id": {
+          "title": "Author Id",
+          "type": "integer"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "comment_id",
+        "post_id",
+        "parent_id",
+        "author_id",
+        "status",
+        "version",
+        "content",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "CommentPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_seq": {
+      "title": "Event Seq",
+      "type": "integer"
+    },
+    "event_type": {
+      "const": "comment.created",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "comment",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/CommentPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_seq",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "comment.created v2",
+  "type": "object"
+}

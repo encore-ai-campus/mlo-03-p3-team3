@@ -18,6 +18,7 @@ TTL_SECONDS = 30 * 60
 class Impression(NamedTuple):
     id: str
     creative_id: int
+    campaign_id: int
     user_id: int | None  # 비회원이면 None
     tag_id: int | None  # 관심 태그로 골랐을 때만
 
@@ -35,11 +36,14 @@ def _sign(body: str) -> str:
     return _encode(digest.digest())
 
 
-def issue(creative_id: int, user_id: int | None, tag_id: int | None) -> tuple[str, Impression]:
-    seen = Impression(str(uuid.uuid4()), creative_id, user_id, tag_id)
+def issue(
+    creative_id: int, campaign_id: int, user_id: int | None, tag_id: int | None
+) -> tuple[str, Impression]:
+    seen = Impression(str(uuid.uuid4()), creative_id, campaign_id, user_id, tag_id)
     payload = {
         "i": seen.id,
         "c": creative_id,
+        "m": campaign_id,
         "u": user_id,
         "t": tag_id,
         "e": int(time.time()) + TTL_SECONDS,
@@ -48,8 +52,8 @@ def issue(creative_id: int, user_id: int | None, tag_id: int | None) -> tuple[st
     return f"{body}.{_sign(body)}", seen
 
 
-def read(token: str, user_id: int | None) -> Impression | None:
-    """서명, 만료, 받은 회원이 모두 맞을 때만 돌려준다."""
+def read(token: str, user_id: int | None, grace: int = 0) -> Impression | None:
+    """서명, 만료, 받은 회원이 모두 맞을 때만 돌려준다. grace는 만료 뒤에도 받아 줄 시간(초)."""
     if not settings.impression_signing_key:
         return None
     body, _, signature = token.rpartition(".")
@@ -61,6 +65,6 @@ def read(token: str, user_id: int | None) -> Impression | None:
         data = json.loads(_decode(body.partition(".")[2]))
     except (ValueError, binascii.Error):
         return None
-    if data["e"] < time.time() or data["u"] != user_id:
+    if data["e"] + grace < time.time() or data["u"] != user_id:
         return None
-    return Impression(data["i"], data["c"], data["u"], data["t"])
+    return Impression(data["i"], data["c"], data["m"], data["u"], data["t"])

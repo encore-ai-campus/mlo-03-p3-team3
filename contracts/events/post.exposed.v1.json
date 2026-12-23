@@ -4,26 +4,6 @@
     "SentPayload": {
       "additionalProperties": false,
       "properties": {
-        "impression_id": {
-          "format": "uuid",
-          "title": "Impression Id",
-          "type": "string"
-        },
-        "post_id": {
-          "exclusiveMaximum": 9223372036854775808,
-          "exclusiveMinimum": 0,
-          "title": "Post Id",
-          "type": "integer"
-        },
-        "content_type": {
-          "enum": [
-            "text",
-            "image",
-            "video"
-          ],
-          "title": "Content Type",
-          "type": "string"
-        },
         "surface": {
           "enum": [
             "home_recommended",
@@ -87,6 +67,26 @@
           "title": "Exit Reason",
           "type": "string"
         },
+        "impression_id": {
+          "format": "uuid",
+          "title": "Impression Id",
+          "type": "string"
+        },
+        "post_id": {
+          "exclusiveMaximum": 9223372036854775808,
+          "exclusiveMinimum": 0,
+          "title": "Post Id",
+          "type": "integer"
+        },
+        "content_type": {
+          "enum": [
+            "text",
+            "image",
+            "video"
+          ],
+          "title": "Content Type",
+          "type": "string"
+        },
         "user_id": {
           "anyOf": [
             {
@@ -100,9 +100,6 @@
         }
       },
       "required": [
-        "impression_id",
-        "post_id",
-        "content_type",
         "surface",
         "position",
         "nth",
@@ -111,6 +108,9 @@
         "primary_ms",
         "max_ratio",
         "exit_reason",
+        "impression_id",
+        "post_id",
+        "content_type",
         "user_id"
       ],
       "title": "SentPayload",

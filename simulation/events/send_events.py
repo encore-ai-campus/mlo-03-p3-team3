@@ -1,0 +1,239 @@
+"""make_events.py가 만든 이벤트를 보내고, 보낸 시각을 기록한다.
+
+    python send_events.py day.jsonl kafka --brokers localhost:9092 --topic tmi.sim.activity.v1
+    python send_events.py day.jsonl api --host http://localhost:8000 --limit 20000
+
+운영에는 보내지 않는다. Kafka는 tmi.sim.으로 시작하는 토픽만, API는 이 PC나 --test-host로
+직접 적은 시험 서버만 받는다. 보낸 기록은 <파일>.sent.csv에 남고 check_events.py가 읽는다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.cookiejar
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from itertools import islice
+from pathlib import Path
+from urllib.parse import urlsplit
+
+TOPIC_PREFIX = "tmi.sim."
+BATCH = 20
+ACCOUNT_GAP = 2.1  # 서버는 회원당 1분에 30번까지 받는다.
+
+
+def lines(path: Path, limit: int | None):
+    with path.open(encoding="utf-8") as f:
+        yield from islice(f, limit)
+
+
+def sent_log(path: Path) -> Path:
+    return path.with_suffix(path.suffix + ".sent.csv")
+
+
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+# ---- Kafka로 바로 ----
+
+
+def check_topic(topic: str) -> None:
+    if not topic.startswith(TOPIC_PREFIX):
+        raise SystemExit(
+            f"운영 토픽에는 보내지 않습니다. 토픽은 {TOPIC_PREFIX}으로 시작해야 합니다."
+        )
+
+
+def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> Counter:
+    """메시지 키는 회원 번호다. 전송이 확인된 것만 record로 남긴다."""
+    check_topic(topic)
+    result: Counter = Counter()
+    began = time.perf_counter()
+
+    def delivered(event_id: str, kind: str, at: int):
+        def done(error, _message) -> None:
+            result["실패" if error else "보냄"] += 1
+            if not error:
+                record(event_id, kind, at)
+
+        return done
+
+    for n, line in enumerate(source):
+        if rate and n % 100 == 0:
+            time.sleep(max(0, n / rate - (time.perf_counter() - began)))
+        event = json.loads(line)
+        kind = event["event_type"]
+        message = {
+            "key": str(event["payload"]["user_id"]),
+            "value": line.strip().encode(),
+            "headers": {"event_type": kind, "schema_version": str(event["schema_version"])},
+            "on_delivery": delivered(event["event_id"], kind, now_ms()),
+        }
+        while True:
+            try:
+                producer.produce(topic, **message)
+                break
+            except BufferError:
+                producer.poll(0.1)  # 대기열이 비기를 기다린다. 시험이므로 버리지 않는다.
+        producer.poll(0)
+    producer.flush(60)
+    return result
+
+
+# ---- 수집 API로 ----
+
+
+def check_host(host: str, test_host: str | None) -> None:
+    name = urlsplit(host).hostname
+    if name not in {"localhost", "127.0.0.1", test_host}:
+        raise SystemExit(f"{name}은 시험 서버로 적지 않은 주소입니다. 운영에는 보내지 않습니다.")
+
+
+def batches(source):
+    """세션이 같은 이벤트끼리 20건씩 묶는다. 좋아요는 서버가 확정하는 이벤트라 뺀다."""
+    waiting: dict[str, list[dict]] = defaultdict(list)
+    for line in source:
+        event = json.loads(line)
+        session = event.get("session_id")
+        if session is None:
+            continue
+        waiting[session].append(event)
+        if len(waiting[session]) == BATCH:
+            yield waiting.pop(session)
+    yield from waiting.values()
+
+
+def api_body(batch: list[dict], now: datetime) -> dict:
+    """화면이 보내는 모양으로 바꾼다. 서버가 하루 넘은 것은 거절하므로 시각을 지금으로 옮긴다."""
+    times = [datetime.fromisoformat(event["occurred_at"]) for event in batch]
+    shift = now - max(times)
+    return {
+        "session_id": batch[0]["session_id"],
+        "sent_at": now.isoformat(),
+        "device": batch[0]["device"],
+        "events": [
+            {
+                "event_id": event["event_id"],
+                "event_type": event["event_type"],
+                "occurred_at": (at + shift).isoformat(),
+                "payload": {k: v for k, v in event["payload"].items() if k != "user_id"},
+            }
+            for event, at in zip(batch, times, strict=True)
+        ],
+    }
+
+
+class Account:
+    """로그인한 회원 하나. 횟수 제한에 걸리지 않게 스스로 간격을 둔다."""
+
+    def __init__(self, host: str, email: str | None, password: str | None) -> None:
+        self.host, self.ready = host, 0.0
+        jar = urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+        self.opener = urllib.request.build_opener(jar)
+        if email:
+            self.post("/api/auth/login", {"email": email, "password": password})
+
+    def post(self, path: str, body: dict) -> dict:
+        request = urllib.request.Request(
+            self.host + path, json.dumps(body).encode(), {"Content-Type": "application/json"}
+        )
+        with self.opener.open(request, timeout=30) as response:
+            return json.loads(response.read())
+
+    def send(self, batch: list[dict]) -> tuple[int, dict | None]:
+        time.sleep(max(0, self.ready - time.monotonic()))
+        self.ready = time.monotonic() + ACCOUNT_GAP
+        at = now_ms()
+        try:
+            return at, self.post("/api/events", api_body(batch, datetime.now(UTC)))
+        except (urllib.error.URLError, TimeoutError):
+            return at, None
+
+
+def to_api(source, accounts: list[Account], record) -> Counter:
+    result: Counter = Counter()
+    took: list[float] = []
+    free = deque(accounts)
+
+    def work(batch: list[dict]) -> None:
+        account = free.popleft()
+        try:
+            at, answer = account.send(batch)
+            took.append(now_ms() - at)
+        finally:
+            free.append(account)
+        if answer is None:
+            result["실패"] += len(batch)
+            return
+        result["보냄"] += answer["accepted"]
+        result["거절"] += answer["rejected"]
+        # 어느 것이 거절됐는지는 알 수 없어, 모두 받은 묶음만 대조한다.
+        if not answer["rejected"]:
+            for event in batch:
+                record(event["event_id"], event["event_type"], at)
+
+    with ThreadPoolExecutor(len(accounts)) as pool:
+        list(pool.map(work, batches(source)))
+    took.sort()
+    result["요청"] = len(took)
+    result["p95 ms"] = round(took[int(len(took) * 0.95)]) if took else 0
+    return result
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description="가상 행동 이벤트 보내기")
+    ap.add_argument("file", type=Path)
+    ap.add_argument("--limit", type=int, help="앞에서부터 N건만")
+    to = ap.add_subparsers(dest="to", required=True)
+    kafka = to.add_parser("kafka")
+    kafka.add_argument("--brokers", required=True)
+    kafka.add_argument("--topic", default=TOPIC_PREFIX + "activity.v1")
+    kafka.add_argument("--rate", type=int, help="초당 최대 건수. 없으면 최대한 빠르게")
+    api = to.add_parser("api")
+    api.add_argument("--host", required=True)
+    api.add_argument("--test-host", help="이 PC가 아닌 시험 서버의 이름. 운영 서버를 적지 않는다")
+    api.add_argument(
+        "--accounts", type=Path, help="시험 회원의 이메일 목록. 없으면 비회원으로 보낸다"
+    )
+    args = ap.parse_args()
+
+    began = time.perf_counter()
+    source = lines(args.file, args.limit)
+    with sent_log(args.file).open("w", encoding="utf-8", newline="\n") as log:
+
+        def record(event_id: str, kind: str, at: int) -> None:
+            log.write(f"{event_id},{kind},{at}\n")
+
+        if args.to == "kafka":
+            from confluent_kafka import Producer
+
+            producer = Producer(
+                {
+                    "bootstrap.servers": args.brokers,
+                    "enable.idempotence": True,
+                    "partitioner": "murmur2_random",
+                    "compression.type": "lz4",
+                    "linger.ms": 50,
+                }
+            )
+            result = to_kafka(source, producer, args.topic, record, args.rate)
+        else:
+            check_host(args.host, args.test_host)
+            emails = args.accounts.read_text(encoding="utf-8").split() if args.accounts else [None]
+            password = os.environ["LOAD_PASSWORD"] if args.accounts else None
+            result = to_api(source, [Account(args.host, e, password) for e in emails], record)
+    seconds = time.perf_counter() - began
+    print(", ".join(f"{name} {count:,}" for name, count in result.items()), f"({seconds:.0f}초)")
+
+
+if __name__ == "__main__":
+    main()
