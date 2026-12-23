@@ -5,6 +5,7 @@ import sys
 from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -121,10 +122,12 @@ def test_habits_differ_by_type():
 
 def test_production_is_refused(day_file):
     for topic in ("tmi.activity.recorded.v1", "tmi.posts.changed.v1"):
-        with pytest.raises(SystemExit):
-            send_events.to_kafka([], None, topic, None)
-        with pytest.raises(SystemExit):
-            list(check_events.from_kafka("localhost:9092", topic))
+        for brokers in ("kafka.example:9093", "localhost:9092,kafka.example:9093"):
+            with pytest.raises(SystemExit):
+                send_events.check_topic(topic, brokers)
+            with pytest.raises(SystemExit):
+                list(check_events.from_kafka(brokers, topic))
+        send_events.check_topic(topic, "localhost:9092, 127.0.0.1:9093")  # 이 PC의 Kafka
     for host in ("https://mytmi.kro.kr", "http://192.168.0.205:8000"):
         with pytest.raises(SystemExit):
             send_events.check_host(host, None)
@@ -161,6 +164,14 @@ def test_kafka_password_is_asked_when_missing(kafka_env, monkeypatch):
     kafka_env(USERNAME="")
     with pytest.raises(SystemExit):
         send_events.connection("kafka:9093")
+
+
+def test_tunnel_to_shared_kafka_is_refused():
+    """이 PC의 주소로 접속해도 브로커가 알려 준 주소가 다르면 보내지 않는다."""
+    metadata = SimpleNamespace(brokers={1: SimpleNamespace(host="kafka.example", port=9093)})
+    producer = SimpleNamespace(list_topics=lambda topic, timeout: metadata)
+    with pytest.raises(SystemExit, match="운영 토픽"):
+        send_events.check_ready(producer, "tmi.chat.changed.v1")
 
 
 def test_unreachable_kafka_stops_before_sending():

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.contracts import problems
+from tests.events.test_read_mongo import Decimal128
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "simulation/events"))
 import check_events  # noqa: E402
@@ -42,6 +43,14 @@ def consumer(events, stored_at=None) -> dict[int, dict]:
                 "stored_at": stored_at,
             }
     return documents
+
+
+def as_stored(documents: dict[int, dict]) -> list[dict]:
+    """컨슈머(ingestion/mongodb/chat.py)는 번호를 모두 Decimal128로 저장한다."""
+    return [
+        {name: Decimal128(v) if type(v) is int else v for name, v in document.items()}
+        for document in documents.values()
+    ]
 
 
 def test_same_settings_make_same_events(chat):
@@ -153,7 +162,7 @@ def test_room_order_counts_late_events(chat):
 def test_mongo_holds_the_last_state(chat, sent):
     stored = datetime.fromtimestamp(3, UTC)
     documents = consumer(reversed(chat), stored)  # 거꾸로 와도 마지막 상태는 같다
-    assert check_events.compare_chat(chat, sent, documents.values()) == {
+    assert check_events.compare_chat(chat, sent, as_stored(documents)) == {
         "메시지": 3000,
         "빠짐": 0,
         "저장": 3000,
@@ -181,7 +190,7 @@ def test_mongo_problems_are_found(chat, sent):
     documents[created[0]]["seq"] += 1
     del documents[created[1]]
     documents[1] = {"_id": 1}
-    found = check_events.compare_chat(chat, sent, documents.values())
+    found = check_events.compare_chat(chat, sent, as_stored(documents))
     assert {name: found[name] for name in found if found[name] and name[0] != "p"} == {
         "메시지": 3000,
         "빠짐": 1,
@@ -198,5 +207,5 @@ def test_unconfirmed_events_are_not_expected(chat, sent):
     """전송이 확인되지 않은 이벤트는 저장되지 않았어도 빠진 것으로 세지 않는다."""
     del sent[chat[-1]["event_id"]]
     documents = consumer(chat[:-1])
-    found = check_events.compare_chat(chat, sent, documents.values())
+    found = check_events.compare_chat(chat, sent, as_stored(documents))
     assert found["빠짐"] == found["옛 상태"] == found["내용 다름"] == 0
