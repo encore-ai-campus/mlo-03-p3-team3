@@ -48,14 +48,15 @@ python send_events.py --limit 100 day.jsonl kafka --brokers <주소>:9093
 python make_chat.py --messages 100000 --rooms 3000 --date 2026-12-22 --out chat.jsonl
 
 # 2. 보내기: 초당 500건
-python send_events.py chat.jsonl kafka --brokers <주소>:9093 --topic tmi.sim.chat.changed.v1 --rate 500
+python send_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1 --rate 500
 
 # 3. 대조
-python check_events.py chat.jsonl kafka --brokers <주소>:9093 --topic tmi.sim.chat.changed.v1 --group tmi-sim-chat
+python check_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1
 MONGO_URL=… python check_events.py chat.jsonl mongo --db tmi_sim
 ```
 
-- 공유 Kafka에서는 [로그인](#로그인이-필요한-kafka)이 필요하다. 보낼 때는 `KAFKA_USERNAME=tmi_publisher`, 읽을 때는 `tmi_mongo_chat`을 쓴다.
+- **이 PC에 띄운 Kafka에서 쓴다.** 공유 Kafka에는 채팅 시험용 토픽이 없다(#290). 서비스 토픽 `tmi.chat.changed.v1`에는 보낼 수 없게 막아 두었다. 가짜 채팅이 실제 데이터와 섞이기 때문이다.
+- 공유 Kafka에서 시험하려면 시험용 토픽과 권한을 먼저 요청한다. [로그인](#로그인이-필요한-kafka)이 필요하고, 읽을 때는 `--group`에 읽기 권한이 있는 그룹을 적는다.
 - 메시지 키는 대화방 번호다. Kafka 대조는 유실·중복과 함께 대화방 안에서 순서가 뒤바뀐 수를 보여 준다.
 - 보낸 뒤 나오는 p95는 보내기 시작해 Kafka가 받았다고 답할 때까지다. 모아 보내려고 기다리는 50ms가 들어 있다. 처음 연결할 때 약 0.5초가 더 걸리므로 **1분 이상 보낸 결과만 쓴다.** `--rate` 없이 한꺼번에 보내면 대기열에서 기다린 시간까지 들어간다.
 - MongoDB 대조는 메시지마다 마지막 상태만 본다. 빠짐, 옛 상태, 내용 다름, 전송을 취소했는데 본문이 남은 수가 나온다. 문서 모양은 명세 §9(`_id`는 메시지 번호, `event_seq` 포함)를 따른다.
@@ -64,7 +65,7 @@ MONGO_URL=… python check_events.py chat.jsonl mongo --db tmi_sim
 
 ## 시험용 토픽
 
-토픽 자동 생성을 끄므로 먼저 만든다. `LogAppendTime`이어야 도착까지 걸린 시간을 잴 수 있다. 기본값이면 표에 `-`로 나온다.
+토픽 자동 생성을 끄므로 먼저 만든다. 채팅은 이름만 `tmi.sim.chat.changed.v1`로 바꾼다. `LogAppendTime`이어야 도착까지 걸린 시간을 잴 수 있다. 기본값이면 표에 `-`로 나온다.
 
 ```bash
 kafka-topics.sh --bootstrap-server localhost:9092 --create --topic tmi.sim.activity.v1 \
