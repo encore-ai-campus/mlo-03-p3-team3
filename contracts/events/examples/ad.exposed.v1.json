@@ -1,0 +1,25 @@
+{
+  "event_id": "8be7b0d7-40d3-439a-826f-3165380cdf34",
+  "event_type": "ad.exposed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:21.040Z",
+  "session_id": "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "device": "mobile",
+  "aggregate_type": "ad_creative",
+  "aggregate_id": 31,
+  "payload": {
+    "surface": "home_recommended",
+    "position": 5,
+    "nth": 1,
+    "visible_ms": 5210,
+    "max_continuous_ms": 4800,
+    "primary_ms": 4900,
+    "max_ratio": 0.95,
+    "exit_reason": "scroll",
+    "impression_id": "7d9a4a0e-2c55-4f0b-8a53-3f0b8f0f6d21",
+    "creative_id": 31,
+    "campaign_id": 7,
+    "user_id": 16301
+  }
+}

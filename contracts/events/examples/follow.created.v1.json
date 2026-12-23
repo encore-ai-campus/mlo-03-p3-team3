@@ -1,0 +1,13 @@
+{
+  "event_id": "2ffd1a9c-1c29-40a0-a417-f46d235c2d3e",
+  "event_seq": 10501,
+  "event_type": "follow.created",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "user",
+  "aggregate_id": 16301,
+  "payload": {
+    "follower_id": 16302,
+    "followee_id": 16301
+  }
+}

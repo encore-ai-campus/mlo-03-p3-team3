@@ -1,0 +1,25 @@
+{
+  "event_id": "c2fe97cb-a757-4091-ae73-3cf7c9a7c690",
+  "event_type": "post.exposed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:21.040Z",
+  "session_id": "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "device": "mobile",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "surface": "home_recommended",
+    "position": 12,
+    "nth": 1,
+    "visible_ms": 5210,
+    "max_continuous_ms": 4800,
+    "primary_ms": 4900,
+    "max_ratio": 0.95,
+    "exit_reason": "scroll",
+    "impression_id": "5b0c2c0e-6f0e-4a52-9f3c-0d1f1c7a9e11",
+    "post_id": 50605,
+    "content_type": "image",
+    "user_id": 16301
+  }
+}

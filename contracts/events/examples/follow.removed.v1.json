@@ -1,0 +1,13 @@
+{
+  "event_id": "0185b4ad-45d2-5032-a721-63eef7440ab3",
+  "event_seq": 10502,
+  "event_type": "follow.removed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "user",
+  "aggregate_id": 16301,
+  "payload": {
+    "follower_id": 16302,
+    "followee_id": 16301
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "event_id": "241897ef-2fd1-4db0-9d2a-0909dca58b53",
+  "event_seq": 10509,
+  "event_type": "moderation.appealed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "appeal",
+  "aggregate_id": 9,
+  "payload": {
+    "appeal_id": 9,
+    "action_id": 41,
+    "user_id": 16302
+  }
+}

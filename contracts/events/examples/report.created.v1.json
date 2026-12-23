@@ -1,0 +1,16 @@
+{
+  "event_id": "66fc25df-79e8-4b7d-bd79-063ba5699a20",
+  "event_seq": 10507,
+  "event_type": "report.created",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "report",
+  "aggregate_id": 88,
+  "payload": {
+    "report_id": 88,
+    "reporter_id": 16301,
+    "target_type": "comment",
+    "target_id": 25571,
+    "reason_code": "abuse"
+  }
+}
