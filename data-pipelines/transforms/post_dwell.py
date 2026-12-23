@@ -1,13 +1,14 @@
 """게시물별 하루 체류 시간 집계 (#256, docs/design/behavior-events.md §9.1).
 
+  python data-pipelines/transforms/post_dwell.py --date 2026-12-22 --mongo
   python data-pipelines/transforms/post_dwell.py --date 2026-12-22 --file day.jsonl
 
 - 행동 이벤트로 tmi_analytics.post_dwell_daily의 그날 행을 모두 바꾼다. 여러 번 돌려도 같다.
 - 하루는 한국 시간 0시부터 24시까지다. 끝나지 않은 날은 계산하지 않는다.
 - 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL로 받는다. tmi.posts 읽기와 tmi_analytics 쓰기
   권한이 필요하다.
-- 입력은 한 줄에 메시지 하나인 파일이다. MongoDB 저장 형식(#251)이 정해지면
-  daily.py에 읽는 함수를 더한다.
+- 입력은 MongoDB의 user_activities나, 한 줄에 메시지 하나인 파일이다. MongoDB 주소는 환경 변수
+  MONGODB_URI로 받고 읽기 권한만 있으면 된다. pymongo는 ingestion/mongodb/requirements.txt에 있다.
 """
 
 from argparse import ArgumentParser
@@ -20,7 +21,6 @@ from daily import (
     events_of,
     insert,
     no_events,
-    read_file,
     recorded,
     show,
     start,
@@ -30,6 +30,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
 
 JOB = "post_dwell_daily"
+KINDS = ("post.exposed", "post.viewed", "video.watched")
 HOME = "home_"
 
 # 관심 등급의 위쪽 경계(ms). 마지막 등급은 끝이 없다.
@@ -87,8 +88,7 @@ class PostDay:
 def collect(events: Iterable[dict], day: date, simulated: bool = False) -> dict[int, PostDay]:
     """그날의 이벤트를 글별로 모은다."""
     posts: dict[int, PostDay] = {}
-    kinds = ("post.exposed", "post.viewed", "video.watched")
-    for _, event in events_of(events, day, kinds, simulated):
+    for _, event in events_of(events, day, KINDS, simulated):
         kind = event["event_type"]
         payload = event["payload"]
         post = posts.setdefault(payload["post_id"], PostDay())
@@ -203,10 +203,10 @@ def run(
 def main() -> None:
     parser = ArgumentParser(description="게시물별 하루 체류 시간 집계")
     parser.add_argument("--simulated", action="store_true", help="가상 이벤트만 계산(이 PC의 DB만)")
-    args, engine = start(parser)
+    args, engine, events = start(parser, KINDS)
     if args.simulated and engine.url.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("가상 데이터는 이 PC의 DB에만 넣습니다.")
-    show(args.date, run(engine, read_file(args.file), args.date, args.simulated))
+    show(args.date, run(engine, events, args.date, args.simulated))
 
 
 if __name__ == "__main__":
