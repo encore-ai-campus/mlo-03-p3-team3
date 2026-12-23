@@ -1,7 +1,7 @@
 """보낸 이벤트와 저장된 이벤트를 비교해 유실, 중복, 도착까지 걸린 시간을 표로 보여 준다.
 
 python check_events.py day.jsonl kafka --brokers localhost:9092 --topic tmi.sim.activity.v1
-MONGO_URL=mongodb://... python check_events.py day.jsonl mongo --db tmi_sim
+MONGO_URL=mongodb://localhost:27017 python check_events.py day.jsonl mongo --db tmi
 
 채팅이면 Kafka에서는 대화방별 순서도 보고, MongoDB에서는 메시지마다 마지막 상태가 맞는지 본다.
 """
@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from make_events import FAKE_ID, SESSION_PREFIX
-from send_events import check_topic, connection, is_chat, sent_log
+from send_events import addresses, check_topic, connection, is_chat, sent_log
 
 COLUMNS = ("종류", "보냄", "저장", "유실", "유실률", "중복", "중복률", "p50", "p95", "최대")
 
@@ -99,7 +99,7 @@ def from_kafka(brokers: str, topic: str, group: str | None = None, look=None):
         TopicPartition,
     )
 
-    check_topic(topic)
+    check_topic(topic, brokers)
     consumer = Consumer(
         connection(brokers)
         | {
@@ -108,7 +108,9 @@ def from_kafka(brokers: str, topic: str, group: str | None = None, look=None):
         }
     )
     try:
-        found = consumer.list_topics(topic, timeout=10).topics[topic]
+        metadata = consumer.list_topics(topic, timeout=10)
+        check_topic(topic, addresses(metadata))
+        found = metadata.topics[topic]
         if found.error:
             raise KafkaException(found.error)
         left = {}
@@ -145,6 +147,11 @@ def from_mongo(collection):
         yield str(document["_id"]), at, is_simulated(document)
 
 
+def plain(value):
+    """컨슈머는 번호를 BSON Decimal128로 저장한다. 그대로는 정수와 같다고 나오지 않는다."""
+    return int(value.to_decimal()) if hasattr(value, "to_decimal") else value
+
+
 CHAT_FIELDS = (
     "room_id",
     "seq",
@@ -167,7 +174,8 @@ def compare_chat(
             final[event["aggregate_id"]] = event
     count: Counter[str] = Counter()
     waits: list[int] = []
-    for document in documents:
+    for stored_document in documents:
+        document = {name: plain(value) for name, value in stored_document.items()}
         event = final.get(document["_id"])
         if event is None:
             count["보낸 적 없음"] += 1
