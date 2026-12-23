@@ -1,6 +1,7 @@
-"""make_events.py가 만든 이벤트를 보내고, 보낸 시각을 기록한다.
+"""make_events.py나 make_chat.py가 만든 이벤트를 보내고, 보낸 시각을 기록한다.
 
     python send_events.py day.jsonl kafka --brokers localhost:9092 --topic tmi.sim.activity.v1
+    python send_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1
     python send_events.py day.jsonl api --host http://localhost:8000 --limit 20000
 
 운영에는 보내지 않는다. Kafka는 tmi.sim.으로 시작하는 토픽만, API는 이 PC나 --test-host로
@@ -86,27 +87,44 @@ def check_ready(producer, topic: str, timeout: float = 10) -> None:
         raise SystemExit(f"Kafka에 보낼 수 없습니다: {error.name()} {error.str()}")
 
 
+def is_chat(kind: str) -> bool:
+    return kind.startswith("message.")
+
+
+def key_of(event: dict) -> str:
+    """순서를 지킬 단위. 채팅은 대화방, 행동은 회원이다(명세 §4)."""
+    return str(event["payload"]["room_id" if is_chat(event["event_type"]) else "user_id"])
+
+
+def p95(values: list[int]) -> int:
+    return sorted(values)[int((len(values) - 1) * 0.95)] if values else 0
+
+
 def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> Counter:
-    """메시지 키는 회원 번호다. 전송이 확인된 것만 record로 남긴다."""
+    """전송이 확인된 것만 record로 남긴다. p95는 보내기 시작해 확인받을 때까지다."""
     check_topic(topic)
     result: Counter = Counter()
+    took: list[int] = []
     began = time.perf_counter()
 
     def delivered(event_id: str, kind: str, at: int):
         def done(error, _message) -> None:
             result[f"실패({error.name()})" if error else "보냄"] += 1
             if not error:
+                took.append(now_ms() - at)
                 record(event_id, kind, at)
 
         return done
 
     for n, line in enumerate(source):
-        if rate and n % 100 == 0:
-            time.sleep(max(0, n / rate - (time.perf_counter() - began)))
+        if rate and n % max(1, rate // 50) == 0:
+            # 쉬는 동안에도 확인 응답을 읽어야 걸린 시간이 부풀지 않는다.
+            while (wait := n / rate - (time.perf_counter() - began)) > 0:
+                producer.poll(wait)
         event = json.loads(line)
         kind = event["event_type"]
         message = {
-            "key": str(event["payload"]["user_id"]),
+            "key": key_of(event),
             "value": line.strip().encode(),
             "headers": {"event_type": kind, "schema_version": str(event["schema_version"])},
             "on_delivery": delivered(event["event_id"], kind, now_ms()),
@@ -120,6 +138,7 @@ def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> C
         producer.poll(0)
     if left := producer.flush(60):
         result["확인 못 함"] = left
+    result["p95 ms"] = p95(took)
     return result
 
 
@@ -195,7 +214,7 @@ class Account:
 
 def to_api(source, accounts: list[Account], record) -> Counter:
     result: Counter = Counter()
-    took: list[float] = []
+    took: list[int] = []
     free = deque(accounts)
 
     def work(batch: list[dict]) -> None:
@@ -217,9 +236,8 @@ def to_api(source, accounts: list[Account], record) -> Counter:
 
     with ThreadPoolExecutor(len(accounts)) as pool:
         list(pool.map(work, batches(source)))
-    took.sort()
     result["요청"] = len(took)
-    result["p95 ms"] = round(took[int(len(took) * 0.95)]) if took else 0
+    result["p95 ms"] = p95(took)
     return result
 
 

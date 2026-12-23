@@ -186,6 +186,7 @@ def test_kafka_round_trip(day_file, day, kafka_env):
             topic,
             lambda *row: log.write(",".join(map(str, row)) + "\n"),
         )
+    assert result.pop("p95 ms") >= 0
     assert result == {"보냄": len(day)}
     sent = check_events.read_sent(day_file)
     table, strange = check_events.compare(sent, check_events.from_kafka(brokers, topic))

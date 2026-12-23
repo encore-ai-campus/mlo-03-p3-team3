@@ -33,7 +33,7 @@ python plan_day.py --simulate 7                                # 1주 분포 확
 
 ## 행동 이벤트 만들기
 
-[events/README.md](events/README.md): 체류 시간과 동영상 시청 이벤트를 만들어 시험용 Kafka나 수집 API로 보내고, 유실과 중복을 확인한다.
+[events/README.md](events/README.md): 체류 시간과 동영상 시청 이벤트를 만들어 시험용 Kafka나 수집 API로 보내고, 유실과 중복을 확인한다. 채팅 메시지 이벤트도 만든다.
 
 ## 부하 테스트
 
