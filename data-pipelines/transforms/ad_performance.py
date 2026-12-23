@@ -1,9 +1,11 @@
 """광고 소재별 하루 성과 집계 (#259, docs/design/behavior-events.md §9.2).
 
+  python data-pipelines/transforms/ad_performance.py --date 2026-12-22 --mongo
   python data-pipelines/transforms/ad_performance.py --date 2026-12-22 --file day.jsonl
 
 - 광고 이벤트로 ad_hourly, ad_exposure_daily, ad_reach_daily의 그날 행을 모두 바꾼다.
-- 하루는 한국 시간 0시부터 24시까지다. 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL로 받는다.
+- 하루는 한국 시간 0시부터 24시까지다. 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL,
+  MONGODB_URI로 받는다(post_dwell.py와 같다).
 - 리포트는 backend/app/modules/ads/admin/report.py가 이 표들로 만든다.
 - 전환은 계산하지 않는다. 클릭한 뒤 7일 동안의 팔로우·좋아요를 연결하는 작업이 따로 필요하다.
 """
@@ -16,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 
-from daily import bounds, events_of, insert, no_events, read_file, recorded, show, start
+from daily import bounds, events_of, insert, no_events, recorded, show, start
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
@@ -279,8 +281,8 @@ def run(engine: Engine, events: Iterable[dict], day: date) -> dict[str, int]:
 
 
 def main() -> None:
-    args, engine = start(ArgumentParser(description="광고 소재별 하루 성과 집계"))
-    show(args.date, run(engine, read_file(args.file), args.date))
+    args, engine, events = start(ArgumentParser(description="광고 소재별 하루 성과 집계"), KINDS)
+    show(args.date, run(engine, events, args.date))
 
 
 if __name__ == "__main__":
