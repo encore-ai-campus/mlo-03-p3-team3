@@ -1,6 +1,6 @@
 # Kafka 토픽과 권한
 
-[#238](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/238)과 [Kafka 이벤트 명세 §4](../../docs/design/kafka-event-spec.md#4-토픽)를 기준으로 ZooKeeper 한 대와 Kafka 3.9 브로커 세 대를 사용합니다. 토픽 이름은 `tmi.posts.v1`처럼 도메인과 버전을 쓰고, 완료된 동작은 메시지의 `event_type`에 `post.created`처럼 기록합니다.
+[#238](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/238)과 [Kafka 이벤트 명세 §4](../../docs/design/kafka-event-spec.md#4-토픽)를 기준으로 ZooKeeper 한 대와 Kafka 3.9 브로커 세 대를 사용합니다. 토픽 이름은 `tmi.<도메인>.<과거형 동작>.v<버전>` 형식으로 정합니다. 예를 들어 `tmi.posts.changed.v1`의 메시지에는 `post.created`, `post.updated`처럼 개별 동작을 `event_type`으로 기록합니다.
 
 ## 브로커 준비
 
@@ -12,12 +12,12 @@
 
 | 토픽 | 파티션 | 보존 기간 |
 | --- | ---: | ---: |
-| `tmi.posts.v1` | 6 | 7일 |
-| `tmi.comments.v1` | 6 | 7일 |
-| `tmi.chat.v1` | 6 | 3일 |
-| `tmi.activity.v1` | 6 | 7일 |
-| `tmi.ops.v1` | 3 | 7일 |
-| `tmi.dlq.v1` | 1 | 14일 |
+| `tmi.posts.changed.v1` | 6 | 7일 |
+| `tmi.comments.changed.v1` | 6 | 7일 |
+| `tmi.chat.changed.v1` | 6 | 3일 |
+| `tmi.activity.recorded.v1` | 6 | 7일 |
+| `tmi.ops.recorded.v1` | 3 | 7일 |
+| `tmi.dlq.quarantined.v1` | 1 | 14일 |
 
 Kafka 관리 호스트에서 `KAFKA_HOME`, `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_ADMIN_CONFIG`를 환경 변수로 지정합니다. `KAFKA_ADMIN_CONFIG`는 관리자 인증과 TLS 설정을 담은 Kafka 클라이언트 properties 파일 경로입니다. 저장소 루트에서 아래를 실행합니다.
 
@@ -46,8 +46,12 @@ ACL 스크립트는 이 표의 권한을 추가합니다. 기존 클러스터에
 ```bash
 "$KAFKA_HOME/bin/kafka-acls.sh" --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" \
   --command-config "$KAFKA_ADMIN_CONFIG" --list \
-  --topic tmi.chat.v1 --resource-pattern-type match
+  --topic tmi.chat.changed.v1 --resource-pattern-type match
 ```
+
+## 기존 토픽 전환
+
+Kafka에서 토픽 이름을 바꾸려면 새 토픽을 생성해야 합니다. 기존 `tmi.<도메인>.v1` 토픽에서 파티션별 메시지와 소비 위치를 확인하고, 새 토픽에 ACL을 적용한 뒤 발행자와 소비자의 설정을 함께 전환합니다. 메시지가 있으면 같은 키와 키별 순서를 유지해 옮기고 새 토픽에서 처리 건수를 검증합니다. 기존 토픽은 전환을 검증할 때까지 보존합니다. [Apache Kafka 토픽 관리](https://kafka.apache.org/39/operations/multi-tenancy/)
 
 ## 확인
 

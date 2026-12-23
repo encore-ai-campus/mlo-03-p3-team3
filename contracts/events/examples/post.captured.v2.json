@@ -1,7 +1,7 @@
 {
   "event_id": "c6d39234-6101-43e6-881c-486fe833f0c3",
   "event_seq": 10486,
-  "event_type": "post.snapshot",
+  "event_type": "post.captured",
   "schema_version": 2,
   "occurred_at": "2026-12-23T02:05:07.123Z",
   "aggregate_type": "post",

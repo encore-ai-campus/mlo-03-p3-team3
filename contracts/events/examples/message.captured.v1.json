@@ -1,7 +1,7 @@
 {
   "event_id": "2e9102cf-cc1a-4b34-8071-241ad978f0ca",
   "event_seq": 10496,
-  "event_type": "message.snapshot",
+  "event_type": "message.captured",
   "schema_version": 1,
   "occurred_at": "2026-12-23T02:05:07.123Z",
   "aggregate_type": "message",

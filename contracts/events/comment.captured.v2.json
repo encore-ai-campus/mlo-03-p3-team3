@@ -1,13 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "PostPayload": {
+    "CommentPayload": {
       "additionalProperties": false,
-      "description": "status가 active가 아니면 title·content는 null, tags는 빈 목록.",
+      "description": "parent_id는 원댓글이면 null, 답글이면 늘 원댓글 번호. active가 아니면 content는 null.",
       "properties": {
+        "comment_id": {
+          "title": "Comment Id",
+          "type": "integer"
+        },
         "post_id": {
           "title": "Post Id",
           "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Id"
         },
         "author_id": {
           "title": "Author Id",
@@ -21,17 +36,6 @@
           "title": "Version",
           "type": "integer"
         },
-        "title": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Title"
-        },
         "content": {
           "anyOf": [
             {
@@ -43,13 +47,6 @@
           ],
           "title": "Content"
         },
-        "tags": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Tags",
-          "type": "array"
-        },
         "created_at": {
           "title": "Created At",
           "type": "string"
@@ -60,17 +57,17 @@
         }
       },
       "required": [
+        "comment_id",
         "post_id",
+        "parent_id",
         "author_id",
         "status",
         "version",
-        "title",
         "content",
-        "tags",
         "created_at",
         "updated_at"
       ],
-      "title": "PostPayload",
+      "title": "CommentPayload",
       "type": "object"
     }
   },
@@ -86,7 +83,7 @@
       "type": "integer"
     },
     "event_type": {
-      "const": "post.snapshot",
+      "const": "comment.captured",
       "title": "Event Type",
       "type": "string"
     },
@@ -101,7 +98,7 @@
       "type": "string"
     },
     "aggregate_type": {
-      "const": "post",
+      "const": "comment",
       "title": "Aggregate Type",
       "type": "string"
     },
@@ -110,7 +107,7 @@
       "type": "integer"
     },
     "payload": {
-      "$ref": "#/$defs/PostPayload"
+      "$ref": "#/$defs/CommentPayload"
     }
   },
   "required": [
@@ -123,6 +120,6 @@
     "aggregate_id",
     "payload"
   ],
-  "title": "post.snapshot v2",
+  "title": "comment.captured v2",
   "type": "object"
 }

@@ -39,13 +39,13 @@ OUTBOX_EVENTS = (
     *(
         (f"{target}.{action}", SCHEMA_VERSION, target, payload)
         for target, payload in (("post", PostPayload), ("comment", CommentPayload))
-        # snapshot은 이미 있는 것을 처음 옮길 때 쓴다(#247).
-        for action in ("created", "updated", "hidden", "restored", "deleted", "snapshot")
+        # captured는 이미 있는 것을 처음 옮길 때 쓴다(#247).
+        for action in ("created", "updated", "hidden", "restored", "deleted", "captured")
     ),
     *((f"bookmark.{action}", 1, "post", BookmarkPayload) for action in ("added", "removed")),
     *(
         (f"message.{action}", 1, "message", MessagePayload)
-        for action in ("created", "updated", "deleted", "snapshot")
+        for action in ("created", "updated", "deleted", "captured")
     ),
     *((f"like.{action}", 1, "post", LikePayload) for action in ("added", "removed")),
     *((f"follow.{action}", 1, "user", FollowPayload) for action in ("created", "removed")),
