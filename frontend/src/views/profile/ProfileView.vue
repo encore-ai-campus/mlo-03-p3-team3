@@ -11,6 +11,7 @@ import AvatarViewer from '../../components/common/AvatarViewer.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
+import ProfileSkeleton from './ProfileSkeleton.vue'
 
 const props = defineProps({ handle: { type: String, required: true } })
 const user = ref(null)
@@ -32,23 +33,37 @@ async function loadProfile() {
     missing.value = true
   }
 }
+// 탭을 바꾼 뒤 늦게 도착한 이전 탭의 응답은 버린다.
+let ticket = 0
+const failed = ref(false)
 async function loadPosts(more = false) {
+  const current = ++ticket
   loading.value = true
+  error.value = ''
+  failed.value = false
   try {
     const next = more ? cursor.value : undefined
     const page = saved.value ? await posts.bookmarks(next) : await posts.byUser(props.handle, next)
+    if (current !== ticket) return
     list.value = more ? [...list.value, ...page.items] : page.items
     cursor.value = page.next_cursor
   } catch (err) {
-    error.value = err.message
+    if (current === ticket) {
+      error.value = err.message
+      failed.value = true
+    }
   } finally {
-    loading.value = false
+    if (current === ticket) loading.value = false
   }
 }
 const { sentinel } = useInfiniteScroll(() => {
   if (!loading.value && cursor.value && !error.value) loadPosts(true)
 }, loading)
 function show(savedTab) {
+  if (saved.value !== savedTab) {
+    list.value = []
+    cursor.value = null
+  }
   saved.value = savedTab
   loadPosts()
 }
@@ -139,7 +154,8 @@ loadProfile()
       <button :aria-pressed="!saved" @click="show(false)"><UserIcon name="grid" />게시물</button>
       <button v-if="mine" :aria-pressed="saved" @click="show(true)"><UserIcon name="saved" />저장됨</button>
     </div>
-    <div class="tiles">
+    <div v-if="loading && !list.length" class="tiles loading" role="status" aria-label="게시물을 불러오는 중"><i v-for="n in 9" :key="n" class="tile skeleton"></i></div>
+    <div v-else class="tiles">
       <a v-for="item in list" :key="item.id" :href="'#/post/' + item.id" :aria-label="item.title">
         <PostMedia :post="item" thumbnail />
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
@@ -149,7 +165,8 @@ loadProfile()
       <button v-if="error" class="secondary" @click="error = ''; loadPosts(true)">다시 시도</button>
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
-    <p v-if="!list.length" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
+    <p v-if="failed && !list.length" class="empty"><button class="secondary" @click="loadPosts()">다시 시도</button></p>
+    <p v-if="!list.length && !loading && !failed" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
     <AvatarViewer v-if="zoomed" :handle="handle" :src="user.avatar_url" :detail="user.avatar_detail_url || ''" @close="zoomed = false" />
     <div v-if="panel" class="shade" @click.self="panel = ''">
       <section class="dialog" role="dialog" :aria-label="panel">
@@ -170,7 +187,11 @@ loadProfile()
     </div>
   </section>
   <p v-else-if="missing" class="empty">프로필을 찾을 수 없어요.</p>
-  <p v-else class="empty muted">불러오는 중…</p>
+  <section v-else class="profile loading" role="status" aria-label="프로필을 불러오는 중">
+    <ProfileSkeleton />
+    <div class="filters wait"></div>
+    <div class="tiles"><i v-for="n in 9" :key="n" class="tile skeleton"></i></div>
+  </section>
 </template>
 <style scoped>
 .profile { max-width: 935px; margin: 12px auto 0; }
@@ -189,6 +210,8 @@ header .secondary, header .primary { min-height: 32px; padding-block: 4px; }
 .filters [aria-pressed=true] { border-top: 1px solid; color: black; }
 .tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
 .tiles a[aria-label] { display: block; position: relative; opacity: 1; aspect-ratio: 1; }
+.tile { aspect-ratio: 1; border-radius: 0; }
+.wait { height: 52px; }
 .tiles span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }
 .tiles a:is(:hover,:focus-visible) span { display: flex; }
 @media(max-width:720px) {

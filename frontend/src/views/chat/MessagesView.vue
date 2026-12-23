@@ -6,6 +6,8 @@ import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
+import MessageTools from './MessageTools.vue'
+import { REACTIONS } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
@@ -32,14 +34,6 @@ const stickers = [
   { symbol: '😮', label: '놀람' },
   { symbol: '🎉', label: '축하' },
 ]
-const reactions = {
-  heart: { symbol: '❤️', label: '하트' },
-  like: { symbol: '👍', label: '좋아요' },
-  laugh: { symbol: '😂', label: '웃음' },
-  wow: { symbol: '😮', label: '놀람' },
-  sad: { symbol: '😢', label: '슬픔' },
-}
-const reactionTarget = ref(null)
 const reactionPending = ref(false)
 const failedMedia = ref(new Set())
 const info = ref(false)
@@ -49,6 +43,10 @@ const shared = reactive({})
 const editing = ref(null)
 const editText = ref('')
 const editInput = ref(null)
+// 터치 화면에서 마지막으로 누른 메시지. 그 옆에만 공감·메뉴를 보여 준다.
+const active = ref(null)
+const copied = ref(false)
+let copiedTimer = null
 const pending = ref(false)
 let socket = null
 let retry = null
@@ -110,7 +108,7 @@ function resetComposer() {
   text.value = ''
   uploading.value = false
   stickersOpen.value = false
-  reactionTarget.value = null
+  active.value = null
   failedMedia.value.clear()
 }
 
@@ -151,18 +149,16 @@ function closeStickers() {
   nextTick(() => stickerButton.value?.focus())
 }
 
-function closeReactions(messageId) {
-  reactionTarget.value = null
-  nextTick(() => document.getElementById(`react-message-${messageId}`)?.focus())
-}
-
-function toggleReactions(messageId) {
-  if (reactionTarget.value === messageId) {
-    closeReactions(messageId)
-    return
+async function copyMessage(message) {
+  error.value = ''
+  try {
+    await navigator.clipboard.writeText(message.body)
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => { copied.value = false }, 2000)
+  } catch {
+    error.value = '메시지를 복사하지 못했어요.'
   }
-  reactionTarget.value = messageId
-  nextTick(() => document.querySelector(`#reaction-options-${messageId} button`)?.focus())
 }
 
 async function changeReaction(message, reaction) {
@@ -181,7 +177,6 @@ async function changeReaction(message, reaction) {
       ++refreshVersion
       applyMessage({ ...current, ...result })
     }
-    closeReactions(message.id)
   } catch (err) {
     if (version === roomVersion) error.value = err.message
   } finally {
@@ -497,12 +492,12 @@ function startEdit(message) {
 function cancelEdit() {
   const id = editing.value
   editing.value = null
-  nextTick(() => document.getElementById(`edit-message-${id}`)?.focus())
+  nextTick(() => document.querySelector(`#message-${id} [data-open=menu]`)?.focus())
 }
 
 async function changeMessage(message, remove = false) {
   if (pending.value) return
-  if (remove && !window.confirm('메시지를 참여자 모두의 대화에서 삭제할까요?')) return
+  if (remove && !window.confirm('메시지 전송을 취소할까요? 참여자 모두의 대화에서 내용이 지워져요.')) return
   const id = room.value.id
   const version = roomVersion
   pending.value = true
@@ -559,6 +554,7 @@ const timer = setInterval(() => {
 onUnmounted(() => {
   closed = true
   clearAttachment()
+  clearTimeout(copiedTimer)
   ++roomVersion
   ++refreshVersion
   clearInterval(timer)
@@ -633,49 +629,41 @@ onUnmounted(() => {
         </div>
         <template v-for="(item, index) in messages" :key="item.seq">
           <small v-if="!index || day(messages[index - 1].created_at) !== day(item.created_at)" class="stamp">{{ day(item.created_at) }}</small>
-          <a v-if="item.message_type === 'post_share' && shared[item.ref_id]" class="shared" :class="{ theirs: !mine(item) }" :href="'#/post/' + item.ref_id">
-            <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" :src="shared[item.ref_id].author.avatar_url || ''" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
-            <PostMedia :post="shared[item.ref_id]" thumbnail />
-            <p>{{ shared[item.ref_id].title }}</p>
-          </a>
-          <p v-else-if="item.message_type === 'post_share'" class="stamp">볼 수 없는 게시물이에요.</p>
-          <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
-            <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="3" required />
-            <div class="row">
-              <button type="button" :disabled="pending" @click="cancelEdit">취소</button>
-              <button :disabled="pending || !editText.trim()">저장</button>
-            </div>
-          </form>
-          <div v-else-if="item.body || hasMedia(item)" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted' }" :title="time(item.created_at)">
+          <div :id="'message-' + item.id" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted', active: active === item.id }" :title="time(item.created_at)" @click="active = item.id">
             <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" :src="item.sender.avatar_url || ''" /></a>
-            <div v-if="hasMedia(item)" class="media-bubble">
-              <p v-if="failedMedia.has(item.id)">첨부를 불러오지 못했어요.</p>
-              <img v-else-if="item.message_type === 'image'" :src="chat.attachmentUrl(room.id, item.id)" alt="채팅에 첨부된 사진" @load="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)">
-              <video v-else :src="chat.attachmentUrl(room.id, item.id)" controls playsinline preload="metadata" aria-label="채팅에 첨부된 동영상" @loadedmetadata="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)" />
-              <p v-if="item.body">{{ item.body }}</p>
-            </div>
-            <p v-else-if="stickerLabel(item)" class="sticker" role="img" :aria-label="stickerLabel(item) + ' 스티커'">{{ item.body }}</p>
-            <p v-else>{{ item.body }}</p>
-          </div>
-          <div v-if="item.message_type !== 'deleted' && editing !== item.id" class="row message-actions" :class="{ outgoing: mine(item) }">
-            <button v-for="entry in item.reactions" :key="entry.reaction" type="button" class="reaction-chip"
-              :aria-label="reactions[entry.reaction].label + ' 공감 ' + entry.count + '개'"
-              :aria-pressed="item.my_reaction === entry.reaction" :disabled="reactionPending"
-              @click="changeReaction(item, entry.reaction)">{{ reactions[entry.reaction].symbol }} {{ entry.count }}</button>
-            <button :id="`react-message-${item.id}`" type="button" class="reaction-trigger"
-              aria-label="메시지 공감" :aria-expanded="reactionTarget === item.id"
-              :aria-controls="reactionTarget === item.id ? `reaction-options-${item.id}` : undefined"
-              :disabled="reactionPending" @click="toggleReactions(item.id)"><UserIcon name="smile" /></button>
-            <template v-if="mine(item)">
-              <button v-if="item.message_type === 'text'" :id="`edit-message-${item.id}`" :disabled="pending" @click="startEdit(item)">수정</button>
-              <button class="danger" :disabled="pending" aria-label="메시지 삭제" @click="changeMessage(item, true)">삭제</button>
+            <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
+              <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="2" required />
+              <div class="row">
+                <button type="button" :disabled="pending" @click="cancelEdit">취소</button>
+                <button :disabled="pending || !editText.trim()">저장</button>
+              </div>
+            </form>
+            <template v-else>
+              <div class="said">
+                <a v-if="item.message_type === 'post_share' && shared[item.ref_id]" class="shared" :href="'#/post/' + item.ref_id">
+                  <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" :src="shared[item.ref_id].author.avatar_url || ''" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
+                  <PostMedia :post="shared[item.ref_id]" thumbnail />
+                  <p>{{ shared[item.ref_id].title }}</p>
+                </a>
+                <small v-else-if="item.message_type === 'post_share'">볼 수 없는 게시물이에요.</small>
+                <div v-if="hasMedia(item)" class="media-bubble">
+                  <p v-if="failedMedia.has(item.id)" class="text">첨부를 불러오지 못했어요.</p>
+                  <img v-else-if="item.message_type === 'image'" :src="chat.attachmentUrl(room.id, item.id)" alt="채팅에 첨부된 사진" @load="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)">
+                  <video v-else :src="chat.attachmentUrl(room.id, item.id)" controls playsinline preload="metadata" aria-label="채팅에 첨부된 동영상" @loadedmetadata="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)" />
+                  <p v-if="item.body" class="text">{{ item.body }}</p>
+                </div>
+                <p v-else-if="stickerLabel(item)" class="sticker emoji" role="img" :aria-label="stickerLabel(item) + ' 스티커'">{{ item.body }}</p>
+                <p v-else-if="item.body" class="text">{{ item.body }}</p>
+                <div v-if="item.message_type !== 'deleted' && item.reactions?.length" class="chips">
+                  <button v-for="entry in item.reactions" :key="entry.reaction" type="button" class="reaction-chip"
+                    :aria-label="REACTIONS[entry.reaction].label + ' 공감 ' + entry.count + '개'"
+                    :aria-pressed="item.my_reaction === entry.reaction" :disabled="reactionPending"
+                    @click="changeReaction(item, entry.reaction)"><span class="emoji">{{ REACTIONS[entry.reaction].symbol }}</span>{{ entry.count > 1 ? entry.count : '' }}</button>
+                </div>
+              </div>
+              <MessageTools v-if="item.message_type !== 'deleted'" :message="item" :mine="mine(item)" :pending="pending || reactionPending"
+                @react="changeReaction(item, $event)" @copy="copyMessage(item)" @edit="startEdit(item)" @unsend="changeMessage(item, true)" />
             </template>
-          </div>
-          <div v-if="reactionTarget === item.id && item.message_type !== 'deleted'" :id="`reaction-options-${item.id}`"
-            class="row reaction-options" :class="{ outgoing: mine(item) }" role="group" aria-label="메시지 공감 고르기"
-            @keydown.esc.stop.prevent="closeReactions(item.id)">
-            <button v-for="(reaction, key) in reactions" :key="key" type="button" :aria-label="reaction.label + ' 공감'"
-              :aria-pressed="item.my_reaction === key" :disabled="reactionPending" @click="changeReaction(item, key)">{{ reaction.symbol }}</button>
           </div>
         </template>
       </div>
@@ -688,10 +676,11 @@ onUnmounted(() => {
         </div>
         <button type="button" :disabled="uploading" @click="removeAttachment">첨부 취소</button>
       </div>
+      <p v-if="copied" class="copied" role="status">메시지를 복사했어요.</p>
       <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
       <p v-if="uploading" class="attachment-status" role="status">{{ attachment ? '첨부를 보내고 있어요.' : '스티커를 보내고 있어요.' }}</p>
       <div v-if="stickersOpen" id="chat-stickers" class="stickers row" role="group" aria-label="보낼 스티커 선택" @keydown.esc.stop.prevent="closeStickers">
-        <button v-for="(sticker, index) in stickers" :key="sticker.symbol" :ref="element => { if (index === 0) stickerFirst = element }" type="button" :disabled="uploading" :aria-label="sticker.label + ' 스티커 보내기'" @click="send(sticker.symbol)">{{ sticker.symbol }}</button>
+        <button v-for="(sticker, index) in stickers" :key="sticker.symbol" :ref="element => { if (index === 0) stickerFirst = element }" type="button" class="emoji" :disabled="uploading" :aria-label="sticker.label + ' 스티커 보내기'" @click="send(sticker.symbol)">{{ sticker.symbol }}</button>
       </div>
       <form v-if="room.state === 'joined'" class="row composer bare-field" @submit.prevent="send()">
         <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,.mp4" hidden @change="pickAttachment">
@@ -762,10 +751,9 @@ aside header { font-size: 19px; }
 .identity { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; --size: 88px; text-align: center; }
 .messages { padding: 20px; min-height: 0; }
 .chat form { flex: none; }
-.shared { display: block; width: min(244px, 75%); background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin: 0 0 8px auto; --size: 30px; }
+.shared { display: block; width: 244px; max-width: 100%; background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; --size: 30px; }
 .shared .row, .shared p { padding: 10px 14px; font-size: 13px; }
 .older { display: flex; margin: 0 auto 12px; }
-.shared.theirs { margin: 0 auto 8px 38px; }
 .chat .error { margin: 0 16px 8px; }
 .composer { gap: 4px; padding: 0 12px 0 4px; flex: none; }
 .composer input { min-width: 0; }
@@ -782,35 +770,43 @@ aside header { font-size: 19px; }
 .attachment-status { margin: 0 16px 8px; color: var(--muted); font-size: 13px; }
 .identity .row { justify-content: center; --size: 28px; }
 .stamp { display: block; text-align: center; margin: 18px auto; }
-.bubble { display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
-.bubble p { padding: 10px 16px; background: #efefef; border-radius: 22px; max-width: 72%; white-space: pre-wrap; }
-.out { justify-content: flex-end; }
-.out p { background: var(--blue); color: white; }
-.bubble p { overflow-wrap: anywhere; }
-.bubble .sticker { padding: 2px 10px; border-radius: 16px; font-size: 42px; line-height: 1.3; background: transparent; color: inherit; }
-.media-bubble { width: min(78%, 360px); min-width: 0; overflow: hidden; border-radius: 16px; background: #efefef; }
+.chat { position: relative; }
+.copied { position: absolute; z-index: 2; bottom: 84px; left: 50%; translate: -50% 0; padding: 8px 16px; border-radius: 10px; background: #202623; color: white; font-size: 13px; }
+.bubble { position: relative; display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
+.bubble.out { flex-direction: row-reverse; }
+.said { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 72%; }
+.out .said { align-items: flex-end; }
+.bubble .text { max-width: 100%; padding: 10px 16px; background: #efefef; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.out .text { background: var(--blue); color: white; }
+.deleted .text { background: #efefef; color: var(--muted); }
+.emoji { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.sticker { padding: 2px 0; font-size: 42px; line-height: 1.3; }
+.media-bubble { width: 360px; max-width: 100%; overflow: hidden; border-radius: 16px; background: #efefef; }
 .media-bubble img, .media-bubble video { display: block; width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
-.media-bubble p { max-width: none; border-radius: 0; }
-.deleted p { background: #efefef; color: var(--muted); }
-.message-actions { flex-wrap: wrap; gap: 6px; margin: 0 8px 8px 38px; font-size: 13px; }
-.message-actions.outgoing { justify-content: flex-end; margin-left: 8px; }
-.message-actions button { min-height: 32px; padding: 0 6px; }
-.reaction-trigger { width: 36px; display: grid; place-items: center; color: var(--muted); }
-.reaction-trigger svg { width: 18px; height: 18px; }
-.reaction-chip { border: 1px solid var(--line); border-radius: 99px; background: #f6f6f6; }
-.reaction-chip[aria-pressed="true"], .reaction-options button[aria-pressed="true"] { border-color: currentColor; color: var(--blue); background: #eef3ff; }
-.reaction-options { flex-wrap: wrap; width: fit-content; gap: 2px; margin: 0 8px 8px 38px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
-.reaction-options.outgoing { margin-left: auto; }
-.reaction-options button { width: 44px; height: 44px; border: 1px solid transparent; border-radius: 10px; font-size: 22px; }
-.reaction-options button:hover { background: #f6f6f6; }
-.message-edit { display: grid; gap: 4px; margin: 6px 0 10px auto; padding: 8px 12px; width: min(100%, 420px); border-radius: 12px; }
-.message-edit textarea { width: 100%; resize: vertical; }
-.message-edit .row { justify-content: flex-end; gap: 12px; }
+.media-bubble .text { border-radius: 0; }
+/* 공감은 말풍선 아래쪽에 살짝 걸치게 둔다. */
+.chips { position: relative; display: flex; gap: 4px; margin: -10px 8px 4px; }
+.chips .reaction-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; min-height: 26px; padding: 0 7px; justify-content: center; border: 2px solid white; border-radius: 99px; background: #efefef; font-size: 12px; }
+.reaction-chip[aria-pressed=true] { background: #dfe9ff; }
+/* 마우스를 올리거나, 터치 화면에서 누른 메시지에만 도구를 보여 준다. 키보드 포커스는 MessageTools가 처리한다. */
+@media (hover: hover) and (pointer: fine) {
+  .bubble:hover :deep(.tools) { opacity: 1; }
+}
+@media (hover: none) {
+  .bubble:not(.active) :deep(.tools:not(.open)) { pointer-events: none; }
+  .bubble.active :deep(.tools) { opacity: 1; }
+}
 form { border: 1px solid var(--line); margin-bottom: 16px; transition: border-color .15s; }
 form:focus-within { border-color: #a8a8a8; }
 .finder:focus-within { background: #e6e6e6; }
 form button { color: var(--blue); font-weight: 700; min-height: 44px; gap: 6px; }
 form button svg { width: 19px; }
+/* 수정할 때는 말풍선 자리에 회색 한 겹만 둔다. */
+.chat .message-edit { width: min(100%, 420px); margin: 0; padding: 10px 16px 0; border-color: transparent; border-radius: 22px; background: #efefef; }
+.message-edit textarea { display: block; padding: 0; border: 0; background: transparent; resize: none; }
+.message-edit .row { justify-content: flex-end; gap: 16px; }
+.message-edit button { font-size: 13px; }
+.message-edit button[type=button] { color: var(--muted); }
 .chat .back { display: grid; place-items: center; width: 44px; height: 44px; flex: none; }
 @media(max-width: 720px) {
   .messenger { height: calc(100dvh - 57px - env(safe-area-inset-bottom)); }

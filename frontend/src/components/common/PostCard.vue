@@ -6,6 +6,7 @@ import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
 import CommentRow from './CommentRow.vue'
+import CommentSkeleton from './CommentSkeleton.vue'
 import MentionMenu from './MentionMenu.vue'
 import MentionText from './MentionText.vue'
 import { dropReplyTag, swapReplyTag } from './reply'
@@ -18,6 +19,7 @@ const menu = ref('')
 const target = ref(null)
 const editing = ref(null)
 const comments = ref([])
+const commentsLoading = ref(false)
 // 원댓글 id별로 펼친 답글: { open, items, cursor, loaded, loading }
 const threads = ref({})
 // 답글을 남기는 중인 대상: { id, handle, rootId }
@@ -43,7 +45,9 @@ async function attempt(action) {
   }
 }
 async function loadComments(more = false) {
+  commentsLoading.value = true
   const page = await attempt(() => posts.comments(item.value.id, more ? nextCursor.value : undefined))
+  commentsLoading.value = false
   if (!page) return
   comments.value = more ? merge(comments.value, page.items) : page.items
   nextCursor.value = page.next_cursor
@@ -235,6 +239,7 @@ watch(menu, (now, before) => {
     <div ref="list" class="comments">
       <a v-if="!detail" class="muted" :href="'#/post/' + item.id">댓글 {{ item.comment_count }}개 모두 보기</a>
       <template v-else>
+        <div v-if="commentsLoading && !comments.length && item.comment_count" class="loading" role="status" aria-label="댓글을 불러오는 중"><CommentSkeleton /></div>
         <div v-for="root in comments" :key="root.id">
           <CommentRow
             :entry="root"
@@ -262,7 +267,7 @@ watch(menu, (now, before) => {
             <button v-else class="unfold" aria-expanded="false" @click="loadReplies(root)">답글 {{ root.reply_count }}개 모두 보기</button>
           </div>
         </div>
-        <button v-if="nextCursor" class="unfold more-comments" @click="loadComments(true)">댓글 더 보기</button>
+        <button v-if="nextCursor" class="unfold more-comments" :disabled="commentsLoading" @click="loadComments(true)">댓글 더 보기</button>
       </template>
     </div>
     <div class="write">
