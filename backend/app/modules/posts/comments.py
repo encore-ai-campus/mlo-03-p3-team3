@@ -13,7 +13,7 @@ from app.modules.notifications.service import notify
 from app.modules.posts.events import record_comment
 from app.modules.posts.models import Comment, Post
 from app.modules.posts.schemas import CommentPage, CommentResponse
-from app.modules.posts.service import author_summary, invalid_state, visible_post
+from app.modules.posts.service import author_summary, invalid_state, lock_post, visible_post
 from app.modules.social.service import blocked_user_ids
 
 
@@ -76,7 +76,7 @@ def _reply_target(db: Session, post: Post, reply_to_id: int, user: User) -> tupl
 def create_comment(
     db: Session, post_id: int, user: User, content: str, reply_to_id: int | None = None
 ) -> Comment:
-    post = visible_post(db, post_id, user)
+    post = lock_post(db, post_id, user)
     if post.status != "active":
         raise invalid_state("숨김 처리된 글에는 댓글을 달 수 없습니다.")
 
@@ -206,6 +206,10 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
 
 
 def delete_comment(db: Session, comment_id: int, user: User) -> None:
+    post_id = db.scalar(select(Comment.post_id).where(Comment.id == comment_id))
+    if post_id is None:
+        raise comment_not_found()
+    lock_post(db, post_id, user)
     comment = _owned_comment(db, comment_id, user)
     comment.status = "deleted"
     comment.deleted_at = utcnow()
