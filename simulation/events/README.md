@@ -27,6 +27,18 @@ MONGO_URL=… python check_events.py day.jsonl mongo --db tmi_sim
 
 만든 파일은 커밋하지 않는다. 같은 설정이면 항상 같은 파일이 나온다.
 
+### 로그인이 필요한 Kafka
+
+백엔드와 같은 환경 변수를 쓴다. 비밀번호는 실행하면 물어보므로 명령에 적지 않는다. 보내기 전에 접속, 로그인, 토픽을 확인하고 안 되면 멈춘다.
+
+```bash
+export KAFKA_SECURITY_PROTOCOL=SASL_SSL KAFKA_SASL_MECHANISM=PLAIN
+export KAFKA_USERNAME=tmi_activity_api KAFKA_CA_FILE=ca.pem
+python send_events.py --limit 100 day.jsonl kafka --brokers <주소>:9093
+```
+
+`tmi_activity_api`는 쓰기 권한만 있어 `check_events.py kafka`로 읽을 수 없다. 도착한 건수는 Kafbat에서 보거나, 읽기 권한이 있는 계정으로 대조한다. CA 파일과 비밀번호는 커밋하지 않는다.
+
 ## 시험용 토픽
 
 토픽 자동 생성을 끄므로 먼저 만든다. `LogAppendTime`이어야 도착까지 걸린 시간을 잴 수 있다. 기본값이면 표에 `-`로 나온다.
