@@ -517,6 +517,17 @@ CREATE TABLE `ad_hidden_creatives` (
     PRIMARY KEY (`user_id`, `creative_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `ad_clicks` (
+    `impression_id` CHAR(36) NOT NULL COMMENT '노출 토큰의 번호',
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `creative_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NULL COMMENT '비회원이면 NULL',
+    `charged` INT NOT NULL COMMENT '예산에서 뺀 금액, 무효 클릭이면 0',
+    `clicked_at` DATETIME(3) NOT NULL COMMENT '마지막으로 누른 시각',
+    PRIMARY KEY (`impression_id`),
+    KEY `idx_ad_clicks_1` (`user_id`, `creative_id`, `clicked_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `experiments` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `exp_key` VARCHAR(40) NOT NULL COMMENT '40, 해시 시드',
@@ -696,6 +707,12 @@ ALTER TABLE `ad_hidden_creatives`
     ADD CONSTRAINT `fk_ad_hidden_creatives_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `ad_hidden_creatives`
     ADD CONSTRAINT `fk_ad_hidden_creatives_creative_id` FOREIGN KEY (`creative_id`) REFERENCES `ad_creatives` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `ad_campaigns` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_creative_id` FOREIGN KEY (`creative_id`) REFERENCES `ad_creatives` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `experiments`
     ADD CONSTRAINT `fk_experiments_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`);
 ALTER TABLE `experiment_variants`
@@ -969,6 +986,7 @@ INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, descrip
     ('tmi.ad_daily_delivery', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_daily_delivery'),
     ('tmi.ad_user_frequency', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_user_frequency'),
     ('tmi.ad_hidden_creatives', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_hidden_creatives'),
+    ('tmi.ad_clicks', 'db', 'insight', 'identifiable', 'CPC 광고를 누른 기록'),
     ('tmi.experiments', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiments'),
     ('tmi.experiment_variants', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_variants'),
     ('tmi.experiment_metrics', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_metrics'),

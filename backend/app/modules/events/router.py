@@ -3,6 +3,7 @@ from fastapi import APIRouter, Request, status
 from app.common.deps import Db, OptionalUser
 from app.common.ratelimit import limiter
 from app.core.errors import AppError
+from app.modules.ads.serving import charge_click
 from app.modules.events import service
 from app.modules.events.schemas import BatchResult, EventBatch
 
@@ -21,7 +22,8 @@ def collect_events(
     if int(request.headers.get("content-length") or 0) > MAX_BYTES:
         raise AppError(413, "TOO_LARGE", "한 번에 보낼 수 있는 크기를 넘었습니다.")
     user_id = viewer.id if viewer else None
-    db.close()  # 로그인 확인에만 쓴다. 이벤트를 보내는 동안 DB 연결을 쥐지 않는다.
+    # 로그인 확인이 끝나면 돌려준다. 그 뒤로는 광고 클릭이 있을 때만 잠깐 다시 쓴다.
+    db.close()
     client = request.client.host if request.client else "-"
     limiter.consume(f"events:{user_id or client}", BATCH_LIMIT, BATCH_WINDOW)
-    return service.collect(payload, user_id)
+    return service.collect(payload, user_id, lambda seen: charge_click(db, seen))

@@ -111,3 +111,17 @@ class AdHiddenCreative(Base):
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
     creative_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_creatives.id"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class AdClick(Base):
+    """CPC 광고를 누른 기록. 백엔드가 여러 대여도 노출 하나에 비용을 한 번만 뺀다."""
+
+    __tablename__ = "ad_clicks"
+    __table_args__ = (Index("ix_ad_clicks_user", "user_id", "creative_id", "clicked_at"),)
+
+    impression_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
+    creative_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_creatives.id"))
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    charged: Mapped[int] = mapped_column(Integer)
+    clicked_at: Mapped[datetime] = mapped_column(UtcDateTime)
