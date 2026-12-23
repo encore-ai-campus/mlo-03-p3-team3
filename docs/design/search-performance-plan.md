@@ -1,6 +1,6 @@
 # 검색 성능 개선과 부하 테스트 계획
 
-검색이 느린 원인, 바꾼 것, 다음 부하 테스트에서 확인할 것을 정리합니다. 추천 피드와 인기순의 계산 방법은 [X 추천 알고리즘 참고 기록](recommendation-reference.md)에 있습니다.
+검색이 느린 원인, 바꾼 것, 다음 부하 테스트에서 확인할 것을 정리합니다. **v0.7.0까지의 기록이며, 이후 결과는 [검색 엔진 비교](search-es-mariadb-comparison.md)에 있습니다.** 추천 피드와 인기순의 계산 방법은 [X 추천 알고리즘 참고 기록](recommendation-reference.md)에 있습니다.
 
 - 작성일: 2026-12-22
 - 요구사항과 첫 측정 결과: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
@@ -153,7 +153,7 @@ mariadb-01(192.168.0.206)을 **1 vCPU·2GB에서 2 vCPU·4GB**로 늘립니다. 
 
 | 이슈 | 상태 |
 |---|---|
-| [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) 비로그인 제한이 HAProxy IP로 묶임 | 남음. 추천 피드에는 제한이 없지만 비로그인 검색 스크롤은 한도를 나눠 씀 |
-| [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) Elasticsearch | 초당 6건을 자주 넘거나 글이 두 배가 되면 도입 검토. Outbox 발행기가 먼저 필요 |
+| [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) 비로그인 제한이 HAProxy IP로 묶임 | 완료 |
+| [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) Elasticsearch | 임시 구성으로 운영 중. ELK 구성으로 전환 예정 |
 | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) MariaDB 사양 | 완료. 2 vCPU·4GB, 버퍼 풀 2GB |
-| [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) 검색 이벤트를 outbox에서 분리 | 남음. 속도 영향은 작지만 기획서와 다름 |
+| [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) 검색 이벤트를 outbox에서 분리 | 완료 |

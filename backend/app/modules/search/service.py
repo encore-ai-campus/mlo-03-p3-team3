@@ -231,6 +231,7 @@ class SearchRecord(NamedTuple):
     scope: str
     result_count: int
     latency_ms: int
+    user_id: int | None
 
 
 def search(
@@ -307,7 +308,9 @@ def search(
         response.suggestions = Suggestions(tags=approved_tag_names(db))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
-    return response, SearchRecord(response.search_id, q, scope, result_count, latency_ms)
+    user_id = viewer.id if viewer else None
+    record = SearchRecord(response.search_id, q, scope, result_count, latency_ms, user_id)
+    return response, record
 
 
 def record_search(bind, record: SearchRecord) -> None:
@@ -321,6 +324,7 @@ def record_search(bind, record: SearchRecord) -> None:
             "search_keyword",
             keyword_id,
             {
+                "user_id": record.user_id,
                 "search_id": record.search_id,
                 "keyword_id": keyword_id,
                 "scope": record.scope,

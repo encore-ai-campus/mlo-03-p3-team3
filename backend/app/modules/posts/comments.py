@@ -4,16 +4,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
-from app.common.outbox import write_event
 from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import newer_than, split_page
 from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
+from app.modules.posts.events import record_comment
 from app.modules.posts.models import Comment, Post
 from app.modules.posts.schemas import CommentPage, CommentResponse
-from app.modules.posts.service import author_summary, invalid_state, visible_post
+from app.modules.posts.service import author_summary, invalid_state, lock_post, visible_post
 from app.modules.social.service import blocked_user_ids
 
 
@@ -76,7 +76,7 @@ def _reply_target(db: Session, post: Post, reply_to_id: int, user: User) -> tupl
 def create_comment(
     db: Session, post_id: int, user: User, content: str, reply_to_id: int | None = None
 ) -> Comment:
-    post = visible_post(db, post_id, user)
+    post = lock_post(db, post_id, user)
     if post.status != "active":
         raise invalid_state("숨김 처리된 글에는 댓글을 달 수 없습니다.")
 
@@ -89,19 +89,7 @@ def create_comment(
     )
     db.add(comment)
     db.execute(update(Post).where(Post.id == post.id).values(comment_count=Post.comment_count + 1))
-    db.flush()
-    write_event(
-        db,
-        "comment.created",
-        "comment",
-        comment.id,
-        {
-            "comment_id": comment.id,
-            "post_id": post.id,
-            "author_id": user.id,
-            "parent_id": comment.parent_id,
-        },
-    )
+    record_comment(db, "comment.created", comment)
     if target is not None:
         notify(
             db,
@@ -201,13 +189,7 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
         raise invalid_state("숨김 처리된 댓글은 수정할 수 없습니다.")
     previous, comment.content = comment.content, content
     comment.version += 1
-    write_event(
-        db,
-        "comment.updated",
-        "comment",
-        comment.id,
-        {"comment_id": comment.id, "version": comment.version},
-    )
+    record_comment(db, "comment.updated", comment)
     post = db.get(Post, comment.post_id)
     notify_mentions(
         db,
@@ -224,17 +206,15 @@ def update_comment(db: Session, comment_id: int, user: User, content: str) -> Co
 
 
 def delete_comment(db: Session, comment_id: int, user: User) -> None:
+    post_id = db.scalar(select(Comment.post_id).where(Comment.id == comment_id))
+    if post_id is None:
+        raise comment_not_found()
+    lock_post(db, post_id, user)
     comment = _owned_comment(db, comment_id, user)
     comment.status = "deleted"
     comment.deleted_at = utcnow()
     db.execute(
         update(Post).where(Post.id == comment.post_id).values(comment_count=Post.comment_count - 1)
     )
-    write_event(
-        db,
-        "comment.deleted",
-        "comment",
-        comment.id,
-        {"comment_id": comment.id, "post_id": comment.post_id},
-    )
+    record_comment(db, "comment.deleted", comment)
     db.commit()

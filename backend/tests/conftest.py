@@ -1,6 +1,6 @@
 """공용 테스트 픽스처 (BE-CORE-08).
 
-- engine: 테스트마다 새 SQLite 메모리 DB(모든 모듈 테이블 create_all)
+- engine: 테스트마다 새 SQLite 파일 DB(모든 모듈 테이블 create_all)
 - client / new_client(): 앱 TestClient. 회원마다 따로 만들어 쿠키를 나눈다.
 - auth_client / other_client: 가입·로그인을 마친 테스트 회원 T1·T2
 """
@@ -9,10 +9,9 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 from app.common.ratelimit import limiter
 from app.core.config import settings
@@ -24,10 +23,17 @@ from tests.helpers import signed_up
 
 
 @pytest.fixture
-def engine(monkeypatch) -> Iterator[Engine]:
-    test_engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
+def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
+    # 메모리 DB는 연결 하나를 모든 스레드가 함께 써야 해서, 채팅처럼 요청이 겹치면 Python이 강제
+    # 종료되기도 한다. 파일로 두면 운영처럼 요청마다 연결을 따로 쓴다.
+    path = tmp_path_factory.mktemp("db") / "test.db"
+    test_engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 30})
+
+    @event.listens_for(test_engine, "connect")
+    def fast(connection, _record) -> None:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=OFF")
+
     Base.metadata.create_all(test_engine)
 
     def get_test_db():

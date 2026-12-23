@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.modules.events.models import EventOutbox
-from app.modules.posts import service as posts_service
+from app.modules.posts import events as posts_events
 from app.modules.posts.models import Post
 from tests.helpers import set_user
 
@@ -73,7 +73,7 @@ def test_create_rolls_back_post_when_outbox_fails(auth_client, engine, monkeypat
     def broken_event(*args, **kwargs):
         raise RuntimeError("outbox down")
 
-    monkeypatch.setattr(posts_service, "write_event", broken_event)
+    monkeypatch.setattr(posts_events, "write_event", broken_event)
     with pytest.raises(RuntimeError):
         auth_client.post("/api/posts", json=BODY)
 

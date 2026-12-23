@@ -337,7 +337,7 @@ erDiagram
 | notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
 | chat_room_members | U23 | PK(room_id, user_id), IDX(user_id, state) | 읽지 않은 수는 `chat_rooms.last_seq - last_read_seq`로 계산합니다. |
-| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). `reply_to_id`는 같은 방의 메시지만 가리킵니다(앱 검사). |
+| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 로그에 남기지 않고, 이벤트는 채팅 전용 토픽에만 담습니다(기획서 §5.3, 2026-12-23 변경). `reply_to_id`는 같은 방의 메시지만 가리킵니다(앱 검사). |
 | chat_message_reactions | U23 | PK(message_id, user_id), IDX(user_id), CK(reaction) | 참여 회원은 메시지당 공감 하나를 선택·변경·취소할 수 있습니다. |
 
 검색 결과 자체는 MariaDB `FULLTEXT`(ngram 파서 없음 → `LIKE` 접두 검색 또는 별도 색인) 중에서 정합니다. 결정 사항 D-3을 봅니다.
@@ -518,7 +518,7 @@ erDiagram
 
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
-| event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. IDX(published_at, id). |
+| event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
 | activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
 | aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 

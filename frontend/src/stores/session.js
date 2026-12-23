@@ -1,6 +1,7 @@
 // 로그인한 회원과 화면 공용 상태. 서버 세션 쿠키(HttpOnly)가 원본이고 여기서는 화면용 사본만 둔다.
 import { reactive } from 'vue'
 import { auth, chat, discovery } from '../api/user'
+import { endVisit } from '../tracking'
 
 export const session = reactive({ user: null, ready: false, unreadMessages: 0, unreadAlerts: 0 })
 
@@ -25,6 +26,7 @@ export async function refreshCounts() {
 }
 
 export async function signOut() {
+  await endVisit()
   try {
     await auth.logout()
   } finally {

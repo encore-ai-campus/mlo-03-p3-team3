@@ -5,6 +5,7 @@
 ```text
 simulation/
 ├── personas/   # 페르소나 생성·하루 행동 계획 (표준 라이브러리만 사용)
+├── events/     # 가상 행동 이벤트 만들기·보내기·대조
 └── loadtest/   # 시나리오 데이터 적재 + locust 검색 부하 시나리오
 ```
 
@@ -30,8 +31,12 @@ python plan_day.py --simulate 7                                # 1주 분포 확
 - `features.py`는 수집 서버에서 원본 데이터로 집계만 뽑을 때 쓴다(결과: `archetype_stats.json`). 원본 데이터는 저장소에 없다.
 - 분류 축과 행동 규칙: [personas/PERSONA_TYPES.md](personas/PERSONA_TYPES.md), 데이터 기반 v2와 규모: [personas/PERSONAS_FROM_DATA.md](personas/PERSONAS_FROM_DATA.md)
 
+## 행동 이벤트 만들기
+
+[events/README.md](events/README.md): 체류 시간과 동영상 시청 이벤트를 만들어 시험용 Kafka나 수집 API로 보내고, 유실과 중복을 확인한다.
+
 ## 부하 테스트
 
 [loadtest/README.md](loadtest/README.md): 전체 단계 실행(`run_stages.py`)과 측정 비교(`compare.py`), 비로그인 동시성 계단, 성장 시나리오 용량 추정.
 
-2026-12-22 v0.7.0의 MariaDB 검색은 초당 9.7건이 상한이었고 병목은 MariaDB CPU였다. `capacity.py`로 추정하면 게시물 약 3.9만 건까지 목표(초당 9건)를 지킨다. Elasticsearch 검색은 같은 조건으로 잴 준비를 마쳤고 아직 측정하지 않았다. 자세한 내용은 [loadtest/README.md](loadtest/README.md)에 있다.
+2026-12-23 v0.11.0에서 MariaDB 검색은 초당 12.6건이 상한이었고, Elasticsearch 검색(임시 구성)은 초당 25건까지 처리했다. 자세한 내용은 [검색 엔진 비교](../docs/design/search-es-mariadb-comparison.md)와 [loadtest/README.md](loadtest/README.md)에 있다.

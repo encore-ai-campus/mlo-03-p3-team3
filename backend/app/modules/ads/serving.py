@@ -372,12 +372,13 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
         logger.error("광고를 넣지 못함: %s", type(error).__name__)
         return []
 
-    signed, seen = token.issue(chosen.creative_id, viewer_id, tag_id)
+    signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
     log_event(
         "ad.served",
         "ad_creative",
         chosen.creative_id,
         {
+            "user_id": viewer_id,
             "impression_id": seen.id,
             "creative_id": chosen.creative_id,
             "campaign_id": chosen.campaign_id,
@@ -403,7 +404,9 @@ def hide(db: Session, user: User, creative_id: int) -> None:
     except IntegrityError:
         db.rollback()
         return
-    log_event("ad.hidden", "ad_creative", creative_id, {"creative_id": creative_id})
+    log_event(
+        "ad.hidden", "ad_creative", creative_id, {"user_id": user_id, "creative_id": creative_id}
+    )
 
 
 def why(db: Session, user: User, raw_token: str) -> AdReason:

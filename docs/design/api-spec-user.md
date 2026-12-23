@@ -303,15 +303,19 @@
 
 ### POST /api/events
 
+화면에서 생긴 행동을 모아 받습니다. 측정 방법과 필드의 뜻은 [사용자 행동 이벤트 명세](behavior-events.md)에, 형식 파일은 `contracts/events/`에 있습니다.
+
 ```json
-{ "events": [
-  { "event_type": "post.viewed", "object_id": 101, "screen": "post_detail", "client_ts": "2026-12-18T03:00:01Z" },
-  { "event_type": "search.result_clicked", "search_id": "b3c1…", "object_type": "post", "object_id": 101, "rank": 3 }
-] }
+{ "session_id": "0c9f…", "sent_at": "2026-12-23T03:00:00.000Z", "device": "mobile",
+  "events": [ { "event_id": "5b0c…", "event_type": "post.viewed", "occurred_at": "2026-12-23T02:59:46.000Z",
+                "payload": { "impression_id": "77ab…", "post_id": 101 } } ] }
 ```
-- 허용하는 `event_type`은 `feed.viewed`·`post.viewed`·`search.result_clicked`와 (v0.2) `ad.viewed`·`ad.clicked`·`experiment.exposed`뿐입니다. 서버가 바뀐 것을 확정하는 이벤트는 outbox로 기록하므로 여기서 받지 않습니다.
-- `actor_key`는 서버가 세션에서 채웁니다. 본문에 사용자 ID가 있어도 무시합니다. `search_id`는 요청자가 실제로 한 검색인지 확인합니다.
-- 한 번에 최대 20건까지 받습니다. 응답 `202 { "accepted": 2, "rejected": 0 }`. Kafka 전송에 실패하면 수집 실패 지표를 올리고 503을 보냅니다. 프론트는 다시 보내지 않고 버립니다(Q-8).
+- 구현한 `event_type`은 `post.exposed`·`post.viewed`·`video.watched`와 광고의 `ad.viewed`·`ad.exposed`·`ad.clicked`(§6.3)입니다. 검색 결과 클릭은 #255에서 더합니다. 서버가 확정하는 이벤트(`like.added` 등)는 거절합니다.
+- 응답은 `202 { "accepted": 19, "rejected": 1 }`입니다. 형식이 틀린 것, 보낸 시각보다 늦거나 하루보다 오래된 것은 그 이벤트만 거절합니다. 겉모양이 틀리면 전체가 422입니다.
+- 한 번에 20건, 64KB까지입니다. 크기를 넘으면 413 `TOO_LARGE`, 회원(비회원은 IP)별 1분 30번을 넘으면 429입니다.
+- `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.
+- 전송 대기열이 가득 차면 503입니다. 화면은 **같은 `event_id`로** 최대 3번 다시 보냅니다.
+- `KAFKA_BOOTSTRAP_SERVERS`가 있으면 `tmi.activity.v1` 토픽으로 보내고, 없으면 표준 출력에 남깁니다.
 
 ## 5. 신고·조치 확인·이의제기 (ops)
 
@@ -368,7 +372,7 @@
 - 맞춤형 광고를 끈 회원(`personalized_ads=false`)과 비회원에게는 문맥 타겟팅(검색어·태그 페이지)만 적용합니다.
 
 구현(#224, 피드만):
-- `GET /api/feed`는 항상 `ads` 배열을 주고, 광고가 없으면 빈 배열입니다. 글이 10개 이상인 쪽에 최대 1개를 넣습니다. 검색 응답에는 아직 없습니다.
+- `GET /api/feed`는 항상 `ads` 배열을 주고, 광고가 없으면 빈 배열입니다. **광고 카드를 그리는 화면만 `ads=true`로 요청합니다.** 넣는 순간 노출 수와 예산을 쓰므로, 탐색처럼 광고를 그리지 않는 화면은 요청하지 않습니다. 글이 10개 이상인 쪽에 최대 1개를 넣습니다. 검색 응답에는 아직 없습니다.
 - `slot_index`는 화면에서 광고가 놓일 칸 번호로 1부터 셉니다. 5면 네 번째 글 다음입니다.
 - `landing`은 `{ "type": "profile"|"post", "handle", "post_id" }`입니다. `post_id`는 게시물 연결일 때만 있고, 광고주 자신의 공개 글이어야 합니다.
 - 타겟이 없는 광고는 비회원과 맞춤형 광고를 끈 회원에게도 나갑니다. 관심 태그 광고는 최근 30일에 좋아요를 누른 글의 태그로 고릅니다. 자기 광고는 보이지 않습니다.
@@ -380,14 +384,17 @@
 
 ### 6.3 광고 이벤트 (`POST /api/events`)
 
-```json
-{ "events": [
-  { "event_type": "ad.viewed", "impression_token": "v1.…", "visible_ms": 1200 },
-  { "event_type": "ad.clicked", "impression_token": "v1.…" }
-] }
-```
+겉모양은 [§4](#post-apievents)와 같고, `payload`는 다음과 같습니다.
+
+| `event_type` | `payload` |
+|---|---|
+| `ad.viewed` | `{ "impression_token": "v1.…", "visible_ms": 1000 }` |
+| `ad.exposed` | `impression_token`과 `surface`, `position`, `nth`, 시간 필드([명세 §3.2](behavior-events.md#32-광고)) |
+| `ad.clicked` | `{ "impression_token": "v1.…" }` |
+
 - 토큰 서명이 맞지 않거나, 만료됐거나, 요청 회원과 토큰 회원이 다르면 그 이벤트는 `rejected`로 세고 저장하지 않습니다.
-- `ad.viewed`는 `visible_ms ≥ 1000`일 때만 가시 노출로 셉니다(프론트는 IntersectionObserver 50% 기준).
+- 만료 뒤 2분까지는 받습니다. 화면이 모았다가 다시 보내는 시간입니다.
+- `ad.viewed`는 끊기지 않고 1초 보였을 때만 보내고, `visible_ms`가 1000보다 작으면 거절합니다. 광고의 50%(242,500px² 이상이면 30%)가 보여야 합니다.
 - 무효 클릭(같은 토큰 중복, 30초 안 반복, N09 대상 계정)은 Spark에서 걸러 `invalid_clicks`로 따로 셉니다(AD07).
 - 전환(`ad.converted`)은 API로 받지 않습니다. Spark가 `follow.created`·`like.added`를 클릭과 7일 마지막 클릭 기준으로 연결해 만듭니다.
 

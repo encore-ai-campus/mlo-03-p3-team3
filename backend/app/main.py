@@ -4,6 +4,7 @@ from socket import gethostname
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app.common import event_log
 from app.common.middleware import register_middleware
 from app.core.config import settings
 from app.core.errors import register_error_handlers
@@ -13,6 +14,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.ads.router import router as ads_router
 from app.modules.chat.router import router as chat_router
 from app.modules.chat.router import ws_router as chat_ws_router
+from app.modules.events.router import router as events_router
 from app.modules.feed.router import router as feed_router
 from app.modules.media.router import router as media_router
 from app.modules.moderation.router import router as moderation_router
@@ -25,13 +27,16 @@ from app.modules.social.router import router as social_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if settings.search_backend == "elasticsearch":
-        with elasticsearch.connect(
-            settings.elasticsearch_post_index, timeout=settings.elasticsearch_timeout_seconds
-        ) as client:
-            yield {"post_search": client}
-    else:
-        yield {}
+    try:
+        if settings.search_backend == "elasticsearch":
+            with elasticsearch.connect(
+                settings.elasticsearch_post_index, timeout=settings.elasticsearch_timeout_seconds
+            ) as client:
+                yield {"post_search": client}
+        else:
+            yield {}
+    finally:
+        event_log.close()
 
 
 app = FastAPI(title="TMI API", lifespan=lifespan)
@@ -46,6 +51,7 @@ app.include_router(social_router)
 app.include_router(comments_router)
 app.include_router(tags_router)
 app.include_router(feed_router)
+app.include_router(events_router)
 app.include_router(ads_router)
 app.include_router(search_router)
 app.include_router(bookmarks_router)

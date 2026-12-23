@@ -130,6 +130,7 @@ def test_search_records_keyword_without_raw_query(client, engine, caplog):
     events = search_events(caplog)
     assert [e["event_type"] for e in events] == ["search.completed"] * 2
     assert set(events[0]["payload"]) == {
+        "user_id",
         "search_id",
         "keyword_id",
         "scope",
@@ -137,6 +138,7 @@ def test_search_records_keyword_without_raw_query(client, engine, caplog):
         "latency_ms",
     }
     assert events[0]["payload"]["keyword_id"] == keyword_id
+    assert events[0]["payload"]["user_id"] is None  # 로그인하지 않은 검색
     assert "secret" not in caplog.text.lower()
 
 

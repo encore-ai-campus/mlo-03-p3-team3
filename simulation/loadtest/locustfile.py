@@ -174,9 +174,10 @@ if MODE == "ladder":
                 return None
             rnd, u, _ = self.plan[self.i]
             _state.update(round=rnd, users=u)
-            # 단계 시작 60초 뒤부터 최근 30초로 중단 판정
+            # 단계 시작 60초 뒤부터 최근 30초로 중단 판정. 서버가 멈추면 응답 자체가 줄어드므로
+            # 필요한 표본을 적게 둔다(1명이 30초에 약 15건).
             recent = [x for x in _window[-5000:] if x[0] > now - 30]
-            if u and now - self.t_step > 60 and len(recent) > 50:
+            if u and now - self.t_step > 60 and len(recent) >= 10:
                 ms = sorted(x[1] for x in recent)
                 p95 = ms[int(len(ms) * 0.95) - 1]
                 fail = 1 - sum(x[2] for x in recent) / len(recent)

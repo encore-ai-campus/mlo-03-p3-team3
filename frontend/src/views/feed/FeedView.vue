@@ -177,7 +177,7 @@ function removedHere(id, blocked) {
   <div v-if="page === 'post'" class="shade">
     <div class="single">
       <a :href="origin" aria-label="닫기">×</a>
-      <PostCard v-if="single" :post="single" detail @removed="removedHere" />
+      <PostCard v-if="single" :post="single" detail surface="post_detail" @removed="removedHere" />
       <p v-else-if="error" class="empty">{{ error }}</p>
       <div v-else class="loading" role="status" aria-label="게시물을 불러오는 중"><PostSkeleton detail /></div>
     </div>
@@ -262,7 +262,7 @@ function removedHere(id, blocked) {
         <h2>아직 게시물이 없어요</h2>
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
-      <PostCard v-for="item in list" :key="item.id" :post="item" @removed="removed" />
+      <PostCard v-for="(item, i) in list" :key="item.id" :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" />
       <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
       <div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
         <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>

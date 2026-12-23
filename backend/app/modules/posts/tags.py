@@ -62,17 +62,22 @@ def replace_post_tags(db: Session, post_id: int, tags: list[tuple[str, str]]) ->
     return [name for name, _ in tags]
 
 
-def tags_by_post(db: Session, post_ids: list[int]) -> dict[int, list[str]]:
-    """글 여러 개의 태그를 한 번에 읽는다(N+1 방지)."""
+def tags_by_post(db: Session, post_ids: list[int], *, latest: bool = False) -> dict[int, list[str]]:
+    """글 여러 개의 태그를 한 번에 읽는다(N+1 방지).
+
+    latest면 요청을 시작한 뒤 다른 요청이 바꾼 태그까지 읽는다(잠금 읽기).
+    """
     if not post_ids:
         return {}
-    rows = db.execute(
+    stmt = (
         select(PostHashtag.post_id, Hashtag.name)
         .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
         .where(PostHashtag.post_id.in_(post_ids))
         .order_by(PostHashtag.post_id, PostHashtag.position)
     )
+    if latest:
+        stmt = stmt.with_for_update(read=True)
     result: dict[int, list[str]] = {}
-    for post_id, name in rows:
+    for post_id, name in db.execute(stmt):
         result.setdefault(post_id, []).append(name)
     return result

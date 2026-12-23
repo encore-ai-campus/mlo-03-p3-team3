@@ -80,7 +80,8 @@ function showPostDeleted() {
   </AuthView>
   <div v-else class="shell" :class="{ alerting, messaging: page === 'messages' }">
     <nav aria-label="주 메뉴" class="sidebar">
-      <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
+      <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
+      <a class="logo" href="/" aria-label="tmi 홈 새로고침"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
         <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <i v-else class="icon">
