@@ -4,17 +4,17 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://asoi.kro.kr/) · [FastAPI 문서](https://asoi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.9.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.9.0) 기준 · 2026-12-22
-> v0.5.0부터 사진 업로드, 추천 피드, 인기순 검색, 프로필 사진, 채팅 첨부·스티커·공감을 추가했고 검색 처리량을 3배로 늘렸습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.14.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.14.0) 기준 · 2026-12-23
+> v0.10.0부터 댓글 답글, 사람 태그, 채팅 답장을 추가했고, 요청이 몰릴 때 멈추거나 실패하던 문제를 고쳤습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
 | 영역 | 사용자가 할 수 있는 일 | 구현 위치 |
 | --- | --- | --- |
 | 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](backend/app/modules/accounts) · [관계](backend/app/modules/social) |
-| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) · [미디어](backend/app/modules/media) |
+| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글과 답글, `@아이디` 태그, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) · [미디어](backend/app/modules/media) |
 | 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](backend/app/modules/feed) · [검색](backend/app/modules/search) |
-| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 공감, 메시지 수정·삭제, 알림 | [채팅](backend/app/modules/chat) · [알림](backend/app/modules/notifications) |
+| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](backend/app/modules/chat) · [알림](backend/app/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](frontend/src/views/admin) |
 | 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](backend/app/modules/analytics) |
 
@@ -36,7 +36,7 @@ flowchart TD
 
 브라우저는 Vue 화면과 같은 출처의 `/api` 경로로 요청합니다. HAProxy는 `/api/`, `/docs`, `/redoc`, `/openapi.json`을 FastAPI로 보내고 나머지는 Nginx로 보냅니다. 프론트엔드와 백엔드는 각각 Blue와 Green 두 대를 두며, 서비스별로 활성 서버를 독립적으로 전환합니다.
 
-사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색은 기본으로 MariaDB를 쓰며 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
+사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
 
 ### 게시물 한 건이 저장되는 과정
 
@@ -47,7 +47,15 @@ flowchart TD
 
 [신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 41개, 분석 DB `tmi_analytics`에 15개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
-**구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch) 코드가 있습니다. Elasticsearch에 변경분을 자동으로 반영하는 기능은 아직 없습니다. Kafka 발행과 Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, 가상 예산 광고와 A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+**구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch) 코드가 있습니다. Elasticsearch에 변경분을 자동으로 반영하는 기능은 아직 없습니다. Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+
+**만들었지만 운영에서 꺼 둔 기능**
+
+| 기능 | 지금 상태 | 켜는 조건 |
+| --- | --- | --- |
+| [행동 이벤트](docs/design/behavior-events.md): 게시물 체류 시간, 동영상 시청 | 측정과 수집 API 완료 | Kafka 연결 |
+| [Kafka 전송](docs/design/kafka-event-spec.md) | 행동 이벤트를 보내는 코드 완료. 게시글·댓글·채팅 발행기는 [#243](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/243)에서 진행 | Kafka 주소 설정 |
+| [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
 
 ## 로컬에서 실행하기
 
@@ -108,7 +116,7 @@ docker compose ps
 | 비로그인 검색 제한을 접속자별로 적용 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) |
 | MariaDB 2 vCPU·4GB, 버퍼 풀 2GB | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) |
 
-위 측정은 v0.7.0 기준이라 #147, #179와 버퍼 풀 변경의 효과는 들어 있지 않습니다. Elasticsearch 도입은 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 진행합니다.
+위 측정은 v0.7.0 기준이라 #147, #179와 버퍼 풀 변경의 효과는 들어 있지 않습니다. Elasticsearch와 비교한 결과는 [검색 엔진 비교](docs/design/search-es-mariadb-comparison.md)에 있고, 도입은 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 진행합니다.
 
 ## 테스트와 배포
 
