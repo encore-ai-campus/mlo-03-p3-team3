@@ -2,7 +2,7 @@
 
 회원이 글을 쓰거나 댓글을 달면 서버가 "무슨 일이 있었는지"를 이벤트로 남깁니다. 이 문서는 **지금 코드가 실제로 남기는 이벤트**를 종류별로 보여 줍니다.
 
-- 기준: 2026-12-23, #241 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
+- 기준: 2026-12-23, #241·#242 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
 - 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
 - **아직 Kafka로 나가지는 않습니다.** 발행기(#243)와 Kafka(#238)가 준비되면 나갑니다.
 
@@ -62,6 +62,7 @@
 | `post.hidden`·`restored` | 관리자가 글을 숨기고 되돌림 | `tmi.posts.v1` | `post_id` |
 | `comment.created`·`updated`·`deleted` | 댓글이나 대댓글을 쓰고, 고치고, 지움 | `tmi.comments.v1` | `post_id` |
 | `comment.hidden`·`restored` | 관리자가 댓글을 숨기고 되돌림 | `tmi.comments.v1` | `post_id` |
+| `message.created`·`updated`·`deleted` | 채팅을 보내고, 고치고, 전송을 취소함 | `tmi.chat.v1` | `room_id` |
 | `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.v1` | `user_id` |
 | `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.v1` | `user_id` |
 | `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.v1` | `follower_id` |
@@ -74,7 +75,7 @@
 | `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.v1` | 조치 번호 |
 | `moderation.appealed` | 조치에 이의제기 | `tmi.ops.v1` | 이의제기 번호 |
 
-**아직 없는 것:** 채팅 `message.*`(#242), 이미 있는 글과 댓글을 옮길 때 쓰는 `*.snapshot`(#247), 광고 `ad.viewed`·`exposed`·`clicked`(#254).
+**아직 없는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.snapshot`(#247), 광고 `ad.viewed`·`exposed`·`clicked`(#254).
 
 ## 5. 실제 이벤트
 
@@ -263,14 +264,48 @@
   "payload": {"impression_id": "c2ada86a-eefd-4385-af19-a115bf1599a8", "post_id": 279, "surface": "post_detail", "duration_ms": 31000, "watched_ms": 18200, "covered_ms": 17000, "max_progress_pct": 55, "play_count": 1, "pause_count": 1, "seek_count": 0, "replay_count": 0, "autoplay": false, "completed": false, "user_id": 41} }
 ```
 
+### 5.8 채팅
+
+보내고, 고치고, 전송을 취소할 때 한 건씩 남습니다. REST와 WebSocket 모두 같습니다.
+
+```json
+{ "event_id": "3ab5e178-4437-4205-844f-4d0982eadb8d", "event_seq": 611, "event_type": "message.created", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.253Z",
+  "aggregate_type": "message", "aggregate_id": 644,
+  "payload": {"message_id": 644, "room_id": 4, "seq": 1, "sender_id": 7, "message_type": "text", "body": "내일 한강 갈래? 😀", "ref_id": null, "reply_to_id": null, "created_at": "2026-12-23T03:56:35.252Z"} }
+{ "event_id": "8f174b94-13a3-421a-87f1-6b58c25b3cc3", "event_seq": 612, "event_type": "message.created", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.271Z",
+  "aggregate_type": "message", "aggregate_id": 645,
+  "payload": {"message_id": 645, "room_id": 4, "seq": 2, "sender_id": 8, "message_type": "text", "body": "좋아!", "ref_id": null, "reply_to_id": 644, "created_at": "2026-12-23T03:56:35.270Z"} }
+{ "event_id": "e6083978-0488-4407-a8d4-d2de627138a5", "event_seq": 613, "event_type": "message.updated", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.281Z",
+  "aggregate_type": "message", "aggregate_id": 644,
+  "payload": {"message_id": 644, "room_id": 4, "seq": 1, "sender_id": 7, "message_type": "text", "body": "내일 저녁에 한강 갈래? 😀", "ref_id": null, "reply_to_id": null, "created_at": "2026-12-23T03:56:35.252Z"} }
+{ "event_id": "e51883a1-ca51-48f4-b306-f22cca0647dd", "event_seq": 615, "event_type": "message.created", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.310Z",
+  "aggregate_type": "message", "aggregate_id": 646,
+  "payload": {"message_id": 646, "room_id": 4, "seq": 3, "sender_id": 7, "message_type": "post_share", "body": "", "ref_id": 1, "reply_to_id": null, "created_at": "2026-12-23T03:56:35.310Z"} }
+{ "event_id": "bd8dc807-941f-4e84-9b6b-651a3cc4a7fc", "event_seq": 616, "event_type": "message.created", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.347Z",
+  "aggregate_type": "message", "aggregate_id": 647,
+  "payload": {"message_id": 647, "room_id": 4, "seq": 4, "sender_id": 8, "message_type": "image", "body": "여기 어때", "ref_id": 1, "reply_to_id": null, "created_at": "2026-12-23T03:56:35.347Z"} }
+{ "event_id": "8eecb698-455f-4696-affa-b4040aa6c083", "event_seq": 617, "event_type": "message.deleted", "schema_version": 1, "occurred_at": "2026-12-23T03:56:35.359Z",
+  "aggregate_type": "message", "aggregate_id": 647,
+  "payload": {"message_id": 647, "room_id": 4, "seq": 4, "sender_id": 8, "message_type": "deleted", "body": null, "ref_id": null, "reply_to_id": null, "created_at": "2026-12-23T03:56:35.347Z"} }
+```
+
+- `seq`는 방 안의 순서입니다. 화면에 보일 순서는 이 값으로 정합니다.
+- `reply_to_id`는 답장한 원본 메시지의 번호입니다. 원본의 내용은 담지 않습니다.
+- 사진·동영상은 `ref_id`에 파일 번호를, 공유한 글은 글 번호를 담습니다. 파일은 보내지 않습니다. 설명을 쓰지 않으면 `body`는 빈 문자열입니다.
+- 전송을 취소하면 `message_type`이 `deleted`가 되고 `body`와 `ref_id`를 비웁니다. 먼저 나간 이벤트에는 본문이 남아 있으므로, 받는 쪽은 이 이벤트로 저장한 본문을 지웁니다.
+- 같은 요청 번호로 다시 보내거나 이미 취소한 메시지를 또 취소하면 남지 않습니다. 공감, 읽음, 초대, 나가기도 남지 않습니다.
+- **채팅 본문은 이 이벤트에만 담습니다.** 로그에는 남기지 않습니다.
+
 ## 6. 지키는 규칙
 
 | 규칙 | 확인한 방법 |
 |---|---|
 | 글 저장이 취소되면 이벤트도 없고, 이벤트를 못 남기면 글도 저장하지 않음 | 자동 테스트 |
 | 같은 대상 안에서는 이벤트 번호 순서가 바뀐 순서와 같음 | MariaDB에서 한 글과 댓글에 수정·숨김·복구를 동시에 보내 `version`이 빠짐없이 이어지는 것을 확인 |
+| 한 방의 채팅은 이벤트 번호 순서와 `seq` 순서가 같음 | MariaDB에서 한 방에 200건을 동시에 보내고 수정·취소를 섞어 확인 |
+| 채팅 본문이 로그에 남지 않음 | 저장에 실패했을 때까지 자동 테스트 |
 | 제목만 고친 이벤트에도 가장 최근 태그가 들어감 | 위 시험에서 태그와 본문이 다른 이벤트 0건 |
-| 형식 파일과 실제 이벤트가 같음 | 게시글, 댓글, 저장, 화면 이벤트 15종을 JSON Schema로 검사 |
+| 형식 파일과 실제 이벤트가 같음 | 게시글, 댓글, 저장, 채팅, 화면 이벤트 18종을 JSON Schema로 검사 |
 | 이메일, 비밀번호, 토큰, IP, 검색어 원문을 넣지 않음 | `check_payload()`가 막음 |
 
 동시에 보낸 요청 중 일부는 교착 상태(MariaDB 1213)로 실패했습니다. 이 변경 전에도 같았고 #237과 같은 종류의 문제입니다. 실패한 요청은 글도 이벤트도 남기지 않습니다.
@@ -280,11 +315,12 @@
 | 이벤트 | Kafka 메시지 하나 |
 |---|---:|
 | 게시글, 댓글 (짧은 글) | 약 390~460바이트 |
+| 채팅 (짧은 말) | 약 380~410바이트 |
 | 좋아요, 저장, 팔로우 | 약 240바이트 |
 | 신고, 조치, 계정 | 약 230~300바이트 |
 | 화면이 보내는 행동 | 약 390~590바이트 |
 
-- 한글 2,000자를 꽉 채운 글의 `payload`는 약 6.1KB입니다. 한글을 `\uac00`처럼 바꾸지 않고 그대로 저장해 12.1KB에서 절반으로 줄였습니다.
+- 한글 2,000자를 꽉 채운 글의 `payload`는 약 6.1KB입니다. 한글을 `\uac00`처럼 바꾸지 않고 그대로 저장해 12.1KB에서 절반으로 줄였습니다. 가장 긴 채팅(1,000자)은 메시지 전체가 약 3.4KB입니다.
 - 태그는 방금 계산한 값을 그대로 씁니다. DB에서 다시 읽는 것은 제목이나 배경색만 고칠 때와 복구할 때뿐입니다.
 - 요청 하나의 쿼리는 글 작성·댓글 작성·본문 수정에서 그대로이고, 제목 수정과 저장에서 1개 늘었습니다. 로컬에서 잰 응답 시간은 이전과 비슷합니다(약 4~6ms).
 
@@ -299,11 +335,11 @@ ORDER BY id DESC
 LIMIT 20;
 ```
 
-`published_at`이 `NULL`이면 아직 Kafka로 보내지 않은 이벤트입니다. `payload`에 글 내용이 있으므로 운영에서 본 결과를 밖에 공유하지 않습니다.
+`published_at`이 `NULL`이면 아직 Kafka로 보내지 않은 이벤트입니다. `payload`에 글과 채팅 내용이 있으므로 운영에서 본 결과를 밖에 공유하지 않습니다.
 
 ## 9. 이벤트를 추가하거나 바꿀 때
 
-1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py)에 있습니다.
+1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../backend/app/modules/chat/events.py)에 있습니다.
 2. 대상 행을 **잠근 뒤** 같은 트랜잭션에서 기록합니다.
 3. 필드의 뜻을 바꾸거나 없애면 `schema_version`을 올립니다. 추가만 하면 올리지 않습니다.
 4. `backend`에서 형식 파일을 다시 만듭니다. 코드와 다르면 CI가 실패합니다.

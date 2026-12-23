@@ -1,6 +1,6 @@
 """대화방·메시지 (BE-CHAT-01·02). WebSocket(BE-CHAT-03)과 REST가 같은 함수를 쓴다.
 
-채팅 본문은 이벤트·로그에 남기지 않는다(ERD §5.3).
+채팅 본문은 채팅 이벤트(events.py)에만 담고 로그에는 남기지 않는다.
 """
 
 from typing import BinaryIO
@@ -13,6 +13,7 @@ from app.core.errors import AppError, forbidden, not_found
 from app.db.base import utcnow
 from app.modules.accounts.models import User
 from app.modules.chat import attachments
+from app.modules.chat.events import record_message
 from app.modules.chat.models import ChatMessage, ChatMessageReaction, ChatRoom, ChatRoomMember
 from app.modules.chat.schemas import (
     Invite,
@@ -352,6 +353,7 @@ def edit_message(
     if message.message_type != "text":
         raise invalid_state("삭제하지 않은 텍스트 메시지만 수정할 수 있습니다.")
     message.body = body
+    record_message(db, "message.updated", message)
     hidden = blocked_user_ids(db, user.id)
     result = to_message(message, hidden)
     db.commit()
@@ -378,7 +380,9 @@ def delete_message(db: Session, room_id: int, message_id: int, user: User) -> Me
             # 마운트 장애 중에도 대화에서 첨부 접근 권한을 즉시 없앤다.
             pass
     key = asset.storage_key if asset is not None else None
-    message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
+    if message.message_type != DELETED_MESSAGE:
+        message.message_type, message.body, message.ref_id = DELETED_MESSAGE, None, None
+        record_message(db, "message.deleted", message)
     result = to_message(message)
     db.commit()
     if key and base is not None:
@@ -653,7 +657,7 @@ def _save_message(
     member.last_read_seq = max(member.last_read_seq, room.last_seq)
     message.seq = room.last_seq
     db.add(message)
-    db.flush()
+    record_message(db, "message.created", message)
     result = to_message(message)
     db.commit()
     return result

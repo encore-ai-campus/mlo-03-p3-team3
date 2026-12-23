@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "MessagePayload": {
+      "additionalProperties": false,
+      "description": "전송을 취소하면 message_type은 deleted, body·ref_id는 null.",
+      "properties": {
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        },
+        "room_id": {
+          "title": "Room Id",
+          "type": "integer"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "sender_id": {
+          "title": "Sender Id",
+          "type": "integer"
+        },
+        "message_type": {
+          "title": "Message Type",
+          "type": "string"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Body"
+        },
+        "ref_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ref Id"
+        },
+        "reply_to_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reply To Id"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "room_id",
+        "seq",
+        "sender_id",
+        "message_type",
+        "body",
+        "ref_id",
+        "reply_to_id",
+        "created_at"
+      ],
+      "title": "MessagePayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_seq": {
+      "title": "Event Seq",
+      "type": "integer"
+    },
+    "event_type": {
+      "const": "message.deleted",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "message",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/MessagePayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_seq",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "message.deleted v1",
+  "type": "object"
+}
