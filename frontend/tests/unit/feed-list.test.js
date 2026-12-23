@@ -11,6 +11,16 @@ it('이어 붙일 때 겹친 글·사용자를 한 번만 남긴다', () => {
   expect(list.appendNew([{ handle: 'a' }], [{ handle: 'a' }, { handle: 'b' }])).toHaveLength(2)
 })
 
+it('광고를 받은 쪽의 다섯 번째 칸, 네 번째 글 바로 뒤에 둔다', () => {
+  const items = [11, 12, 13, 14, 15].map(id => ({ id }))
+  const ads = [{ slot_index: 5, impression_token: 't' }]
+  expect(list.placeAds([], { items, ads })).toEqual([{ slot_index: 5, impression_token: 't', after: 14 }])
+  // 이미 있던 글 뒤라면 읽고 지나온 자리에 끼어들게 되므로 넣지 않는다.
+  expect(list.placeAds([{ id: 14 }], { items, ads })).toEqual([])
+  expect(list.placeAds([], { items: items.slice(0, 2), ads })).toEqual([])
+  expect(list.placeAds([], { items })).toEqual([])
+})
+
 it('개수가 상한을 넘으면 +를 붙이고 세지 않은 범위는 0으로 본다', () => {
   const result = { counts: { posts: 100, users: 3, tags: null }, counts_capped: ['posts'] }
   expect(list.countLabel(result, 'all')).toBe('103+')
