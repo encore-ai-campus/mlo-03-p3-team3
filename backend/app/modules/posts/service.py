@@ -14,6 +14,7 @@ from app.modules.media import storage as media_storage
 from app.modules.moderation.models import Action
 from app.modules.notifications.mentions import notify_mentions
 from app.modules.notifications.service import notify
+from app.modules.posts.events import record_post
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
@@ -230,13 +231,7 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
     tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
     # 사진 연결도 같은 트랜잭션: 글 저장이 실패하면 사진은 uploaded로 남아 다시 붙일 수 있다.
     media_service.attach(db, author, post.id, payload.media_ids)
-    write_event(
-        db,
-        "post.created",
-        "post",
-        post.id,
-        {"post_id": post.id, "author_id": author.id, "tags": tags},
-    )
+    record_post(db, "post.created", post, tags)
     notify_mentions(
         db,
         actor_id=author.id,
@@ -266,11 +261,12 @@ def update_post(db: Session, post_id: int, user: User, payload: PostUpdate) -> P
         post.content = payload["content"]
     if "background_color" in payload:
         post.background_color = payload["background_color"]
+    tags = None
     if "content" in payload or "tags" in payload:
         # 수정 화면은 태그 입력값을 함께 보낸다. 보내지 않으면 본문의 #태그만으로 다시 계산한다.
-        replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
+        tags = replace_post_tags(db, post.id, collect_tags(post.content, payload.get("tags", [])))
     post.version += 1
-    write_event(db, "post.updated", "post", post.id, {"post_id": post.id, "version": post.version})
+    record_post(db, "post.updated", post, tags)
     notify_mentions(
         db,
         actor_id=user.id,
@@ -291,7 +287,7 @@ def delete_post(db: Session, post_id: int, user: User) -> None:
     post.status = "deleted"
     post.deleted_at = utcnow()
     media_keys = media_service.detach_for_deleted_post(db, post.id)
-    write_event(db, "post.deleted", "post", post.id, {"post_id": post.id})
+    record_post(db, "post.deleted", post)
     db.commit()
     media_storage.remove(media_keys)
 
