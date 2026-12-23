@@ -6,7 +6,6 @@ from unittest.mock import Mock
 
 from bson import BSON
 from mongodb.activity import (
-    CONTRACTS,
     GROUP,
     TOPIC,
     ActivityStore,
@@ -14,6 +13,7 @@ from mongodb.activity import (
     load_contracts,
 )
 from mongodb.consumer import DLQ_TOPIC, InvalidEvent, consumer_client, process_batch
+from mongodb.event_wire import CONTRACTS
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 
 MAX_ID = 2**64 - 1
