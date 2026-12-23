@@ -4,7 +4,15 @@ from fastapi import APIRouter, Query
 
 from app.common.deps import Db
 from app.modules.admin.access import Analyst, Staff
-from app.modules.analytics import content, dashboard, exports, keywords, members, retention
+from app.modules.analytics import (
+    content,
+    dashboard,
+    exports,
+    interest,
+    keywords,
+    members,
+    retention,
+)
 from app.modules.analytics.repository import freshness
 from app.modules.analytics.service import overview, trend
 from app.modules.analytics.window import Window
@@ -45,6 +53,11 @@ def console_members(db: Db, user: Analyst, window: Window) -> dict:
 @router.get("/content")
 def console_content(db: Db, user: Analyst, window: Window) -> dict:
     return content.report(db, window, user.role)
+
+
+@router.get("/content/interest")
+def console_interest(db: Db, user: Analyst, window: Window) -> dict:
+    return interest.report(db, window, user.role)
 
 
 @router.get("/keywords")

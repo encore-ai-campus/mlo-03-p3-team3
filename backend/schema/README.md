@@ -67,7 +67,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < backend/schema/verify.sql
 
 ## 기존 DB에 게시물 체류 시간 집계 추가
 
-[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. 앱은 아직 이 표를 읽지 않으므로 배포 순서와 관계없이, [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전에 적용한다. 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전, 그리고 관리자 관심도 조회(`GET /api/admin/content/interest`)를 배포하기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 이 표의 SELECT가, 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
 
 ## 기존 DB에 광고 성과 리포트 추가
 
