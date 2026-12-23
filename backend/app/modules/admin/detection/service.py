@@ -61,6 +61,15 @@ def queue(db, user, source, status, severity, assignee, cursor, limit):
     }
 
 
+def rule_value(p, text):
+    """금칙어(M02)가 나온 횟수나 링크(M03) 수. 광고 소재 심사에서도 쓴다."""
+    text = text.casefold()
+    if p.rule_code == "M02":
+        words = p.config.get("terms", []) if isinstance(p.config, dict) else []
+        return sum(text.count(t.casefold()) for t in words if isinstance(t, str) and t)
+    return text.count("https://") + text.count("http://")
+
+
 def candidates(db, p, now):
     start = now - timedelta(seconds=p.window_seconds)
     if p.rule_code in ("N01", "N02"):
@@ -77,7 +86,6 @@ def candidates(db, p, now):
             yield ("user", uid, None, value, first, f"{now.date()}:{bucket // p.window_seconds}")
     elif p.rule_code in ("M02", "M03") and p.target in ("post", "comment"):
         model = Post if p.target == "post" else Comment
-        words = p.config.get("terms", []) if isinstance(p.config, dict) else []
         stmt = (
             select(model)
             .where(model.status == "active", model.updated_at >= start, model.updated_at <= now)
@@ -85,11 +93,7 @@ def candidates(db, p, now):
             .limit(1000)
         )
         for row in db.scalars(stmt):
-            content = (getattr(row, "title", "") + " " + row.content).casefold()
-            if p.rule_code == "M02":
-                value = sum(content.count(t.casefold()) for t in words if isinstance(t, str) and t)
-            else:
-                value = content.count("https://") + content.count("http://")
+            value = rule_value(p, getattr(row, "title", "") + " " + row.content)
             if value >= p.threshold:
                 yield (p.target, row.id, row.version, value, row.updated_at, str(row.version))
 

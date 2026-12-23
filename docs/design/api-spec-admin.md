@@ -161,6 +161,39 @@
 - 지표 정의는 기획서 §4.15 표와 `metric_definitions`를 따릅니다. 분모가 0이면 `null`입니다.
 - 전환은 7일 귀속이 끝나기 전까지 잠정(`is_provisional: true`)입니다.
 
+### 3.5 구현 상태 (#234)
+
+성과 리포트(§3.4)와 CSV를 뺀 나머지를 구현했습니다. 관리자 화면은 아직 없습니다.
+
+**권한:** 등록·수정·집행은 광고관리자·관리자, 심사 대기열과 심사는 운영자·관리자입니다. 광고관리자는 심사할 수 없습니다. 광고관리자 역할을 주는 API는 아직 없어, 지금은 관리자가 두 가지를 모두 합니다.
+
+**광고주:** `{ "name": "브랜드", "handle": "tmi_photo" }`로 등록합니다. 이미 등록한 회원이면 409 `ALREADY_ADVERTISER`입니다. `PATCH`로 이름과 상태(`active`·`suspended`)를 바꿉니다. `suspended`면 모든 광고가 멈춥니다.
+
+**캠페인 상태**
+
+| 요청 | 바뀌는 상태 | 조건 |
+|---|---|---|
+| 등록 | `draft` | |
+| `submit` | `draft` → `active` | 승인된 소재가 있어야 함(없으면 409 `NO_APPROVED_CREATIVE`). 시작 시각부터 노출 |
+| `pause` | `active` → `paused` | |
+| `resume` | `paused` → `active` | 승인된 소재가 있어야 함 |
+| `end` | `draft`·`active`·`paused` → `ended` | 되돌릴 수 없음 |
+
+- 종료 시각이 지난 캠페인은 `ended`로 보여 주고, 수정하거나 상태를 바꿀 수 없습니다(409 `INVALID_STATE`).
+- 상태를 바꾸는 요청의 본문은 `{ "reason": "선택, 500자" }`이고 생략할 수 있습니다.
+- `PATCH`는 이름, 목적, 단가, 예산, 기간만 받습니다. 총 예산은 이미 쓴 금액보다 적게 줄일 수 없습니다.
+- `GET /api/admin/ad-campaigns/{id}`는 광고그룹과 소재, 지금까지의 노출 수(`served`)와 지출(`spend`)을 함께 줍니다.
+
+**광고그룹:** 태그는 게시글에 쓰인 적이 있어야 합니다. 피드 광고는 관심 태그(`use_interest: true`)로만 대상을 고를 수 있고, 대상이 없으면 모두에게 나갑니다. `segment`는 회원 세그먼트를 계산하기 전까지 422입니다. `search`·`tag` 지면은 등록할 수 있지만 아직 노출하지 않습니다.
+
+**소재**
+- `{ "headline": "40자", "body": "200자", "media_id": null, "landing_type": "profile"|"post", "landing_post_id": null }`. 사진은 `POST /api/media`로 먼저 올리고, 올린 관리자나 광고주의 쓰지 않은 사진만 받습니다. 게시물 연결은 광고주가 쓴 공개 글만 됩니다.
+- 수정하면 `version`이 오르고 `pending`으로 돌아가 다시 승인될 때까지 노출되지 않습니다.
+- `detected`는 게시글용 금칙어(M02)·링크(M03) 규칙에 걸린 항목입니다. 심사자가 참고할 뿐 자동으로 반려하지 않습니다. 검토 대기열(`moderation_incidents`)에는 넣지 않습니다.
+- 심사: `{ "decision": "approved"|"rejected"|"suspended", "version": 1, "note": "…" }`. `version`이 지금과 다르면 409입니다. 반려와 중단에는 `note`가 필요합니다. 반려한 소재는 내용을 고쳐야 다시 심사할 수 있습니다.
+
+바꾼 내용은 노출 서버에 최대 30초 뒤 반영됩니다. 모든 변경은 감사 로그에 `ad.create`·`ad.update`·`ad.review`·`ad.submit`·`ad.pause`·`ad.resume`·`ad.end`로 남습니다.
+
 ## 4. 실험 관리 (experiments, P1)
 
 | 메서드 | 경로 | 인증 | 설명 |
