@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_confi
 from typing_extensions import TypedDict
 
 from app.common.schemas import UserSummary, UtcTimestamp
+from app.modules.accounts.schemas import PublicBusiness
 
 Nickname = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 Bio = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
@@ -27,6 +28,8 @@ class ProfileResponse(BaseModel):
     following_count: int
     followed_by_me: bool
     blocked_by_me: bool
+    # 개인 계정이면 null
+    business: PublicBusiness | None = None
     created_at: UtcTimestamp
 
 

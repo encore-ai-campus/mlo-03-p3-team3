@@ -15,6 +15,7 @@
 | DELETE | /api/me | 회원 | P0 | 탈퇴 요청(U03) |
 | GET | /api/users/{handle} | - | P0 | 공개 프로필(U04) |
 | PATCH | /api/me/profile | 회원 | P0 | 내 프로필 수정 |
+| GET · POST · PATCH | /api/me/business-profile | 회원 | **구현** | 광고용 계정 정보 조회·전환·수정(#220) |
 | GET | /api/users/{handle}/posts | - | P0 | 작성 글 목록. 본인에게는 숨김 글도 `status: "hidden"`으로 보임, 내가 차단한 상대는 빈 목록 |
 | GET | /api/users/{handle}/followers · /following | - | P0 | 팔로워·팔로잉 목록(U05) |
 | PUT · DELETE | /api/users/{handle}/follow | 회원 | P0 | 팔로우·해제 |
@@ -58,17 +59,18 @@
 
 ```json
 { "handle": "tmi_kim", "nickname": "김티엠아이", "avatar_url": null, "email": "user@example.com",
-  "role": "member", "status": "active", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
+  "role": "member", "status": "active", "account_type": "personal", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
 ```
-`email`은 본인 응답에만 들어갑니다.
+`email`은 본인 응답에만 들어갑니다. `account_type`은 `personal`·`business`·`creator` 중 하나입니다.
 
 ### GET /api/users/{handle}
 
 ```json
 { "handle": "tmi_kim", "nickname": "김티엠아이", "bio": "소개", "avatar_url": null,
   "post_count": 12, "follower_count": 30, "following_count": 8,
-  "followed_by_me": false, "blocked_by_me": false, "created_at": "2026-12-01T00:00:00Z" }
+  "followed_by_me": false, "blocked_by_me": false, "business": null, "created_at": "2026-12-01T00:00:00Z" }
 ```
+- 광고용 계정이면 `business`는 `{ "type": "business", "category": "photographer", "website": "https://…", "contact": { "email": "…", "phone": null } }`입니다. 본인이 숨긴 카테고리는 `null`입니다. `contact`는 본인이 켰고 값이 있을 때 로그인한 사람에게만 줍니다.
 - 상대가 나를 차단했거나 탈퇴한 계정이면 404를 보냅니다.
 - 내가 상대를 차단한 경우에는 프로필은 보이고, 글 목록은 빈 목록과 `blocked_by_me: true`를 줍니다.
 
@@ -77,6 +79,28 @@
 `nickname`, `bio`, `avatar_media_id` 중 바꿀 항목을 보냅니다. `POST /api/media?purpose=profile`로 이미지를 올린 뒤 응답의 `id`를 `avatar_media_id`로 보내면 사진이 연결됩니다. `null`을 보내면 기본 아바타로 돌아갑니다.
 
 본인이 올린 미첨부 이미지만 연결할 수 있습니다. 응답 `200`은 공개 프로필과 같은 형식이고, 등록한 사진의 작은 이미지 URL을 `avatar_url`로 돌려줍니다. 사진을 바꾸거나 제거하면 이전 사진 연결과 파일을 정리합니다.
+
+### /api/me/business-profile
+
+로그인한 본인 계정에만 적용합니다. 전환과 수정은 정지 회원이 할 수 없습니다(403).
+
+```json
+{ "type": "business", "category": "photographer", "show_category": true,
+  "public_email": "hello@example.com", "public_phone": null, "website": "example.com", "show_contact": true }
+```
+
+| 필드 | 규칙 |
+|---|---|
+| type | `business`·`creator` |
+| category | `photographer`(사진작가), `cafe_restaurant`(카페·음식점), `fashion`(의류·잡화), `workshop`(공방·클래스), `local_shop`(지역 가게), `writer`(작가·블로거), `musician`(음악가), `education`(교육), `nonprofit`(비영리 단체), `etc`(기타) |
+| show_category, show_contact | 기본값은 `true`, `false` |
+| public_email, public_phone, website | 선택. 빈 값은 `null`로 저장. 로그인 이메일을 대신 넣지 않음 |
+| public_phone | 숫자·공백·`-`·`()` 7–20자. 맨 앞에 `+` 가능 |
+| website | `http`·`https`만. 앞부분이 없으면 `https://`를 붙임. 최대 255자 |
+
+- `POST`: `201`. 이미 전환했으면 409 `ALREADY_BUSINESS`.
+- `PATCH`: 바꿀 항목만 보냅니다. `200`.
+- `GET`·`PATCH`: 전환하지 않았으면 404. 응답은 위 필드에 `created_at`, `updated_at`을 더한 값입니다.
 
 ### PUT /api/users/{handle}/follow
 

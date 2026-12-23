@@ -81,6 +81,7 @@ flowchart LR
 ```mermaid
 erDiagram
   users ||--|| profiles : "has"
+  users ||--o| business_profiles : "광고용 계정"
   users ||--o{ user_sessions : "logs in"
   users ||--o{ terms_agreements : "agrees"
   users ||--o{ follows : "follower"
@@ -107,6 +108,19 @@ erDiagram
     varchar nickname "30"
     varchar bio "160"
     bigint avatar_media_id FK "NULL 가능"
+    datetime updated_at
+  }
+  business_profiles {
+    bigint user_id PK,FK
+    varchar type "business/creator"
+    varchar category "카테고리 코드"
+    boolean show_category "기본 true"
+    varchar public_email "NULL 가능, 로그인 이메일과 별개"
+    varchar public_phone "NULL 가능"
+    varchar website "NULL 가능, http/https"
+    boolean show_contact "기본 false"
+    varchar status "active/off"
+    datetime created_at
     datetime updated_at
   }
   user_sessions {
@@ -141,6 +155,7 @@ erDiagram
 |---|---|---|---|
 | users | U01·U02·U03·U28·A01·A02 | UK(email), UK(handle), IDX(status, created_at) | `ad_manager`는 광고 메뉴만 씁니다(기획서 §4.12). `personalized_ads=false`면 관심 태그 타겟팅에서 빠집니다. `role`은 관리자 페이지 권한입니다. 인프라 담당자는 Grafana 권한만 받으므로 역할을 두지 않습니다(§4.12). 탈퇴하면 email·handle을 익명화합니다(A06 확정 후). |
 | profiles | U04 | PK(user_id) | 사용자와 1:1입니다. 가입 트랜잭션에서 같이 만듭니다. |
+| business_profiles | #219 | PK(user_id), CHECK(type, status) | 회원당 최대 1행입니다. 행이 없거나 `status=off`면 개인 계정입니다. 전환해도 `advertisers` 행은 만들지 않습니다. 탈퇴하면 공개 이메일·전화번호·웹사이트를 지웁니다. |
 | user_sessions | U02·U03 | UK(token_hash), IDX(user_id, revoked_at) | 원문 토큰은 쿠키에만 있고, DB에는 해시만 저장합니다. 정지(R03)되면 `revoked_at`을 채워 기존 세션을 끊습니다. |
 | terms_agreements | U01 | IDX(user_id, terms_type) | 약관 버전별 동의 기록입니다. |
 | follows | U05 | PK(follower_id, followee_id), IDX(followee_id, created_at), CHECK(follower_id <> followee_id) | 팔로워 목록은 두 번째 인덱스를 씁니다. |

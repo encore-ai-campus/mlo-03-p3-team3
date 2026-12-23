@@ -1,10 +1,13 @@
 from fastapi import APIRouter, Request, Response, status
 
-from app.common.deps import CurrentUser, Db
+from app.common.deps import ActiveUser, CurrentUser, Db
 from app.common.ratelimit import limiter
 from app.core.config import settings
-from app.modules.accounts import service
+from app.modules.accounts import business, service
 from app.modules.accounts.schemas import (
+    BusinessCreate,
+    BusinessResponse,
+    BusinessUpdate,
     LoginRequest,
     MeResponse,
     PasswordChangeRequest,
@@ -61,7 +64,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Db) -
 
     user, token = result
     _set_session_cookie(response, token)
-    return service.me_response(user)
+    return service.me_response(db, user)
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
@@ -74,8 +77,8 @@ def logout(request: Request, db: Db) -> Response:
 
 
 @router.get("/auth/me", response_model=MeResponse)
-def me(user: CurrentUser) -> MeResponse:
-    return service.me_response(user)
+def me(user: CurrentUser, db: Db) -> MeResponse:
+    return service.me_response(db, user)
 
 
 @router.patch("/me/password", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
@@ -93,3 +96,20 @@ def withdraw(user: CurrentUser, db: Db) -> Response:
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_session_cookie(response)
     return response
+
+
+@router.get("/me/business-profile", response_model=BusinessResponse)
+def read_business(user: CurrentUser, db: Db) -> BusinessResponse:
+    return business.read(db, user)
+
+
+@router.post(
+    "/me/business-profile", response_model=BusinessResponse, status_code=status.HTTP_201_CREATED
+)
+def convert_to_business(payload: BusinessCreate, user: ActiveUser, db: Db) -> BusinessResponse:
+    return business.convert(db, user, payload)
+
+
+@router.patch("/me/business-profile", response_model=BusinessResponse)
+def edit_business(payload: BusinessUpdate, user: ActiveUser, db: Db) -> BusinessResponse:
+    return business.edit(db, user, payload)

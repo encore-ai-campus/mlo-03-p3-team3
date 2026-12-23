@@ -15,6 +15,7 @@ from app.core.security import (
     verify_password,
 )
 from app.db.base import utcnow
+from app.modules.accounts import business
 from app.modules.accounts.models import Profile, TermsAgreement, User, UserSession
 from app.modules.accounts.schemas import MeResponse, SignupRequest
 from app.modules.media.service import avatar_url
@@ -138,11 +139,12 @@ def withdraw(db: Session, user: User) -> None:
         .values(revoked_at=now)
     )
     remove_follows_of(db, user.id)
+    business.clear_contacts(db, user.id)
     write_event(db, "account.withdrawn", "user", user.id, {"user_id": user.id})
     db.commit()
 
 
-def me_response(user: User) -> MeResponse:
+def me_response(db: Session, user: User) -> MeResponse:
     suspended = user.is_suspended(utcnow())
     return MeResponse(
         handle=user.handle,
@@ -154,6 +156,7 @@ def me_response(user: User) -> MeResponse:
         status="suspended"
         if suspended
         else ("active" if user.status == "suspended" else user.status),
+        account_type=business.account_type(db, user),
         personalized_ads=user.personalized_ads,
         suspended_until=user.suspended_until if suspended else None,
         created_at=user.created_at,

@@ -6,6 +6,7 @@ from app.common.outbox import write_event
 from app.common.schemas import UserSummary
 from app.core.errors import AppError, forbidden, not_found
 from app.core.pagination import older_than, split_page
+from app.modules.accounts import business
 from app.modules.accounts.models import Profile, User
 from app.modules.media import service as media_service
 from app.modules.media import storage as media_storage
@@ -108,6 +109,7 @@ def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
         following_count=count(select(func.count()).where(Follow.follower_id == user.id)),
         followed_by_me=viewer is not None and db.get(Follow, (viewer.id, user.id)) is not None,
         blocked_by_me=viewer is not None and _has_block(db, viewer.id, user.id),
+        business=business.public_view(db, user, viewer),
         created_at=user.created_at,
     )
 
