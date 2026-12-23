@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ActionPayload": {
+      "additionalProperties": false,
+      "description": "target_id가 무엇의 번호인지는 type으로 알 수 없다. 필요하면 action_id로 찾는다.",
+      "properties": {
+        "action_id": {
+          "title": "Action Id",
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "suspend",
+            "unsuspend",
+            "hide",
+            "restore",
+            "dismiss",
+            "warn"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "target_id": {
+          "title": "Target Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action_id",
+        "type",
+        "target_id"
+      ],
+      "title": "ActionPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_seq": {
+      "title": "Event Seq",
+      "type": "integer"
+    },
+    "event_type": {
+      "const": "moderation.action_applied",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "moderation_action",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/ActionPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_seq",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "moderation.action_applied v1",
+  "type": "object"
+}

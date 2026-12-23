@@ -1,0 +1,20 @@
+{
+  "event_id": "92125fba-44c8-42e9-91ae-8462a998f450",
+  "event_seq": 10485,
+  "event_type": "post.deleted",
+  "schema_version": 2,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "post_id": 50605,
+    "author_id": 16301,
+    "status": "deleted",
+    "version": 4,
+    "title": null,
+    "content": null,
+    "tags": [],
+    "created_at": "2026-12-23T01:29:26.636Z",
+    "updated_at": "2026-12-23T02:05:07.123Z"
+  }
+}

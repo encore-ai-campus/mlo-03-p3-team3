@@ -1,0 +1,16 @@
+{
+  "event_id": "4e1412a5-9c51-4e9d-9d76-ed3da4242e57",
+  "event_type": "ad.served",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "ad_creative",
+  "aggregate_id": 31,
+  "payload": {
+    "impression_id": "7d9a4a0e-2c55-4f0b-8a53-3f0b8f0f6d21",
+    "creative_id": 31,
+    "campaign_id": 7,
+    "user_id": 16301,
+    "placement": "feed"
+  }
+}

@@ -4,6 +4,7 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q --import-mode=importlib"
+markers = ["any_event: 형식에 맞지 않는 이벤트를 일부러 쓰는 테스트"]
 
 [tool.ruff]
 line-length = 100

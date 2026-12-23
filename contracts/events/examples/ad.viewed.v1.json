@@ -1,0 +1,18 @@
+{
+  "event_id": "5a213cc0-17b5-412a-892f-c51851d49e95",
+  "event_type": "ad.viewed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:21.040Z",
+  "session_id": "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "device": "mobile",
+  "aggregate_type": "ad_creative",
+  "aggregate_id": 31,
+  "payload": {
+    "visible_ms": 1000,
+    "impression_id": "7d9a4a0e-2c55-4f0b-8a53-3f0b8f0f6d21",
+    "creative_id": 31,
+    "campaign_id": 7,
+    "user_id": 16301
+  }
+}

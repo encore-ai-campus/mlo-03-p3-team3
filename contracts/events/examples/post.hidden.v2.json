@@ -1,0 +1,20 @@
+{
+  "event_id": "552c9698-c618-4755-b82d-da51e2fc8754",
+  "event_seq": 10483,
+  "event_type": "post.hidden",
+  "schema_version": 2,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "post_id": 50605,
+    "author_id": 16301,
+    "status": "hidden",
+    "version": 3,
+    "title": null,
+    "content": null,
+    "tags": [],
+    "created_at": "2026-12-23T01:29:26.636Z",
+    "updated_at": "2026-12-23T02:05:07.123Z"
+  }
+}

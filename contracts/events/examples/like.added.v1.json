@@ -1,0 +1,13 @@
+{
+  "event_id": "a6f44c88-49cb-5150-8c5c-1717dfa17678",
+  "event_seq": 10499,
+  "event_type": "like.added",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "user_id": 16302,
+    "post_id": 50605
+  }
+}

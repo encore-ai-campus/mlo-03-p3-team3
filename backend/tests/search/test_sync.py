@@ -96,6 +96,7 @@ def test_api_changes_reach_index(syncer, es, auth_client):
     assert post_id not in es.docs
 
 
+@pytest.mark.any_event
 def test_hide_and_restore_by_moderation(syncer, es, engine, auth_client):
     post_id = create(auth_client)["id"]
     syncer.step()
@@ -139,6 +140,7 @@ def test_failure_keeps_position_and_retries(sync, syncer, es, auth_client):
     assert post_id in es.docs
 
 
+@pytest.mark.any_event
 def test_late_commit_is_not_skipped(syncer, es, engine, auth_client):
     """번호가 앞선 이벤트가 나중에 커밋돼도 반영한다."""
     first, second = create(auth_client)["id"], create(auth_client)["id"]

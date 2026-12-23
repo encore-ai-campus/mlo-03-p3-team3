@@ -1,0 +1,27 @@
+{
+  "event_id": "acdb545c-7e0a-4571-ad3d-c89b2aea695f",
+  "event_type": "video.watched",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:21.040Z",
+  "session_id": "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "device": "mobile",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "impression_id": "5b0c2c0e-6f0e-4a52-9f3c-0d1f1c7a9e11",
+    "post_id": 50605,
+    "surface": "home_recommended",
+    "duration_ms": 31000,
+    "watched_ms": 18200,
+    "covered_ms": 17000,
+    "max_progress_pct": 55,
+    "play_count": 1,
+    "pause_count": 1,
+    "seek_count": 0,
+    "replay_count": 0,
+    "autoplay": false,
+    "completed": false,
+    "user_id": 16301
+  }
+}

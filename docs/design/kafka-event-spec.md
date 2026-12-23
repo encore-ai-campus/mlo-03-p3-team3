@@ -70,7 +70,7 @@ flowchart LR
 
 - 메시지 헤더에도 `event_type`과 `schema_version`을 넣습니다. 본문을 읽지 않고 거를 수 있습니다.
 - 모르는 `event_type`이나 필드는 **무시**합니다. 그래야 새 이벤트를 추가해도 기존 컨슈머가 멈추지 않습니다.
-- 형식은 `contracts/events/<event_type>.v<N>.json`(JSON Schema)에 두고 CI에서 검사합니다.
+- 형식은 `contracts/events/<event_type>.v<N>.json`(JSON Schema)에, 예시는 `contracts/events/examples/`에 두고 CI에서 검사합니다.
 
 ## 4. 토픽
 
