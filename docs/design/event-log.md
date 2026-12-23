@@ -1,0 +1,315 @@
+# 이벤트 로그
+
+회원이 글을 쓰거나 댓글을 달면 서버가 "무슨 일이 있었는지"를 이벤트로 남깁니다. 이 문서는 **지금 코드가 실제로 남기는 이벤트**를 종류별로 보여 줍니다.
+
+- 기준: 2026-12-23, #241 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
+- 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
+- **아직 Kafka로 나가지는 않습니다.** 발행기(#243)와 Kafka(#238)가 준비되면 나갑니다.
+
+## 1. 다른 SNS는 어떻게 남기나
+
+이벤트 형식을 공개한 서비스를 확인했습니다. Instagram이나 X의 내부 로그 형식은 공개되어 있지 않아 비교하지 않았습니다.
+
+| 서비스 | 만들기·고치기 | 지우기 | 순서와 중복 |
+|---|---|---|---|
+| [Bluesky Jetstream](https://bsky.network/docs/jetstream/) | `create`·`update`에 기록 전체를 담음 | `delete`에는 내용이 없고 번호만 있음 | 이벤트마다 번호(`seq`)가 있음. 같은 이벤트가 두 번 올 수 있으니 받는 쪽이 대비하라고 안내 |
+| [Mastodon](https://docs.joinmastodon.org/methods/streaming/) | `update`(새 글)·`status.update`(수정)에 글 전체를 담음 | `delete`에 글 번호만 담음 | - |
+| [Wikipedia(EventBus)](https://github.com/wikimedia/mediawiki-extensions-EventBus/blob/master/includes/Serializers/MediaWiki/PageChangeEventSerializer.php) | `create`, `edit` | `delete`, `undelete`. **숨김(`visibility_change`)은 삭제와 구분** | - |
+
+저장과 전송을 잇는 방법은 [Debezium의 Outbox](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html)가 대표적입니다. 이벤트 번호로 중복을 거르고, 대상 번호를 Kafka 키로 써서 순서를 지킵니다.
+
+**TMI에 적용한 것**
+
+| 공통된 방식 | TMI |
+|---|---|
+| 바뀐 뒤의 내용 전체를 담음 | `post.*`·`comment.*`의 `payload`에 제목, 본문, 태그까지 담음 |
+| 지우면 내용을 보내지 않음 | `title`·`content`를 `null`로 비움. 필드는 그대로 두어 받는 쪽이 같은 방법으로 덮어씀 |
+| 숨김과 삭제를 구분 | `hidden`·`restored`·`deleted`를 따로 둠 |
+| 번호로 순서와 중복을 판단 | `event_seq`와 `event_id` |
+
+## 2. 이벤트는 두 종류
+
+| | 업무 이벤트 | 행동 이벤트 |
+|---|---|---|
+| 예 | 글 작성, 댓글, 좋아요, 신고 | 검색, 광고 노출, 게시물 체류 시간 |
+| 남기는 곳 | MariaDB `event_outbox` | Kafka. 주소가 없으면 서버의 표준 출력 |
+| 코드 | [`write_event()`](../../backend/app/common/outbox.py) | [`log_event()`·`publish()`](../../backend/app/common/event_log.py) |
+| 잃어버릴 수 있나 | 없음. 글과 이벤트를 한 트랜잭션에 저장 | 있음. 응답을 늦추지 않는 것이 먼저 |
+
+## 3. 공통 필드
+
+| 필드 | 뜻 |
+|---|---|
+| `event_id` | 이벤트의 고유 번호(UUID). 두 번 받았는지 확인할 때 씀 |
+| `event_seq` | `event_outbox.id`. 같은 글이나 댓글 안에서는 번호가 클수록 최신. 업무 이벤트에만 있음 |
+| `event_type` | `대상.동작` |
+| `schema_version` | 형식의 버전. 게시글과 댓글은 2, 나머지는 1 |
+| `occurred_at` | 일어난 시각(UTC, 밀리초) |
+| `received_at` | 서버가 받은 시각. 행동 이벤트에만 있음 |
+| `session_id`, `device` | 화면이 보낸 행동 이벤트에만 있음 |
+| `aggregate_type`, `aggregate_id` | 바뀐 대상의 종류와 번호 |
+| `payload` | 이벤트마다 다른 내용 |
+
+`event_outbox`에는 `event_seq`가 `id` 열로, 나머지는 같은 이름의 열로 들어 있습니다. 아래 업무 이벤트의 JSON은 이 행을 Kafka 메시지 모양으로 적은 것입니다.
+
+## 4. 전체 목록
+
+토픽과 키는 명세에 정한 값이며, 발행기(#243)가 이대로 보냅니다.
+
+| 이벤트 | 언제 | 토픽 | 키 |
+|---|---|---|---|
+| `post.created`·`updated`·`deleted` | 작성자가 글을 쓰고, 고치고, 지움 | `tmi.posts.v1` | `post_id` |
+| `post.hidden`·`restored` | 관리자가 글을 숨기고 되돌림 | `tmi.posts.v1` | `post_id` |
+| `comment.created`·`updated`·`deleted` | 댓글이나 대댓글을 쓰고, 고치고, 지움 | `tmi.comments.v1` | `post_id` |
+| `comment.hidden`·`restored` | 관리자가 댓글을 숨기고 되돌림 | `tmi.comments.v1` | `post_id` |
+| `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.v1` | `user_id` |
+| `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.v1` | `user_id` |
+| `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.v1` | `follower_id` |
+| `search.completed` | 검색 결과를 받음 | `tmi.activity.v1` | `user_id` |
+| `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.v1` | `user_id` |
+| `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.v1` | `user_id` |
+| `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.v1` | 회원 번호 |
+| `block.created`·`removed` | 회원을 차단하고 해제 | `tmi.ops.v1` | 회원 번호 |
+| `report.created` | 신고 | `tmi.ops.v1` | 신고 번호 |
+| `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.v1` | 조치 번호 |
+| `moderation.appealed` | 조치에 이의제기 | `tmi.ops.v1` | 이의제기 번호 |
+
+**아직 없는 것:** 채팅 `message.*`(#242), 이미 있는 글과 댓글을 옮길 때 쓰는 `*.snapshot`(#247), 광고 `ad.viewed`·`exposed`·`clicked`(#254).
+
+## 5. 실제 이벤트
+
+### 5.1 게시글
+
+글을 쓰면 이렇게 남습니다.
+
+```json
+{
+  "event_id": "702c46e8-203a-4425-af0d-88c4b05caa76",
+  "event_seq": 2335,
+  "event_type": "post.created",
+  "schema_version": 2,
+  "occurred_at": "2026-12-23T03:10:17.055Z",
+  "aggregate_type": "post",
+  "aggregate_id": 279,
+  "payload": {
+    "post_id": 279,
+    "author_id": 40,
+    "status": "active",
+    "version": 1,
+    "title": "한강 야경",
+    "content": "퇴근길에 찍었어요 #야경",
+    "tags": [
+      "한강",
+      "야경"
+    ],
+    "created_at": "2026-12-23T03:10:17.052Z",
+    "updated_at": "2026-12-23T03:10:17.052Z"
+  }
+}
+```
+
+| `payload` 필드 | 뜻 |
+|---|---|
+| `status` | `active`(공개)·`hidden`(숨김)·`deleted`(삭제) |
+| `version` | 수정·숨김·복구할 때마다 1씩 커짐. 삭제할 때는 그대로라 순서 판단에는 `event_seq`를 씀 |
+| `tags` | 입력한 태그와 본문의 `#태그`. 소문자로 통일, 최대 5개 |
+| `updated_at` | 이 변경을 저장한 시각 |
+
+제목만 고쳐도 본문과 태그를 모두 담습니다. 받는 쪽은 앞의 이벤트를 몰라도 됩니다.
+
+```json
+{ "event_id": "373caa9b-5f20-4a2d-af12-959dc8094012", "event_seq": 2336, "event_type": "post.updated", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.066Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "author_id": 40, "status": "active", "version": 2, "title": "한강 야경 모음", "content": "퇴근길에 찍었어요 #야경", "tags": ["한강", "야경"], "created_at": "2026-12-23T03:10:17.052Z", "updated_at": "2026-12-23T03:10:17.065Z"} }
+```
+
+숨기거나 지우면 내용을 비웁니다. 복구하면 다시 채웁니다.
+
+```json
+{ "event_id": "fcbb0001-c454-4c0a-b235-34e174ef57fd", "event_seq": 2352, "event_type": "post.hidden", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.160Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "author_id": 40, "status": "hidden", "version": 3, "title": null, "content": null, "tags": [], "created_at": "2026-12-23T03:10:17.052Z", "updated_at": "2026-12-23T03:10:17.159Z"} }
+{ "event_id": "6ed6ed43-ee3b-4ef7-b946-e2afc161d999", "event_seq": 2355, "event_type": "post.restored", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.169Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "author_id": 40, "status": "active", "version": 4, "title": "한강 야경 모음", "content": "퇴근길에 찍었어요 #야경", "tags": ["한강", "야경"], "created_at": "2026-12-23T03:10:17.052Z", "updated_at": "2026-12-23T03:10:17.169Z"} }
+{ "event_id": "97112db8-430f-4d53-87f8-1eab774b5a6a", "event_seq": 2357, "event_type": "post.deleted", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.215Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "author_id": 40, "status": "deleted", "version": 4, "title": null, "content": null, "tags": [], "created_at": "2026-12-23T03:10:17.052Z", "updated_at": "2026-12-23T03:10:17.214Z"} }
+```
+
+### 5.2 댓글과 대댓글
+
+`parent_id`가 `null`이면 댓글, 번호가 있으면 대댓글입니다. 대댓글에 답글을 달아도 **항상 맨 처음 댓글의 번호**입니다. 모든 댓글 이벤트에 `post_id`가 있어 한 글의 댓글은 같은 파티션에 순서대로 들어갑니다.
+
+```json
+{ "event_id": "38021a8c-75ed-46df-ad5b-a9a2593d34f3", "event_seq": 2337, "event_type": "comment.created", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.075Z",
+  "aggregate_type": "comment", "aggregate_id": 254,
+  "payload": {"comment_id": 254, "post_id": 279, "parent_id": null, "author_id": 41, "status": "active", "version": 1, "content": "어디예요?", "created_at": "2026-12-23T03:10:17.074Z", "updated_at": "2026-12-23T03:10:17.074Z"} }
+{ "event_id": "1ce0e34c-913f-4530-b32d-720030d77a4d", "event_seq": 2338, "event_type": "comment.created", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.088Z",
+  "aggregate_type": "comment", "aggregate_id": 255,
+  "payload": {"comment_id": 255, "post_id": 279, "parent_id": 254, "author_id": 40, "status": "active", "version": 1, "content": "반포대교예요", "created_at": "2026-12-23T03:10:17.087Z", "updated_at": "2026-12-23T03:10:17.087Z"} }
+```
+
+수정, 숨김, 복구, 삭제:
+
+```json
+{ "event_id": "2b765d52-cc70-48fc-89fc-0be1c0db4b11", "event_seq": 2339, "event_type": "comment.updated", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.101Z",
+  "aggregate_type": "comment", "aggregate_id": 254,
+  "payload": {"comment_id": 254, "post_id": 279, "parent_id": null, "author_id": 41, "status": "active", "version": 2, "content": "여기 어디예요?", "created_at": "2026-12-23T03:10:17.074Z", "updated_at": "2026-12-23T03:10:17.100Z"} }
+{ "event_id": "f018d085-094a-4314-bdc1-85233f85c643", "event_seq": 2347, "event_type": "comment.hidden", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.146Z",
+  "aggregate_type": "comment", "aggregate_id": 254,
+  "payload": {"comment_id": 254, "post_id": 279, "parent_id": null, "author_id": 41, "status": "hidden", "version": 3, "content": null, "created_at": "2026-12-23T03:10:17.074Z", "updated_at": "2026-12-23T03:10:17.146Z"} }
+{ "event_id": "f017d36a-4fd9-4ca0-b6e1-9e4bba45c1d2", "event_seq": 2349, "event_type": "comment.restored", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.151Z",
+  "aggregate_type": "comment", "aggregate_id": 254,
+  "payload": {"comment_id": 254, "post_id": 279, "parent_id": null, "author_id": 41, "status": "active", "version": 4, "content": "여기 어디예요?", "created_at": "2026-12-23T03:10:17.074Z", "updated_at": "2026-12-23T03:10:17.151Z"} }
+{ "event_id": "c9c68bb6-8adf-4a99-a70a-ce245e00a3c0", "event_seq": 2351, "event_type": "comment.deleted", "schema_version": 2, "occurred_at": "2026-12-23T03:10:17.156Z",
+  "aggregate_type": "comment", "aggregate_id": 254,
+  "payload": {"comment_id": 254, "post_id": 279, "parent_id": null, "author_id": 41, "status": "deleted", "version": 4, "content": null, "created_at": "2026-12-23T03:10:17.074Z", "updated_at": "2026-12-23T03:10:17.155Z"} }
+```
+
+원댓글을 숨기거나 지워도 대댓글의 이벤트는 따로 남지 않습니다. 대댓글의 상태는 바뀌지 않기 때문입니다.
+
+### 5.3 좋아요, 저장, 팔로우
+
+실제로 바뀌었을 때만 남습니다. 이미 저장한 글을 다시 저장하면 이벤트가 없습니다.
+
+```json
+{ "event_id": "02c52ee8-577b-424c-a3ee-da236a11bca8", "event_seq": 2340, "event_type": "like.added", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.107Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "user_id": 41} }
+{ "event_id": "0535e280-91b2-46fa-828d-1a79c3de57a9", "event_seq": 2341, "event_type": "like.removed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.113Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"post_id": 279, "user_id": 41} }
+{ "event_id": "0f382f20-2b84-45cb-96f5-39cfaaa20e24", "event_seq": 2342, "event_type": "bookmark.added", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.118Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"user_id": 41, "post_id": 279} }
+{ "event_id": "40f37701-e32d-4bae-a810-5bc7d210c4e6", "event_seq": 2343, "event_type": "bookmark.removed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.122Z",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"user_id": 41, "post_id": 279} }
+{ "event_id": "834d99a6-2af7-4ab2-aac4-d1dfd07c0f49", "event_seq": 2344, "event_type": "follow.created", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.130Z",
+  "aggregate_type": "user", "aggregate_id": 40,
+  "payload": {"follower_id": 41, "followee_id": 40} }
+{ "event_id": "a7998608-f5f1-4f76-b3aa-05eb15303519", "event_seq": 2345, "event_type": "follow.removed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.136Z",
+  "aggregate_type": "user", "aggregate_id": 40,
+  "payload": {"follower_id": 41, "followee_id": 40} }
+```
+
+### 5.4 신고와 관리자 조치
+
+글을 숨기면 **두 건**이 남습니다. `post.hidden`은 검색과 MongoDB의 사본을 바꾸는 데 쓰고, `moderation.action_applied`는 관리자가 한 조치의 기록입니다. 신고 내용과 조치 사유는 담지 않습니다.
+
+```json
+{ "event_id": "34cfd440-122a-4d89-921c-abf5155bcb16", "event_seq": 2346, "event_type": "report.created", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.140Z",
+  "aggregate_type": "report", "aggregate_id": 1,
+  "payload": {"report_id": 1, "reporter_id": 41, "target_type": "post", "target_id": 279, "reason_code": "spam"} }
+{ "event_id": "0f65d103-3f7f-4b1e-a7aa-148e5abda403", "event_seq": 2353, "event_type": "moderation.action_applied", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.160Z",
+  "aggregate_type": "moderation_action", "aggregate_id": 415,
+  "payload": {"action_id": 415, "type": "hide", "target_id": 279} }
+{ "event_id": "a7d14bbb-9377-4fd2-8dea-a4e0a1611e31", "event_seq": 2354, "event_type": "moderation.appealed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.164Z",
+  "aggregate_type": "appeal", "aggregate_id": 1,
+  "payload": {"appeal_id": 1, "action_id": 415, "user_id": 40} }
+```
+
+### 5.5 계정과 차단
+
+이메일, 아이디, 닉네임은 담지 않습니다.
+
+```json
+{ "event_id": "5f1f2acc-990b-4b6a-9c43-1adc63a49801", "event_seq": 2332, "event_type": "account.created", "schema_version": 1, "occurred_at": "2026-12-23T03:10:16.966Z",
+  "aggregate_type": "user", "aggregate_id": 40,
+  "payload": {"user_id": 40} }
+{ "event_id": "64b1877a-c78a-40af-bf54-9d5b601b0958", "event_seq": 2360, "event_type": "account.withdrawn", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.226Z",
+  "aggregate_type": "user", "aggregate_id": 41,
+  "payload": {"user_id": 41} }
+{ "event_id": "f5691df6-0be0-47c0-b585-412671fd103d", "event_seq": 2358, "event_type": "block.created", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.219Z",
+  "aggregate_type": "user", "aggregate_id": 40,
+  "payload": {"blocker_id": 41, "blocked_id": 40} }
+{ "event_id": "ef761ff3-7acc-4322-a1ef-8a6b63b23e4b", "event_seq": 2359, "event_type": "block.removed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.222Z",
+  "aggregate_type": "user", "aggregate_id": 40,
+  "payload": {"blocker_id": 41, "blocked_id": 40} }
+```
+
+탈퇴하면서 지워지는 팔로우와, 차단하면서 지워지는 팔로우는 `follow.removed`를 남기지 않습니다. 팔로워 수를 이벤트로 계산하려면 `account.withdrawn`과 `block.created`도 함께 봐야 합니다.
+
+### 5.6 검색과 광고
+
+검색어 원문 대신 검색어 번호(`keyword_id`)만 남깁니다.
+
+```json
+{ "event_id": "6e04a122-199e-49d9-8597-453c75c0c8e5", "event_type": "search.completed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.187Z", "received_at": "2026-12-23T03:10:17.187Z",
+  "aggregate_type": "search_keyword", "aggregate_id": 1,
+  "payload": {"user_id": 40, "search_id": "b83255d1-b62d-4104-9bf4-760096d68ffd", "keyword_id": 1, "scope": "all", "result_count": 2, "latency_ms": 6} }
+{ "event_id": "81e69660-9f9d-4c0a-bc83-8ea7edbc3453", "event_type": "ad.served", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.204Z", "received_at": "2026-12-23T03:10:17.204Z",
+  "aggregate_type": "ad_creative", "aggregate_id": 1,
+  "payload": {"user_id": 41, "impression_id": "83637de2-3a07-4fef-8318-79f60736bfe8", "creative_id": 1, "campaign_id": 1, "placement": "feed"} }
+{ "event_id": "df2c3136-0c55-4d44-956c-5be10527ddee", "event_type": "ad.hidden", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.208Z", "received_at": "2026-12-23T03:10:17.208Z",
+  "aggregate_type": "ad_creative", "aggregate_id": 1,
+  "payload": {"user_id": 41, "creative_id": 1} }
+```
+
+### 5.7 화면이 보내는 행동
+
+`POST /api/events`로 받습니다. **화면은 아직 보내지 않아**(#248·#249), 아래는 API에 시험 값을 보내 받은 결과입니다.
+
+```json
+{ "event_id": "2c3ed364-1cb1-46e7-96ec-d873911e8be6", "event_type": "post.exposed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.211Z", "received_at": "2026-12-23T03:10:17.211Z", "session_id": "b3c1d091-8c71-45fd-b2eb-5df3aaab5b82", "device": "mobile",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"impression_id": "5e2846d3-1f46-4a19-9abc-2ab67e26954d", "post_id": 279, "content_type": "text", "surface": "home_recommended", "position": 3, "nth": 1, "visible_ms": 5210, "max_continuous_ms": 4800, "primary_ms": 4900, "max_ratio": 0.95, "exit_reason": "scroll", "user_id": 41} }
+{ "event_id": "5dc89c89-bb78-4186-8f1a-53b91b91ffe5", "event_type": "post.viewed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.211Z", "received_at": "2026-12-23T03:10:17.211Z", "session_id": "b3c1d091-8c71-45fd-b2eb-5df3aaab5b82", "device": "mobile",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"impression_id": "194e2a44-86f4-4bc6-90e0-76d169436313", "post_id": 279, "user_id": 41} }
+{ "event_id": "d59e1444-cb21-48c5-8cc5-c33331924973", "event_type": "video.watched", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.211Z", "received_at": "2026-12-23T03:10:17.211Z", "session_id": "b3c1d091-8c71-45fd-b2eb-5df3aaab5b82", "device": "mobile",
+  "aggregate_type": "post", "aggregate_id": 279,
+  "payload": {"impression_id": "c2ada86a-eefd-4385-af19-a115bf1599a8", "post_id": 279, "surface": "post_detail", "duration_ms": 31000, "watched_ms": 18200, "covered_ms": 17000, "max_progress_pct": 55, "play_count": 1, "pause_count": 1, "seek_count": 0, "replay_count": 0, "autoplay": false, "completed": false, "user_id": 41} }
+```
+
+## 6. 지키는 규칙
+
+| 규칙 | 확인한 방법 |
+|---|---|
+| 글 저장이 취소되면 이벤트도 없고, 이벤트를 못 남기면 글도 저장하지 않음 | 자동 테스트 |
+| 같은 대상 안에서는 이벤트 번호 순서가 바뀐 순서와 같음 | MariaDB에서 한 글과 댓글에 수정·숨김·복구를 동시에 보내 `version`이 빠짐없이 이어지는 것을 확인 |
+| 제목만 고친 이벤트에도 가장 최근 태그가 들어감 | 위 시험에서 태그와 본문이 다른 이벤트 0건 |
+| 형식 파일과 실제 이벤트가 같음 | 게시글, 댓글, 저장, 화면 이벤트 15종을 JSON Schema로 검사 |
+| 이메일, 비밀번호, 토큰, IP, 검색어 원문을 넣지 않음 | `check_payload()`가 막음 |
+
+동시에 보낸 요청 중 일부는 교착 상태(MariaDB 1213)로 실패했습니다. 이 변경 전에도 같았고 #237과 같은 종류의 문제입니다. 실패한 요청은 글도 이벤트도 남기지 않습니다.
+
+## 7. 크기와 비용
+
+| 이벤트 | Kafka 메시지 하나 |
+|---|---:|
+| 게시글, 댓글 (짧은 글) | 약 390~460바이트 |
+| 좋아요, 저장, 팔로우 | 약 240바이트 |
+| 신고, 조치, 계정 | 약 230~300바이트 |
+| 화면이 보내는 행동 | 약 390~590바이트 |
+
+- 한글 2,000자를 꽉 채운 글의 `payload`는 약 6.1KB입니다. 한글을 `\uac00`처럼 바꾸지 않고 그대로 저장해 12.1KB에서 절반으로 줄였습니다.
+- 태그는 방금 계산한 값을 그대로 씁니다. DB에서 다시 읽는 것은 제목이나 배경색만 고칠 때와 복구할 때뿐입니다.
+- 요청 하나의 쿼리는 글 작성·댓글 작성·본문 수정에서 그대로이고, 제목 수정과 저장에서 1개 늘었습니다. 로컬에서 잰 응답 시간은 이전과 비슷합니다(약 4~6ms).
+
+## 8. 직접 확인하는 법
+
+최근 업무 이벤트:
+
+```sql
+SELECT id, event_type, schema_version, aggregate_id, occurred_at, published_at, payload
+FROM event_outbox
+ORDER BY id DESC
+LIMIT 20;
+```
+
+`published_at`이 `NULL`이면 아직 Kafka로 보내지 않은 이벤트입니다. `payload`에 글 내용이 있으므로 운영에서 본 결과를 밖에 공유하지 않습니다.
+
+## 9. 이벤트를 추가하거나 바꿀 때
+
+1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py)에 있습니다.
+2. 대상 행을 **잠근 뒤** 같은 트랜잭션에서 기록합니다.
+3. 필드의 뜻을 바꾸거나 없애면 `schema_version`을 올립니다. 추가만 하면 올리지 않습니다.
+4. `backend`에서 형식 파일을 다시 만듭니다. 코드와 다르면 CI가 실패합니다.
+
+```bash
+python -m app.modules.events.contracts
+```
+
+형식 파일은 [`contracts/events/`](../../contracts/events)에 있습니다. 좋아요, 팔로우, 계정, 신고, 검색, 광고의 형식 파일은 아직 없습니다(#239).

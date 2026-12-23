@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import older_than, split_page
 from app.modules.accounts.models import User
+from app.modules.posts.events import record_bookmark
 from app.modules.posts.models import Bookmark, Post
 from app.modules.posts.schemas import PostPage
 from app.modules.posts.service import to_summaries, visible_post
@@ -18,6 +19,8 @@ def add(db: Session, post_id: int, user: User) -> None:
         return
     db.add(Bookmark(user_id=user.id, post_id=post.id))
     try:
+        db.flush()  # 북마크 행을 먼저 잠가야 이벤트 순서가 저장·해제 순서와 같다.
+        record_bookmark(db, "bookmark.added", user.id, post.id)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -25,7 +28,11 @@ def add(db: Session, post_id: int, user: User) -> None:
 
 def remove(db: Session, post_id: int, user: User) -> None:
     # 원본이 지워졌어도 북마크는 뺄 수 있어야 하므로 글 상태를 보지 않는다.
-    db.execute(delete(Bookmark).where(Bookmark.user_id == user.id, Bookmark.post_id == post_id))
+    result = db.execute(
+        delete(Bookmark).where(Bookmark.user_id == user.id, Bookmark.post_id == post_id)
+    )
+    if result.rowcount:
+        record_bookmark(db, "bookmark.removed", user.id, post_id)
     db.commit()
 
 
