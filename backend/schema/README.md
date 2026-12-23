@@ -26,7 +26,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < backend/schema/verify.sql
 | DB | 테이블 | 컬럼 | PK가 있는 테이블 | 외래 키 |
 | --- | ---: | ---: | ---: | ---: |
 | `tmi` | 41 | 315 | 41 | 64 |
-| `tmi_analytics` | 15 | 109 | 15 | 0 |
+| `tmi_analytics` | 16 | 128 | 16 | 0 |
 
 `matches_production`이 1이면 운영 기준 버전과 일치한다. 분석 DB는 외래 키 조회 결과에 표시되지 않는다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.
 
@@ -64,3 +64,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < backend/schema/verify.sql
 [016_chat_reply_and_angry.sql](../migrations/016_chat_reply_and_angry.sql)을 **새 백엔드 배포 전에** 적용한다. 새 백엔드는 메시지를 읽을 때마다 `reply_to_id`를 조회하므로, 적용하지 않고 배포하면 대화 조회와 전송이 실패한다. 기존 메시지는 NULL(답장 아님)로 남고, 구버전 앱도 같은 DB를 계속 사용할 수 있다.
 
 구버전 앱은 화남(`angry`)을 몰라, 화남 공감이 하나라도 저장된 대화를 읽으면 오류가 난다. **두 백엔드가 모두 새 버전이 된 뒤에** 화남 버튼이 있는 화면을 배포한다. 화남이 저장된 뒤에 앱을 이전 버전으로 돌려야 하면, 먼저 화남 공감을 어떻게 처리할지 정한다. 답장 컬럼과 데이터는 그대로 둔다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 게시물 체류 시간 집계 추가
+
+[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. 앱은 아직 이 표를 읽지 않으므로 배포 순서와 관계없이, [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전에 적용한다. 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
