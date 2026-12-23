@@ -8,8 +8,8 @@ set -euo pipefail
 topics=("$KAFKA_HOME/bin/kafka-topics.sh"
   --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS"
   --command-config "$KAFKA_ADMIN_CONFIG")
-replication_factor=3
-min_isr=2
+replication_factor=1
+min_isr=1
 
 while read -r topic partitions days; do
   retention_ms=$((days * 86400000))
