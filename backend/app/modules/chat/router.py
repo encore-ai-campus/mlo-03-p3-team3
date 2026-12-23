@@ -37,6 +37,7 @@ from app.modules.chat.schemas import (
     ReactionKind,
     ReactionSet,
     ReadMark,
+    ReplyToId,
     RequestId,
     RoomCreate,
     RoomList,
@@ -138,11 +139,19 @@ async def send_attachment(
     db: Db,
     response: Response,
     body: Annotated[str, Form(max_length=1000)] = "",
+    reply_to_id: Annotated[ReplyToId | None, Form()] = None,
 ) -> MessageResponse:
     limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
     limiter.consume(f"chat-upload:{user.id}", 10, 60)
     message, created = await run_in_threadpool(
-        service.send_attachment, db, room_id, user, client_request_id, body, file.file
+        service.send_attachment,
+        db,
+        room_id,
+        user,
+        client_request_id,
+        body,
+        file.file,
+        reply_to_id,
     )
     if created:
         await hub.broadcast(room_id, _message_event(message))

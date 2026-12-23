@@ -269,9 +269,11 @@ CREATE TABLE `chat_messages` (
     `body` VARCHAR(1000) NULL,
     `ref_id` BIGINT UNSIGNED NULL COMMENT '공유 글·미디어',
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `reply_to_id` BIGINT UNSIGNED NULL COMMENT '답장한 원본 메시지, 답장이 아니면 NULL',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_chat_messages_1` (`room_id`, `seq`),
-    UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`)
+    UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`),
+    KEY `idx_chat_messages_3` (`reply_to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `chat_message_reactions` (
@@ -282,7 +284,7 @@ CREATE TABLE `chat_message_reactions` (
     KEY `idx_chat_message_reactions_user_id` (`user_id`),
     CONSTRAINT `fk_chat_message_reactions_message_id` FOREIGN KEY (`message_id`) REFERENCES `chat_messages` (`id`),
     CONSTRAINT `fk_chat_message_reactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad'))
+    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad','angry'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `reports` (
@@ -638,6 +640,8 @@ ALTER TABLE `chat_messages`
     ADD CONSTRAINT `fk_chat_messages_room_id` FOREIGN KEY (`room_id`) REFERENCES `chat_rooms` (`id`);
 ALTER TABLE `chat_messages`
     ADD CONSTRAINT `fk_chat_messages_sender_id` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`);
+ALTER TABLE `chat_messages`
+    ADD CONSTRAINT `fk_chat_messages_reply_to_id` FOREIGN KEY (`reply_to_id`) REFERENCES `chat_messages` (`id`);
 ALTER TABLE `reports`
     ADD CONSTRAINT `fk_reports_reporter_id` FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`);
 ALTER TABLE `reports`

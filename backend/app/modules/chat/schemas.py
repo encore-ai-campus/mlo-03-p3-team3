@@ -16,6 +16,8 @@ RequestId = Annotated[
     str, StringConstraints(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9-]+$")
 ]
 
+ReplyToId = Annotated[int, Field(gt=0)]
+
 
 class RoomCreate(BaseModel):
     """1:1은 `{kind: "direct", handles: [상대]}`, 그룹은 `{kind: "group", title, handles}`."""
@@ -56,6 +58,7 @@ class MessageCreate(BaseModel):
     message_type: Literal["text", "post_share"] = "text"
     body: str = Field(default="", max_length=1000)
     ref_id: int | None = None
+    reply_to_id: ReplyToId | None = None
 
     @model_validator(mode="after")
     def check_type(self):
@@ -81,7 +84,7 @@ class ReadMark(BaseModel):
     seq: int = Field(ge=0)
 
 
-ReactionKind = Literal["heart", "like", "laugh", "wow", "sad"]
+ReactionKind = Literal["heart", "like", "laugh", "wow", "sad", "angry"]
 
 
 class ReactionSet(BaseModel):
@@ -99,6 +102,17 @@ class MessageReactions(BaseModel):
     my_reaction: ReactionKind | None = None
 
 
+class ReplyPreview(BaseModel):
+    """답장한 원본. 전송 취소했거나 볼 수 없는 원본은 내용 없이 준다."""
+
+    id: int
+    seq: int
+    sender: UserSummary | None
+    message_type: str
+    body: str
+    ref_id: int | None
+
+
 class MessageResponse(MessageReactions):
     id: int
     room_id: int
@@ -107,6 +121,7 @@ class MessageResponse(MessageReactions):
     message_type: str
     body: str
     ref_id: int | None
+    reply_to: ReplyPreview | None = None
     created_at: UtcTimestamp
 
 

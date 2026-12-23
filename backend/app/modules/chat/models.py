@@ -60,15 +60,23 @@ class ChatMessage(Base):
     body: Mapped[str | None] = mapped_column(String(1000), default=None)
     ref_id: Mapped[int | None] = mapped_column(BigId, default=None)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    # 같은 방의 메시지만 가리킨다. 원본은 전송을 취소해도 행이 남으므로 끊기지 않는다.
+    reply_to_id: Mapped[int | None] = mapped_column(
+        BigId, ForeignKey("chat_messages.id"), default=None, index=True
+    )
 
     sender: Mapped[User] = relationship(lazy="joined")
+    # 목록을 읽을 때 원본도 한 번에 가져온다. 원본의 원본까지는 읽지 않는다.
+    reply_to: Mapped["ChatMessage | None"] = relationship(
+        remote_side=[id], lazy="selectin", join_depth=1
+    )
 
 
 class ChatMessageReaction(Base):
     __tablename__ = "chat_message_reactions"
     __table_args__ = (
         CheckConstraint(
-            "reaction IN ('heart', 'like', 'laugh', 'wow', 'sad')",
+            "reaction IN ('heart', 'like', 'laugh', 'wow', 'sad', 'angry')",
             name="ck_chat_message_reactions_reaction",
         ),
         Index("idx_chat_message_reactions_user_id", "user_id"),

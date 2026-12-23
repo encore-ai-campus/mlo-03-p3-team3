@@ -23,6 +23,7 @@ from app.modules.chat.schemas import (
     MessageResponse,
     ReactionCount,
     ReactionKind,
+    ReplyPreview,
     RoomCreate,
     RoomList,
     RoomResponse,
@@ -38,6 +39,8 @@ MAX_MEMBERS = 20
 OPEN_STATES = ("invited", "joined")
 ROOM_LIST_LIMIT = 100
 DELETED_MESSAGE = "deleted"
+HIDDEN_MESSAGE = "hidden"
+REPLY_PREVIEW_LENGTH = 100
 
 
 def room_not_found() -> AppError:
@@ -103,7 +106,32 @@ def _invite_notice(db: Session, room: ChatRoom, inviter: User, target: User) -> 
 # ---- 응답 변환 ----
 
 
-def to_message(message: ChatMessage) -> MessageResponse:
+def _reply_preview(message: ChatMessage, hidden: set[int]) -> ReplyPreview | None:
+    original = message.reply_to
+    if original is None:
+        return None
+    if original.sender_id in hidden:
+        # 차단 관계인 회원의 메시지는 목록에서 빠지므로 답장에도 내용을 남기지 않는다.
+        return ReplyPreview(
+            id=original.id,
+            seq=original.seq,
+            sender=None,
+            message_type=HIDDEN_MESSAGE,
+            body="",
+            ref_id=None,
+        )
+    sender = original.sender
+    return ReplyPreview(
+        id=original.id,
+        seq=original.seq,
+        sender=summary(sender) if sender.status != "withdrawn" else None,
+        message_type=original.message_type,
+        body=(original.body or "")[:REPLY_PREVIEW_LENGTH],
+        ref_id=original.ref_id,
+    )
+
+
+def to_message(message: ChatMessage, hidden: set[int] = frozenset()) -> MessageResponse:
     sender = message.sender
     return MessageResponse(
         id=message.id,
@@ -115,6 +143,10 @@ def to_message(message: ChatMessage) -> MessageResponse:
         if message.message_type == DELETED_MESSAGE
         else message.body or "",
         ref_id=message.ref_id,
+        # 전송을 취소한 답장은 무엇에 답했는지도 보이지 않는다.
+        reply_to=None
+        if message.message_type == DELETED_MESSAGE
+        else _reply_preview(message, hidden),
         created_at=message.created_at,
     )
 
@@ -320,11 +352,10 @@ def edit_message(
     if message.message_type != "text":
         raise invalid_state("삭제하지 않은 텍스트 메시지만 수정할 수 있습니다.")
     message.body = body
-    result = to_message(message)
+    hidden = blocked_user_ids(db, user.id)
+    result = to_message(message, hidden)
     db.commit()
-    reactions = _reaction_counts(db, user, [message_id], blocked_user_ids(db, user.id)).get(
-        message_id
-    )
+    reactions = _reaction_counts(db, user, [message_id], hidden).get(message_id)
     if reactions is not None:
         result.reactions, result.my_reaction = reactions.reactions, reactions.my_reaction
     return result
@@ -488,7 +519,7 @@ def list_messages(
     )
     items = []
     for row in rows:
-        item = to_message(row)
+        item = to_message(row, hidden)
         summary = reactions.get(row.id)
         if summary is not None:
             item.reactions, item.my_reaction = summary.reactions, summary.my_reaction
@@ -508,6 +539,26 @@ def _duplicate_response(message: ChatMessage, room_id: int) -> tuple[MessageResp
     if message.room_id != room_id:
         raise AppError(409, "DUPLICATE_REQUEST", "이미 다른 대화방에 쓴 요청 번호입니다.")
     return to_message(message), False
+
+
+def _reply_target(
+    db: Session, room_id: int, user: User, message_id: int | None
+) -> ChatMessage | None:
+    """답장할 원본. 방을 잠근 뒤에 불러 전송 취소와 겹치지 않게 한다."""
+    if message_id is None:
+        return None
+    # 이 트랜잭션이 먼저 읽은 시점이 아니라 지금 상태를 봐야 하므로 잠금 조회를 쓴다.
+    original = db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.id == message_id, ChatMessage.room_id == room_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if original is None or original.sender_id in blocked_user_ids(db, user.id):
+        raise not_found("답장할 메시지를 찾을 수 없습니다.")
+    if original.message_type == DELETED_MESSAGE:
+        raise invalid_state("전송을 취소한 메시지에는 답장할 수 없습니다.")
+    return original
 
 
 def _prepare_room(room: ChatRoom, db: Session, user: User) -> None:
@@ -534,6 +585,7 @@ def send_message(
         post = visible_post(db, payload.ref_id, user)
         if post.status != "active":
             raise invalid_state("숨김 처리된 글은 공유할 수 없습니다.")
+    original = _reply_target(db, room_id, user, payload.reply_to_id)
 
     message = ChatMessage(
         room_id=room.id,
@@ -542,6 +594,7 @@ def send_message(
         message_type=payload.message_type,
         body=payload.body,
         ref_id=payload.ref_id,
+        reply_to=original,
     )
     try:
         return _save_message(db, room, member, message), True
@@ -554,13 +607,20 @@ def send_message(
 
 
 def send_attachment(
-    db: Session, room_id: int, user: User, request_id: str, body: str, file: BinaryIO
+    db: Session,
+    room_id: int,
+    user: User,
+    request_id: str,
+    body: str,
+    file: BinaryIO,
+    reply_to_id: int | None = None,
 ) -> tuple[MessageResponse, bool]:
     room, member = joined_room(db, room_id, user, lock=True)
     existing = _existing_request(db, user, request_id)
     if existing is not None:
         return _duplicate_response(existing, room_id)
     _prepare_room(room, db, user)
+    original = _reply_target(db, room_id, user, reply_to_id)
     asset, base = attachments.store(file, user.id)
     key = asset.storage_key
     try:
@@ -573,6 +633,7 @@ def send_attachment(
             message_type=asset.kind,
             body=body.strip(),
             ref_id=asset.id,
+            reply_to=original,
         )
         return _save_message(db, room, member, message), True
     except SQLAlchemyError as error:
