@@ -303,6 +303,8 @@
 
 ### POST /api/events
 
+> 아직 구현하지 않았습니다. 화면에서 만드는 `event_id`, 다시 보내기, 체류 시간·동영상 이벤트를 더한 새 초안은 [사용자 행동 이벤트 명세](behavior-events.md) §5에 있습니다. 구현할 때 이 절을 그에 맞춰 고칩니다.
+
 ```json
 { "events": [
   { "event_type": "post.viewed", "object_id": 101, "screen": "post_detail", "client_ts": "2026-12-18T03:00:01Z" },
