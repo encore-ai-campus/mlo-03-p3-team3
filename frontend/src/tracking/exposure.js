@@ -1,4 +1,5 @@
 import { GAP_MS, MAX_MS, MIN_VISIBLE } from './config'
+import { createMeter } from './video'
 
 // 화면보다 몇 배 긴 글도 화면 절반을 채우는 순간을 놓치지 않게 촘촘히 나눈다.
 const THRESHOLDS = Array.from({ length: 51 }, (_, i) => i / 50)
@@ -34,6 +35,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
     clearTimeout(card.leaving)
     card.shown ??= { ...card.describe(), ms: 0, longest: 0, primary: 0, ratio: card.ratio }
     card.shown.from = clock.time()
+    card.meters.forEach(meter => meter.mark())
   }
   function leave(card) {
     settle(card)
@@ -51,6 +53,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
     shown.longest = Math.max(shown.longest, time - shown.from)
     shown.ms += time - shown.from
     shown.from = time
+    card.meters.forEach(meter => meter.step())
   }
   function setMain(card) {
     const time = clock.time()
@@ -72,8 +75,12 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
     if (main === card) setMain(null)
     const { post_id, content_type, surface, position, ms, longest, primary, ratio } = card.shown
     const impression_id = card.id
+    const videos = card.meters.map(meter => meter.report()).filter(Boolean)
     card.shown = null
     card.id = uuid()
+    // 화면을 벗어나도 재생 중인 동영상은 다시 보일 때 새 노출로 이어서 잰다.
+    card.meters = card.meters.filter(({ video }) => video.isConnected && !video.paused)
+      .map(({ video }) => createMeter(video, clock, 1))
     const visible_ms = millis(ms)
     // 메뉴에 가려져 있었거나 다른 창을 쓰던 동안만 떠 있던 글은 본 것이 아니다.
     if (!visible_ms) return
@@ -86,6 +93,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
       max_ratio: Math.min(1, Math.round(ratio * 100) / 100),
       exit_reason: reason,
     })
+    videos.forEach(video => send('video.watched', { impression_id, post_id, surface, ...video }))
   }
   function finish(element, reason) {
     const card = cards.get(element)
@@ -98,12 +106,27 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
   return {
     // describe()는 보이기 시작할 때 읽는다. 돌려주는 값은 이번 노출의 번호다.
     add(element, describe) {
-      const card = { id: uuid(), describe, inView: false, area: 0, ratio: 0, shown: null, leaving: 0 }
+      const card = { id: uuid(), describe, inView: false, area: 0, ratio: 0, shown: null, leaving: 0, meters: [] }
       cards.set(element, card)
       observer.observe(element)
       return card.id
     },
     finish,
+    // 재생 이벤트는 위로 올라오지 않으므로 문서에서 먼저 받아 어느 게시물의 것인지 찾는다.
+    media({ type, target }) {
+      const card = cards.get(target.closest?.('article'))
+      if (!card) return
+      let meter = card.meters.find(({ video }) => video === target)
+      if (!meter) {
+        if (type !== 'play') return
+        meter = createMeter(target, clock, 0)
+        card.meters.push(meter)
+      }
+      const counting = card.inView && !!card.shown
+      // 재생 중에는 손을 대지 않아도 보고 있는 것으로 센다.
+      if (type === 'timeupdate' && counting) clock.touch()
+      meter.handle(type, counting)
+    },
     // 탭을 떠나면 돌아올지 알 수 없어 여기까지 보낸다. 돌아오면 새 노출로 잰다.
     pause() {
       cards.forEach(card => close(card, card.inView ? 'hidden' : 'scroll'))
