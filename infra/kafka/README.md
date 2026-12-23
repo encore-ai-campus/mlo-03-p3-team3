@@ -1,0 +1,57 @@
+# Kafka 토픽과 권한
+
+[#238](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/238)과 [Kafka 이벤트 명세 §4](../../docs/design/kafka-event-spec.md#4-토픽)를 기준으로 ZooKeeper 한 대와 Kafka 3.9 브로커 세 대를 사용합니다. 토픽 이름은 `tmi.posts.v1`처럼 도메인과 버전을 쓰고, 완료된 동작은 메시지의 `event_type`에 `post.created`처럼 기록합니다.
+
+## 브로커 준비
+
+- 브로커 세 대의 ID가 서로 다르고 각 브로커에 영속 데이터 경로가 있는지 확인합니다. ZooKeeper에도 영속 데이터 경로를 사용합니다. 각 노드의 서비스 관리자에서 부팅 시 자동 실행을 켜고 Kafka보다 ZooKeeper가 먼저 연결을 받을 수 있게 구성합니다.
+- 기존 브로커 설정을 대조한 후 [공통 설정 예시](server.properties.example)의 자동 토픽 생성, 복제, 인가 설정을 적용합니다. 내부 토픽이 이미 있다면 실제 복제 계수를 따로 확인합니다. 브로커 기본값 변경은 이미 만들어진 토픽의 복제본을 옮기지 않습니다.
+- 브로커에 TLS가 적용된 인증 리스너를 사용하고, ZooKeeper는 브로커에만 접근을 허용합니다. 서비스마다 아래의 별도 인증 주체를 발급합니다. 브로커와 관리자 인증 주체가 예시와 다르면 `super.users`를 실제 브로커·관리자 주체와 맞춥니다. 애플리케이션 주체에는 관리자 권한을 주지 않습니다. 접속 주소와 인증 파일은 서버 설정으로 관리합니다.
+
+## 토픽 생성
+
+| 토픽 | 파티션 | 보존 기간 |
+| --- | ---: | ---: |
+| `tmi.posts.v1` | 6 | 7일 |
+| `tmi.comments.v1` | 6 | 7일 |
+| `tmi.chat.v1` | 6 | 3일 |
+| `tmi.activity.v1` | 6 | 7일 |
+| `tmi.ops.v1` | 3 | 7일 |
+| `tmi.dlq.v1` | 1 | 14일 |
+
+Kafka 관리 호스트에서 `KAFKA_HOME`, `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_ADMIN_CONFIG`를 환경 변수로 지정합니다. `KAFKA_ADMIN_CONFIG`는 관리자 인증과 TLS 설정을 담은 Kafka 클라이언트 properties 파일 경로입니다. 저장소 루트에서 아래를 실행합니다.
+
+```bash
+bash infra/kafka/create-topics.sh
+bash infra/kafka/apply-acls.sh
+```
+
+생성 스크립트는 Kafka Admin API에 연결해 토픽별 설정을 확인합니다. 이미 존재하는 토픽은 그대로 조회하고 명세와 다르면 오류를 반환합니다. Kafbat UI에서 직접 만들 때는 **Topics → Add a Topic**에서 표의 파티션 수와 보존 기간을 입력합니다. 보존 기간(밀리초)은 7일 `604800000`, 3일 `259200000`, 14일 `1209600000`입니다. 모든 토픽의 복제 계수는 3, 최소 동기 복제본은 2, 정리 정책은 `delete`입니다.
+
+## 접근 권한
+
+| 인증 주체 | 권한 |
+| --- | --- |
+| `tmi_publisher` | 게시글, 댓글, 채팅, 행동, 운영 토픽 쓰기 |
+| `tmi_activity_api` | 행동 토픽 쓰기 |
+| `tmi_logstash` | 게시글 토픽과 `tmi-es-posts` 그룹 읽기 |
+| `tmi_mongo_posts` | 게시글 토픽과 `tmi-mongo-posts` 그룹 읽기, DLQ 쓰기 |
+| `tmi_mongo_comments` | 댓글 토픽과 `tmi-mongo-comments` 그룹 읽기, DLQ 쓰기 |
+| `tmi_mongo_chat` | 채팅 토픽과 `tmi-mongo-chat` 그룹 읽기, DLQ 쓰기 |
+| `tmi_mongo_activity` | 행동 토픽과 `tmi-mongo-activity` 그룹 읽기, DLQ 쓰기 |
+| `tmi_dlq_reader` | DLQ 토픽과 `tmi-dlq-review` 그룹 읽기 |
+
+ACL 스크립트는 이 표의 권한을 추가합니다. 기존 클러스터에 적용할 때는 아래 조회로 채팅 토픽에 적용되는 리터럴·접두사·와일드카드 ACL을 함께 확인합니다. 공용 컨슈머에는 채팅 권한을 부여하지 않고, DLQ에는 원본 본문 대신 오류 위치와 종류만 기록합니다.
+
+```bash
+"$KAFKA_HOME/bin/kafka-acls.sh" --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" \
+  --command-config "$KAFKA_ADMIN_CONFIG" --list \
+  --topic tmi.chat.v1 --resource-pattern-type match
+```
+
+## 확인
+
+1. 토픽 생성 스크립트를 다시 실행해 실제 파티션, 보존 기간, 복제 계수를 검증합니다. 브로커 세 대가 보이고 토픽의 동기 복제본이 정상인지 확인합니다.
+2. 격리 환경에서 같은 키와 일련번호를 넣은 합성 메시지 100개를 전송하고, 컨슈머에서 모두 같은 파티션에 번호순으로 들어오는지 확인합니다.
+3. 발행기와 채팅 컨슈머가 각자 쓰기·읽기를 수행하고, Logstash로 채팅 토픽을 읽으면 인가 오류가 나는지 확인합니다.
+4. 재시작이 허용된 점검 시간에 재시작 후 자동 기동 상태를 확인합니다. 이전에 보낸 합성 메시지가 남아 있는지 조회합니다.

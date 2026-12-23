@@ -1,0 +1,12 @@
+# ZooKeeper 모드의 브로커 세 대에 적용할 공통 설정입니다.
+# 기존 브로커 ID, 리스너, ZooKeeper 연결과 영속 데이터 경로를 확인한 후 병합합니다.
+authorizer.class.name=kafka.security.authorizer.AclAuthorizer
+allow.everyone.if.no.acl.found=false
+super.users=User:tmi_broker;User:tmi_admin
+
+auto.create.topics.enable=false
+default.replication.factor=3
+min.insync.replicas=2
+offsets.topic.replication.factor=3
+transaction.state.log.replication.factor=3
+transaction.state.log.min.isr=2
