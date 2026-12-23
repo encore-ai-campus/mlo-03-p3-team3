@@ -4,7 +4,15 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    create_model,
+    model_validator,
+)
 
 MAX_EVENTS = 20
 HOUR_MS = 3_600_000
@@ -19,12 +27,9 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ExposedPayload(Strict):
-    """게시물이 화면에 보였다가 사라질 때 한 번."""
+class Exposure(Strict):
+    """게시물과 광고가 함께 쓰는, 한 번 보인 기록."""
 
-    impression_id: UUID
-    post_id: PostId
-    content_type: Literal["text", "image", "video"]
     surface: Surface
     position: Annotated[int, Field(ge=1, le=100_000, strict=True)] | None
     nth: Annotated[int, Field(ge=1, le=1000, strict=True)]
@@ -39,6 +44,14 @@ class ExposedPayload(Strict):
         if max(self.max_continuous_ms, self.primary_ms) > self.visible_ms:
             raise ValueError("연속 시간과 가장 크게 보인 시간은 전체 시간을 넘을 수 없다")
         return self
+
+
+class ExposedPayload(Exposure):
+    """게시물이 화면에 보였다가 사라질 때 한 번."""
+
+    impression_id: UUID
+    post_id: PostId
+    content_type: Literal["text", "image", "video"]
 
 
 class ViewedPayload(Strict):
@@ -73,6 +86,27 @@ class WatchedPayload(Strict):
         return self
 
 
+# 광고를 내보낼 때 서버가 서명한 값. 노출·광고·캠페인 번호는 화면이 보내지 않고 여기서 읽는다.
+Token = Annotated[str, Field(min_length=1, max_length=600)]
+
+
+class AdViewedPayload(Strict):
+    """유효 노출 조건을 채운 순간 한 번."""
+
+    impression_token: Token
+    visible_ms: Annotated[int, Field(ge=1000, le=HOUR_MS, strict=True)]
+
+
+class AdExposedPayload(Exposure):
+    """광고가 화면에 보였다가 사라질 때 한 번."""
+
+    impression_token: Token
+
+
+class AdClickedPayload(Strict):
+    impression_token: Token
+
+
 class ClientEvent(Strict):
     # 화면이 만든다. 다시 보내도 같은 값이라 받는 쪽이 중복을 거를 수 있다.
     event_id: UUID
@@ -94,9 +128,28 @@ class VideoWatched(ClientEvent):
     payload: WatchedPayload
 
 
-EVENT_TYPES = (PostExposed, PostViewed, VideoWatched)
+class AdViewed(ClientEvent):
+    event_type: Literal["ad.viewed"]
+    payload: AdViewedPayload
+
+
+class AdExposed(ClientEvent):
+    event_type: Literal["ad.exposed"]
+    payload: AdExposedPayload
+
+
+class AdClicked(ClientEvent):
+    event_type: Literal["ad.clicked"]
+    payload: AdClickedPayload
+
+
+POST_EVENTS = (PostExposed, PostViewed, VideoWatched)
+AD_EVENTS = (AdViewed, AdExposed, AdClicked)
 Event = TypeAdapter(
-    Annotated[PostExposed | PostViewed | VideoWatched, Field(discriminator="event_type")]
+    Annotated[
+        PostExposed | PostViewed | VideoWatched | AdViewed | AdExposed | AdClicked,
+        Field(discriminator="event_type"),
+    ]
 )
 
 
@@ -113,13 +166,28 @@ class BatchResult(BaseModel):
     rejected: int
 
 
+class AdIds(BaseModel):
+    """토큰을 확인한 뒤 서버가 채우는 값."""
+
+    impression_id: UUID
+    creative_id: int
+    campaign_id: int
+
+
 def contract(model: type[ClientEvent]) -> dict[str, Any]:
     """Kafka로 나가는 메시지의 형식. contracts/events/에 저장한 파일과 같아야 한다."""
     name = model.model_fields["event_type"].annotation.__args__[0]
-    payload = model.model_fields["payload"].annotation
-
-    class SentPayload(payload):
-        user_id: int | None
+    fields = dict(model.model_fields["payload"].annotation.model_fields)
+    target = "post"
+    if fields.pop("impression_token", None):
+        target = "ad_creative"
+        fields |= AdIds.model_fields
+    SentPayload = create_model(
+        "SentPayload",
+        __base__=Strict,
+        **{key: (field.annotation, field) for key, field in fields.items()},
+        user_id=(int | None, ...),
+    )
 
     class Message(Strict):
         event_id: UUID
@@ -129,7 +197,7 @@ def contract(model: type[ClientEvent]) -> dict[str, Any]:
         received_at: datetime
         session_id: UUID
         device: Literal["mobile", "desktop"]
-        aggregate_type: Literal["post"]
+        aggregate_type: Literal[target]
         aggregate_id: int
         payload: SentPayload
 

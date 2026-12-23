@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "SentPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "surface": {
+          "enum": [
+            "home_recommended",
+            "home_latest",
+            "home_following",
+            "post_detail"
+          ],
+          "title": "Surface",
+          "type": "string"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Position"
+        },
+        "nth": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Nth",
+          "type": "integer"
+        },
+        "visible_ms": {
+          "maximum": 3600000,
+          "minimum": 0,
+          "title": "Visible Ms",
+          "type": "integer"
+        },
+        "max_continuous_ms": {
+          "maximum": 3600000,
+          "minimum": 0,
+          "title": "Max Continuous Ms",
+          "type": "integer"
+        },
+        "primary_ms": {
+          "maximum": 3600000,
+          "minimum": 0,
+          "title": "Primary Ms",
+          "type": "integer"
+        },
+        "max_ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Max Ratio",
+          "type": "number"
+        },
+        "exit_reason": {
+          "enum": [
+            "scroll",
+            "navigate",
+            "hidden",
+            "removed"
+          ],
+          "title": "Exit Reason",
+          "type": "string"
+        },
+        "impression_id": {
+          "format": "uuid",
+          "title": "Impression Id",
+          "type": "string"
+        },
+        "creative_id": {
+          "title": "Creative Id",
+          "type": "integer"
+        },
+        "campaign_id": {
+          "title": "Campaign Id",
+          "type": "integer"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "User Id"
+        }
+      },
+      "required": [
+        "surface",
+        "position",
+        "nth",
+        "visible_ms",
+        "max_continuous_ms",
+        "primary_ms",
+        "max_ratio",
+        "exit_reason",
+        "impression_id",
+        "creative_id",
+        "campaign_id",
+        "user_id"
+      ],
+      "title": "SentPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "ad.exposed",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "device": {
+      "enum": [
+        "mobile",
+        "desktop"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "ad_creative",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SentPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "received_at",
+    "session_id",
+    "device",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "ad.exposed v1",
+  "type": "object"
+}

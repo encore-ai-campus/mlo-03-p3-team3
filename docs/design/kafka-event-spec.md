@@ -183,7 +183,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | `post.exposed`, `post.viewed`, `video.watched` | `POST /api/events` | [사용자 행동 이벤트 명세](behavior-events.md) |
 | `search.result_clicked` | `POST /api/events` | `user_id`, `search_id`, `object_type`, `object_id`, `rank` |
 | `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement` |
-| `ad.viewed`, `ad.exposed`, `ad.clicked` | `POST /api/events` | 노출 토큰을 확인한 뒤 보냄. 광고 카드 화면을 만들 때 추가 |
+| `ad.viewed`, `ad.exposed`, `ad.clicked` | `POST /api/events` | 노출 토큰을 확인한 뒤 `impression_id`, `creative_id`, `campaign_id`, `user_id`를 채워 보냄. 형식은 `contracts/events/` |
 
 - 행동 이벤트의 `event_id`는 화면이 만들고, `session_id`와 `received_at`이 더 있습니다.
 - `user_id`는 서버가 로그인 정보로 채웁니다. 비회원은 `null`입니다. 팔로우의 메시지 키는 `follower_id`입니다.

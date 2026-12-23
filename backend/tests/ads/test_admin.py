@@ -99,7 +99,7 @@ def step(api, campaign: int, name: str):
 
 
 def shown(api) -> list[int]:
-    return [slot["creative"]["id"] for slot in api.get("/api/feed").json()["ads"]]
+    return [slot["creative"]["id"] for slot in api.get("/api/feed?ads=true").json()["ads"]]
 
 
 def test_register_review_and_run(manager, operator, client, campaign, group):
@@ -338,7 +338,7 @@ def test_creative_landing_and_image(
 
     ok(review(operator, changed, "approved"))
     ok(step(manager, campaign, "submit"))
-    [slot] = client.get("/api/feed").json()["ads"]
+    [slot] = client.get("/api/feed?ads=true").json()["ads"]
     assert slot["creative"]["image_url"] == second["thumb_url"]
 
 

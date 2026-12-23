@@ -6,14 +6,14 @@ python -m app.modules.events.contracts
 import json
 from pathlib import Path
 
-from app.modules.events.schemas import EVENT_TYPES, contract
+from app.modules.events.schemas import AD_EVENTS, POST_EVENTS, contract
 
 FOLDER = Path(__file__).resolve().parents[4] / "contracts/events"
 
 
 def files() -> dict[Path, str]:
     result = {}
-    for model in EVENT_TYPES:
+    for model in POST_EVENTS + AD_EVENTS:
         schema = contract(model)
         path = FOLDER / f"{schema['title'].replace(' ', '.')}.json"
         result[path] = json.dumps(schema, ensure_ascii=False, indent=2) + "\n"

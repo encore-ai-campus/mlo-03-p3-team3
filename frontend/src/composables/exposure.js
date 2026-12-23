@@ -9,6 +9,21 @@ export function contentType(post) {
 
 // 게시물이 보인 시간을 잰다. 돌려주는 함수는 글을 지우거나 차단해서 사라질 때 이유를 알린다.
 export function useExposure(element, describe) {
+  return observe(element, describe, (tracker, impression_id) => {
+    const { surface, post_id } = describe()
+    if (surface === 'post_detail') tracker.queue.push('post.viewed', { impression_id, post_id })
+  })
+}
+
+// 광고가 보인 시간과 누른 것을 잰다. 광고 번호는 서버가 노출 토큰에서 읽는다.
+export function useAdExposure(element, describe) {
+  return {
+    end: observe(element, describe),
+    click: () => tracking()?.queue.push('ad.clicked', { impression_token: describe().ad.token }),
+  }
+}
+
+function observe(element, describe, started = () => {}) {
   const tracker = tracking()
   if (!tracker) return () => {}
   let card = null
@@ -18,9 +33,9 @@ export function useExposure(element, describe) {
   }
   onMounted(() => {
     card = element.value
+    if (!card) return
     const impression_id = tracker.exposure.add(card, describe)
-    const { surface, post_id } = describe()
-    if (surface === 'post_detail') tracker.queue.push('post.viewed', { impression_id, post_id })
+    started(tracker, impression_id)
   })
   onBeforeUnmount(() => finish('navigate'))
   return finish

@@ -185,6 +185,88 @@ describe('보인 시간', () => {
   })
 })
 
+describe('광고', () => {
+  let clock, exposure, sent, look
+
+  beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { look = callback }
+      observe() {}
+      unobserve() {}
+    })
+    sent = []
+    clock = createClock()
+    const visit = createVisit(memory())
+    exposure = createExposure({ clock, send: (type, payload) => sent.push({ type, ...payload }), countView: visit.countView })
+  })
+  const add = (token, creative_id = 31) => {
+    const element = {}
+    exposure.add(element, () => ({ ad: { token, creative_id }, surface: 'home_latest', position: 5 }))
+    return element
+  }
+  const show = (target, ratio, [width, height] = [375, 600]) => look([{
+    target, isIntersecting: ratio > 0, intersectionRatio: ratio, boundingClientRect: { width, height },
+    intersectionRect: { width, height: height * ratio }, rootBounds: { height: SCREEN },
+  }])
+  const types = () => sent.map(event => event.type)
+
+  it('5. 0.6초씩 두 번은 유효 노출이 아니고 보인 시간은 더한다', async () => {
+    const ad = add('t1')
+    for (let n = 0; n < 2; n++) {
+      show(ad, 1)
+      await wait(600)
+      show(ad, 0)
+      await wait(400)
+    }
+    await wait(500)
+    expect(sent).toMatchObject([{ type: 'ad.exposed', impression_token: 't1', nth: 1, visible_ms: 1200, max_continuous_ms: 600 }])
+    expect(sent[0]).not.toHaveProperty('post_id')
+    expect(sent[0]).not.toHaveProperty('impression_id')
+  })
+
+  it('6. 1초를 채우는 순간 유효 노출을 한 번만 보낸다', async () => {
+    const ad = add('t1')
+    show(ad, 0.6)
+    await wait(999)
+    expect(sent).toEqual([])
+    await wait(1)
+    expect(sent).toEqual([{ type: 'ad.viewed', impression_token: 't1', visible_ms: 1000 }])
+    await wait(500)
+    show(ad, 0)
+    await wait(600)
+    show(ad, 1)
+    await wait(2000)
+    exposure.finish(ad, 'navigate')
+    // 목록을 되살려 카드가 새로 만들어져도 같은 광고면 다시 보내지 않는다.
+    show(add('t1'), 1)
+    await wait(2000)
+    exposure.clear()
+    expect(types()).toEqual(['ad.viewed', 'ad.exposed', 'ad.exposed', 'ad.exposed'])
+    expect(sent.slice(1).map(event => event.nth)).toEqual([1, 2, 3])
+  })
+
+  it('메뉴에 가린 동안은 유효 노출이 되지 않는다', async () => {
+    const ad = add('t1')
+    show(ad, 1)
+    await wait(700)
+    clock.hold('menu', true)
+    await wait(5000)
+    clock.hold('menu', false)
+    await wait(900)
+    expect(sent).toEqual([])
+    await wait(100)
+    expect(types()).toEqual(['ad.viewed'])
+  })
+
+  it('작은 광고는 절반, 큰 광고는 30%가 보여야 한다', async () => {
+    show(add('small'), 0.45)
+    show(add('large'), 0.3, [470, 600])
+    await wait(1500)
+    exposure.clear()
+    expect(sent.map(event => event.impression_token)).toEqual(['large', 'large'])
+  })
+})
+
 describe('보내기', () => {
   let queue, calls, answer
   beforeEach(() => {

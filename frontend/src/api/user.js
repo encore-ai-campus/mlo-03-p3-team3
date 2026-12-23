@@ -22,7 +22,8 @@ export const auth = {
 }
 
 export const posts = {
-  feed: (tab, cursor) => api('feed' + query({ tab, cursor })),
+  // ads는 광고 카드를 그리는 화면만 켠다. 받는 순간 광고 노출로 센다.
+  feed: (tab, cursor, ads) => api('feed' + query({ tab, cursor, ads: ads || undefined })),
   newCount: (tab, sinceId) => api('feed/new-count' + query({ tab, since_id: sinceId })),
   get: id => api('posts/' + id),
   create: body => api('posts', { method: 'POST', body }),
@@ -39,6 +40,11 @@ export const posts = {
   replies: (id, cursor) => api(`comments/${id}/replies` + query({ cursor })),
   editComment: (id, content) => api('comments/' + id, { method: 'PATCH', body: { content } }),
   removeComment: id => api('comments/' + id, { method: 'DELETE' }),
+}
+
+export const ads = {
+  hide: id => api(`ads/${id}/hide`, { method: 'PUT' }),
+  why: token => api('ads/why' + query({ token })),
 }
 
 export const people = {

@@ -6,9 +6,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import event as sa_event
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.common import event_log
 from app.core.config import settings
+from app.modules.accounts.models import User
+from app.modules.ads import token
 from app.modules.events import contracts
 from app.modules.events import service as events_service
 from app.modules.events.router import BATCH_LIMIT
@@ -258,3 +262,84 @@ def test_queue_limit_refuses_instead_of_waiting(monkeypatch):
     message = {"event_type": "post.viewed", "schema_version": 1, "payload": {}}
     assert [sink.send(message, 1) for _ in range(6)] == [True] * 5 + [False]
     sink._producer.purge()
+
+
+# ---- 광고 (#254) ----
+
+
+@pytest.fixture
+def ad_token(monkeypatch):
+    monkeypatch.setattr(settings, "impression_signing_key", "k" * 32)
+    # sent가 고정한 시각과 같은 시계로 토큰을 만든다.
+    monkeypatch.setattr(token.time, "time", NOW.timestamp)
+
+    def make(user_id: int | None = None) -> str:
+        return token.issue(31, 7, user_id, None)[0]
+
+    return make
+
+
+def ad_events(signed: str) -> list[dict]:
+    timing = exposed()
+    for name in ("impression_id", "post_id", "content_type"):
+        del timing[name]
+    return [
+        one({"impression_token": signed, "visible_ms": 1000}, "ad.viewed"),
+        one(timing | {"impression_token": signed}, "ad.exposed"),
+        one({"impression_token": signed}, "ad.clicked"),
+    ]
+
+
+def member_id(engine) -> int:
+    with Session(engine) as db:
+        return db.scalars(select(User.id)).one()
+
+
+def test_ad_events_get_ids_from_token(auth_client, engine, sent, ad_token):
+    user_id = member_id(engine)
+    response = auth_client.post("/api/events", json=batch(*ad_events(ad_token(user_id))))
+    assert response.json() == {"accepted": 3, "rejected": 0}
+    assert [m["event_type"] for m, _ in sent] == ["ad.viewed", "ad.exposed", "ad.clicked"]
+    for message, key in sent:
+        payload = message["payload"]
+        assert "impression_token" not in payload
+        assert (payload["creative_id"], payload["campaign_id"]) == (31, 7)
+        assert (message["aggregate_type"], message["aggregate_id"]) == ("ad_creative", 31)
+        assert key == payload["user_id"] == user_id
+    assert len({m["payload"]["impression_id"] for m, _ in sent}) == 1
+    assert set(sent[2][0]["payload"]) == {"impression_id", "creative_id", "campaign_id", "user_id"}
+
+
+def test_forged_expired_or_others_token_is_rejected(
+    auth_client, engine, sent, ad_token, monkeypatch
+):
+    user_id = member_id(engine)
+    mine = ad_token(user_id)
+    bad = [mine[:-1] + ("A" if mine[-1] != "A" else "B"), "x", ad_token(user_id + 1), ad_token()]
+    for signed in bad:
+        response = auth_client.post("/api/events", json=batch(*ad_events(signed)))
+        assert response.json() == {"accepted": 0, "rejected": 3}
+    # 다시 보내는 동안 만료된 것은 받고, 그보다 오래되면 거절한다.
+    for late, accepted in ((60, 3), (121, 0)):
+        at = NOW.timestamp() + token.TTL_SECONDS + late
+        monkeypatch.setattr(token.time, "time", lambda at=at: at)
+        response = auth_client.post("/api/events", json=batch(*ad_events(mine)))
+        assert response.json()["accepted"] == accepted
+
+
+def test_ad_event_values_are_checked(client, sent, ad_token):
+    signed = ad_token()
+    bad = [
+        one({"impression_token": signed, "visible_ms": 999}, "ad.viewed"),
+        one({"impression_token": signed, "creative_id": 1}, "ad.clicked"),
+        one({}, "ad.clicked"),
+        one({"impression_token": signed}, "ad.served"),
+    ]
+    assert client.post("/api/events", json=batch(*bad)).json() == {"accepted": 0, "rejected": 4}
+
+
+def test_ad_events_are_rejected_when_ads_are_off(client, sent, ad_token, monkeypatch):
+    signed = ad_token()
+    monkeypatch.setattr(settings, "impression_signing_key", "")
+    response = client.post("/api/events", json=batch(*ad_events(signed)))
+    assert response.json() == {"accepted": 0, "rejected": 3}
