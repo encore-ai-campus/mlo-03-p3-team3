@@ -4,7 +4,7 @@ FastAPI가 저장한 변경을 Kafka로 보내고, Logstash는 Elasticsearch(ES)
 
 - 상태: **초안** (2026-12-23). 토픽 이름과 메시지 형식은 구현 전에 확정합니다. 정할 것은 [13장](#13-정할-것)에 있습니다.
 - 범위: 게시글, 댓글·대댓글, 채팅, 사용자 행동
-- Kafka는 ZooKeeper 모드로 브로커 세 대와 ZooKeeper 한 대를 사용합니다. 복제 설정은 [4.1](#41-브로커-세-대-운영)에 있습니다.
+- Kafka는 ZooKeeper 모드로 브로커 한 대와 ZooKeeper 한 대를 사용합니다. 복제 설정은 [4.1](#41-단일-브로커-운영)에 있습니다.
 - 관련: [사용자 행동 이벤트 명세](behavior-events.md), [ERD](erd.md), [검색 구조](search-architecture.md), [팀 가이드라인 §6](../team/guideline.md#6-이벤트데이터-규칙)
 
 ## 1. 전체 흐름
@@ -89,13 +89,13 @@ flowchart LR
 - 토픽 자동 생성은 끄고 스크립트로 만듭니다. 이름을 잘못 쓰면 바로 오류가 나야 합니다.
 - 형식을 호환되지 않게 바꿀 때는 새 토픽(`.v2`)을 만들어 옮깁니다.
 
-### 4.1 브로커 세 대 운영
+### 4.1 단일 브로커 운영
 
 | 항목 | 값 |
 |---|---|
-| 구성 | ZooKeeper 모드, Kafka 브로커 세 대와 ZooKeeper 한 대 |
-| 복제 계수 | 서비스 토픽과 내부 토픽에 3 적용 |
-| 최소 동기 복제본 | `min.insync.replicas=2`, 트랜잭션 상태 토픽도 2 적용 |
+| 구성 | ZooKeeper 모드, Kafka 브로커 한 대와 ZooKeeper 한 대 |
+| 복제 계수 | 서비스 토픽과 내부 토픽에 1 적용 |
+| 최소 동기 복제본 | `min.insync.replicas=1`, 트랜잭션 상태 토픽도 1 적용 |
 | 파티션 | §4의 토픽별 파티션 수 적용 |
 
 설치와 토픽·권한 적용은 [Kafka 운영 안내](../../infra/kafka/README.md)를 따릅니다.
@@ -209,7 +209,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 | 변수 | 값 |
 |---|---|
-| `KAFKA_BOOTSTRAP_SERVERS` | 브로커 세 대를 쉼표로 이은 주소. 하나만 적으면 그 서버가 꺼졌을 때 처음 연결하지 못함 |
+| `KAFKA_BOOTSTRAP_SERVERS` | 운영 중인 단일 브로커의 주소 |
 | `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT`(기본값), `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. 브로커의 리스너와 같아야 함 |
 | `KAFKA_SASL_MECHANISM` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`(기본값) |
 | `KAFKA_USERNAME`, `KAFKA_PASSWORD` | FastAPI는 `tmi_activity_api` 계정을 씀. 비밀번호는 서버에만 둠 |
