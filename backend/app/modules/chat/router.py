@@ -23,7 +23,7 @@ from app.common.ratelimit import limiter
 from app.core.errors import AppError
 from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.db.base import utcnow
-from app.db.session import get_db
+from app.db.session import get_db, hold_db_slot
 from app.modules.accounts.models import User
 from app.modules.chat import attachments, service
 from app.modules.chat.hub import hub
@@ -258,7 +258,8 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
         await socket.close(code=4403)
         return
     try:
-        user_id, close_code = await run_in_threadpool(authenticate)
+        async with hold_db_slot():
+            user_id, close_code = await run_in_threadpool(authenticate)
     except (AppError, SQLAlchemyError) as error:
         # DB에 연결할 수 없으면 종료 코드 없이 끊기지 않게 4503으로 닫는다(원인은 로그에만).
         logger.error("채팅 연결 확인 실패 room=%s: %s", room_id, type(error).__name__)
@@ -297,7 +298,8 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
             try:
                 if kind == "send":
                     limiter.consume(f"chat-send:{user_id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
-                message, created = await run_in_threadpool(handle, kind, data)
+                async with hold_db_slot():
+                    message, created = await run_in_threadpool(handle, kind, data)
             except ValidationError:
                 await socket.send_json(
                     _error("VALIDATION_ERROR", "메시지 형식을 확인해 주세요.", request_id)
