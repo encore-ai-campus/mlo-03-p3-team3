@@ -1,0 +1,355 @@
+"""피드 광고 (#224, 사용자 API §6)."""
+
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import event, select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.base import utcnow
+from app.modules.accounts.models import User
+from app.modules.ads import serving, token
+from app.modules.ads.models import (
+    AdCampaign,
+    AdCreative,
+    AdDailyDelivery,
+    AdGroup,
+    AdGroupTarget,
+    AdUserFrequency,
+    Advertiser,
+)
+from app.modules.posts.models import Hashtag, Post
+from tests.helpers import set_user, signed_up
+
+
+@pytest.fixture(autouse=True)
+def ads_on(monkeypatch):
+    monkeypatch.setattr(settings, "impression_signing_key", "k" * 32)
+    serving.candidate_cache.clear()
+    yield
+    serving.candidate_cache.clear()
+
+
+def add_posts(engine, handle: str, count: int = 12) -> None:
+    """글쓰기 횟수 제한에 걸리지 않게 DB에 바로 넣는다."""
+    with Session(engine) as db:
+        owner = db.scalar(select(User.id).where(User.handle == handle))
+        db.add_all(Post(author_id=owner, title=f"글 {n}", content="본문") for n in range(count))
+        db.commit()
+
+
+@pytest.fixture
+def brand(new_client, engine):
+    """광고주 계정 brand1. 피드에 글 12개가 있다."""
+    api = signed_up(new_client(), "brand1")
+    add_posts(engine, "brand1")
+    return api
+
+
+@pytest.fixture
+def make_ad(engine, brand):
+    def make(*, tag: str | None = None, targets=(), **values) -> int:
+        now = utcnow()
+        given = {
+            "daily_budget": 24_000,
+            "total_budget": 100_000,
+            "starts_at": now - timedelta(days=1),
+            "ends_at": now + timedelta(days=1),
+            "campaign_status": "active",
+            "group_status": "active",
+            "advertiser_status": "active",
+            "review_status": "approved",
+            "placement": "feed",
+            "cap": 3,
+            "bid_type": "cpm",
+            "bid_amount": 1000,
+            "landing_type": "profile",
+            "landing_post_id": None,
+        } | values
+        with Session(engine) as db:
+            owner = db.scalar(select(User.id).where(User.handle == "brand1"))
+            advertiser = db.scalar(select(Advertiser).where(Advertiser.profile_user_id == owner))
+            if advertiser is None:
+                advertiser = Advertiser(name="브랜드", profile_user_id=owner, created_by=owner)
+                db.add(advertiser)
+            advertiser.status = given["advertiser_status"]
+            db.flush()
+            campaign = AdCampaign(
+                advertiser_id=advertiser.id,
+                name="캠페인",
+                objective="traffic",
+                bid_type=given["bid_type"],
+                bid_amount=given["bid_amount"],
+                daily_budget=given["daily_budget"],
+                total_budget=given["total_budget"],
+                starts_at=given["starts_at"],
+                ends_at=given["ends_at"],
+                status=given["campaign_status"],
+                created_by=owner,
+            )
+            db.add(campaign)
+            db.flush()
+            group = AdGroup(
+                campaign_id=campaign.id,
+                placement=given["placement"],
+                frequency_cap_daily=given["cap"],
+                use_interest=tag is not None,
+                status=given["group_status"],
+            )
+            db.add(group)
+            db.flush()
+            if tag is not None:
+                tag_id = db.scalar(select(Hashtag.id).where(Hashtag.name == tag))
+                db.add(AdGroupTarget(ad_group_id=group.id, target_type="tag", target_ref=tag_id))
+            for kind, ref in targets:
+                db.add(AdGroupTarget(ad_group_id=group.id, target_type=kind, target_ref=ref))
+            creative = AdCreative(
+                ad_group_id=group.id,
+                headline="겨울 공모전",
+                body="참여해 보세요",
+                landing_type=given["landing_type"],
+                landing_post_id=given["landing_post_id"],
+                review_status=given["review_status"],
+            )
+            db.add(creative)
+            db.commit()
+            creative_id = creative.id
+        serving.candidate_cache.clear()
+        return creative_id
+
+    return make
+
+
+def ads(api, **params) -> list[dict]:
+    response = api.get("/api/feed", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()["ads"]
+
+
+def rows(engine, model) -> list:
+    with Session(engine) as db:
+        return list(db.scalars(select(model)))
+
+
+def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
+    before = auth_client.get("/api/feed").json()
+    assert before["ads"] == []
+    creative_id = make_ad()
+
+    page = auth_client.get("/api/feed").json()
+    assert page["items"] == before["items"] and page["next_cursor"] == before["next_cursor"]
+    [slot] = page["ads"]
+    assert slot["slot_index"] == 5 and slot["label"] == "광고"
+    assert slot["creative"] == {
+        "id": creative_id,
+        "headline": "겨울 공모전",
+        "body": "참여해 보세요",
+        "image_url": None,
+        "landing": {"type": "profile", "handle": "brand1", "post_id": None},
+    }
+    [delivery] = rows(engine, AdDailyDelivery)
+    assert (delivery.served, delivery.spend) == (1, 1)
+    assert [row.served for row in rows(engine, AdUserFrequency)] == [1]
+
+
+@pytest.mark.parametrize("tab", ["latest", "recommended"])
+def test_guest_sees_untargeted_ad_without_frequency(client, make_ad, engine, tab):
+    make_ad()
+    assert len(ads(client, tab=tab)) == 1
+    assert rows(engine, AdUserFrequency) == []
+
+
+def test_ads_are_off_without_key(auth_client, make_ad, monkeypatch, engine):
+    make_ad()
+    monkeypatch.setattr(settings, "impression_signing_key", "")
+    assert ads(auth_client) == []
+    assert rows(engine, AdDailyDelivery) == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"review_status": "pending"},
+        {"review_status": "rejected"},
+        {"review_status": "suspended"},
+        {"campaign_status": "paused"},
+        {"campaign_status": "review"},
+        {"group_status": "paused"},
+        {"advertiser_status": "suspended"},
+        {"placement": "search"},
+        {"starts_at": utcnow() + timedelta(hours=1)},
+        {"ends_at": utcnow() - timedelta(hours=1)},
+        {"cap": 0},
+        {"total_budget": 0},
+        {"daily_budget": 0},
+        {"landing_type": "post"},
+        {"targets": [("keyword", 1)]},
+        {"targets": [("segment", None)]},
+    ],
+)
+def test_ad_that_must_not_run(auth_client, client, make_ad, values):
+    make_ad(**values)
+    assert ads(auth_client) == [] and ads(client) == []
+
+
+def test_short_page_has_no_ad(auth_client, make_ad):
+    make_ad()
+    assert ads(auth_client, limit=9) == []
+    assert len(ads(auth_client, limit=10)) == 1
+
+
+def test_daily_frequency_stops_ad_and_next_campaign_takes_over(auth_client, make_ad, engine):
+    first = make_ad(cap=2)
+    assert [len(ads(auth_client)) for _ in range(3)] == [1, 1, 0]
+    second = make_ad(cap=1)
+    assert ads(auth_client)[0]["creative"]["id"] == second != first
+    assert ads(auth_client) == []
+    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 3
+
+
+def test_total_budget_stops_ad(client, make_ad, engine):
+    make_ad(bid_amount=2000, total_budget=4)
+    assert [len(ads(client)) for _ in range(3)] == [1, 1, 0]
+    assert sum(row.spend for row in rows(engine, AdDailyDelivery)) == 4
+
+
+def test_daily_budget_is_spread_over_hours(client, make_ad, monkeypatch):
+    # 한국 시간 00시대에는 하루 예산의 1/24만 쓴다.
+    midnight = utcnow().replace(hour=15, minute=10)
+    monkeypatch.setattr(serving, "utcnow", lambda: midnight)
+    window = {"starts_at": midnight - timedelta(days=1), "ends_at": midnight + timedelta(days=1)}
+    make_ad(bid_amount=1000, daily_budget=48, **window)
+    assert [len(ads(client)) for _ in range(3)] == [1, 1, 0]
+    monkeypatch.setattr(serving, "utcnow", lambda: midnight + timedelta(hours=1))
+    assert len(ads(client)) == 1
+
+
+def test_cpc_ad_does_not_spend_on_serving(client, make_ad, engine):
+    make_ad(bid_type="cpc", bid_amount=500)
+    ads(client)
+    [delivery] = rows(engine, AdDailyDelivery)
+    assert (delivery.served, delivery.spend) == (1, 0)
+
+
+def test_blocked_or_own_advertiser_is_excluded(auth_client, brand, make_ad, other_client, engine):
+    add_posts(engine, "tester2")
+    make_ad()
+    assert ads(brand) == []
+    assert len(ads(auth_client)) == 1
+    auth_client.put("/api/users/brand1/block")
+    assert ads(auth_client) == []
+
+
+def test_suspended_owner_is_excluded(client, make_ad, engine):
+    make_ad()
+    set_user(engine, "brand1", status="suspended")
+    serving.candidate_cache.clear()
+    assert ads(client) == []
+
+
+def test_interest_ad_needs_recent_like_and_consent(auth_client, other_client, make_ad, engine):
+    body = {"title": "사진", "content": "본문", "tags": ["사진"]}
+    created = other_client.post("/api/posts", json=body)
+    assert created.status_code == 201, created.text
+    make_ad(tag="사진")
+    assert ads(auth_client) == []
+
+    auth_client.put(f"/api/posts/{created.json()['id']}/like")
+    [slot] = ads(auth_client)
+    reason = auth_client.get("/api/ads/why", params={"token": slot["impression_token"]}).json()
+    assert reason["reason"] == "interest" and reason["tag"] == "사진"
+
+    set_user(engine, "tester1", personalized_ads=False)
+    assert ads(auth_client) == []
+
+
+def test_ad_is_not_placed_beside_reported_post(auth_client, other_client, make_ad):
+    make_ad()
+    items = auth_client.get("/api/feed").json()["items"]
+    report = {"target_type": "post", "target_id": items[4]["id"], "reason_code": "spam"}
+    assert other_client.post("/api/reports", json=report).status_code == 201
+    assert ads(auth_client) == []
+
+
+def test_post_landing_must_be_visible_and_owned(client, brand, other_client, make_ad, engine):
+    mine = client.get("/api/feed").json()["items"][0]["id"]
+    make_ad(landing_type="post", landing_post_id=mine)
+    assert ads(client)[0]["creative"]["landing"] == {
+        "type": "post",
+        "handle": "brand1",
+        "post_id": mine,
+    }
+    with Session(engine) as db:
+        db.get(Post, mine).status = "hidden"
+        db.commit()
+    serving.candidate_cache.clear()
+    assert ads(client) == []
+
+    foreign = other_client.post("/api/posts", json={"title": "남의 글", "content": "본문"}).json()
+    make_ad(landing_type="post", landing_post_id=foreign["id"])
+    assert ads(client) == []
+
+
+def test_hide_is_idempotent_and_only_for_me(auth_client, other_client, client, make_ad):
+    creative_id = make_ad()
+    path = f"/api/ads/{creative_id}/hide"
+    assert client.put(path).status_code == 401
+    assert [auth_client.put(path).status_code for _ in range(2)] == [204, 204]
+    assert ads(auth_client) == [] and len(ads(other_client)) == 1
+    assert auth_client.put("/api/ads/999/hide").status_code == 404
+
+
+def test_why_accepts_only_own_valid_token(auth_client, other_client, client, make_ad, monkeypatch):
+    make_ad()
+    good = ads(auth_client)[0]["impression_token"]
+    guest = ads(client)[0]["impression_token"]
+
+    def ask(api, value):
+        return api.get("/api/ads/why", params={"token": value})
+
+    assert ask(auth_client, good).json()["reason"] == "general"
+    assert ask(client, good).status_code == 401
+    head, payload, signature = good.split(".")
+    forged = [
+        guest,
+        f"{head}.{payload}.{'A' * len(signature)}",
+        f"{head}.{payload[:-2]}AA.{signature}",
+        f"v2.{payload}.{signature}",
+        "없는.토큰",
+    ]
+    for value in forged:
+        response = ask(auth_client, value)
+        assert (response.status_code, response.json()["code"]) == (422, "INVALID_AD_TOKEN")
+    assert ask(other_client, good).status_code == 422
+
+    later = token.time.time() + token.TTL_SECONDS + 1
+    monkeypatch.setattr(token.time, "time", lambda: later)
+    assert ask(auth_client, good).status_code == 422
+
+
+def test_feed_survives_ad_failure(auth_client, make_ad, monkeypatch, engine):
+    make_ad()
+
+    def broken(*args):
+        raise OperationalError("UPDATE", {}, Exception("잠금 실패"))
+
+    monkeypatch.setattr(serving, "_count_delivery", broken)
+    page = auth_client.get("/api/feed").json()
+    assert len(page["items"]) == 12 and page["ads"] == []
+    # 노출하지 않았으므로 회원의 하루 횟수도 쓰지 않는다.
+    assert rows(engine, AdUserFrequency) == []
+
+
+def test_no_extra_queries_when_nothing_is_running(client, brand, engine, monkeypatch):
+    counted: list[str] = []
+    event.listen(engine, "before_cursor_execute", lambda *a: counted.append(a[2]))
+    client.get("/api/feed")  # 광고 목록을 읽어 보관한다
+    counted.clear()
+    client.get("/api/feed")
+    with_ads = len(counted)
+    monkeypatch.setattr(settings, "impression_signing_key", "")
+    counted.clear()
+    client.get("/api/feed")
+    assert with_ads == len(counted)
