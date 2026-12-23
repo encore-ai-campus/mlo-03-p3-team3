@@ -195,7 +195,13 @@ def _avatar_asset(profile: Profile) -> MediaAsset | None:
 
 def avatar_url(profile: Profile) -> str | None:
     asset = _avatar_asset(profile)
-    return _preview_url(asset) if asset else None
+    if asset is None:
+        return None
+    # 원본이 이미 작은 이미지 크기면 파일을 찾지 않는다. 프로필 사진은 회원마다 폴더가 달라
+    # 처음 보는 작성자가 많은 추천 피드에서 NFS 확인이 쌓인다(#180).
+    if 0 < asset.width <= images.THUMB_WIDTH:
+        return storage.url_for(asset.storage_key)
+    return _preview_url(asset)
 
 
 def avatar_detail_url(profile: Profile) -> str | None:
