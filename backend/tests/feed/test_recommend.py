@@ -118,7 +118,7 @@ def test_rejects_bad_cursor(client, ids):
 
 
 def test_empty_service_returns_empty_page(client):
-    assert read(client) == {"items": [], "next_cursor": None}
+    assert read(client) == {"items": [], "next_cursor": None, "ads": []}
 
 
 def test_popular_candidates_are_shared_between_requests(auth_client, client, engine):

@@ -45,6 +45,8 @@ class Settings:
     cookie_secure: bool = True
     # 같은 출처(Origin의 호스트 == Host 헤더)는 항상 허용하고, 그 밖의 출처만 이 목록으로 허용한다.
     allowed_origins: list[str] = field(default_factory=list)
+    # 광고 노출 토큰 서명 키(#224). 없으면 광고를 내보내지 않는다.
+    impression_signing_key: str = field(default="", repr=False)
     # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
     # Blue/Green 두 서버가 같은 사진을 보려면 MEDIA_ROOT는 NFS 같은 공용 디렉터리여야 한다.
     storage_backend: str = "local"
@@ -70,6 +72,7 @@ def load_settings() -> Settings:
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
+        impression_signing_key=getenv("IMPRESSION_SIGNING_KEY") or "",
         storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,
         chat_media_root=getenv("CHAT_MEDIA_ROOT") or None,
@@ -84,6 +87,8 @@ def load_settings() -> Settings:
         raise RuntimeError("ELASTICSEARCH_TIMEOUT_SECONDS는 1 이상이어야 합니다.")
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if 0 < len(settings.impression_signing_key) < 32:
+        raise RuntimeError("IMPRESSION_SIGNING_KEY는 32자 이상이어야 합니다.")
     if settings.storage_backend != "local":
         raise RuntimeError(f"STORAGE_BACKEND는 local만 지원합니다: {settings.storage_backend!r}")
     if not settings.media_url_prefix.endswith("/"):
