@@ -7,7 +7,7 @@ import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
-import { REACTIONS } from './message'
+import { REACTIONS, replyText } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
@@ -43,6 +43,9 @@ const shared = reactive({})
 const editing = ref(null)
 const editText = ref('')
 const editInput = ref(null)
+// 답장할 원본 메시지
+const replying = ref(null)
+const textInput = ref(null)
 // 터치 화면에서 마지막으로 누른 메시지. 그 옆에만 공감·메뉴를 보여 준다.
 const active = ref(null)
 const copied = ref(false)
@@ -109,6 +112,7 @@ function resetComposer() {
   uploading.value = false
   stickersOpen.value = false
   active.value = null
+  replying.value = null
   failedMedia.value.clear()
 }
 
@@ -147,6 +151,29 @@ function toggleStickers() {
 function closeStickers() {
   stickersOpen.value = false
   nextTick(() => stickerButton.value?.focus())
+}
+
+const nameOf = message => message.sender?.nickname || '알 수 없는 회원'
+const replyTitle = item => `${item.reply_to.sender?.handle === me.value ? '나' : nameOf(item.reply_to)}에게 답장`
+const loaded = id => messages.value.some(message => message.id === id)
+
+function startReply(message) {
+  error.value = ''
+  editing.value = null
+  replying.value = message
+  nextTick(() => textInput.value?.focus())
+}
+
+function cancelReply() {
+  const id = replying.value?.id
+  replying.value = null
+  nextTick(() => document.querySelector(`#message-${id} [data-open=reply]`)?.focus({ preventScroll: true }))
+}
+
+function showOriginal(id) {
+  active.value = id
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  document.querySelector(`#message-${id}`)?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
 }
 
 async function copyMessage(message) {
@@ -233,6 +260,13 @@ function add(message) {
 }
 
 function applyMessage(message) {
+  if (message.message_type === 'deleted') {
+    // 전송을 취소한 원본의 내용은 답장과 입력창에서도 바로 지운다.
+    if (replying.value?.id === message.id) replying.value = null
+    for (const item of messages.value) {
+      if (item.reply_to?.id === message.id) Object.assign(item.reply_to, { message_type: 'deleted', body: '', ref_id: null })
+    }
+  }
   const index = messages.value.findIndex(item => item.seq === message.seq)
   if (index === -1) {
     add(message)
@@ -404,6 +438,8 @@ async function route(contact) {
 async function send(sticker = '') {
   const body = sticker || text.value.trim()
   if (uploading.value || !room.value) return
+  const original = replying.value
+  const reply = original ? { reply_to_id: original.id } : {}
   if (attachment.value || sticker) {
     const selection = attachment.value
     const version = roomVersion
@@ -412,10 +448,11 @@ async function send(sticker = '') {
     error.value = ''
     try {
       const sent = selection
-        ? await chat.sendAttachment(id, selection.file, body, selection.requestId)
-        : await chat.send(id, { client_request_id: crypto.randomUUID(), message_type: 'text', body })
+        ? await chat.sendAttachment(id, selection.file, body, selection.requestId, original?.id)
+        : await chat.send(id, { client_request_id: crypto.randomUUID(), message_type: 'text', body, ...reply })
       if (version !== roomVersion) return
       applyMessage(sent)
+      if (replying.value === original) replying.value = null
       if (selection) {
         clearAttachment()
         text.value = ''
@@ -433,8 +470,9 @@ async function send(sticker = '') {
   }
   if (!body) return
   const id = room.value.id
-  const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body }
+  const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body, ...reply }
   text.value = ''
+  replying.value = null
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: 'send', ...payload }))
     return
@@ -449,6 +487,7 @@ async function send(sticker = '') {
   } catch (err) {
     if (room.value?.id === id) {
       text.value = body
+      replying.value = original
       error.value = err.message
     }
   }
@@ -484,6 +523,7 @@ function closeRoom() {
 
 function startEdit(message) {
   error.value = ''
+  replying.value = null
   editing.value = message.id
   editText.value = message.body
   nextTick(() => editInput.value?.focus())
@@ -640,6 +680,10 @@ onUnmounted(() => {
             </form>
             <template v-else>
               <div class="said">
+                <component :is="loaded(item.reply_to.id) ? 'button' : 'div'" v-if="item.reply_to" :type="loaded(item.reply_to.id) ? 'button' : null" class="quoted"
+                  @click="loaded(item.reply_to.id) && showOriginal(item.reply_to.id)">
+                  <small>{{ replyTitle(item) }}</small><span>{{ replyText(item.reply_to) }}</span>
+                </component>
                 <a v-if="item.message_type === 'post_share' && shared[item.ref_id]" class="shared" :href="'#/post/' + item.ref_id">
                   <div v-if="shared[item.ref_id].author" class="row"><UserAvatar :handle="shared[item.ref_id].author.handle" :name="shared[item.ref_id].author.nickname" :src="shared[item.ref_id].author.avatar_url || ''" /><b>{{ shared[item.ref_id].author.handle }}</b></div>
                   <PostMedia :post="shared[item.ref_id]" thumbnail />
@@ -662,10 +706,14 @@ onUnmounted(() => {
                 </div>
               </div>
               <MessageTools v-if="item.message_type !== 'deleted'" :message="item" :mine="mine(item)" :pending="pending || reactionPending"
-                @react="changeReaction(item, $event)" @copy="copyMessage(item)" @edit="startEdit(item)" @unsend="changeMessage(item, true)" />
+                @react="changeReaction(item, $event)" @reply="startReply(item)" @copy="copyMessage(item)" @edit="startEdit(item)" @unsend="changeMessage(item, true)" />
             </template>
           </div>
         </template>
+      </div>
+      <div v-if="replying" class="replying row">
+        <div class="grow"><small role="status">{{ mine(replying) ? '나' : nameOf(replying) }}에게 답장 보내는 중</small><p>{{ replyText(replying) }}</p></div>
+        <button type="button" aria-label="답장 취소" @click="cancelReply"><UserIcon name="close" /></button>
       </div>
       <div v-if="attachment" class="attachment-preview row">
         <video v-if="attachment.isVideo" :src="attachment.url" muted playsinline preload="metadata" aria-hidden="true" />
@@ -686,7 +734,7 @@ onUnmounted(() => {
         <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,.mp4" hidden @change="pickAttachment">
         <button ref="attachButton" type="button" class="attach-button" aria-label="사진 또는 동영상 첨부" :disabled="uploading" @click="fileInput?.click()"><UserIcon name="photo" /></button>
         <button ref="stickerButton" type="button" class="attach-button" aria-label="스티커 선택" :aria-expanded="stickersOpen" :aria-controls="stickersOpen ? 'chat-stickers' : undefined" :disabled="uploading || !!attachment" @click="toggleStickers"><UserIcon name="smile" /></button>
-        <input v-model="text" :placeholder="attachment ? '설명 추가…' : '메시지 입력…'" aria-label="메시지 입력" maxlength="1000" :disabled="uploading">
+        <input ref="textInput" v-model="text" :placeholder="attachment ? '설명 추가…' : '메시지 입력…'" aria-label="메시지 입력" maxlength="1000" :disabled="uploading" @keydown.esc="replying && cancelReply()">
         <button class="row" :disabled="uploading || (!attachment && !text.trim())"><UserIcon name="send" />보내기</button>
       </form>
     </div>
@@ -779,6 +827,14 @@ aside header { font-size: 19px; }
 .bubble .text { max-width: 100%; padding: 10px 16px; background: #efefef; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .out .text { background: var(--blue); color: white; }
 .deleted .text { background: #efefef; color: var(--muted); }
+.quoted { display: block; max-width: 100%; padding: 6px 12px; border-left: 3px solid var(--line); border-radius: 4px; text-align: left; color: var(--muted); font-size: 13px; }
+.out .quoted { border-left: 0; border-right: 3px solid var(--line); text-align: right; }
+.quoted small, .quoted span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replying { flex: none; gap: 8px; margin: 0 16px 8px; padding: 8px 4px 0 12px; border-top: 1px solid var(--line); }
+.replying .grow { min-width: 0; }
+.replying p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.replying button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; }
+.replying svg { width: 18px; }
 .emoji { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .sticker { padding: 2px 0; font-size: 42px; line-height: 1.3; }
 .media-bubble { width: 360px; max-width: 100%; overflow: hidden; border-radius: 16px; background: #efefef; }

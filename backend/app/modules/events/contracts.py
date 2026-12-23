@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.modules.chat.events import MessagePayload
 from app.modules.events.schemas import EVENT_TYPES, Strict, contract
 from app.modules.posts.events import (
     SCHEMA_VERSION,
@@ -29,6 +30,10 @@ OUTBOX_EVENTS = (
         for action in ("created", "updated", "hidden", "restored", "deleted")
     ),
     *((f"bookmark.{action}", 1, "post", BookmarkPayload) for action in ("added", "removed")),
+    *(
+        (f"message.{action}", 1, "message", MessagePayload)
+        for action in ("created", "updated", "deleted")
+    ),
 )
 
 

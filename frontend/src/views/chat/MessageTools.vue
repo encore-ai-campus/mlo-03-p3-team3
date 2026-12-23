@@ -4,7 +4,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 import { REACTIONS, messageActions, sentAt } from './message'
 
 const props = defineProps({ message: { type: Object, required: true }, mine: Boolean, pending: Boolean })
-const emit = defineEmits(['copy', 'edit', 'unsend', 'react'])
+const emit = defineEmits(['copy', 'edit', 'unsend', 'react', 'reply'])
 const open = ref('')
 const below = ref(false)
 const root = ref(null)
@@ -50,6 +50,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
 <template>
   <div ref="root" class="tools" :class="{ mine, open }" @focusout="leave" @keydown.esc="open && ($event.stopPropagation(), $event.preventDefault(), close())">
     <button type="button" aria-label="공감" title="공감" data-open="react" :aria-expanded="open === 'react'" @click="toggle('react')"><UserIcon name="smile" /></button>
+    <button type="button" aria-label="답장" title="답장" data-open="reply" @click="close(false); emit('reply')"><UserIcon name="reply" /></button>
     <button v-if="actions.length" type="button" aria-label="메시지 옵션" title="더 보기" data-open="menu" :aria-expanded="open === 'menu'" @click="toggle('menu')"><UserIcon name="more" /></button>
     <div v-if="open === 'react'" ref="popover" class="popover bar" :class="{ below }" role="group" aria-label="공감 고르기">
       <button v-for="(reaction, key) in REACTIONS" :key="key" type="button" :aria-label="reaction.label + ' 공감'"
