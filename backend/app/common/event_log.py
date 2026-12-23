@@ -6,6 +6,7 @@ KAFKA_BOOTSTRAP_SERVERS가 없으면 한 줄짜리 JSON을 표준 출력으로 �
 
 import json
 import logging
+import math
 import sys
 import time
 import uuid
@@ -71,7 +72,8 @@ class KafkaSink:
             logger=errors,
         )
         self.lost = 0
-        self._reported = 0.0
+        # monotonic()은 컴퓨터를 켠 뒤의 시간이라, 0으로 두면 켠 지 1분 안의 첫 실패를 놓친다.
+        self._reported = -math.inf
 
     def send(self, event: dict[str, Any], key: int | None) -> bool:
         """대기열이 가득 차 받지 못하면 False."""

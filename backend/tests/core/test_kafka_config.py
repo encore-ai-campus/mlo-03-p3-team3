@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.common import event_log
 from app.common.event_log import KafkaSink, client_config
 from app.core.config import load_settings
 
@@ -79,3 +80,12 @@ def test_reason_is_logged_when_sending_fails(caplog):
     sink.close()
     assert sink.lost == 1
     assert "지금까지 1건, 마지막 이유 _MSG_TIMED_OUT" in caplog.text
+
+
+def test_first_failure_is_reported_right_after_boot(monkeypatch, caplog):
+    """켠 지 얼마 안 된 서버에서도 첫 실패는 바로 알리고, 그 뒤로는 1분에 한 번만 알린다."""
+    sink = KafkaSink({"bootstrap.servers": "127.0.0.1:1"})
+    for uptime in (5, 6, 64, 66):
+        monkeypatch.setattr(event_log.time, "monotonic", lambda uptime=uptime: uptime)
+        sink._count_lost("시험")
+    assert [r.args[0] for r in caplog.records if "보내지 못함" in r.msg] == [1, 4]
