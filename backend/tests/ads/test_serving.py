@@ -123,7 +123,7 @@ def make_ad(engine, brand):
 
 
 def ads(api, **params) -> list[dict]:
-    response = api.get("/api/feed", params=params)
+    response = api.get("/api/feed", params={"ads": True} | params)
     assert response.status_code == 200, response.text
     return response.json()["ads"]
 
@@ -138,7 +138,7 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
     assert before["ads"] == []
     creative_id = make_ad()
 
-    page = auth_client.get("/api/feed").json()
+    page = auth_client.get("/api/feed?ads=true").json()
     assert page["items"] == before["items"] and page["next_cursor"] == before["next_cursor"]
     [slot] = page["ads"]
     assert slot["slot_index"] == 5 and slot["label"] == "광고"
@@ -336,7 +336,7 @@ def test_feed_survives_ad_failure(auth_client, make_ad, monkeypatch, engine):
         raise OperationalError("UPDATE", {}, Exception("잠금 실패"))
 
     monkeypatch.setattr(serving, "_count_delivery", broken)
-    page = auth_client.get("/api/feed").json()
+    page = auth_client.get("/api/feed?ads=true").json()
     assert len(page["items"]) == 12 and page["ads"] == []
     # 노출하지 않았으므로 회원의 하루 횟수도 쓰지 않는다.
     assert rows(engine, AdUserFrequency) == []
@@ -345,11 +345,20 @@ def test_feed_survives_ad_failure(auth_client, make_ad, monkeypatch, engine):
 def test_no_extra_queries_when_nothing_is_running(client, brand, engine, monkeypatch):
     counted: list[str] = []
     event.listen(engine, "before_cursor_execute", lambda *a: counted.append(a[2]))
-    client.get("/api/feed")  # 광고 목록을 읽어 보관한다
+    client.get("/api/feed?ads=true")  # 광고 목록을 읽어 보관한다
     counted.clear()
-    client.get("/api/feed")
+    client.get("/api/feed?ads=true")
     with_ads = len(counted)
     monkeypatch.setattr(settings, "impression_signing_key", "")
     counted.clear()
-    client.get("/api/feed")
+    client.get("/api/feed?ads=true")
     assert with_ads == len(counted)
+
+
+def test_screen_without_ad_cards_does_not_spend(auth_client, make_ad, engine):
+    """탐색처럼 광고를 그리지 않는 화면은 노출로 세지 않는다."""
+    make_ad()
+    assert auth_client.get("/api/feed", params={"tab": "recommended"}).json()["ads"] == []
+    with Session(engine) as db:
+        assert db.scalars(select(AdDailyDelivery)).all() == []
+        assert db.scalars(select(AdUserFrequency)).all() == []

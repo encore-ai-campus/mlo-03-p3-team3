@@ -372,7 +372,7 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
         logger.error("광고를 넣지 못함: %s", type(error).__name__)
         return []
 
-    signed, seen = token.issue(chosen.creative_id, viewer_id, tag_id)
+    signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
     log_event(
         "ad.served",
         "ad_creative",
