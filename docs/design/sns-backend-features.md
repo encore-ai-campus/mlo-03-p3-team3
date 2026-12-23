@@ -199,7 +199,7 @@ backend/app/
 | ID | 기능 | API | 테이블 | 핵심 규칙 | 이벤트 | P | 선행 |
 |---|---|---|---|---|---|---|---|
 | BE-EVT-01 | 행동 이벤트 수집 | `POST /api/events` | (Kafka, DB 저장 없음) | 허용 타입 `feed.viewed`·`post.viewed`·`search.result_clicked`, 한 번에 20건. actor는 세션에서 채움. `search_id` 소유 확인. Kafka 연결 전에는 로그로 대체하는 어댑터 | (Kafka 직접) | P0 | CORE-05 |
-| BE-EVT-02 | Outbox 발행기 | (별도 프로세스) | event_outbox | `published_at IS NULL` 행을 Kafka로, 재시도 시 같은 event_id. 여러 서버에서 동시에 돌지 않게 `SELECT … FOR UPDATE SKIP LOCKED` | - | P0 | CORE-06 |
+| BE-EVT-02 | Outbox 발행기 | (별도 프로세스) | event_outbox | `published_at IS NULL` 행을 Kafka로, 재시도 시 같은 event_id. 순서를 지키도록 **하나만 실행**(MariaDB 이름 잠금). `SKIP LOCKED`로 나누면 같은 글의 순서가 바뀔 수 있어 쓰지 않음([Kafka 이벤트 명세](kafka-event-spec.md)) | - | P0 | CORE-06 |
 
 ### 4.11 P1 소통 기능 (BE-BMK · BE-NOTI · BE-CHAT)
 
