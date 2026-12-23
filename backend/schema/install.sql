@@ -47,6 +47,23 @@ CREATE TABLE `profiles` (
     PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `business_profiles` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `type` VARCHAR(20) NOT NULL COMMENT 'business/creator',
+    `category` VARCHAR(20) NOT NULL COMMENT '카테고리 코드, 허용 값은 앱에서 검사',
+    `show_category` BOOLEAN NOT NULL DEFAULT 1 COMMENT '프로필에 카테고리 보이기',
+    `public_email` VARCHAR(255) NULL COMMENT '공개 이메일, 로그인 이메일과 별개',
+    `public_phone` VARCHAR(20) NULL COMMENT '공개 전화번호',
+    `website` VARCHAR(255) NULL COMMENT 'http 또는 https',
+    `show_contact` BOOLEAN NOT NULL DEFAULT 0 COMMENT '연락하기 버튼 보이기',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/off',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`),
+    CONSTRAINT `ck_business_profiles_1` CHECK (`type` IN ('business','creator')),
+    CONSTRAINT `ck_business_profiles_2` CHECK (`status` IN ('active','off'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `user_sessions` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `user_id` BIGINT UNSIGNED NOT NULL,
@@ -252,9 +269,11 @@ CREATE TABLE `chat_messages` (
     `body` VARCHAR(1000) NULL,
     `ref_id` BIGINT UNSIGNED NULL COMMENT '공유 글·미디어',
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `reply_to_id` BIGINT UNSIGNED NULL COMMENT '답장한 원본 메시지, 답장이 아니면 NULL',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_chat_messages_1` (`room_id`, `seq`),
-    UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`)
+    UNIQUE KEY `uk_chat_messages_2` (`sender_id`, `client_request_id`),
+    KEY `idx_chat_messages_3` (`reply_to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `chat_message_reactions` (
@@ -265,7 +284,7 @@ CREATE TABLE `chat_message_reactions` (
     KEY `idx_chat_message_reactions_user_id` (`user_id`),
     CONSTRAINT `fk_chat_message_reactions_message_id` FOREIGN KEY (`message_id`) REFERENCES `chat_messages` (`id`),
     CONSTRAINT `fk_chat_message_reactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad'))
+    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad','angry'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `reports` (
@@ -565,6 +584,8 @@ ALTER TABLE `profiles`
     ADD CONSTRAINT `fk_profiles_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `profiles`
     ADD CONSTRAINT `fk_profiles_avatar_media_id` FOREIGN KEY (`avatar_media_id`) REFERENCES `media_assets` (`id`);
+ALTER TABLE `business_profiles`
+    ADD CONSTRAINT `fk_business_profiles_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `user_sessions`
     ADD CONSTRAINT `fk_user_sessions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `terms_agreements`
@@ -619,6 +640,8 @@ ALTER TABLE `chat_messages`
     ADD CONSTRAINT `fk_chat_messages_room_id` FOREIGN KEY (`room_id`) REFERENCES `chat_rooms` (`id`);
 ALTER TABLE `chat_messages`
     ADD CONSTRAINT `fk_chat_messages_sender_id` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`);
+ALTER TABLE `chat_messages`
+    ADD CONSTRAINT `fk_chat_messages_reply_to_id` FOREIGN KEY (`reply_to_id`) REFERENCES `chat_messages` (`id`);
 ALTER TABLE `reports`
     ADD CONSTRAINT `fk_reports_reporter_id` FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`);
 ALTER TABLE `reports`
@@ -861,6 +884,7 @@ CREATE TABLE `external_trend_daily` (
 INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, description) VALUES
     ('tmi.users', 'db', 'account', 'identifiable', 'ERD v0.2 · users'),
     ('tmi.profiles', 'db', 'account', 'identifiable', 'ERD v0.2 · profiles'),
+    ('tmi.business_profiles', 'db', 'account', 'identifiable', 'ERD v0.2 · business_profiles'),
     ('tmi.user_sessions', 'db', 'account', 'identifiable', 'ERD v0.2 · user_sessions'),
     ('tmi.terms_agreements', 'db', 'account', 'identifiable', 'ERD v0.2 · terms_agreements'),
     ('tmi.follows', 'db', 'account', 'identifiable', 'ERD v0.2 · follows'),

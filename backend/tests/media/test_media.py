@@ -82,7 +82,8 @@ def test_small_image_is_not_enlarged(auth_client, media_root):
 
 def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root, engine):
     first = auth_client.post(
-        "/api/media?purpose=profile", files={"file": ("avatar.png", make_image(), "image/png")}
+        "/api/media?purpose=profile",
+        files={"file": ("avatar.png", make_image(size=(600, 600)), "image/png")},
     )
     assert first.status_code == 201, first.text
     photo = first.json()
@@ -101,7 +102,8 @@ def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root
     assert len(files_in(media_root)) == 2
 
     second = auth_client.post(
-        "/api/media?purpose=profile", files={"file": ("avatar.png", make_image(), "image/png")}
+        "/api/media?purpose=profile",
+        files={"file": ("avatar.png", make_image(size=(600, 600)), "image/png")},
     ).json()
     changed = auth_client.patch(path, json={"avatar_media_id": second["id"]}).json()
     assert changed["avatar_url"] == second["thumb_url"]
@@ -116,6 +118,29 @@ def test_profile_photo_upload_replace_and_remove(auth_client, client, media_root
     profile = client.get("/api/users/tester1").json()
     assert profile["avatar_url"] is None and profile["avatar_detail_url"] is None
     assert not files_in(media_root)
+
+
+@pytest.mark.parametrize(
+    ("stored_width", "checked"), [(400, False), (480, False), (481, True), (0, True)]
+)
+def test_small_avatar_skips_thumbnail_lookup(
+    auth_client, media_root, engine, monkeypatch, stored_width, checked
+):
+    """원본이 목록용 크기 이하면 파일을 찾지 않는다. 크기를 모르는 이관 사진(0)은 찾는다(#180)."""
+    photo = auth_client.post(
+        "/api/media?purpose=profile", files={"file": ("avatar.png", make_image(), "image/png")}
+    ).json()
+    auth_client.patch("/api/me/profile", json={"avatar_media_id": photo["id"]})
+    with Session(engine) as session:
+        session.get(MediaAsset, photo["id"]).width = stored_width
+        session.commit()
+
+    looked: list[str] = []
+    found = storage.image_preview_key
+    monkeypatch.setattr(storage, "image_preview_key", lambda key: looked.append(key) or found(key))
+    url = auth_client.get("/api/users/tester1").json()["avatar_url"]
+    assert bool(looked) is checked
+    assert url == (photo["thumb_url"] if checked else photo["url"])
 
 
 def test_profile_rejects_foreign_upload_and_post_attachment(auth_client, other_client, media_root):

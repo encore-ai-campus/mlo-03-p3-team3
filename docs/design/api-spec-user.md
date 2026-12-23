@@ -15,6 +15,7 @@
 | DELETE | /api/me | 회원 | P0 | 탈퇴 요청(U03) |
 | GET | /api/users/{handle} | - | P0 | 공개 프로필(U04) |
 | PATCH | /api/me/profile | 회원 | P0 | 내 프로필 수정 |
+| GET · POST · PATCH | /api/me/business-profile | 회원 | **구현** | 광고용 계정 정보 조회·전환·수정(#220) |
 | GET | /api/users/{handle}/posts | - | P0 | 작성 글 목록. 본인에게는 숨김 글도 `status: "hidden"`으로 보임, 내가 차단한 상대는 빈 목록 |
 | GET | /api/users/{handle}/followers · /following | - | P0 | 팔로워·팔로잉 목록(U05) |
 | PUT · DELETE | /api/users/{handle}/follow | 회원 | P0 | 팔로우·해제 |
@@ -58,17 +59,18 @@
 
 ```json
 { "handle": "tmi_kim", "nickname": "김티엠아이", "avatar_url": null, "email": "user@example.com",
-  "role": "member", "status": "active", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
+  "role": "member", "status": "active", "account_type": "personal", "personalized_ads": true, "suspended_until": null, "created_at": "2026-12-18T03:00:00Z" }
 ```
-`email`은 본인 응답에만 들어갑니다.
+`email`은 본인 응답에만 들어갑니다. `account_type`은 `personal`·`business`·`creator` 중 하나입니다.
 
 ### GET /api/users/{handle}
 
 ```json
 { "handle": "tmi_kim", "nickname": "김티엠아이", "bio": "소개", "avatar_url": null,
   "post_count": 12, "follower_count": 30, "following_count": 8,
-  "followed_by_me": false, "blocked_by_me": false, "created_at": "2026-12-01T00:00:00Z" }
+  "followed_by_me": false, "blocked_by_me": false, "business": null, "created_at": "2026-12-01T00:00:00Z" }
 ```
+- 광고용 계정이면 `business`는 `{ "type": "business", "category": "photographer", "website": "https://…", "contact": { "email": "…", "phone": null } }`입니다. 본인이 숨긴 카테고리는 `null`입니다. `contact`는 본인이 켰고 값이 있을 때 로그인한 사람에게만 줍니다.
 - 상대가 나를 차단했거나 탈퇴한 계정이면 404를 보냅니다.
 - 내가 상대를 차단한 경우에는 프로필은 보이고, 글 목록은 빈 목록과 `blocked_by_me: true`를 줍니다.
 
@@ -77,6 +79,28 @@
 `nickname`, `bio`, `avatar_media_id` 중 바꿀 항목을 보냅니다. `POST /api/media?purpose=profile`로 이미지를 올린 뒤 응답의 `id`를 `avatar_media_id`로 보내면 사진이 연결됩니다. `null`을 보내면 기본 아바타로 돌아갑니다.
 
 본인이 올린 미첨부 이미지만 연결할 수 있습니다. 응답 `200`은 공개 프로필과 같은 형식이고, 등록한 사진의 작은 이미지 URL을 `avatar_url`로 돌려줍니다. 사진을 바꾸거나 제거하면 이전 사진 연결과 파일을 정리합니다.
+
+### /api/me/business-profile
+
+로그인한 본인 계정에만 적용합니다. 전환과 수정은 정지 회원이 할 수 없습니다(403).
+
+```json
+{ "type": "business", "category": "photographer", "show_category": true,
+  "public_email": "hello@example.com", "public_phone": null, "website": "example.com", "show_contact": true }
+```
+
+| 필드 | 규칙 |
+|---|---|
+| type | `business`·`creator` |
+| category | `photographer`(사진작가), `cafe_restaurant`(카페·음식점), `fashion`(의류·잡화), `workshop`(공방·클래스), `local_shop`(지역 가게), `writer`(작가·블로거), `musician`(음악가), `education`(교육), `nonprofit`(비영리 단체), `etc`(기타) |
+| show_category, show_contact | 기본값은 `true`, `false` |
+| public_email, public_phone, website | 선택. 빈 값은 `null`로 저장. 로그인 이메일을 대신 넣지 않음 |
+| public_phone | 숫자·공백·`-`·`()` 7–20자. 맨 앞에 `+` 가능 |
+| website | `http`·`https`만. 앞부분이 없으면 `https://`를 붙임. 최대 255자 |
+
+- `POST`: `201`. 이미 전환했으면 409 `ALREADY_BUSINESS`.
+- `PATCH`: 바꿀 항목만 보냅니다. `200`.
+- `GET`·`PATCH`: 전환하지 않았으면 404. 응답은 위 필드에 `created_at`, `updated_at`을 더한 값입니다.
 
 ### PUT /api/users/{handle}/follow
 
@@ -249,20 +273,22 @@
 - `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
 - `DELETE /api/rooms/{id}` → `204`. 만든 회원이 참여 중이며 전송 내역이 없는 방(`can_delete: true`)을 모든 목록에서 제거하고 그룹 초대 알림을 정리합니다. 다른 회원은 403, 전송 내역이 있으면 409, 이미 삭제된 방은 404입니다.
 - `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.
-- `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id }` → `201`(같은 요청 번호면 `200`과 해당 메시지의 현재 상태). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다.
-- `POST /api/rooms/{id}/messages/attachment` → `201`과 메시지. `multipart/form-data`로 `file` 한 개, `client_request_id`, 선택 본문 `body`(1000자 이하)를 받습니다. JPEG·PNG·WebP 사진 최대 5 MiB, MP4 동영상 최대 20 MiB이며 파일 형식은 내용 기준으로 확인합니다. 동영상 재생은 브라우저가 지원하는 코덱에 따릅니다. 응답의 `message_type`은 `image` 또는 `video`, `ref_id`는 미디어 ID입니다. 같은 요청 번호를 다시 보내면 `200`과 저장된 메시지의 현재 상태를 돌려줍니다. 회원별 분당 최대 10건입니다.
+- `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id, reply_to_id }` → `201`(같은 요청 번호면 `200`과 해당 메시지의 현재 상태). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다.
+- 답장: 보낼 때 `reply_to_id`(선택)에 원본 메시지 번호를 넣습니다. REST, 첨부, WebSocket이 같습니다. 같은 방의 메시지가 아니거나 차단 관계인 회원의 메시지면 404, 전송을 취소한 메시지면 409 `INVALID_STATE`입니다.
+- `MessageResponse.reply_to`: 답장이 아니면 `null`, 답장이면 `{ id, seq, sender, message_type, body, ref_id }`입니다. `body`는 앞 100자입니다. 원본이 전송 취소되면 `message_type: "deleted"`, 차단 관계인 회원의 원본이면 `message_type: "hidden"`이고 둘 다 내용이 비어 있습니다.
+- `POST /api/rooms/{id}/messages/attachment` → `201`과 메시지. `multipart/form-data`로 `file` 한 개, `client_request_id`, 선택 본문 `body`(1000자 이하), 선택 `reply_to_id`를 받습니다. JPEG·PNG·WebP 사진 최대 5 MiB, MP4 동영상 최대 20 MiB이며 파일 형식은 내용 기준으로 확인합니다. 동영상 재생은 브라우저가 지원하는 코덱에 따릅니다. 응답의 `message_type`은 `image` 또는 `video`, `ref_id`는 미디어 ID입니다. 같은 요청 번호를 다시 보내면 `200`과 저장된 메시지의 현재 상태를 돌려줍니다. 회원별 분당 최대 10건입니다.
 - `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. 서버는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
 - `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
 - `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
-- `PUT /api/rooms/{id}/messages/{message_id}/reaction` `{ "reaction": "heart" }` → `200`. 참여 회원은 메시지당 공감 1개를 선택하거나 바꿉니다. `DELETE` 같은 경로로 취소합니다. 허용 값은 `heart`, `like`, `laugh`, `wow`, `sad`이며 빈도는 회원별 10초 30건입니다. 응답과 메시지 목록에 `{ reactions: [{ reaction, count }], my_reaction }`가 포함됩니다. 삭제된 메시지와 차단 관계의 작성자 메시지는 404입니다. 차단 관계 사용자에게 받은 공감은 집계에서 제외합니다. 변경 시 `message_changed`를 보냅니다. 공감 테이블이 없거나 접근 권한이 없으면 메시지는 계속 조회되고, 공감 등록·취소 요청에는 503 `CHAT_REACTIONS_UNAVAILABLE`을 반환합니다.
+- `PUT /api/rooms/{id}/messages/{message_id}/reaction` `{ "reaction": "heart" }` → `200`. 참여 회원은 메시지당 공감 1개를 선택하거나 바꿉니다. `DELETE` 같은 경로로 취소합니다. 허용 값은 `heart`, `like`, `laugh`, `wow`, `sad`, `angry`이며 빈도는 회원별 10초 30건입니다. 응답과 메시지 목록에 `{ reactions: [{ reaction, count }], my_reaction }`가 포함됩니다. 삭제된 메시지와 차단 관계의 작성자 메시지는 404입니다. 차단 관계 사용자에게 받은 공감은 집계에서 제외합니다. 변경 시 `message_changed`를 보냅니다. 공감 테이블이 없거나 접근 권한이 없으면 메시지는 계속 조회되고, 공감 등록·취소 요청에는 503 `CHAT_REACTIONS_UNAVAILABLE`을 반환합니다.
 - 1:1에서 상대가 나갔어도 새 메시지가 오면 상대 목록에 다시 보입니다. 정지 회원은 읽기만 됩니다.
 
 ### WebSocket /api/ws/rooms/{id} (P1)
 
 - 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다. DB에 일시적으로 연결할 수 없으면 4503으로 닫습니다(잠시 후 재접속).
 - 연결이 확인되면 서버가 먼저 `{ "type": "ready" }`를 보냅니다.
-- 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`
+- 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`. 답장이면 `"reply_to_id": 9000`을 더합니다.
 - 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
 - 같은 `client_request_id`를 다시 보내면 원래 `seq`로 응답합니다(중복 방지).
 - 메시지 수정·삭제 시 `{ "type": "message_changed", "room_id": 1, "seq": 120 }`, 빈 방 삭제 시 `{ "type": "room_deleted", "room_id": 1 }`을 보냅니다. 웹 화면은 저장된 대화 내역을 다시 읽고 재접속 및 주기 조회로 다른 서버에서 생긴 변경도 반영합니다.
@@ -277,15 +303,19 @@
 
 ### POST /api/events
 
+화면에서 생긴 행동을 모아 받습니다. 측정 방법과 필드의 뜻은 [사용자 행동 이벤트 명세](behavior-events.md)에, 형식 파일은 `contracts/events/`에 있습니다.
+
 ```json
-{ "events": [
-  { "event_type": "post.viewed", "object_id": 101, "screen": "post_detail", "client_ts": "2026-12-18T03:00:01Z" },
-  { "event_type": "search.result_clicked", "search_id": "b3c1…", "object_type": "post", "object_id": 101, "rank": 3 }
-] }
+{ "session_id": "0c9f…", "sent_at": "2026-12-23T03:00:00.000Z", "device": "mobile",
+  "events": [ { "event_id": "5b0c…", "event_type": "post.viewed", "occurred_at": "2026-12-23T02:59:46.000Z",
+                "payload": { "impression_id": "77ab…", "post_id": 101 } } ] }
 ```
-- 허용하는 `event_type`은 `feed.viewed`·`post.viewed`·`search.result_clicked`와 (v0.2) `ad.viewed`·`ad.clicked`·`experiment.exposed`뿐입니다. 서버가 바뀐 것을 확정하는 이벤트는 outbox로 기록하므로 여기서 받지 않습니다.
-- `actor_key`는 서버가 세션에서 채웁니다. 본문에 사용자 ID가 있어도 무시합니다. `search_id`는 요청자가 실제로 한 검색인지 확인합니다.
-- 한 번에 최대 20건까지 받습니다. 응답 `202 { "accepted": 2, "rejected": 0 }`. Kafka 전송에 실패하면 수집 실패 지표를 올리고 503을 보냅니다. 프론트는 다시 보내지 않고 버립니다(Q-8).
+- 구현한 `event_type`은 `post.exposed`·`post.viewed`·`video.watched`입니다. 광고(`ad.*`)는 #254, 검색 결과 클릭은 #255에서 더합니다. 서버가 확정하는 이벤트(`like.added` 등)는 거절합니다.
+- 응답은 `202 { "accepted": 19, "rejected": 1 }`입니다. 형식이 틀린 것, 보낸 시각보다 늦거나 하루보다 오래된 것은 그 이벤트만 거절합니다. 겉모양이 틀리면 전체가 422입니다.
+- 한 번에 20건, 64KB까지입니다. 크기를 넘으면 413 `TOO_LARGE`, 회원(비회원은 IP)별 1분 30번을 넘으면 429입니다.
+- `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.
+- 전송 대기열이 가득 차면 503입니다. 화면은 **같은 `event_id`로** 최대 3번 다시 보냅니다.
+- `KAFKA_BOOTSTRAP_SERVERS`가 있으면 `tmi.activity.v1` 토픽으로 보내고, 없으면 표준 출력에 남깁니다.
 
 ## 5. 신고·조치 확인·이의제기 (ops)
 
@@ -340,6 +370,17 @@
 - `impression_token`은 HMAC으로 서명한 값입니다. 노출 ID·소재·회원(비회원은 익명 키)·만료(30분)를 담습니다. 서명 키는 환경 변수로만 받습니다.
 - 다음 경우에는 광고를 넣지 않습니다(브랜드 안전, AD04): 승인되지 않은 소재, 예산·기간·빈도 제한을 넘은 광고, 숨긴 소재, 광고주 계정과 차단 관계가 있는 경우, 승인되지 않은 트렌드 토픽 문맥, 신고 대기 글 바로 옆 칸.
 - 맞춤형 광고를 끈 회원(`personalized_ads=false`)과 비회원에게는 문맥 타겟팅(검색어·태그 페이지)만 적용합니다.
+
+구현(#224, 피드만):
+- `GET /api/feed`는 항상 `ads` 배열을 주고, 광고가 없으면 빈 배열입니다. 글이 10개 이상인 쪽에 최대 1개를 넣습니다. 검색 응답에는 아직 없습니다.
+- `slot_index`는 화면에서 광고가 놓일 칸 번호로 1부터 셉니다. 5면 네 번째 글 다음입니다.
+- `landing`은 `{ "type": "profile"|"post", "handle", "post_id" }`입니다. `post_id`는 게시물 연결일 때만 있고, 광고주 자신의 공개 글이어야 합니다.
+- 타겟이 없는 광고는 비회원과 맞춤형 광고를 끈 회원에게도 나갑니다. 관심 태그 광고는 최근 30일에 좋아요를 누른 글의 태그로 고릅니다. 자기 광고는 보이지 않습니다.
+- 하루 예산은 한국 시간 기준으로 시간마다 고르게 풉니다. CPM 지출은 노출할 때 반영하고, CPC 지출은 유효 클릭을 확정하는 집계 쪽이 반영합니다.
+- 집행 상태·심사 결과가 바뀌면 최대 30초 뒤에 반영됩니다. 광고 처리에 실패하면 광고만 빠지고 피드는 정상 응답합니다.
+- `PUT /api/ads/{creative_id}/hide`는 204입니다. 여러 번 보내도 같고, 없는 소재는 404입니다.
+- `GET /api/ads/why`는 `{ "reason": "interest"|"general", "tag": "사진"|null, "message" }`를 줍니다. 위조·만료됐거나 다른 회원의 토큰이면 422 `INVALID_AD_TOKEN`입니다.
+- 서명 키 환경 변수는 `IMPRESSION_SIGNING_KEY`(32자 이상)입니다. 비어 있으면 광고를 내보내지 않습니다. 서버 두 대에 같은 값을 넣어야 합니다.
 
 ### 6.3 광고 이벤트 (`POST /api/events`)
 

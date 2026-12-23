@@ -81,6 +81,7 @@ flowchart LR
 ```mermaid
 erDiagram
   users ||--|| profiles : "has"
+  users ||--o| business_profiles : "광고용 계정"
   users ||--o{ user_sessions : "logs in"
   users ||--o{ terms_agreements : "agrees"
   users ||--o{ follows : "follower"
@@ -107,6 +108,19 @@ erDiagram
     varchar nickname "30"
     varchar bio "160"
     bigint avatar_media_id FK "NULL 가능"
+    datetime updated_at
+  }
+  business_profiles {
+    bigint user_id PK,FK
+    varchar type "business/creator"
+    varchar category "카테고리 코드"
+    boolean show_category "기본 true"
+    varchar public_email "NULL 가능, 로그인 이메일과 별개"
+    varchar public_phone "NULL 가능"
+    varchar website "NULL 가능, http/https"
+    boolean show_contact "기본 false"
+    varchar status "active/off"
+    datetime created_at
     datetime updated_at
   }
   user_sessions {
@@ -141,6 +155,7 @@ erDiagram
 |---|---|---|---|
 | users | U01·U02·U03·U28·A01·A02 | UK(email), UK(handle), IDX(status, created_at) | `ad_manager`는 광고 메뉴만 씁니다(기획서 §4.12). `personalized_ads=false`면 관심 태그 타겟팅에서 빠집니다. `role`은 관리자 페이지 권한입니다. 인프라 담당자는 Grafana 권한만 받으므로 역할을 두지 않습니다(§4.12). 탈퇴하면 email·handle을 익명화합니다(A06 확정 후). |
 | profiles | U04 | PK(user_id) | 사용자와 1:1입니다. 가입 트랜잭션에서 같이 만듭니다. |
+| business_profiles | #219 | PK(user_id), CHECK(type, status) | 회원당 최대 1행입니다. 행이 없거나 `status=off`면 개인 계정입니다. 전환해도 `advertisers` 행은 만들지 않습니다. 탈퇴하면 공개 이메일·전화번호·웹사이트를 지웁니다. |
 | user_sessions | U02·U03 | UK(token_hash), IDX(user_id, revoked_at) | 원문 토큰은 쿠키에만 있고, DB에는 해시만 저장합니다. 정지(R03)되면 `revoked_at`을 채워 기존 세션을 끊습니다. |
 | terms_agreements | U01 | IDX(user_id, terms_type) | 약관 버전별 동의 기록입니다. |
 | follows | U05 | PK(follower_id, followee_id), IDX(followee_id, created_at), CHECK(follower_id <> followee_id) | 팔로워 목록은 두 번째 인덱스를 씁니다. |
@@ -252,6 +267,7 @@ erDiagram
   chat_rooms ||--o{ chat_messages : "contains"
   users ||--o{ chat_messages : "sends"
   chat_messages ||--o{ chat_message_reactions : "receives"
+  chat_messages |o--o{ chat_messages : "replies"
   users ||--o{ chat_message_reactions : "reacts"
 
   search_keywords {
@@ -304,12 +320,13 @@ erDiagram
     varchar message_type "text/post_share/image/video"
     varchar body "1000"
     bigint ref_id "공유 글·미디어"
+    bigint reply_to_id FK "NULL 가능, 답장한 원본"
     datetime created_at
   }
   chat_message_reactions {
     bigint message_id PK, FK
     bigint user_id PK, FK
-    varchar reaction "12, heart/like/laugh/wow/sad"
+    varchar reaction "12, heart/like/laugh/wow/sad/angry"
   }
 ```
 
@@ -320,7 +337,7 @@ erDiagram
 | notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
 | chat_room_members | U23 | PK(room_id, user_id), IDX(user_id, state) | 읽지 않은 수는 `chat_rooms.last_seq - last_read_seq`로 계산합니다. |
-| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 이벤트·로그에 남기지 않습니다(§5.3). |
+| chat_messages | U23·U24 | UK(room_id, seq), UK(sender_id, client_request_id) | 다시 접속하면 `seq > 마지막 seq`인 메시지를 받아 누락분을 복구합니다. 채팅 본문은 로그에 남기지 않고, 이벤트는 채팅 전용 토픽에만 담습니다(기획서 §5.3, 2026-12-23 변경). `reply_to_id`는 같은 방의 메시지만 가리킵니다(앱 검사). |
 | chat_message_reactions | U23 | PK(message_id, user_id), IDX(user_id), CK(reaction) | 참여 회원은 메시지당 공감 하나를 선택·변경·취소할 수 있습니다. |
 
 검색 결과 자체는 MariaDB `FULLTEXT`(ngram 파서 없음 → `LIKE` 접두 검색 또는 별도 색인) 중에서 정합니다. 결정 사항 D-3을 봅니다.
@@ -501,7 +518,7 @@ erDiagram
 
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
-| event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. IDX(published_at, id). |
+| event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
 | activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
 | aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 

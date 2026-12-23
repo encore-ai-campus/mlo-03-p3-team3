@@ -23,7 +23,7 @@ from app.common.ratelimit import limiter
 from app.core.errors import AppError
 from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.db.base import utcnow
-from app.db.session import get_db
+from app.db.session import get_db, hold_db_slot
 from app.modules.accounts.models import User
 from app.modules.chat import attachments, service
 from app.modules.chat.hub import hub
@@ -37,6 +37,7 @@ from app.modules.chat.schemas import (
     ReactionKind,
     ReactionSet,
     ReadMark,
+    ReplyToId,
     RequestId,
     RoomCreate,
     RoomList,
@@ -138,11 +139,19 @@ async def send_attachment(
     db: Db,
     response: Response,
     body: Annotated[str, Form(max_length=1000)] = "",
+    reply_to_id: Annotated[ReplyToId | None, Form()] = None,
 ) -> MessageResponse:
     limiter.consume(f"chat-send:{user.id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
     limiter.consume(f"chat-upload:{user.id}", 10, 60)
     message, created = await run_in_threadpool(
-        service.send_attachment, db, room_id, user, client_request_id, body, file.file
+        service.send_attachment,
+        db,
+        room_id,
+        user,
+        client_request_id,
+        body,
+        file.file,
+        reply_to_id,
     )
     if created:
         await hub.broadcast(room_id, _message_event(message))
@@ -258,7 +267,8 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
         await socket.close(code=4403)
         return
     try:
-        user_id, close_code = await run_in_threadpool(authenticate)
+        async with hold_db_slot():
+            user_id, close_code = await run_in_threadpool(authenticate)
     except (AppError, SQLAlchemyError) as error:
         # DB에 연결할 수 없으면 종료 코드 없이 끊기지 않게 4503으로 닫는다(원인은 로그에만).
         logger.error("채팅 연결 확인 실패 room=%s: %s", room_id, type(error).__name__)
@@ -297,7 +307,8 @@ async def room_socket(socket: WebSocket, room_id: int) -> None:
             try:
                 if kind == "send":
                     limiter.consume(f"chat-send:{user_id}", MESSAGE_LIMIT, MESSAGE_WINDOW)
-                message, created = await run_in_threadpool(handle, kind, data)
+                async with hold_db_slot():
+                    message, created = await run_in_threadpool(handle, kind, data)
             except ValidationError:
                 await socket.send_json(
                     _error("VALIDATION_ERROR", "메시지 형식을 확인해 주세요.", request_id)

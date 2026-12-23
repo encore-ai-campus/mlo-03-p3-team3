@@ -6,6 +6,8 @@
 - 문서 범위: 사용자 서비스, 관리자·관제 시스템, 통계 정의, 주요 정책, API 계약, 구현 단계, 개발·배포 파이프라인 및 인수 조건
 - 기능 우선순위·수치·기술 선택은 팀 합의 전 제안이다.
 
+> 2026-12-23 변경: 채팅을 MongoDB에 적재하기로 해, **채팅 본문을 채팅 전용 토픽의 이벤트에 담을 수 있게** 했다(팀 합의). 로그에는 계속 남기지 않는다(§5.2·§5.3). 토픽과 형식은 [Kafka 이벤트 명세](../design/kafka-event-spec.md)를 따른다.
+>
 > v0.6 변경: 데이터 엔지니어링·광고·빅데이터 분석·트렌드 분석 채용 공고를 조사해 추가 요구사항을 넣었다([근거](job-market-requirements.md)). 범위에 가상 예산 자체 광고를 포함하고(§1.3), 콘텐츠 트렌드 분석(§4.13), 분석·실험(§4.14), 광고 관리·서빙(§4.15·§4.16), 데이터 레이크·배치(§5.6), 데이터 품질·지표 정의(§5.7), 추가 요구사항 추적표(§5.8)를 추가했다. 구현 순서는 데이터 기반 → 분석·실험 → 트렌드 → 광고다.
 >
 > v0.5 변경: 시스템·파이프라인 관제(서버·HAProxy·API·DB·Kafka·Spark 상태, API 트래픽, 시스템 경보)를 관리자 페이지에서 빼고 Prometheus·Loki·Alloy·Grafana로 분리했다(§4.11). 관리자 페이지는 서비스·안전 운영 업무 화면만 다룬다.
@@ -451,7 +453,7 @@ flowchart TD
 | 열람 | feed.viewed, post.viewed | 정책을 만족한 유효 사용자 행동, 화면/대상 ID |
 | 검색 | search.completed, search.failed, search.result_clicked | 정상 검색/실패/클릭 구분, search_id, keyword_id, scope, result_count, 대상, 지연 |
 | 작성 품질 | post.submit_requested, post.submit_failed | 제출/실패 고유 요청 ID, 오류 클래스. 성공은 post.created 우선 연결 |
-| 메시지 | message.accepted, message.failed | 성공/실패, message_type과 요청 ID. P1 |
+| 메시지 | message.created, message.updated, message.deleted | 저장된 메시지의 내용과 상태. 채팅 전용 토픽에만 보냄(2026-12-23 변경) |
 | 안전 | report.created, report.resolved, moderation.flagged, anomaly.detected, moderation.action_applied, moderation.appealed, moderation.restored | 신고·탐지·조치·이의제기, 사건/정책/대상 ID 및 상태 |
 | 광고(v0.6) | ad.served, ad.viewed, ad.clicked, ad.hidden, ad.converted(Spark가 생성) | impression_token, creative_id, campaign_id, placement, 무효 사유. served는 서버, viewed·clicked는 수집 API |
 | 실험(v0.6) | experiment.exposed | experiment_key, variant_key, 노출 화면. 회원당 실험별 첫 노출만 분석에 사용 |
@@ -468,7 +470,7 @@ flowchart TD
 - 원장과 스트리밍 집계를 동일 합성 데이터로 SQL 결과 대조. 파싱 실패는 격리하고 사유, 대상, 복구 절차 기록.
 - DB에는 UTC 저장, 조회 화면/통계 날짜 경계는 KST. 현재 진행 중 버킷은 잠정 표시.
 - 활성 스냅샷(예: 현재 글 수)과 발생량(예: 기간 작성 수)은 별도 계산.
-- 이벤트 및 분석용 접근 로그에는 이메일·비밀번호·토큰·원시 IP·원시 검색어·채팅 본문·전체 요청 본문을 기록하지 않는다. 공개 콘텐츠 탐지는 권한 있는 업무 저장소에서 필요한 범위만 조회하고 결과/식별자를 이벤트에 기록한다. 가명키는 보존 기간과 재연결 범위를 정책으로 관리한다.
+- 이벤트 및 분석용 접근 로그에는 이메일·비밀번호·토큰·원시 IP·원시 검색어·전체 요청 본문을 기록하지 않는다. 채팅 본문은 채팅 전용 토픽(`tmi.chat.v1`)의 이벤트에만 담고, 로그와 다른 이벤트에는 기록하지 않는다(2026-12-23 합의). 공개 콘텐츠 탐지는 권한 있는 업무 저장소에서 필요한 범위만 조회하고 결과/식별자를 이벤트에 기록한다. 가명키는 보존 기간과 재연결 범위를 정책으로 관리한다.
 
 ### 5.4 주요 데이터 저장 영역
 
