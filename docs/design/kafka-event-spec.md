@@ -16,7 +16,7 @@ flowchart LR
     M --> P[Outbox 발행기]
     F -->|조회·클릭·검색| K
     P --> K[[Kafka]]
-    K -->|tmi.posts.v1| L[Logstash] --> E[(ES 검색 색인)]
+    K -->|tmi.posts.changed.v1| L[Logstash] --> E[(ES 검색 색인)]
     K --> C[Python 컨슈머] --> G[(MongoDB)]
 ```
 
@@ -63,7 +63,7 @@ flowchart LR
 |---|---|
 | `event_id` | UUID. 다시 보내도 같은 값. **중복을 거르는 기준** |
 | `event_seq` | `event_outbox.id`. 같은 대상 안에서 항상 커짐. **무엇이 최신인지 판단하는 기준**. Outbox를 거치지 않는 행동 이벤트에는 없음 |
-| `event_type` | `대상.동작`. [6장](#6-이벤트-목록) |
+| `event_type` | `대상.과거형 동작`. [6장](#6-이벤트-목록) |
 | `schema_version` | 필드의 뜻이 바뀌면 올림. 필드 추가만 하면 올리지 않음 |
 | `occurred_at` | 일어난 시각(UTC, 밀리초). 집계 기준이며 순서 판단에는 쓰지 않음 |
 | `aggregate_type`, `aggregate_id` | 바뀐 대상 |
@@ -74,14 +74,16 @@ flowchart LR
 
 ## 4. 토픽
 
+토픽은 `tmi.<도메인>.<과거형 동작>.v<버전>`으로 이름을 정합니다. 메시지의 `event_type`으로 도메인 안에서 발생한 개별 동작을 구분합니다.
+
 | 토픽 | 메시지 키 | 파티션 | 보존 | 받는 곳(consumer group) |
 |---|---|---:|---|---|
-| `tmi.posts.v1` | `post_id` | 6 | 7일 | Logstash(`tmi-es-posts`), MongoDB(`tmi-mongo-posts`) |
-| `tmi.comments.v1` | **`post_id`** | 6 | 7일 | MongoDB(`tmi-mongo-comments`) |
-| `tmi.chat.v1` | `room_id` | 6 | **3일** | MongoDB(`tmi-mongo-chat`) |
-| `tmi.activity.v1` | `user_id`(비회원은 키 없음) | 6 | 7일 | MongoDB(`tmi-mongo-activity`) |
-| `tmi.ops.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아직 없음 |
-| `tmi.dlq.v1` | 원래 키 | 1 | 14일 | 사람이 확인 |
+| `tmi.posts.changed.v1` | `post_id` | 6 | 7일 | Logstash(`tmi-es-posts`), MongoDB(`tmi-mongo-posts`) |
+| `tmi.comments.changed.v1` | **`post_id`** | 6 | 7일 | MongoDB(`tmi-mongo-comments`) |
+| `tmi.chat.changed.v1` | `room_id` | 6 | **3일** | MongoDB(`tmi-mongo-chat`) |
+| `tmi.activity.recorded.v1` | `user_id`(비회원은 키 없음) | 6 | 7일 | MongoDB(`tmi-mongo-activity`) |
+| `tmi.ops.recorded.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아직 없음 |
+| `tmi.dlq.quarantined.v1` | 원래 키 | 1 | 14일 | 사람이 확인 |
 
 - **받는 곳마다 consumer group을 따로 씁니다.** 한쪽이 멈추거나 처음부터 다시 읽어도 다른 쪽에 영향이 없습니다.
 - 토픽 자동 생성은 끄고 스크립트로 만듭니다. 이름을 잘못 쓰면 바로 오류가 나야 합니다.
@@ -136,9 +138,9 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 ## 6. 이벤트 목록
 
-### 6.1 `tmi.posts.v1`
+### 6.1 `tmi.posts.changed.v1`
 
-`post.created`, `post.updated`, `post.hidden`, `post.restored`, `post.deleted`, `post.snapshot`(처음 적재용)
+`post.created`, `post.updated`, `post.hidden`, `post.restored`, `post.deleted`, `post.captured`(처음 적재용)
 
 ```json
 { "post_id": 50605, "author_id": 16301, "status": "active", "version": 2,
@@ -148,9 +150,9 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - `status`는 `active`·`hidden`·`deleted`입니다. **`active`가 아니면 `title`과 `content`는 `null`, `tags`는 빈 목록입니다.**
 - 좋아요·댓글 수는 넣지 않습니다. 너무 자주 바뀌고, 화면은 MariaDB에서 읽습니다.
 
-### 6.2 `tmi.comments.v1`
+### 6.2 `tmi.comments.changed.v1`
 
-`comment.created`, `comment.updated`, `comment.hidden`, `comment.restored`, `comment.deleted`, `comment.snapshot`
+`comment.created`, `comment.updated`, `comment.hidden`, `comment.restored`, `comment.deleted`, `comment.captured`
 
 ```json
 { "comment_id": 25571, "post_id": 50605, "parent_id": null, "author_id": 16301,
@@ -160,9 +162,9 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - `parent_id`가 `null`이면 원댓글, 아니면 **항상 원댓글의 번호**입니다. 대댓글에 단 답글도 같은 원댓글을 가리킵니다.
 - `active`가 아니면 `content`는 `null`입니다.
 
-### 6.3 `tmi.chat.v1`
+### 6.3 `tmi.chat.changed.v1`
 
-`message.created`, `message.updated`, `message.deleted`, `message.snapshot`
+`message.created`, `message.updated`, `message.deleted`, `message.captured`
 
 ```json
 { "message_id": 36, "room_id": 7, "seq": 12, "sender_id": 16301,
@@ -174,7 +176,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 사진·동영상은 파일을 보내지 않고 `ref_id`(미디어 번호)만 보냅니다.
 - 공감과 읽음 표시는 이번 범위에 넣지 않습니다.
 
-### 6.4 `tmi.activity.v1`
+### 6.4 `tmi.activity.recorded.v1`
 
 | `event_type` | 보내는 곳 | `payload` |
 |---|---|---|
@@ -192,7 +194,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 검색어 원문은 넣지 않고 `keyword_id`만 넣습니다.
 - FastAPI가 바로 보내는 이벤트는 **유실될 수 있습니다.** 응답을 늦추지 않으려고 전송 대기열에 넣고 바로 응답하며, 잃어버린 수를 지표로 봅니다. 업무 데이터가 아니므로 받아들입니다.
 
-### 6.5 `tmi.ops.v1`
+### 6.5 `tmi.ops.recorded.v1`
 
 지금 Outbox에 쌓이는 나머지(`account.*`, `block.*`, `report.created`, `moderation.*`)를 보냅니다. 이번에는 받는 곳이 없지만, 보내지 않으면 Outbox에 미발행으로 계속 남습니다.
 
@@ -234,14 +236,14 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 ## 8. Logstash → Elasticsearch
 
-`tmi.posts.v1`만 읽습니다. **어떤 이벤트든 문서 전체를 덮어쓰고, 지우지 않습니다.** 숨기거나 지운 글은 `status`가 바뀌고 제목·본문이 비워집니다. 검색은 이미 `status=active`만 찾습니다.
+`tmi.posts.changed.v1`만 읽습니다. **어떤 이벤트든 문서 전체를 덮어쓰고, 지우지 않습니다.** 숨기거나 지운 글은 `status`가 바뀌고 제목·본문이 비워집니다. 검색은 이미 `status=active`만 찾습니다.
 
 ```conf
 # 초안. 실제 Kafka·ES에서 아직 실행하지 않음
 input {
   kafka {
     bootstrap_servers => "${KAFKA_BOOTSTRAP_SERVERS}"
-    topics => ["tmi.posts.v1"]
+    topics => ["tmi.posts.changed.v1"]
     group_id => "tmi-es-posts"
     auto_offset_reset => "earliest"
     codec => json { ecs_compatibility => "disabled" }
@@ -295,7 +297,7 @@ output {
 | `user_activities` | `event_id` | 모두 쌓음 | `(user_id, occurred_at)`, `(event_type, occurred_at)`, **30일** 뒤 자동 삭제 |
 
 **쓰는 방법**
-- 쌓는 컬렉션: `_id`가 `event_id`라 두 번 받으면 중복 오류가 나고, 이 오류는 정상으로 봅니다. `post.snapshot`은 그 글의 이력이 하나도 없을 때만 넣습니다. 그래야 처음 적재를 다시 해도 이력이 늘지 않습니다.
+- 쌓는 컬렉션: `_id`가 `event_id`라 두 번 받으면 중복 오류가 나고, 이 오류는 정상으로 봅니다. `post.captured`은 그 글의 이력이 하나도 없을 때만 넣습니다. 그래야 처음 적재를 다시 해도 이력이 늘지 않습니다.
 - 마지막 상태만 두는 컬렉션: 번호가 더 클 때만 바꿉니다.
 
 ```python
@@ -322,10 +324,10 @@ collection.update_one(
 | MongoDB 중단 | 컨슈머가 읽은 위치를 넘기지 않고 다시 시도 | 자동. **보존 기간(3~7일)보다 오래 멈추면** 처음 적재를 다시 실행 |
 | ES 중단 | Logstash가 계속 다시 시도 | 자동. Logstash까지 멈췄으면 하루 한 번 대조로 빠진 글을 확인 |
 | MariaDB를 백업으로 되돌림 | `event_seq`도 옛 값으로 돌아가 새 변경이 거절될 수 있음 | ES 색인과 MongoDB를 새로 만들고 처음 적재를 실행 |
-| 메시지가 잘못됨 | 3번 시도한 뒤 `tmi.dlq.v1`에 기록하고 다음으로 진행 | 원인을 고치고 다시 처리 |
-| ES·MongoDB를 처음부터 다시 만들기 | - | 처음 적재(`*.snapshot`)를 다시 실행 |
+| 메시지가 잘못됨 | 3번 시도한 뒤 `tmi.dlq.quarantined.v1`에 기록하고 다음으로 진행 | 원인을 고치고 다시 처리 |
+| ES·MongoDB를 처음부터 다시 만들기 | - | 처음 적재(`*.captured`)를 다시 실행 |
 
-`tmi.dlq.v1`에는 **원래 토픽·파티션·위치와 오류 종류만** 넣고 내용은 넣지 않습니다. 채팅 본문이 더 오래 남지 않게 하기 위해서입니다.
+`tmi.dlq.quarantined.v1`에는 **원래 토픽·파티션·위치와 오류 종류만** 넣고 내용은 넣지 않습니다. 채팅 본문이 더 오래 남지 않게 하기 위해서입니다.
 
 볼 지표는 [파이프라인 대시보드](../../infra/monitoring/README.md)에 있는 이름을 씁니다: `tmi_outbox_pending`(미발행 수), `kafka_consumergroup_lag`(밀린 메시지), `tmi_quarantine_events_total`(DLQ 수). 목표는 저장한 뒤 **5초 안에** 검색과 MongoDB에 반영되는 것입니다(제안).
 
@@ -334,7 +336,7 @@ collection.update_one(
 | 데이터 | 규칙 |
 |---|---|
 | 이메일, 비밀번호, 토큰, IP, 검색어 원문 | 어떤 토픽에도 넣지 않음. `check_payload()`가 막음 |
-| 채팅 본문 | `tmi.chat.v1`, 발행 전후의 Outbox(최대 1일), MongoDB `chat_messages`에만 둠. 로그 금지 |
+| 채팅 본문 | `tmi.chat.changed.v1`, 발행 전후의 Outbox(최대 1일), MongoDB `chat_messages`에만 둠. 로그 금지 |
 | 전송 취소한 본문 | MongoDB에서는 바로 비워지지만 **Kafka에는 최대 3일, Outbox에는 최대 1일 남음** |
 | 삭제·숨김 글과 댓글 | ES와 MongoDB에서는 바로 비워지고, Kafka에는 최대 7일 남음 |
 
@@ -345,7 +347,7 @@ collection.update_one(
 1. Kafka와 토픽, MongoDB와 컬렉션을 준비합니다.
 2. FastAPI를 `schema_version` 2로 바꿔 배포합니다. Kafka가 없어도 동작합니다.
 3. 백엔드 두 대가 **모두** 새 버전이 된 것을 확인한 뒤 발행기를 켭니다. 내용이 없는 옛 게시글·댓글 이벤트(버전 1)는 보내지 않고 건너뜀으로 표시합니다.
-4. **처음 적재:** 이미 있는 글·댓글·메시지를 한 건씩 잠그고 `*.snapshot`으로 Outbox에 넣습니다. 적재 중에 수정돼도 `event_seq`가 더 커서 새 값이 남습니다. 운영 DB에 쓰는 작업이므로 승인 후 실행합니다.
+4. **처음 적재:** 이미 있는 글·댓글·메시지를 한 건씩 잠그고 `*.captured`으로 Outbox에 넣습니다. 적재 중에 수정돼도 `event_seq`가 더 커서 새 값이 남습니다. 운영 DB에 쓰는 작업이므로 승인 후 실행합니다.
 5. ES 건수와 내용을 MariaDB와 대조하고 별칭을 옮깁니다. **이때부터 새 글이 검색에 나옵니다.**
 6. MongoDB도 같은 방법으로 대조합니다.
 7. 같은 도구로 검색 부하 테스트를 다시 합니다.

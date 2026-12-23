@@ -40,10 +40,10 @@ while read -r topic partitions days; do
   fi
   printf '토픽 설정 확인 %s (%s개 파티션, %s일 보존)\n' "$topic" "$partitions" "$days"
 done <<'TOPICS'
-tmi.posts.v1    6  7
-tmi.comments.v1 6  7
-tmi.chat.v1     6  3
-tmi.activity.v1 6  7
-tmi.ops.v1      3  7
-tmi.dlq.v1      1 14
+tmi.posts.changed.v1    6  7
+tmi.comments.changed.v1 6  7
+tmi.chat.changed.v1     6  3
+tmi.activity.recorded.v1 6  7
+tmi.ops.recorded.v1      3  7
+tmi.dlq.quarantined.v1      1 14
 TOPICS

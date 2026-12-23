@@ -90,7 +90,7 @@
       "type": "integer"
     },
     "event_type": {
-      "const": "message.snapshot",
+      "const": "message.captured",
       "title": "Event Type",
       "type": "string"
     },
@@ -127,6 +127,6 @@
     "aggregate_id",
     "payload"
   ],
-  "title": "message.snapshot v1",
+  "title": "message.captured v1",
   "type": "object"
 }

@@ -17,7 +17,7 @@ from app.common.outbox import check_payload
 from app.core.config import Settings, settings
 from app.db.base import utcnow
 
-TOPIC = "tmi.activity.v1"
+TOPIC = "tmi.activity.recorded.v1"
 FLUSH_SECONDS = 5
 REPORT_SECONDS = 60
 

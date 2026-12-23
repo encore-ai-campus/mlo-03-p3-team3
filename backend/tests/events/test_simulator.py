@@ -118,7 +118,7 @@ def test_habits_differ_by_type():
 
 
 def test_production_is_refused(day_file):
-    for topic in ("tmi.activity.v1", "tmi.posts.v1"):
+    for topic in ("tmi.activity.recorded.v1", "tmi.posts.changed.v1"):
         with pytest.raises(SystemExit):
             send_events.to_kafka([], None, topic, None)
         with pytest.raises(SystemExit):
