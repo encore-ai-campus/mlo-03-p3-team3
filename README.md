@@ -45,7 +45,7 @@ flowchart TD
 3. [공통 이벤트 기록 함수](backend/app/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
 4. 관리자 통계는 [분석 저장소](backend/app/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 41개, 분석 DB `tmi_analytics`에 15개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
+[신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 41개, 분석 DB `tmi_analytics`에 16개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
 **구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch) 코드가 있습니다. Elasticsearch에 변경분을 자동으로 반영하는 기능은 아직 없습니다. Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
 
