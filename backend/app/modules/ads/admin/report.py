@@ -125,7 +125,7 @@ def _measure(
         row_of(found).update(reach=found["reach"], member_views=int(found["views"]))
     if level == "campaign":
         # 광고를 멈출지 정하는 금액. CPM은 내보낸 횟수로 계산해 리포트의 지출보다 크거나 같다.
-        # CPC는 아직 아무도 넣지 않아 0이다. 클릭이 많아도 예산 때문에 멈추지 않는다.
+        # CPC는 누를 때 뺀 금액이다(serving.charge_click).
         budget = analytics(
             db,
             "SELECT campaign_id AS id, SUM(spend) AS spend FROM tmi.ad_daily_delivery "
