@@ -6,11 +6,10 @@ import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
-import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, placeAds, recall, rememberFeed } from './list'
+import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, recall, rememberFeed } from './list'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
-import AdCard from '../../components/common/AdCard.vue'
 import PostSkeleton from '../../components/common/PostSkeleton.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
@@ -24,7 +23,6 @@ const tab = ref('추천')
 const scope = ref('전체')
 const sort = ref('최신순')
 const list = ref([])
-const ads = ref([])
 const cursor = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -43,10 +41,8 @@ async function load(more = false) {
     const next = more ? cursor.value : undefined
     const page = props.page === 'search' && isTag
       ? await posts.byTag(props.param.slice(1), next)
-      : await posts.feed(props.page === 'explore' ? 'recommended' : TABS[tab.value], next, props.page === 'home')
+      : await posts.feed(props.page === 'explore' ? 'recommended' : TABS[tab.value], next)
     if (mine !== ticket) return
-    const slots = placeAds(more ? list.value : [], page)
-    ads.value = more ? [...ads.value, ...slots] : slots
     list.value = more ? appendNew(list.value, page.items) : page.items
     cursor.value = page.next_cursor
     fresh.value = 0
@@ -76,7 +72,6 @@ async function runSearch(more = false) {
 function switchTab(label) {
   tab.value = label
   list.value = []
-  ads.value = []
   cursor.value = null
   fresh.value = 0
   window.scrollTo(0, 0)
@@ -117,11 +112,6 @@ function removed(id, blocked) {
   if (!blocked) emit('post-deleted')
 }
 
-// 숨긴 자리에는 안내를 남긴다. 같은 광고가 다른 자리에도 있으면 함께 숨긴다.
-function hideAd(id) {
-  for (const ad of ads.value) if (ad.creative.id === id) ad.hidden = true
-}
-
 const single = ref(null)
 const owner = session.user?.handle
 const origin = postOrigin()
@@ -132,7 +122,7 @@ const kept = props.page === 'search' ? cameBack() ? recall(keepKey, owner) : nul
 useKeepPlace(kept, top => {
   if (props.page === 'post' || !list.value.length && !result.value) return
   rememberFeed(keepKey, {
-    tab: tab.value, scope: scope.value, sort: sort.value, list: list.value, ads: ads.value, result: result.value, cursor: cursor.value, top, owner,
+    tab: tab.value, scope: scope.value, sort: sort.value, list: list.value, result: result.value, cursor: cursor.value, top, owner,
   })
 })
 if (kept) {
@@ -140,7 +130,6 @@ if (kept) {
   scope.value = kept.scope
   sort.value = kept.sort
   list.value = kept.list
-  ads.value = kept.ads
   result.value = kept.result
   cursor.value = kept.cursor
   if (props.page === 'home') loadTrending()
@@ -273,10 +262,7 @@ function removedHere(id, blocked) {
         <h2>아직 게시물이 없어요</h2>
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
-      <template v-for="(item, i) in list" :key="item.id">
-        <PostCard :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" />
-        <AdCard v-for="ad in ads.filter(slot => slot.after === item.id)" :key="ad.impression_token" :ad="ad" :surface="'home_' + TABS[tab]" :position="i + 2" @hidden="hideAd" />
-      </template>
+      <PostCard v-for="(item, i) in list" :key="item.id" :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" />
       <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
       <div v-if="cursor" ref="sentinel" class="sentinel" aria-live="polite">
         <button v-if="error" class="secondary" @click="error = ''; load(true)">다시 시도</button>

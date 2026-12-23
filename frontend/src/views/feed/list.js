@@ -5,15 +5,6 @@ export function appendNew(list, items) {
   return [...list, ...items.filter(item => !seen.has(key(item)))]
 }
 
-// 광고는 받은 쪽의 정해진 칸에 둔다. 앞에 글을 지우거나 이어 불러와도 자리가 밀리지 않게 바로 앞 글에 묶는다.
-export function placeAds(list, page) {
-  const seen = new Set(list.map(item => item.id))
-  return (page.ads || []).flatMap(ad => {
-    const before = page.items[ad.slot_index - 2]
-    return before && !seen.has(before.id) ? [{ ...ad, after: before.id }] : []
-  })
-}
-
 // 서버는 개수를 100건까지만 센다. 넘은 범위는 counts_capped에 들어 있고 "100+"로 보여 준다.
 export function countLabel(result, scope) {
   const counts = result?.counts || {}
