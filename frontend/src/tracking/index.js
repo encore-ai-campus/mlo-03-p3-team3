@@ -4,8 +4,8 @@ import { createExposure } from './exposure'
 import { createQueue } from './queue'
 import { createVisit } from './visit'
 
-// 동영상이 재생되는 동안에는 timeupdate가 계속 와서, 손을 대지 않아도 보고 있는 것으로 센다.
-const INPUTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove', 'scroll', 'timeupdate']
+const INPUTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove', 'scroll']
+const PLAYBACK = ['play', 'pause', 'timeupdate', 'seeking', 'ended']
 
 let tracker
 
@@ -36,6 +36,7 @@ function start() {
   window.addEventListener('blur', focus)
   document.addEventListener('visibilitychange', visibility)
   INPUTS.forEach(type => document.addEventListener(type, clock.touch, { capture: true, passive: true }))
+  PLAYBACK.forEach(type => document.addEventListener(type, exposure.media, true))
   focus()
   visibility()
   return { clock, visit, queue, exposure }
