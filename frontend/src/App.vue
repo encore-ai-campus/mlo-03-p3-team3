@@ -78,7 +78,7 @@ function showPostDeleted() {
   <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
     <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
   </AuthView>
-  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages', 'home-page': page === 'home' }">
+  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <a class="logo" href="#/home" aria-label="tmi 홈"><span>tmi<i>.</i></span></a>
       <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
@@ -98,7 +98,7 @@ function showPostDeleted() {
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />
-      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @post-deleted="showPostDeleted" />
+      <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
     </div>
     <div class="post-notice" role="status">
       <span v-if="postDeleted" :key="postDeleted"><span aria-hidden="true">✓</span> 게시물을 삭제했어요.</span>
@@ -126,8 +126,5 @@ function showPostDeleted() {
 .post-notice [aria-hidden] { margin-inline-end: 4px; color: #9ce1be; }
 @media (min-width: 721px) {
   .post-notice { justify-content: flex-end; inset-inline-end: 24px; bottom: 24px; }
-}
-@media (max-width: 720px) {
-  .home-page .post-notice { bottom: calc(133px + env(safe-area-inset-bottom)); }
 }
 </style>
