@@ -66,6 +66,8 @@ def stop(process):
 
 
 class IsolatedStack(unittest.TestCase):
+    topic_days = 7
+
     def setUp(self):
         endpoint = os.environ.get("DOCKER_HOST")
         if os.environ.get("DOCKER_CONTEXT") or not endpoint:
@@ -142,7 +144,7 @@ class IsolatedStack(unittest.TestCase):
         self.producer = Producer(self.config | {"acks": "all"})
         self.probe = Consumer(self.config | {"group.id": self.group, "enable.auto.commit": False})
         self.addCleanup(self.probe.close)
-        self.add_topic(self.topic, 6, 7)
+        self.add_topic(self.topic, 6, self.topic_days)
         self.io = tempfile.TemporaryDirectory()
         self.addCleanup(self.io.cleanup)
         print(f"격리 환경 Kafka 3.9.1 KRaft, MongoDB {version}, {self.topic} 6개 파티션")
@@ -165,10 +167,10 @@ class IsolatedStack(unittest.TestCase):
         )
         pending[topic].result()
 
-    def start(self, name, crash=False):
+    def start(self, name, crash=False, *, component=None):
         env = {name: value for name, value in os.environ.items() if not name.startswith("KAFKA_")}
         env.update(KAFKA_BOOTSTRAP_SERVERS=self.bootstrap, MONGODB_URI=self.uri)
-        module = f"mongodb.{self.component}"
+        module = f"mongodb.{component or self.component}"
         command = ["-c", CRASH_GATE, module] if crash else ["-m", module]
         logfile = Path(self.io.name) / f"{name}.log"
         with logfile.open("w") as output:
@@ -178,11 +180,11 @@ class IsolatedStack(unittest.TestCase):
         self.addCleanup(stop, process)
         return process, logfile
 
-    def produce(self, event, partition, key, invalid=False):
+    def produce(self, event, partition, key, invalid=False, *, topic=None):
         delivery = []
         value = b"synthetic-invalid-payload" if invalid else json.dumps(event).encode()
         self.producer.produce(
-            self.topic,
+            topic or self.topic,
             key=key,
             value=value,
             partition=partition,
