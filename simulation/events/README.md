@@ -27,9 +27,45 @@ MONGO_URL=… python check_events.py day.jsonl mongo --db tmi_sim
 
 만든 파일은 커밋하지 않는다. 같은 설정이면 항상 같은 파일이 나온다.
 
+### 로그인이 필요한 Kafka
+
+백엔드와 같은 환경 변수를 쓴다. 비밀번호는 실행하면 물어보므로 명령에 적지 않는다. 보내기 전에 접속, 로그인, 토픽을 확인하고 안 되면 멈춘다.
+
+```bash
+export KAFKA_SECURITY_PROTOCOL=SASL_SSL KAFKA_SASL_MECHANISM=PLAIN
+export KAFKA_USERNAME=tmi_activity_api KAFKA_CA_FILE=ca.pem
+python send_events.py --limit 100 day.jsonl kafka --brokers <주소>:9093
+```
+
+`tmi_activity_api`는 쓰기 권한만 있어 `check_events.py kafka`로 읽을 수 없다. 도착한 건수는 Kafbat에서 보거나, 읽기 권한이 있는 계정으로 대조한다. CA 파일과 비밀번호는 커밋하지 않는다.
+
+## 채팅
+
+페르소나 없이 `make_chat.py`로 만든다. 메시지 보내기·수정·전송 취소가 들어 있고 형식은 [Kafka 이벤트 명세 §6.3](../../docs/design/kafka-event-spec.md)과 같다. 본문은 정해 둔 문장을 섞은 것이며 실제 대화가 아니다.
+
+```bash
+# 1. 만들기: 대화방 3천 개, 메시지 10만 건 (약 2초, 45MB)
+python make_chat.py --messages 100000 --rooms 3000 --date 2026-12-22 --out chat.jsonl
+
+# 2. 보내기: 초당 500건
+python send_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1 --rate 500
+
+# 3. 대조
+python check_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1
+MONGO_URL=… python check_events.py chat.jsonl mongo --db tmi_sim
+```
+
+- **이 PC에 띄운 Kafka에서 쓴다.** 공유 Kafka에는 채팅 시험용 토픽이 없다(#290). 서비스 토픽 `tmi.chat.changed.v1`에는 보낼 수 없게 막아 두었다. 가짜 채팅이 실제 데이터와 섞이기 때문이다.
+- 공유 Kafka에서 시험하려면 시험용 토픽과 권한을 먼저 요청한다. [로그인](#로그인이-필요한-kafka)이 필요하고, 읽을 때는 `--group`에 읽기 권한이 있는 그룹을 적는다.
+- 메시지 키는 대화방 번호다. Kafka 대조는 유실·중복과 함께 대화방 안에서 순서가 뒤바뀐 수를 보여 준다.
+- 보낸 뒤 나오는 p95는 보내기 시작해 Kafka가 받았다고 답할 때까지다. 모아 보내려고 기다리는 50ms가 들어 있다. 처음 연결할 때 약 0.5초가 더 걸리므로 **1분 이상 보낸 결과만 쓴다.** `--rate` 없이 한꺼번에 보내면 대기열에서 기다린 시간까지 들어간다.
+- MongoDB 대조는 메시지마다 마지막 상태만 본다. 빠짐, 옛 상태, 내용 다름, 전송을 취소했는데 본문이 남은 수가 나온다. 문서 모양은 명세 §9(`_id`는 메시지 번호, `event_seq` 포함)를 따른다.
+- 번호는 날짜마다 다르다. **다시 시험할 때는 `--date`를 바꾼다.** 같은 날짜로 다시 보내면 이전 시험과 번호가 겹친다.
+- 대화방 크기, 붐비는 시간, 수정·취소 비율은 실제 데이터가 쌓이기 전의 가정값이다.
+
 ## 시험용 토픽
 
-토픽 자동 생성을 끄므로 먼저 만든다. `LogAppendTime`이어야 도착까지 걸린 시간을 잴 수 있다. 기본값이면 표에 `-`로 나온다.
+토픽 자동 생성을 끄므로 먼저 만든다. 채팅은 이름만 `tmi.sim.chat.changed.v1`로 바꾼다. `LogAppendTime`이어야 도착까지 걸린 시간을 잴 수 있다. 기본값이면 표에 `-`로 나온다.
 
 ```bash
 kafka-topics.sh --bootstrap-server localhost:9092 --create --topic tmi.sim.activity.v1 \
@@ -43,7 +79,7 @@ MongoDB는 컨슈머가 저장한 시각을 `stored_at`에 남기면 걸린 시�
 
 | 값 | 가상 데이터 |
 |---|---|
-| `user_id`, `post_id` | 9,000,000,001부터. API로 보내면 `user_id`는 로그인한 시험 회원 |
+| `user_id`, `post_id`, 채팅의 모든 번호 | 9,000,000,001부터. API로 보내면 `user_id`는 로그인한 시험 회원 |
 | `session_id` | `feed0257`로 시작 |
 
 집계할 때 `session_id`가 `feed0257`로 시작하는 것을 빼면 실제 통계와 섞이지 않는다. 좋아요는 세션이 없으므로 `user_id`로 거른다.

@@ -25,7 +25,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < backend/schema/verify.sql
 
 | DB | 테이블 | 컬럼 | PK가 있는 테이블 | 외래 키 |
 | --- | ---: | ---: | ---: | ---: |
-| `tmi` | 41 | 315 | 41 | 64 |
+| `tmi` | 42 | 321 | 42 | 67 |
 | `tmi_analytics` | 18 | 138 | 18 | 0 |
 
 `matches_production`이 1이면 운영 기준 버전과 일치한다. 분석 DB는 외래 키 조회 결과에 표시되지 않는다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.
@@ -67,8 +67,12 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < backend/schema/verify.sql
 
 ## 기존 DB에 게시물 체류 시간 집계 추가
 
-[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. 앱은 아직 이 표를 읽지 않으므로 배포 순서와 관계없이, [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전에 적용한다. 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전, 그리고 관리자 관심도 조회(`GET /api/admin/content/interest`)를 배포하기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 이 표의 SELECT가, 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
 
 ## 기존 DB에 광고 성과 리포트 추가
 
 [018_ad_performance.sql](../migrations/018_ad_performance.sql)은 분석 DB에 새 표 두 개만 추가한다. 리포트 API(`GET /api/admin/ads/reports`)를 쓰기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 `tmi_analytics`의 새 표와 `ad_hourly`·`pipeline_runs` SELECT가, [집계 배치](../../data-pipelines/transforms/ad_performance.py) 계정에는 `tmi.ad_campaigns`·`ad_groups`·`ad_creatives` SELECT와 이 표들의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 광고 클릭 기록 추가
+
+[019_ad_clicks.sql](../migrations/019_ad_clicks.sql)은 새 표만 추가한다. **광고를 켜기 전에** 적용한다. 앱은 CPC 광고를 눌렀을 때만 이 표를 쓰므로, 적용하지 않고 배포해도 광고가 꺼져 있으면 영향이 없다. 광고를 켠 채 적용하지 않으면 클릭 비용이 예산에서 빠지지 않아 CPC 광고가 멈추지 않는다. 앱 계정에 SELECT·INSERT·UPDATE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.

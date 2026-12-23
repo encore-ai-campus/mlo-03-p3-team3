@@ -561,6 +561,8 @@ erDiagram
   ad_creatives }o--o| media_assets : "이미지"
   ad_campaigns ||--o{ ad_daily_delivery : "pacing"
   users ||--o{ ad_user_frequency : "capped"
+  users ||--o{ ad_clicks : "clicks"
+  ad_creatives ||--o{ ad_clicks : "clicked"
   users ||--o{ ad_hidden_creatives : "hides"
   ad_creatives ||--o{ ad_hidden_creatives : "hidden"
 
@@ -635,6 +637,14 @@ erDiagram
     date delivery_date PK
     smallint served
   }
+  ad_clicks {
+    char impression_id PK "노출 토큰의 번호"
+    bigint campaign_id FK
+    bigint creative_id FK
+    bigint user_id FK "비회원이면 NULL"
+    int charged "예산에서 뺀 금액"
+    datetime clicked_at "마지막으로 누른 시각"
+  }
   ad_hidden_creatives {
     bigint user_id PK,FK
     bigint creative_id PK,FK
@@ -649,8 +659,9 @@ erDiagram
 | ad_groups | AD01·AD03 | IDX(campaign_id, status), IDX(placement, status) | 서빙은 `placement`와 상태로 후보를 고릅니다. |
 | ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
 | ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
-| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 Spark가 유효 클릭을 확정한 뒤 1분 주기로 반영합니다. 확정 지출은 `tmi_analytics.ad_hourly` 기준입니다. |
+| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 누를 때 `POST /api/events`가 바로 반영합니다(#286). 확정 지출은 `tmi_analytics.ad_hourly` 기준입니다. |
 | ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
+| ad_clicks | AD03 페이싱 | PK(impression_id) | CPC 광고를 누른 기록입니다. 노출 하나에 비용을 한 번만 뺍니다(#286). |
 | ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
 
 `moderation_incidents.target_type`과 `moderation_actions.target_type`에 `ad_creative`를 허용 값으로 추가합니다. 소재 심사도 기존 대기열(M05)에서 처리하기 위해서입니다.

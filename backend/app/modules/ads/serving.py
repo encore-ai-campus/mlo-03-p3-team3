@@ -23,6 +23,7 @@ from app.modules.accounts.models import User
 from app.modules.ads import token
 from app.modules.ads.models import (
     AdCampaign,
+    AdClick,
     AdCreative,
     AdDailyDelivery,
     AdGroup,
@@ -46,6 +47,8 @@ MIN_POSTS = 10
 INTEREST_DAYS = 30
 CANDIDATE_TTL = 30
 KST = timedelta(hours=9)
+# 같은 광고를 이 안에 다시 누르면 비용을 빼지 않는다. 성과 집계(ad_performance.py)와 같은 값이다.
+REPEAT_CLICK = timedelta(seconds=30)
 
 
 class Candidate(NamedTuple):
@@ -295,7 +298,7 @@ def _take_turn(db: Session, viewer_id: int | None, c: Candidate, today: date) ->
 
 
 def _count_delivery(db: Session, c: Candidate, today: date, hour: int) -> None:
-    """CPM 지출은 그 시간의 노출 수로 다시 계산한다. CPC 지출은 집계 쪽이 유효 클릭으로 넣는다."""
+    """CPM 지출은 그 시간의 노출 수로 다시 계산한다. CPC 지출은 누를 때 charge_click이 넣는다."""
     row = AdDailyDelivery
     values = [(row.served, row.served + 1), (row.updated_at, utcnow())]
     if c.bid_type == "cpm":
@@ -386,6 +389,79 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
         },
     )
     return [AdSlot(slot_index=SLOT_INDEX, impression_token=signed, creative=_view(chosen))]
+
+
+# ---- 클릭 비용 (#286) ----
+
+
+def _left(db: Session, campaign: AdCampaign, today: date) -> int:
+    """오늘과 전체 예산 가운데 적게 남은 쪽."""
+    row = AdDailyDelivery
+    total, day = db.execute(
+        select(
+            func.coalesce(func.sum(row.spend), 0),
+            func.coalesce(func.sum(case((row.delivery_date == today, row.spend), else_=0)), 0),
+        ).where(row.campaign_id == campaign.id)
+    ).one()
+    return max(0, min(campaign.daily_budget - int(day), campaign.total_budget - int(total)))
+
+
+def _charge(db: Session, seen: token.Impression, now: datetime) -> None:
+    # 같은 캠페인의 클릭을 한 번에 하나씩 처리한다. 동시에 눌러도 두 번 빼거나 예산을 넘기지 않는다.
+    campaign = db.get(AdCampaign, seen.campaign_id, with_for_update=True, populate_existing=True)
+    if campaign is None or campaign.bid_type != "cpc":
+        return
+    before = db.get(AdClick, seen.id)
+    if before is not None:
+        before.clicked_at = now
+        return
+    repeated = seen.user_id is not None and db.scalar(
+        select(AdClick.impression_id)
+        .where(
+            AdClick.user_id == seen.user_id,
+            AdClick.creative_id == seen.creative_id,
+            AdClick.clicked_at > now - REPEAT_CLICK,
+        )
+        .limit(1)
+    )
+    local = now + KST
+    amount = 0 if repeated else min(campaign.bid_amount, _left(db, campaign, local.date()))
+    db.add(
+        AdClick(
+            impression_id=seen.id,
+            campaign_id=seen.campaign_id,
+            creative_id=seen.creative_id,
+            user_id=seen.user_id,
+            charged=amount,
+            clicked_at=now,
+        )
+    )
+    if amount:
+        row, today, hour = AdDailyDelivery, local.date(), local.hour
+        bump = (
+            update(row)
+            .where(row.campaign_id == campaign.id, row.delivery_date == today, row.hour == hour)
+            .values(spend=row.spend + amount, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        new = row(campaign_id=campaign.id, delivery_date=today, hour=hour, served=0, spend=amount)
+        _upsert(db, bump, new)
+
+
+def charge_click(db: Session, seen: token.Impression) -> None:
+    """CPC 광고의 클릭 비용을 예산에서 뺀다. 예산이 차면 다음 피드부터 광고가 나가지 않는다.
+
+    광고는 부가 기능이라 실패해도 이벤트 수집을 막지 않는다. CPM 캠페인이면 읽기 한 번으로 끝난다.
+    """
+    try:
+        bid = db.scalar(select(AdCampaign.bid_type).where(AdCampaign.id == seen.campaign_id))
+        if bid == "cpc":
+            _begin_counting(db)
+            _charge(db, seen, utcnow())
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.error("클릭 비용을 예산에서 빼지 못함: %s", type(error).__name__)
 
 
 # ---- 이용자 선택권 (AD08) ----
