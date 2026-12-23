@@ -303,17 +303,19 @@
 
 ### POST /api/events
 
-> 아직 구현하지 않았습니다. 화면에서 만드는 `event_id`, 다시 보내기, 체류 시간·동영상 이벤트를 더한 새 초안은 [사용자 행동 이벤트 명세](behavior-events.md) §5에 있습니다. 구현할 때 이 절을 그에 맞춰 고칩니다.
+화면에서 생긴 행동을 모아 받습니다. 측정 방법과 필드의 뜻은 [사용자 행동 이벤트 명세](behavior-events.md)에, 형식 파일은 `contracts/events/`에 있습니다.
 
 ```json
-{ "events": [
-  { "event_type": "post.viewed", "object_id": 101, "screen": "post_detail", "client_ts": "2026-12-18T03:00:01Z" },
-  { "event_type": "search.result_clicked", "search_id": "b3c1…", "object_type": "post", "object_id": 101, "rank": 3 }
-] }
+{ "session_id": "0c9f…", "sent_at": "2026-12-23T03:00:00.000Z", "device": "mobile",
+  "events": [ { "event_id": "5b0c…", "event_type": "post.viewed", "occurred_at": "2026-12-23T02:59:46.000Z",
+                "payload": { "impression_id": "77ab…", "post_id": 101 } } ] }
 ```
-- 허용하는 `event_type`은 `feed.viewed`·`post.viewed`·`search.result_clicked`와 (v0.2) `ad.viewed`·`ad.clicked`·`experiment.exposed`뿐입니다. 서버가 바뀐 것을 확정하는 이벤트는 outbox로 기록하므로 여기서 받지 않습니다.
-- `actor_key`는 서버가 세션에서 채웁니다. 본문에 사용자 ID가 있어도 무시합니다. `search_id`는 요청자가 실제로 한 검색인지 확인합니다.
-- 한 번에 최대 20건까지 받습니다. 응답 `202 { "accepted": 2, "rejected": 0 }`. Kafka 전송에 실패하면 수집 실패 지표를 올리고 503을 보냅니다. 프론트는 다시 보내지 않고 버립니다(Q-8).
+- 구현한 `event_type`은 `post.exposed`·`post.viewed`·`video.watched`입니다. 광고(`ad.*`)는 #254, 검색 결과 클릭은 #255에서 더합니다. 서버가 확정하는 이벤트(`like.added` 등)는 거절합니다.
+- 응답은 `202 { "accepted": 19, "rejected": 1 }`입니다. 형식이 틀린 것, 보낸 시각보다 늦거나 하루보다 오래된 것은 그 이벤트만 거절합니다. 겉모양이 틀리면 전체가 422입니다.
+- 한 번에 20건, 64KB까지입니다. 크기를 넘으면 413 `TOO_LARGE`, 회원(비회원은 IP)별 1분 30번을 넘으면 429입니다.
+- `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.
+- 전송 대기열이 가득 차면 503입니다. 화면은 **같은 `event_id`로** 최대 3번 다시 보냅니다.
+- `KAFKA_BOOTSTRAP_SERVERS`가 있으면 `tmi.activity.v1` 토픽으로 보내고, 없으면 표준 출력에 남깁니다.
 
 ## 5. 신고·조치 확인·이의제기 (ops)
 

@@ -1,5 +1,7 @@
 # Application dependencies
 alembic==1.20.1
+# 행동 이벤트 전송. KAFKA_BOOTSTRAP_SERVERS가 있을 때만 불러온다.
+confluent-kafka==2.16.2
 fastapi==0.168.1
 # 검색 및 대량 색인용 Elasticsearch REST 클라이언트, FastAPI 테스트에서도 사용
 httpx2==2.18.1
