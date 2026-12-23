@@ -45,6 +45,8 @@ class Settings:
     cookie_secure: bool = True
     # 같은 출처(Origin의 호스트 == Host 헤더)는 항상 허용하고, 그 밖의 출처만 이 목록으로 허용한다.
     allowed_origins: list[str] = field(default_factory=list)
+    # 행동 이벤트를 보낼 Kafka. 없으면 표준 출력에 남긴다.
+    kafka_bootstrap_servers: str = ""
     # 광고 노출 토큰 서명 키(#224). 없으면 광고를 내보내지 않는다.
     impression_signing_key: str = field(default="", repr=False)
     # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
@@ -72,6 +74,7 @@ def load_settings() -> Settings:
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
+        kafka_bootstrap_servers=getenv("KAFKA_BOOTSTRAP_SERVERS") or "",
         impression_signing_key=getenv("IMPRESSION_SIGNING_KEY") or "",
         storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,

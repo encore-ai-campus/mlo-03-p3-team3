@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "SentPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "impression_id": {
+          "format": "uuid",
+          "title": "Impression Id",
+          "type": "string"
+        },
+        "post_id": {
+          "exclusiveMaximum": 9223372036854775808,
+          "exclusiveMinimum": 0,
+          "title": "Post Id",
+          "type": "integer"
+        },
+        "surface": {
+          "enum": [
+            "home_recommended",
+            "home_latest",
+            "home_following",
+            "post_detail"
+          ],
+          "title": "Surface",
+          "type": "string"
+        },
+        "duration_ms": {
+          "maximum": 21600000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "watched_ms": {
+          "maximum": 3600000,
+          "minimum": 0,
+          "title": "Watched Ms",
+          "type": "integer"
+        },
+        "covered_ms": {
+          "maximum": 21600000,
+          "minimum": 0,
+          "title": "Covered Ms",
+          "type": "integer"
+        },
+        "max_progress_pct": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Max Progress Pct",
+          "type": "integer"
+        },
+        "play_count": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "pause_count": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Pause Count",
+          "type": "integer"
+        },
+        "seek_count": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Seek Count",
+          "type": "integer"
+        },
+        "replay_count": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Replay Count",
+          "type": "integer"
+        },
+        "autoplay": {
+          "title": "Autoplay",
+          "type": "boolean"
+        },
+        "completed": {
+          "title": "Completed",
+          "type": "boolean"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "User Id"
+        }
+      },
+      "required": [
+        "impression_id",
+        "post_id",
+        "surface",
+        "duration_ms",
+        "watched_ms",
+        "covered_ms",
+        "max_progress_pct",
+        "play_count",
+        "pause_count",
+        "seek_count",
+        "replay_count",
+        "autoplay",
+        "completed",
+        "user_id"
+      ],
+      "title": "SentPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "video.watched",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "device": {
+      "enum": [
+        "mobile",
+        "desktop"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "post",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SentPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "received_at",
+    "session_id",
+    "device",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "video.watched v1",
+  "type": "object"
+}
