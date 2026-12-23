@@ -10,6 +10,7 @@ from app.core.errors import register_error_handlers
 from app.db import elasticsearch
 from app.modules.accounts.router import router as accounts_router
 from app.modules.admin.router import router as admin_router
+from app.modules.ads.router import router as ads_router
 from app.modules.chat.router import router as chat_router
 from app.modules.chat.router import ws_router as chat_ws_router
 from app.modules.feed.router import router as feed_router
@@ -45,6 +46,7 @@ app.include_router(social_router)
 app.include_router(comments_router)
 app.include_router(tags_router)
 app.include_router(feed_router)
+app.include_router(ads_router)
 app.include_router(search_router)
 app.include_router(bookmarks_router)
 app.include_router(notifications_router)
