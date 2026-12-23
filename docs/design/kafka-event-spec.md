@@ -203,6 +203,20 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 행동 이벤트만 `log_event()`에서 바로 보냅니다. `KAFKA_BOOTSTRAP_SERVERS`가 비어 있으면 지금처럼 표준 출력에 남깁니다.
 - `POST /api/events`는 전송 대기열이 가득 차면 503을 줍니다. 화면은 같은 `event_id`로 최대 3번 다시 보냅니다.
 
+**접속 설정** (환경 변수, 형식은 `backend/.env.example`)
+
+| 변수 | 값 |
+|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | 브로커 세 대를 쉼표로 이은 주소. 하나만 적으면 그 서버가 꺼졌을 때 처음 연결하지 못함 |
+| `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT`(기본값), `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. 브로커의 리스너와 같아야 함 |
+| `KAFKA_SASL_MECHANISM` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`(기본값) |
+| `KAFKA_USERNAME`, `KAFKA_PASSWORD` | FastAPI는 `tmi_activity_api` 계정을 씀. 비밀번호는 서버에만 둠 |
+| `KAFKA_CA_FILE` | 직접 만든 인증서를 쓸 때 CA 파일 경로 |
+
+- 값이 서로 맞지 않으면(예: 계정만 있고 비밀번호가 없음) 서버가 켜지지 않습니다. 이벤트가 조용히 버려지지 않게 하기 위해서입니다.
+- 보내지 못하면 1분에 한 번 건수와 이유를 오류 로그에 남깁니다. 권한이 없으면 `TOPIC_AUTHORIZATION_FAILED`, 연결이나 로그인에 실패하면 `_MSG_TIMED_OUT`입니다.
+- 브로커가 알려 주는 주소(`advertised.listeners`)에 FastAPI 서버에서 접속할 수 있어야 합니다. 호스트 이름이면 서버에서 그 이름을 찾을 수 있어야 합니다.
+
 **발행기** (`data-pipelines/ingestion/kafka/publisher.py`, 별도 프로세스)
 1. `published_at IS NULL`인 행을 `id` 순서로 최대 200건 읽습니다. 없으면 0.5초 쉽니다.
 2. 토픽과 키를 정해 보냅니다.

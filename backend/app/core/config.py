@@ -47,6 +47,13 @@ class Settings:
     allowed_origins: list[str] = field(default_factory=list)
     # 행동 이벤트를 보낼 Kafka. 없으면 표준 출력에 남긴다.
     kafka_bootstrap_servers: str = ""
+    # 서버 관리자가 정한 접속 방식. 계정이 필요 없으면 PLAINTEXT나 SSL.
+    kafka_security_protocol: str = "PLAINTEXT"
+    kafka_sasl_mechanism: str = "SCRAM-SHA-512"
+    kafka_username: str = ""
+    kafka_password: str = field(default="", repr=False)
+    # 직접 만든 인증서를 쓸 때 그 CA 파일
+    kafka_ca_file: str | None = None
     # 광고 노출 토큰 서명 키(#224). 없으면 광고를 내보내지 않는다.
     impression_signing_key: str = field(default="", repr=False)
     # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
@@ -62,6 +69,27 @@ class Settings:
     media_serve_local: bool = False
 
 
+def _check_kafka(settings: Settings) -> None:
+    """잘못 넣은 값은 이벤트가 조용히 버려지는 대신 서버를 켤 때 알린다."""
+    protocol = settings.kafka_security_protocol
+    if protocol not in ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"):
+        raise RuntimeError(
+            "KAFKA_SECURITY_PROTOCOL은 PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL 중 하나여야 합니다."
+        )
+    if settings.kafka_sasl_mechanism not in ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"):
+        raise RuntimeError(
+            "KAFKA_SASL_MECHANISM은 PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 중 하나여야 합니다."
+        )
+    login = bool(settings.kafka_username), bool(settings.kafka_password)
+    if protocol.startswith("SASL_") and not all(login):
+        raise RuntimeError("Kafka에 로그인하려면 KAFKA_USERNAME과 KAFKA_PASSWORD가 필요합니다.")
+    if not protocol.startswith("SASL_") and any(login):
+        raise RuntimeError(
+            "KAFKA_USERNAME이나 KAFKA_PASSWORD를 쓰려면 KAFKA_SECURITY_PROTOCOL을 "
+            "SASL_PLAINTEXT 또는 SASL_SSL로 바꿔야 합니다."
+        )
+
+
 def load_settings() -> Settings:
     settings = Settings(
         database_url=getenv("DATABASE_URL") or None,
@@ -75,6 +103,11 @@ def load_settings() -> Settings:
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
         kafka_bootstrap_servers=getenv("KAFKA_BOOTSTRAP_SERVERS") or "",
+        kafka_security_protocol=getenv("KAFKA_SECURITY_PROTOCOL") or "PLAINTEXT",
+        kafka_sasl_mechanism=getenv("KAFKA_SASL_MECHANISM") or "SCRAM-SHA-512",
+        kafka_username=getenv("KAFKA_USERNAME") or "",
+        kafka_password=getenv("KAFKA_PASSWORD") or "",
+        kafka_ca_file=getenv("KAFKA_CA_FILE") or None,
         impression_signing_key=getenv("IMPRESSION_SIGNING_KEY") or "",
         storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,
@@ -92,6 +125,7 @@ def load_settings() -> Settings:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
     if 0 < len(settings.impression_signing_key) < 32:
         raise RuntimeError("IMPRESSION_SIGNING_KEY는 32자 이상이어야 합니다.")
+    _check_kafka(settings)
     if settings.storage_backend != "local":
         raise RuntimeError(f"STORAGE_BACKEND는 local만 지원합니다: {settings.storage_backend!r}")
     if not settings.media_url_prefix.endswith("/"):
