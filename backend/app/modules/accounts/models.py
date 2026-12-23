@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CHAR, Boolean, ForeignKey, String
+from sqlalchemy import CHAR, Boolean, CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, BigId, TimestampMixin, UtcDateTime, utcnow
@@ -48,6 +48,27 @@ class Profile(Base):
     avatar_media: Mapped["MediaAsset | None"] = relationship(
         "MediaAsset", lazy="joined", viewonly=True
     )
+
+
+class BusinessProfile(TimestampMixin, Base):
+    """광고용 계정 정보. 회원당 한 줄이고, 없거나 status가 off면 개인 계정이다."""
+
+    __tablename__ = "business_profiles"
+    __table_args__ = (
+        CheckConstraint("type IN ('business','creator')", name="ck_business_profiles_1"),
+        CheckConstraint("status IN ('active','off')", name="ck_business_profiles_2"),
+    )
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    type: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str] = mapped_column(String(20))
+    show_category: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 로그인 이메일(users.email)과 별개다. 대신 쓰거나 미리 채우지 않는다.
+    public_email: Mapped[str | None] = mapped_column(String(255))
+    public_phone: Mapped[str | None] = mapped_column(String(20))
+    website: Mapped[str | None] = mapped_column(String(255))
+    show_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="active")
 
 
 class UserSession(Base):
