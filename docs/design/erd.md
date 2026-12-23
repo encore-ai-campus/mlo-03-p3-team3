@@ -744,6 +744,20 @@ erDiagram
     int co_docs
     decimal pmi
   }
+  ad_exposure_daily {
+    date stat_date PK "KST"
+    bigint creative_id PK
+    tinyint nth PK "그날 몇 번째로 봤는지, 5는 5번째 이상"
+    int exposed
+    int viewable
+    json dwell_hist "보인 시간 분포"
+  }
+  ad_reach_daily {
+    date stat_date PK "KST"
+    bigint creative_id PK
+    bigint user_id PK
+    int viewable
+  }
   ad_hourly {
     datetime bucket_start PK
     bigint creative_id PK
@@ -825,6 +839,8 @@ erDiagram
 | trend_keywords_hourly | tmi_analytics | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
 | trend_topics | tmi_analytics | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
 | trend_cooccurrence_daily | tmi_analytics | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
+| ad_exposure_daily | tmi_analytics | AD06 | 소재별 하루 노출과 보인 시간의 분포입니다. 중앙값은 더할 수 없지만 분포는 더할 수 있어, 어느 기간이든 중앙값을 구합니다(#259). |
+| ad_reach_daily | tmi_analytics | AD06 | 광고를 본 회원입니다. 며칠 동안 본 사람을 한 명으로 세려고 둡니다. 리포트에는 사람 수만 나갑니다. |
 | ad_hourly | tmi_analytics | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
 | experiment_results | tmi_analytics | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
 | dq_checks·dq_check_runs | tmi_analytics | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |

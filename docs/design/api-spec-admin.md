@@ -147,23 +147,33 @@
 
 | 쿼리 | 규칙 |
 |---|---|
-| level | `campaign`·`group`·`creative` |
-| id | 선택. 없으면 전체 |
-| from, to, granularity, compare | §1 통계 API와 같음 |
+| level | `campaign`(기본값)·`group`·`creative` |
+| id | 선택. 없으면 기록이 있는 광고 전체 |
+| from, to | 필수. **한국 시간 0시부터 하루 단위**, 31일까지. 아니면 422 `INVALID_PERIOD` |
+| compare | `previous`(기본값)·`day_ago`·`week_ago` |
 
 ```json
 { "level": "campaign", "rows": [{ "id": 12, "name": "겨울 공모전",
-  "served": 12000, "viewable": 8100, "clicks": 162, "invalid_clicks": 9, "ctr_pct": 2.0,
-  "conversions": 21, "cvr_pct": 12.96, "spend": 16200, "cpm": 2000, "cpc": 100,
-  "reach": 3100, "frequency": 2.61, "is_provisional": true }],
-  "metric_version": { "ad_ctr": 1, "ad_cvr": 1 }, "freshness": { "computed_at": "…" } }
+  "served": 12000, "exposed": 9800, "viewable": 8100, "viewable_pct": 82.65, "dwell_p50_ms": 2125,
+  "clicks": 162, "invalid_clicks": 9, "ctr_pct": 2.0, "conversions": null, "cvr_pct": null,
+  "spend": 16200, "budget_spend": 24000, "cpm": 2000.0, "cpc": 100.0, "reach": 3100, "frequency": 2.61,
+  "repeat": [{ "nth": 1, "exposed": 5200, "viewable_pct": 88.1, "dwell_p50_ms": 2625 }],
+  "previous": { "viewable": 7600, "clicks": 140, "ctr_pct": 1.84, "spend": 15200 } }],
+  "freshness": { "computed_at": "2026-12-23T00:10:00Z", "missing_days": [] } }
 ```
-- 지표 정의는 기획서 §4.15 표와 `metric_definitions`를 따릅니다. 분모가 0이면 `null`입니다.
-- 전환은 7일 귀속이 끝나기 전까지 잠정(`is_provisional: true`)입니다.
+- 지표의 뜻은 기획서 §4.15를 따릅니다. **나눌 값이 없으면 0이 아니라 `null`입니다.** 비교 기간에 기록이 없으면 `previous`가 `null`입니다.
+- `exposed`는 화면에 나타난 노출, `viewable`은 유효 노출입니다. 판정은 [명세 §9.2](behavior-events.md#92-광고)에 있습니다.
+- `dwell_p50_ms`는 보인 시간의 중앙값입니다. 분포에서 구해 10초까지는 0.125초 안에서 차이가 날 수 있고, 노출이 50번보다 적으면 `null`입니다.
+- `spend`는 유효 노출(CPM)이나 유효 클릭(CPC)으로 계산한 금액입니다. `budget_spend`는 광고를 멈출지 정할 때 쓴 금액으로, 내보낸 횟수로 계산해 더 큽니다. 캠페인에만 있습니다.
+- **CPC 캠페인의 `budget_spend`는 0입니다.** 클릭 비용을 예산에서 빼는 작업이 아직 없어, 클릭이 많아도 예산 때문에 멈추지 않습니다.
+- `repeat`은 같은 회원이 그날 같은 소재를 몇 번째로 봤는지에 따른 값입니다(광고 피로도). `nth` 5는 5번째 이상입니다.
+- `conversions`와 `cvr_pct`는 전환을 계산하기 전이라 항상 `null`입니다.
+- `missing_days`는 집계하지 않은 날입니다. 있으면 숫자가 실제보다 작습니다.
+- 읽기는 광고관리자·분석가·관리자, CSV(`/export`)는 광고관리자·관리자입니다. CSV의 이름이 `=`처럼 수식으로 시작하면 앞에 `'`를 붙입니다.
 
-### 3.5 구현 상태 (#234)
+### 3.5 구현 상태
 
-성과 리포트(§3.4)와 CSV를 뺀 나머지를 구현했습니다. 관리자 화면은 아직 없습니다.
+전환과 시간 단위 추이를 뺀 나머지를 구현했습니다(#234, #259). 관리자 화면은 아직 없습니다. 리포트를 쓰려면 운영 DB에 `018_ad_performance.sql`을 적용하고 집계 배치를 돌려야 합니다.
 
 **권한:** 등록·수정·집행은 광고관리자·관리자, 심사 대기열과 심사는 운영자·관리자입니다. 광고관리자는 심사할 수 없습니다. 광고관리자 역할을 주는 API는 아직 없어, 지금은 관리자가 두 가지를 모두 합니다.
 

@@ -6,7 +6,7 @@ from app.common.deps import Db
 from app.core.pagination import DEFAULT_LIMIT, Limit
 from app.modules.accounts.models import User
 from app.modules.admin.access import OPERATIONS, staff_only
-from app.modules.ads.admin import service
+from app.modules.ads.admin import report, service
 from app.modules.ads.admin.schemas import (
     AdvertiserCreate,
     AdvertiserEdit,
@@ -19,12 +19,30 @@ from app.modules.ads.admin.schemas import (
     Review,
     StateChange,
 )
+from app.modules.analytics.window import Window
 
 router = APIRouter()
 
 # 등록·집행과 심사를 나눈다. 광고관리자는 자기가 등록한 소재를 승인할 수 없다(기획서 §4.12).
 AdManager = Annotated[User, Depends(staff_only("admin", "ad_manager"))]
 Reviewer = Annotated[User, Depends(staff_only(*OPERATIONS))]
+ReportReader = Annotated[User, Depends(staff_only("admin", "ad_manager", "analyst"))]
+RowId = Annotated[int | None, Query(gt=0)]
+
+
+@router.get("/ads/reports")
+def read_report(
+    user: ReportReader, db: Db, window: Window, level: report.Level = "campaign", id: RowId = None
+) -> dict:
+    """광고 성과. 기간은 한국 시간 하루 단위로 31일까지다."""
+    return report.report(db, window, level, id)
+
+
+@router.get("/ads/reports/export")
+def export_report(
+    user: AdManager, db: Db, window: Window, level: report.Level = "campaign", id: RowId = None
+):
+    return report.download(db, window, level, id)
 
 
 @router.get("/advertisers")
