@@ -1,6 +1,8 @@
 # 검색에서 FastAPI, MariaDB, Elasticsearch의 관계
 
-세 서버가 지금 어떻게 함께 동작하는지 조사하고, 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교합니다. 방법은 C(Outbox를 읽는 프로그램)로 정해 [sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)로 만들었고, 운영에는 아직 적용하지 않았습니다.
+세 서버가 지금 어떻게 함께 동작하는지 조사하고, 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교합니다. 방법은 C(Outbox를 읽는 프로그램)로 정해 [sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)로 만들었습니다.
+
+> **2026-12-23:** ES는 ELK 구성으로 전환하기로 했습니다. `sync.py`는 운영에 설치하지 않습니다. 이 문서의 역할 구분과 4장의 이벤트·삭제·숨김 처리 규칙은 전환할 때 참고할 수 있습니다. 측정 결과는 [검색 엔진 비교](search-es-mariadb-comparison.md)에 있습니다.
 
 - 조사일: 2026-12-22, 운영 v0.9.0
 - 관련: [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144), [ES 인덱스 문서](../../infra/elasticsearch/README.md), [검색 성능 계획](search-performance-plan.md)
@@ -46,7 +48,7 @@ sequenceDiagram
 | ES를 기다리는 동안 잡고 있는 DB 연결 | - | **1개** |
 
 1. **ES는 가장 무거운 조회 하나를 가볍게 바꿉니다.** 나머지 조회는 남으므로 DB 부하가 0이 되지는 않습니다.
-2. **ES가 느려지면 DB 연결도 묶입니다.** 백엔드 한 대의 DB 연결은 기본값인 최대 15개입니다. ES 응답이 1초로 늘면 로그인 검색은 초당 약 15건에서 연결이 바닥나고, 피드와 글쓰기까지 기다리게 됩니다(계산값, 부하 테스트에서 확인 필요). 로그인하지 않은 검색은 해당하지 않습니다.
+2. **ES가 느려지면 DB 연결도 묶입니다.** 백엔드 한 대의 DB 연결은 기본값인 최대 15개입니다. ES 응답이 1초로 늘면 로그인 검색은 초당 약 15건에서 연결이 바닥나고, 피드와 글쓰기까지 기다리게 됩니다(계산값. 2026-12-23 측정에서는 ES가 느려지지 않아 확인하지 못했습니다). 로그인하지 않은 검색은 해당하지 않습니다.
 
 ## 3. 쓰기: 글이 바뀔 때
 
