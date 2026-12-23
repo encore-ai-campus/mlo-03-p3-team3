@@ -4,6 +4,7 @@ export const REACTIONS = {
   laugh: { symbol: '😂', label: '웃음' },
   wow: { symbol: '😮', label: '놀람' },
   sad: { symbol: '😢', label: '슬픔' },
+  angry: { symbol: '😡', label: '화남' },
   like: { symbol: '👍', label: '좋아요' },
 }
 
@@ -14,6 +15,15 @@ export function messageActions(message, mine) {
     mine && message.message_type === 'text' && { id: 'edit', label: '수정', icon: 'compose' },
     mine && { id: 'unsend', label: '전송 취소', icon: 'unsend' },
   ].filter(Boolean)
+}
+
+const KINDS = { image: '사진', video: '동영상', post_share: '게시물' }
+
+// 답장할 메시지나 답장에 붙은 원본을 한 줄로 보여 줄 때 쓴다.
+export function replyText(message) {
+  if (message.message_type === 'deleted') return '전송을 취소한 메시지예요.'
+  if (message.message_type === 'hidden') return '볼 수 없는 메시지예요.'
+  return [KINDS[message.message_type], message.body].filter(Boolean).join(' · ')
 }
 
 export function sentAt(iso) {
