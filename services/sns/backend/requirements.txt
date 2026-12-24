@@ -1,0 +1,2 @@
+-r ../../../packages/tmi_backend/requirements.txt
+-e ../../../packages/tmi_backend

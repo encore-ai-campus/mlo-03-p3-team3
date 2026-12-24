@@ -1,5 +1,39 @@
 name: mlo-03-p3-team-dev
 
+x-backend-env: &backend-env
+  PYTHONPATH: /repo/packages/tmi_backend
+  DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/tmi?charset=utf8mb4
+  PYTHONDONTWRITEBYTECODE: "1"
+  TMI_LOCAL_COMPOSE: "1"
+  COOKIE_SECURE: "0"
+  # 사진 업로드: 로컬에서는 FastAPI가 /media/를 직접 제공한다(운영은 Nginx).
+  MEDIA_ROOT: /srv/tmi/media
+  CHAT_MEDIA_ROOT: /srv/tmi/chat-media
+  MEDIA_SERVE_LOCAL: "1"
+
+x-backend: &backend
+  image: python:3.13-slim
+  volumes:
+    - ../..:/repo:ro
+    - pip_cache:/root/.cache/pip
+    - media_data:/srv/tmi/media
+    - chat_media_data:/srv/tmi/chat-media
+  command: sh -c "pip install -q -r /repo/packages/tmi_backend/requirements.txt && exec uvicorn main:app --host 0.0.0.0 --reload --reload-dir . --reload-dir /repo/packages/tmi_backend/app"
+  depends_on:
+    db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+    interval: 5s
+    timeout: 5s
+    start_period: 2m
+    retries: 12
+
+x-frontend: &frontend
+  image: node:24-slim
+  working_dir: /app
+  command: sh -c "npm ci --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0 --strictPort --port 5173"
+
 services:
   db:
     image: mariadb:10.11.14
@@ -10,7 +44,7 @@ services:
       TZ: UTC
     volumes:
       - erd_v02_data:/var/lib/mysql
-      - ../../backend/schema/install.sql:/docker-entrypoint-initdb.d/01-install.sql:ro
+      - ../../database/schema/install.sql:/docker-entrypoint-initdb.d/01-install.sql:ro
       - ./grants.sql:/docker-entrypoint-initdb.d/02-grants.sql:ro
     ports:
       - "127.0.0.1:${DB_PORT:-3306}:3306"
@@ -26,71 +60,81 @@ services:
       retries: 30
 
   backend:
-    image: python:3.13-slim
-    working_dir: /app
-    volumes:
-      - ../../backend:/app:ro
-      - pip_cache:/root/.cache/pip
-      - media_data:/srv/tmi/media
-      - chat_media_data:/srv/tmi/chat-media
+    <<: *backend
+    working_dir: /repo/services/sns/backend
     environment:
-      DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/tmi?charset=utf8mb4
+      <<: *backend-env
       SEARCH_BACKEND: ${SEARCH_BACKEND:-mariadb}
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
       ELASTICSEARCH_POST_INDEX: ${ELASTICSEARCH_POST_INDEX:-tmi-posts-v1}
       ELASTICSEARCH_API_KEY: ${ELASTICSEARCH_API_KEY:-}
       ELASTICSEARCH_CA_CERT: ${ELASTICSEARCH_CA_CERT:-}
       ELASTICSEARCH_TIMEOUT_SECONDS: ${ELASTICSEARCH_TIMEOUT_SECONDS:-2}
-      PYTHONDONTWRITEBYTECODE: "1"
-      TMI_LOCAL_COMPOSE: "1"
-      COOKIE_SECURE: "0"
-      # 사진 업로드: 로컬에서는 FastAPI가 /media/를 직접 제공한다(운영은 Nginx).
-      MEDIA_ROOT: /srv/tmi/media
-      CHAT_MEDIA_ROOT: /srv/tmi/chat-media
-      MEDIA_SERVE_LOCAL: "1"
       ALLOWED_ORIGINS: "http://localhost:${FRONTEND_PORT:-15173},http://127.0.0.1:${FRONTEND_PORT:-15173}"
-    command: sh -c "pip install -q -r requirements.txt && exec uvicorn app.main:app --host 0.0.0.0 --reload --reload-dir app"
     ports:
       - "127.0.0.1:${BACKEND_PORT:-18000}:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
-      interval: 5s
-      timeout: 5s
-      start_period: 2m
-      retries: 12
 
   frontend:
-    image: node:24-slim
-    working_dir: /app
+    <<: *frontend
+    environment:
+      TMI_BACKEND_URL: http://backend:8000
     volumes:
-      - ../../frontend/src:/app/src:ro
-      - ../../frontend/public:/app/public:ro
-      - ../../frontend/index.html:/app/index.html:ro
-      - ../../frontend/package.json:/app/package.json:ro
-      - ../../frontend/package-lock.json:/app/package-lock.json:ro
-      - ../../frontend/vite.config.js:/app/vite.config.js:ro
+      - ../../services/sns/frontend:/app:ro
+      - sns_node_modules:/app/node_modules
       - npm_cache:/root/.npm
-    configs:
-      - source: vite_local
-        target: /app/vite.local.js
-    command: sh -c "npm ci --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0 --strictPort --config vite.local.js"
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-15173}:5173"
     depends_on:
       backend:
         condition: service_healthy
 
-configs:
-  vite_local:
-    content: |
-      import { mergeConfig } from 'vite'
-      import config from './vite.config.js'
-      export default mergeConfig(config, {
-        server: { proxy: { '/api': 'http://backend:8000', '/media': 'http://backend:8000' } },
-      })
+  admin-backend:
+    <<: *backend
+    working_dir: /repo/services/admin/backend
+    environment:
+      <<: *backend-env
+      SESSION_COOKIE_NAME: tmi_admin_session
+      ALLOWED_ORIGINS: "http://localhost:${ADMIN_FRONTEND_PORT:-15174},http://127.0.0.1:${ADMIN_FRONTEND_PORT:-15174}"
+    ports:
+      - "127.0.0.1:${ADMIN_BACKEND_PORT:-18001}:8000"
+
+  admin-frontend:
+    <<: *frontend
+    environment:
+      TMI_BACKEND_URL: http://admin-backend:8000
+    volumes:
+      - ../../services/admin/frontend:/app:ro
+      - admin_node_modules:/app/node_modules
+      - npm_cache:/root/.npm
+    ports:
+      - "127.0.0.1:${ADMIN_FRONTEND_PORT:-15174}:5173"
+    depends_on:
+      admin-backend:
+        condition: service_healthy
+
+  advertiser-backend:
+    <<: *backend
+    working_dir: /repo/services/advertiser/backend
+    environment:
+      <<: *backend-env
+      SESSION_COOKIE_NAME: tmi_advertiser_session
+      ALLOWED_ORIGINS: "http://localhost:${ADVERTISER_FRONTEND_PORT:-15175},http://127.0.0.1:${ADVERTISER_FRONTEND_PORT:-15175}"
+    ports:
+      - "127.0.0.1:${ADVERTISER_BACKEND_PORT:-18002}:8000"
+
+  advertiser-frontend:
+    <<: *frontend
+    environment:
+      TMI_BACKEND_URL: http://advertiser-backend:8000
+    volumes:
+      - ../../services/advertiser/frontend:/app:ro
+      - advertiser_node_modules:/app/node_modules
+      - npm_cache:/root/.npm
+    ports:
+      - "127.0.0.1:${ADVERTISER_FRONTEND_PORT:-15175}:5173"
+    depends_on:
+      advertiser-backend:
+        condition: service_healthy
 
 volumes:
   erd_v02_data:
@@ -98,3 +142,6 @@ volumes:
   chat_media_data:
   pip_cache:
   npm_cache:
+  sns_node_modules:
+  admin_node_modules:
+  advertiser_node_modules:

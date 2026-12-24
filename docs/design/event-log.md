@@ -33,7 +33,7 @@
 |---|---|---|
 | 예 | 글 작성, 댓글, 좋아요, 신고 | 검색, 광고 노출, 게시물 체류 시간 |
 | 남기는 곳 | MariaDB `event_outbox` | Kafka. 주소가 없으면 서버의 표준 출력 |
-| 코드 | [`write_event()`](../../backend/app/common/outbox.py) | [`log_event()`·`publish()`](../../backend/app/common/event_log.py) |
+| 코드 | [`write_event()`](../../packages/tmi_backend/app/common/outbox.py) | [`log_event()`·`publish()`](../../packages/tmi_backend/app/common/event_log.py) |
 | 잃어버릴 수 있나 | 없음. 글과 이벤트를 한 트랜잭션에 저장 | 있음. 응답을 늦추지 않는 것이 먼저 |
 
 ## 3. 공통 필드
@@ -341,7 +341,7 @@ LIMIT 20;
 
 ## 9. 이벤트를 추가하거나 바꿀 때
 
-1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../backend/app/modules/chat/events.py)에 있습니다. 나머지는 남기는 곳의 값과 [`events/payloads.py`](../../backend/app/modules/events/payloads.py)를 함께 고칩니다. 새 이벤트는 [`events/contracts.py`](../../backend/app/modules/events/contracts.py)의 목록에도 넣습니다.
+1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../packages/tmi_backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../packages/tmi_backend/app/modules/chat/events.py)에 있습니다. 나머지는 남기는 곳의 값과 [`events/payloads.py`](../../packages/tmi_backend/app/modules/events/payloads.py)를 함께 고칩니다. 새 이벤트는 [`events/contracts.py`](../../packages/tmi_backend/app/modules/events/contracts.py)의 목록에도 넣습니다.
 2. 대상 행을 **잠근 뒤** 같은 트랜잭션에서 기록합니다.
 3. 필드의 뜻을 바꾸거나 없애면 `schema_version`을 올립니다. 추가만 하면 올리지 않습니다.
 4. `backend`에서 형식 파일을 다시 만들고, [`examples/`](../../contracts/events/examples)에 같은 이름의 예시를 넣습니다.

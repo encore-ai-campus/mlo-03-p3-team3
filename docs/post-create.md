@@ -69,8 +69,8 @@ curl -fsS -X PATCH http://127.0.0.1:8000/api/posts/1 \
 
 ## 로컬 실행
 
-1. [로컬 Compose](../infra/local/README.md)로 시작하거나 [신규 설치 안내](../backend/schema/README.md)에 따라 MariaDB를 준비합니다. Compose가 앱까지 실행 중이면 4단계로 이동합니다.
+1. [로컬 Compose](../infra/local/README.md)로 시작하거나 [신규 설치 안내](../database/schema/README.md)에 따라 MariaDB를 준비합니다. Compose가 앱까지 실행 중이면 4단계로 이동합니다.
 
-2. 백엔드 실행 환경에 `DATABASE_URL`을 설정합니다. 연결 문자열 형식은 [환경 변수 예시](../backend/.env.example)를 참고하세요. 비밀번호에 URL 예약 문자가 포함되어 있으면 퍼센트 인코딩합니다. `DATABASE_URL`을 설정하지 않으면 게시글 작성 API는 `503`을 반환합니다.
+2. 백엔드 실행 환경에 `DATABASE_URL`을 설정합니다. 연결 문자열 형식은 [환경 변수 예시](../services/sns/backend/.env.example)를 참고하세요. 비밀번호에 URL 예약 문자가 포함되어 있으면 퍼센트 인코딩합니다. `DATABASE_URL`을 설정하지 않으면 게시글 작성 API는 `503`을 반환합니다.
 3. [로컬 개발 방법](development-guide.md#로컬-개발)에 따라 백엔드와 프론트엔드를 시작합니다. Vite가 `/api` 요청을 `127.0.0.1:8000`의 백엔드로 전달합니다.
 4. Vite가 출력한 주소에서 **글쓰기 화면**을 열고 제목과 본문을 등록합니다. 표시된 글 번호로 MariaDB의 `posts` 테이블에서 저장 결과를 확인합니다.

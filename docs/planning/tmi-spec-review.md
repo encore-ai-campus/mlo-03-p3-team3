@@ -41,7 +41,7 @@
 
 | 영역 | 선택 | 고려한 대안 | 선택 이유 |
 |---|---|---|---|
-| Python 린트·포맷 | **ruff** 0.17.8 (`check` + `format`) | flake8 + black + isort | 도구 하나로 세 가지를 대신하고 빠르다. 설정은 `backend/pyproject.toml` 한 곳 |
+| Python 린트·포맷 | **ruff** 0.17.8 (`check` + `format`) | flake8 + black + isort | 도구 하나로 세 가지를 대신하고 빠르다. 설정은 `packages/tmi_backend/pyproject.toml` 한 곳 |
 | Python 테스트 | **pytest** 9.2.0(기존) | — | 기존 SQLite fixture 유지. 테스트 0건이면 종료 코드 5로 실패해 ‘0건 통과’가 생기지 않는다 |
 | Python 타입 검사 | 도입 보류 | mypy, pyright | 코드가 작고 팀 학습 비용이 크다. 모듈이 늘면 재검토 |
 | JS·Vue 린트 | **ESLint** 10 + eslint-plugin-vue(`flat/essential`) | `flat/recommended` | recommended는 줄바꿈·속성 배치 같은 서식 경고가 기존 코드에서 28건 나왔다. essential은 오류성 규칙만 켜고 `vue/no-v-html`을 오류로 추가했다 |
@@ -50,7 +50,7 @@
 | 빌드 | `vite build`(기존) | — | 배포 산출물과 같은 명령 |
 | 저장소 | `scripts/verify_team_skills.py`, `git diff --check` | — | 스킬팩 구조와 공백 오류 |
 
-개발 도구는 `backend/requirements-dev.txt`에 두고 서버 배포용 `requirements.txt`는 바꾸지 않았다. Jenkins가 설치하는 패키지가 늘지 않는다.
+개발 도구는 `packages/tmi_backend/requirements-dev.txt`에 두고 서버 배포용 `requirements.txt`는 바꾸지 않았다. Jenkins가 설치하는 패키지가 늘지 않는다.
 
 ## 4. 팀 스킬팩 8종 점검
 

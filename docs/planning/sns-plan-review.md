@@ -10,7 +10,7 @@
 
 | 기획서 내용 | 확인 결과 |
 |---|---|
-| 라우터·Vue 호출부가 `/api/posts1` 사용 | 맞음. `router.py` prefix와 `frontend/src/api/posts.js` 모두 `/api/posts1` |
+| 라우터·Vue 호출부가 `/api/posts1` 사용 | 맞음. `router.py` prefix와 `services/sns/frontend/src/api/posts.js` 모두 `/api/posts1` |
 | PATCH·DELETE는 테스트 플래그 필요 | 맞음. `POST_UPDATE_TEST_ENABLED`, `POST_DELETE_TEST_ENABLED`가 `1`일 때만 동작 |
 | 초기 SQL은 id·title·content | 맞음. 스키마는 제목 1~100자, 본문 1~2,000자 검사(기획서에 본문 한도 누락 → v0.2 반영) |
 | PR #5와 경로 충돌 | 맞음. PR #5는 `/api/posts`에 GET을 추가하며 **페이지 구분 없는 배열**을 반환한다. 기획서의 `items`·`next_cursor` 계약과도 다름 → v0.2 반영 |

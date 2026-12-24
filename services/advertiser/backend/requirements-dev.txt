@@ -1,0 +1,2 @@
+-r requirements.txt
+-r ../../../packages/tmi_backend/requirements-dev.txt

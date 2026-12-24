@@ -12,8 +12,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND = ROOT / "backend"
-FRONTEND = ROOT / "frontend"
+BACKEND = ROOT / "packages/tmi_backend"
+SERVICES = ROOT / "services"
+SERVICE_NAMES = ("sns", "admin", "advertiser")
 
 
 def backend_python() -> str:
@@ -35,13 +36,25 @@ def steps(target: str) -> list[tuple[str, list[str], Path]]:
     backend = [
         ("ruff check", [py, "-m", "ruff", "check", "."], BACKEND),
         ("ruff format", [py, "-m", "ruff", "format", "--check", "."], BACKEND),
+        (
+            "서비스 Ruff 검사",
+            [py, "-m", "ruff", "check", "--config", "pyproject.toml", str(SERVICES)],
+            BACKEND,
+        ),
+        (
+            "서비스 Ruff 포맷",
+            [py, "-m", "ruff", "format", "--check", "--config", "pyproject.toml", str(SERVICES)],
+            BACKEND,
+        ),
         ("pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND),
     ]
-    frontend = [
-        ("eslint", [npm(), "run", "lint"], FRONTEND),
-        ("vitest", [npm(), "test"], FRONTEND),
-        ("vite build", [npm(), "run", "build"], FRONTEND),
-    ]
+    frontend = []
+    if target in {"all", "frontend"}:
+        npm_command = npm()
+        for service in SERVICE_NAMES:
+            cwd = SERVICES / service / "frontend"
+            for command in ("lint", "test", "build"):
+                frontend.append((f"{service} {command}", [npm_command, "run", command], cwd))
     repo = [
         ("team skills", [sys.executable, "scripts/verify_team_skills.py"], ROOT),
         (
