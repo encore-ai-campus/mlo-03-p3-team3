@@ -14,6 +14,8 @@ EnvironmentFile=/etc/tmi/outbox-publisher.env
 ExecStart=/opt/tmi/backend/.venv/bin/python data-pipelines/ingestion/kafka/publisher.py
 Restart=always
 RestartSec=5
+# 백엔드와 같은 서버에서 돌 때 CPU를 백엔드가 먼저 쓰게 한다.
+Nice=10
 
 [Install]
 WantedBy=multi-user.target
