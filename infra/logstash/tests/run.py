@@ -12,7 +12,9 @@ def main():
     if not __debug__:
         raise RuntimeError("검증에는 Python 최적화 옵션을 사용할 수 없습니다")
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["check", "filter", "integration", "failures"])
+    parser.add_argument(
+        "mode", choices=["check", "filter", "integration", "failures", "isolated"]
+    )
     args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="ls245-") as tmp:

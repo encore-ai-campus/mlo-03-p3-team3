@@ -1,4 +1,4 @@
-"""기존 서비스와 Kafka에서 격리한 Logstash 실행기."""
+"""운영 서비스와 분리된 Logstash 실행기."""
 
 import json
 import os
@@ -13,6 +13,7 @@ PIPE = BASE / "pipeline"
 EXAMPLES = BASE.parents[1] / "contracts/events/examples"
 MAPPING = BASE.parent / "elasticsearch/mappings/posts-v2.json"
 KINDS = ("created", "updated", "hidden", "restored", "deleted", "captured")
+TEST_GROUP = "tmi-ls06-test"
 INPUT = """
 input { stdin { codec => line { charset => "UTF-8" } } }
 filter {
@@ -72,6 +73,29 @@ def output(index):
     return conf.replace('index => "tmi-posts-v2"', f'index => "{index}"')
 
 
+def local_input(bootstrap):
+    """시험 컨테이너의 루프백 리스너만 사용하고 전용 그룹으로 읽는다."""
+    if not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", bootstrap):
+        raise ValueError("루프백 Kafka만 허용")
+    conf = (PIPE / "10-kafka.conf").read_text()
+    # 운영 입력의 토픽, 코덱, 키 처리와 커밋 옵션을 그대로 검증한다.
+    conf = re.sub(
+        r'(?m)^    bootstrap_servers => "[^"]+"$',
+        f'    bootstrap_servers => "{bootstrap}"',
+        conf,
+    ).replace('group_id => "tmi-es-posts"', f'group_id => "{TEST_GROUP}"')
+    conf = re.sub(r"(?m)^    (?:security_protocol|sasl_\w+|ssl_\w+) => .*\n", "", conf)
+    if (
+        conf.count("bootstrap_servers") != 1
+        or f'bootstrap_servers => "{bootstrap}"' not in conf
+        or conf.count("group_id") != 1
+        or f'group_id => "{TEST_GROUP}"' not in conf
+        or "TMI_KAFKA_" in conf
+    ):
+        raise RuntimeError("Kafka 시험 입력 확인 필요")
+    return conf
+
+
 @contextmanager
 def logstash(
     root,
@@ -83,6 +107,7 @@ def logstash(
     password=None,
     persisted=False,
     simulate=False,
+    bootstrap=None,
 ):
     home = Path(os.getenv("LS_HOME", "/usr/share/logstash"))
     settings = root / "settings"
@@ -127,11 +152,14 @@ def logstash(
         )
     else:
         conf = (
-            INPUT
+            (local_input(bootstrap) if bootstrap is not None else INPUT)
             + (PIPE / "20-filter.conf").read_text()
             + (output(index) if index else CAPTURE)
         )
-        if "kafka {" in conf or '"tmi-posts-v2"' in conf:
+        if (
+            conf.count("kafka {") != int(bootstrap is not None)
+            or '"tmi-posts-v2"' in conf
+        ):
             raise RuntimeError("운영 연결 금지")
     if simulate:
         # 모의 장애 시험에서만 연결 시간 및 재시도 대기를 단축한다.
@@ -167,7 +195,15 @@ def logstash(
             yield proc
             if not proc.stdin.closed:
                 proc.stdin.close()
-            if proc.wait(timeout=100) and not (simulate and proc.returncode == -9):
+            # Kafka 입력은 stdin이 닫혀도 계속 대기한다.
+            if bootstrap is not None:
+                if proc.poll() is not None:
+                    raise RuntimeError("Kafka 시험 중 Logstash가 종료됨")
+                proc.terminate()
+            if proc.wait(timeout=100) and not (
+                (simulate and proc.returncode == -9)
+                or (bootstrap is not None and proc.returncode in (-15, 143))
+            ):
                 raise RuntimeError("Logstash 실행 실패")
         finally:
             if proc.poll() is None:

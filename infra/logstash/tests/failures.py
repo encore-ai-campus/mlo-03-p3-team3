@@ -146,12 +146,20 @@ def errors(root, server, options):
                         server.statuses[status] = status
                         send(proc, data)
                 else:
-                    match = (
-                        "code: 401" if name == "unauthorized" else "connection refused"
+                    # 수신하지 않는 포트는 Linux에서 거절되고 macOS에서는 연결 시도가
+                    # 만료될 수 있다. 연결 후의 응답 지연과 구별한다.
+                    messages = (
+                        ("code: 401",)
+                        if name == "unauthorized"
+                        else (
+                            "connection refused",
+                            "operation timed out (connect failed)",
+                        )
                     )
                     wait_until(
-                        lambda text=match, directory=folder: (
+                        lambda expected=messages, directory=folder: any(
                             text in (directory / "console").read_text().lower()
+                            for text in expected
                         )
                     )
                     if name == "unauthorized":

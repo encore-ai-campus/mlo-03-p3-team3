@@ -29,6 +29,8 @@ class Elasticsearch:
             "Authorization": f"Basic {token}",
             "Content-Type": "application/json",
         }
+        auth = self.request("GET", "_security/_authenticate")
+        assert auth["username"] == "tmi_logstash" and auth["roles"] == ["ls05"]
 
     def request(self, method, path, body=None, missing_ok=False):
         conn = http.client.HTTPSConnection(
@@ -194,8 +196,6 @@ def captured(es, index, proc):
 
 def verify(root):
     es = Elasticsearch()
-    auth = es.request("GET", "_security/_authenticate")
-    assert auth["username"] == "tmi_logstash" and auth["roles"] == ["ls05"]
     print("ES", es.request("GET", "")["version"]["number"], flush=True)
     for name in ("lifecycle", "captured", "mapping"):
         folder = root / name
