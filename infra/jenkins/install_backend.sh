@@ -9,7 +9,7 @@ host=$2
 names=(sns admin advertiser)
 declare -A dir=([sns]=/opt/sns [admin]=/opt/tmi-admin [advertiser]=/opt/tmi-advertiser)
 declare -A unit=([sns]=sns-fastapi [admin]=tmi-admin [advertiser]=tmi-advertiser)
-declare -A port=([sns]=8000 [admin]=8010 [advertiser]=8020)
+declare -A port=([sns]=8000 [admin]=8020 [advertiser]=8010)
 declare -A cookie=([sns]=tmi_session [admin]=tmi_admin_session [advertiser]=tmi_advertiser_session)
 units=/etc/systemd/system
 override=50-tmi-service.conf

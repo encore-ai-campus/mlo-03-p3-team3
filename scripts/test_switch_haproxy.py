@@ -17,12 +17,12 @@ backend fastapi-server
 
 backend admin-api
     option httpchk GET /api/health
-    server a1 10.0.0.4:8010 check inter 2s  # 관리자
-    server a2 10.0.0.5:8010 backup check inter 2s
+    server a1 10.0.0.4:8020 check inter 2s  # 관리자
+    server a2 10.0.0.5:8020 backup check inter 2s
 
 backend advertiser-api
-    server d1 10.0.0.4:8020 check
-    server d2 10.0.0.5:8020 check backup
+    server d1 10.0.0.4:8010 check
+    server d2 10.0.0.5:8010 check backup
 
 backend nginx-server
     server nginx1 10.0.0.2:80 check backup
@@ -48,8 +48,8 @@ class SwitchTest(unittest.TestCase):
         pools = switch.find(changed, IPS)
         self.assertEqual({p["port"] for p in pools.values()}, {"8000", "8010", "8020"})
         self.assertTrue(all(p["blue"][2] and not p["green"][2] for p in pools.values()))
-        self.assertIn("server a1 10.0.0.4:8010 check inter 2s backup # 관리자", changed)
-        self.assertIn("server a2 10.0.0.5:8010 check inter 2s\n", changed)
+        self.assertIn("server a1 10.0.0.4:8020 check inter 2s backup # 관리자", changed)
+        self.assertIn("server a2 10.0.0.5:8020 check inter 2s\n", changed)
         self.assertEqual(
             changed.split("backend nginx-server")[1], CONFIG.split("backend nginx-server")[1]
         )
@@ -68,13 +68,13 @@ class SwitchTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "대기 서버가 아닙니다"):
             switch.change(CONFIG, IPS, "blue")
         mixed = CONFIG.replace(
-            "server d2 10.0.0.5:8020 check backup", "server d2 10.0.0.5:8020 check"
+            "server d2 10.0.0.5:8010 check backup", "server d2 10.0.0.5:8010 check"
         )
         with self.assertRaisesRegex(RuntimeError, "advertiser-api"):
             switch.change(mixed, IPS, "green")
 
     def test_stops_when_one_color_is_missing(self):
-        single = CONFIG.replace("    server a2 10.0.0.5:8010 backup check inter 2s\n", "")
+        single = CONFIG.replace("    server a2 10.0.0.5:8020 backup check inter 2s\n", "")
         with self.assertRaisesRegex(RuntimeError, "admin-api"):
             switch.change(single, IPS, "green")
 
