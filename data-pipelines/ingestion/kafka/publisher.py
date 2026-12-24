@@ -56,6 +56,9 @@ ROUTES = {
 }
 CONTENT = ("post", "comment")  # 버전 1에는 내용이 없어 받는 쪽이 쓸 수 없다.
 SKIPPED = "skipped: schema_version 1"
+# 검색 기록은 이제 FastAPI가 바로 보낸다(#147). 그 전에 Outbox에 쌓인 것은 보내지 않는다.
+MOVED = "search.completed"
+SKIPPED_MOVED = "skipped: sent by the api"
 
 BATCH = 200
 IDLE_SECONDS = 0.5
@@ -104,8 +107,11 @@ def publish_batch(db: Connection, producer, stopping: Callable[[], bool]) -> tup
         .order_by(EventOutbox.id)
         .limit(BATCH)
     ).all()
-    skipped, sent, failed = [], [], {}
+    skipped, moved, sent, failed = [], [], [], {}
     for row in rows:
+        if row.event_type == MOVED:
+            moved.append(row.id)
+            continue
         if row.schema_version == 1 and kind(row.event_type) in CONTENT:
             skipped.append(row.id)
             continue
@@ -129,11 +135,12 @@ def publish_batch(db: Connection, producer, stopping: Callable[[], bool]) -> tup
     attempts = EventOutbox.attempts + 1
     mark(db, sent, published_at=utcnow(), attempts=attempts, last_error=None)
     mark(db, skipped, published_at=utcnow(), last_error=SKIPPED)
+    mark(db, moved, published_at=utcnow(), last_error=SKIPPED_MOVED)
     for reason, ids in failed.items():
         # 권한이나 토픽이 없을 때다. 설정을 고치면 이어서 보낸다.
         mark(db, ids, attempts=attempts, last_error=reason)
         logger.error("Kafka가 거절함: %d건, 이유 %s", len(ids), reason)
-    return len(sent) + len(skipped), sum(map(len, failed.values()))
+    return len(sent) + len(skipped) + len(moved), sum(map(len, failed.values()))
 
 
 def clean(db: Connection, now: datetime) -> int:
