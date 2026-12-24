@@ -88,35 +88,36 @@ PYTHONPATH=data-pipelines/ingestion python data-pipelines/ingestion/mongodb/test
 
 FastAPI 서버 두 대에서 백엔드와 별도 프로세스로 돌립니다. 접속을 받지 않으므로 포트는 열지 않습니다. 두 대에 모두 켜면 같은 그룹의 컨슈머가 파티션을 나눠 읽고, 한쪽이 꺼지면 다른 쪽이 이어받습니다.
 
-서버에는 `data-pipelines`와 `contracts` 폴더가 모두 있어야 합니다. 컨슈머가 `contracts/events`의 형식 파일을 읽습니다. 아래의 `/opt/tmi`는 저장소를 둔 경로입니다.
+서버에 한 번만 준비해 두면, 그 뒤의 코드 교체는 Jenkins가 [install_data_pipelines.sh](../../../infra/jenkins/install_data_pipelines.sh)로 합니다. 코드는 `/opt/tmi/releases/current`에 있고 발행기도 같은 폴더와 가상환경을 씁니다.
 
-1. **가상환경을 백엔드와 따로 만듭니다.** `pymongo`와 `jsonschema`는 백엔드 의존성에 없습니다.
+1. **실행 계정과 가상환경을 만듭니다.** `pymongo`와 `jsonschema`는 백엔드 의존성에 없으므로 백엔드와 따로 만듭니다.
 
    ```bash
-   sudo python3 -m venv /opt/tmi-consumer/.venv
-   sudo /opt/tmi-consumer/.venv/bin/pip install -r /opt/tmi/data-pipelines/ingestion/mongodb/requirements.txt
+   sudo useradd --system --no-create-home tmi-ingest
+   sudo mkdir -p /opt/tmi/releases
+   sudo python3 -m venv /opt/tmi/.venv
+   sudo /opt/tmi/.venv/bin/pip install -r services/sns/backend/requirements.txt \
+     -r data-pipelines/ingestion/mongodb/requirements.txt
    ```
 
-2. **환경 변수 파일을 만듭니다.** 비밀번호가 들어 있으므로 root만 읽게 하고(`chmod 600`) 저장소에 올리지 않습니다.
+2. **환경 변수 파일을 만듭니다.** 비밀번호가 들어 있으므로 폴더와 파일은 `root:tmi-ingest` 소유, 폴더 `750`, 파일 `640`으로 두고 저장소에 올리지 않습니다.
 
-   | 파일 | 넣을 값 |
+   | 파일 | Kafka 계정 |
    | --- | --- |
-   | `/etc/tmi/mongo-consumer.env` | `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_CA_FILE`, `MONGODB_URI` |
-   | `/etc/tmi/mongo-consumer-comments.env` | `tmi_mongo_comments`의 `KAFKA_USERNAME`, `KAFKA_PASSWORD` |
-   | `/etc/tmi/mongo-consumer-chat.env` | `tmi_mongo_chat`의 `KAFKA_USERNAME`, `KAFKA_PASSWORD` |
-   | `/etc/tmi/mongo-consumer-activity.env` | `tmi_mongo_activity`의 `KAFKA_USERNAME`, `KAFKA_PASSWORD` |
+   | `/etc/tmi/mongo-comments.env` | `tmi_mongo_comments` |
+   | `/etc/tmi/mongo-chat.env` | `tmi_mongo_chat` |
+   | `/etc/tmi/mongo-activity.env` | `tmi_mongo_activity` |
 
-   `KAFKA_CA_FILE`의 인증서는 유닛의 `User`가 읽을 수 있어야 합니다.
+   세 파일에 모두 `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_CA_FILE`, `MONGODB_URI`를 넣습니다. 인증서(`KAFKA_CA_FILE`)도 `tmi-ingest`가 읽을 수 있어야 합니다.
 
-3. **[유닛 파일](../../../infra/systemd/tmi-mongo-consumer@.service)의 `User`와 경로를 맞춰 등록합니다.** 파일 하나로 세 개를 켭니다.
+3. **[유닛 파일](../../../infra/systemd/tmi-mongo@.service)을 등록하고 코드를 설치한 뒤 켭니다.** 파일 하나로 세 개를 켭니다.
 
    ```bash
-   sudo cp "/opt/tmi/infra/systemd/tmi-mongo-consumer@.service" /etc/systemd/system/
-   systemd-analyze verify /etc/systemd/system/tmi-mongo-consumer@.service   # 아무것도 나오지 않으면 정상
+   sudo cp "infra/systemd/tmi-mongo@.service" /etc/systemd/system/
    sudo systemctl daemon-reload
-   sudo systemctl enable --now tmi-mongo-consumer@comments tmi-mongo-consumer@chat tmi-mongo-consumer@activity
-   systemctl status 'tmi-mongo-consumer@*'
-   journalctl -u tmi-mongo-consumer@chat -n 50
+   sudo systemctl enable --now tmi-mongo@comments tmi-mongo@chat tmi-mongo@activity
+   systemctl status 'tmi-mongo@*'
+   journalctl -u tmi-mongo@chat -n 50
    ```
 
-[발행기](../kafka/README.md)보다 먼저 켭니다. 코드를 새로 배포한 뒤에는 `sudo systemctl restart 'tmi-mongo-consumer@*'`로 다시 켜야 새 코드가 적용됩니다.
+[발행기](../kafka/README.md)보다 먼저 켭니다.

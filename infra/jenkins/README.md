@@ -22,16 +22,18 @@
 | 서비스 | FastAPI 포트 | FastAPI 폴더 | systemd 유닛 | Nginx 화면 폴더 |
 | --- | --- | --- | --- | --- |
 | SNS | 8000 | `/opt/sns` | `sns-fastapi` | `/var/www/html` |
-| 관리자 | 8010 | `/opt/tmi-admin` | `tmi-admin` | `/var/www/tmi-admin` |
-| 광고주 | 8020 | `/opt/tmi-advertiser` | `tmi-advertiser` | `/var/www/tmi-advertiser` |
+| 광고주 | 8010 | `/opt/tmi-advertiser` | `tmi-advertiser` | `/var/www/tmi-advertiser` |
+| 관리자 | 8020 | `/opt/tmi-admin` | `tmi-admin` | `/var/www/tmi-admin` |
 
 | 파일 | 하는 일 |
 | --- | --- |
 | [install_backend.sh](install_backend.sh) | 대기 FastAPI 서버에 세 백엔드를 설치하고 포트별 응답을 확인합니다. 하나라도 실패하면 모두 배포 전으로 되돌립니다. |
 | [switch_haproxy.py](switch_haproxy.py) | 세 포트의 연결을 한 번에 전환합니다. 실패하면 이전 설정으로 되돌립니다. |
 | [install_frontend.sh](install_frontend.sh) | 대기 Nginx 서버에 세 화면을 설치하고 주소별 응답을 확인합니다. 실패하면 이전 화면으로 되돌립니다. |
+| [install_data_pipelines.sh](install_data_pipelines.sh) | FastAPI 서버에 발행기와 컨슈머의 새 코드를 설치합니다. 켜져 있던 서비스만 새 코드로 다시 켜고, 계속 켜져 있지 않으면 이전 코드로 되돌립니다. |
 
 - 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
+- 발행기와 컨슈머는 blue/green과 관계없이 동작하므로 두 서버에 모두 설치합니다. 코드를 바꾸는 몇 초 동안 생긴 이벤트는 DB와 Kafka에 남아 있다가 이어서 처리됩니다. 세 백엔드 배포와 따로 실행합니다.
 - 서버 주소는 저장소에 두지 않고 Jenkins 작업에서 넘깁니다.
 
 ### HAProxy와 Nginx에 필요한 설정
