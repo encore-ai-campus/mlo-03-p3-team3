@@ -11,6 +11,7 @@ coverage/
 
 # Python virtual environments and caches
 .venv/
+*.egg-info/
 __pycache__/
 *.py[cod]
 .pytest_cache/

@@ -9,8 +9,9 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 ├── AGENTS.md              # AI 도구·팀 공통 작업 지침
 ├── .agents/skills/        # 팀 공용 스킬 8종
 ├── .github/workflows/     # GitHub Actions CI (ci.yml)
-├── backend/               # FastAPI API
-├── frontend/              # Vue 사용자 웹 + 통합 관제 웹(/admin)
+├── services/              # sns, admin, advertiser의 Vue·FastAPI 프로젝트
+├── packages/tmi_backend/  # 공용 FastAPI 코드와 통합 테스트
+├── database/              # 신규 설치 및 마이그레이션 SQL
 ├── contracts/events/      # 서비스 간 이벤트 스키마
 ├── data-pipelines/        # Kafka·Spark 수집·집계·탐지
 ├── simulation/            # 가상 페르소나 생성·부하 테스트 도구(배포 대상 아님)
@@ -20,67 +21,19 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 └── scripts/               # 검증 스크립트(verify.py, verify_team_skills.py)
 ```
 
-## 백엔드
+## 배포 프로젝트
 
-```text
-backend/
-├── pyproject.toml          # ruff·pytest 설정
-├── requirements.txt        # 서버 배포 의존성(Jenkins 설치 대상)
-├── requirements-dev.txt    # 개발·CI 도구(ruff 등)
-├── app/
-│   ├── main.py             # FastAPI 시작점, 라우터 등록, /api/health
-│   ├── core/               # 공통 설정
-│   ├── db/                 # MariaDB 연결과 세션
-│   └── modules/
-│       ├── accounts/       # [계정·관계] 가입·로그인·세션·프로필·역할
-│       ├── social/         # [계정·관계] 팔로우·차단
-│       ├── posts/          # [콘텐츠] 게시물·댓글·좋아요·해시태그 (구현: 작성·수정·삭제)
-│       ├── media/          # [콘텐츠] 이미지·동영상 업로드
-│       ├── feed/           # [탐색·소통] 최신·팔로잉 피드
-│       ├── search/         # [탐색·소통] 통합 검색·검색어 사전
-│       ├── notifications/  # [탐색·소통] 알림(P1)
-│       ├── chat/           # [탐색·소통] 채팅·WebSocket(P1)
-│       ├── events/         # [데이터·통계] Outbox·이벤트 수집 API
-│       ├── analytics/      # [데이터·통계] 통계 조회 API
-│       ├── moderation/     # [안전·운영] 신고·탐지 사건·조치·이의제기
-│       └── admin/          # [안전·운영] 회원 관리·권한·감사·시스템 상태
-├── schema/                 # 신규 설치 및 검증 SQL
-├── migrations/             # 최초 설치 이후 승인된 변경 SQL을 번호순으로 관리
-└── tests/
-    ├── conftest.py         # 공용 픽스처(SQLite 메모리 DB)
-    └── posts/              # 모듈별 테스트: tests/<모듈>/test_*.py
-```
+각 프로젝트는 같은 출처에서 Vue 화면과 `/api`를 제공한다. 프로젝트 간 배포와 롤백을 독립적으로 수행한다.
 
-모듈 안 파일 역할은 AGENTS.md 4절을 따른다: `router.py`(HTTP), `schemas.py`(검증), `service.py`(로직), `models.py`(ORM), 커지면 `repository.py`.
+| 프로젝트 | 프론트엔드 | 백엔드 | 기능 |
+| --- | --- | --- | --- |
+| SNS | `services/sns/frontend/` | `services/sns/backend/` | 가입·프로필·피드·게시물·검색·채팅·광고 노출 |
+| 관리자 | `services/admin/frontend/` | `services/admin/backend/` | 관제 화면·신고 처리·통계·전체 광고 관리 API |
+| 광고주 | `services/advertiser/frontend/` | `services/advertiser/backend/` | 광고주 로그인·본인 캠페인 조회 |
 
-## 프론트엔드
+각 `frontend/`에는 Vue 소스와 독립적인 npm 잠금 파일이 있다. 각 `backend/`의 `main.py`가 해당 FastAPI 프로세스의 진입점이다. 세 백엔드는 기존 ORM·비즈니스 로직·인증을 설치 가능한 `packages/tmi_backend/` 패키지에서 재사용한다. API 노출 범위는 이 패키지의 `app/factory.py`에서 지정한다. 모듈 테스트도 이 패키지에 둔다.
 
-```text
-frontend/
-├── eslint.config.js        # ESLint(Vue essential + v-html 금지)
-├── vite.config.js
-├── src/
-│   ├── main.js, App.vue
-│   ├── api/                # 백엔드 호출(기능별 파일)
-│   ├── router/             # [계정·관계] URL과 화면 연결
-│   ├── stores/             # [계정·관계] 로그인 상태 등 공유 상태
-│   ├── layouts/            # [계정·관계] 사용자·관제 레이아웃
-│   ├── components/
-│   │   ├── common/         # 두 화면 이상에서 쓰는 UI
-│   │   └── admin/          # 관제 차트·표
-│   ├── composables/        # 재사용 Vue 로직
-│   ├── assets/
-│   └── views/
-│       ├── auth/           # [계정·관계] 가입·로그인
-│       ├── profile/        # [계정·관계] 프로필·설정
-│       ├── feed/           # [탐색·소통] 홈 피드
-│       ├── search/         # [탐색·소통] 검색·무결과
-│       ├── posts/          # [콘텐츠] 작성·상세 (PostCreateView.vue)
-│       ├── safety/         # [안전·운영] 안전 센터(내 신고·차단·이의제기)
-│       ├── system/         # [안전·운영] 배포 연결 확인 (DeployHomeView.vue)
-│       └── admin/          # [안전·운영·데이터·통계] 통합 관제
-└── tests/unit/             # Vitest 단위 테스트
-```
+`database/schema/`와 `database/migrations/`는 공유 MariaDB의 설치 SQL과 단일 마이그레이션 이력을 관리한다.
 
 ## 데이터·인프라
 

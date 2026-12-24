@@ -426,3 +426,7 @@
 | GET | /api/health | - | `200 {"status": "ok", "server": "<hostname>"}`. HAProxy 헬스 체크와 Blue/Green 확인에 씀 |
 
 시스템 지표(`/metrics` 등)는 Alloy가 수집하는 경로로, 관리자 API에 넣지 않습니다(기획서 §4.11). 노출 방식은 인프라 담당 서비스가 정합니다.
+
+## 광고주 서버
+
+광고주 Vue와 같은 출처에서 기존 `POST /api/auth/login`, `POST /api/auth/logout`으로 인증한다. `GET /api/advertiser/campaigns`는 로그인 계정에 연결된 활성 광고주 이름(`advertiser`)과 최근 ID 순 캠페인 최대 50건(`items`의 `id`, `name`, `status`)을 반환한다. 미인증은 401, 정지되었거나 활성 광고주와 연결되지 않은 계정은 403이다.

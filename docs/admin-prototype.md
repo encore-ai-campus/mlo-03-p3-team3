@@ -14,15 +14,15 @@
 프로토타입의 로컬 테스트 계정과 데이터는 공유 환경에 배포하지 않는다.
 
 ## MariaDB
-[공용 설치 SQL](../backend/schema/install.sql)이 관리자 테이블과 중복 신고 방지 제약을 생성한다. 로컬 계정은 감사 로그를 조회하고 추가할 수 있다.
+[공용 설치 SQL](../database/schema/install.sql)이 관리자 테이블과 중복 신고 방지 제약을 생성한다. 로컬 계정은 감사 로그를 조회하고 추가할 수 있다.
 
 ## 로컬 시연 데이터
 
-`infra/local`에서 `docker compose up -d` 후 `docker compose exec backend python -m scripts.seed_admin`을 실행한다. 비밀번호는 프롬프트로만 입력한다. 테스트 관리자는 `admin@demo.test`이다. 사용자 1,000명과 운영자 2명, 분석가 1명은 시연용 합성 계정으로 로그인할 수 있는 비밀번호를 제공하지 않는다. 게시글 5,000건, 신고 200건, 기각 100건을 함께 생성한다. 동일 관리자가 있으면 건너뛰고, 기존 회원과 충돌하면 중단한다. 공유 환경과 운영 환경에서는 실행하지 않는다.
+`infra/local`에서 `docker compose up -d` 후 `docker compose exec admin-backend python -m scripts.seed_admin`을 실행한다. 비밀번호는 프롬프트로만 입력한다. 테스트 관리자는 `admin@demo.test`이다. 사용자 1,000명과 운영자 2명, 분석가 1명은 시연용 합성 계정으로 로그인할 수 있는 비밀번호를 제공하지 않는다. 게시글 5,000건, 신고 200건, 기각 100건을 함께 생성한다. 동일 관리자가 있으면 건너뛰고, 기존 회원과 충돌하면 중단한다. 공유 환경과 운영 환경에서는 실행하지 않는다.
 
 ## 접속
 
-공용 `/#/login`에서 로그인을 처리한다. Vite 개발 서버에서만 아이디 `admin`이 `admin@demo.test`로 변환된다. 운영 계정으로 로그인 버튼으로 이메일 인증을 선택할 수 있다. 시연용 비밀번호는 로컬에서만 입력한다. 기존 `POST /api/auth/login`의 세션 쿠키를 사용하며 관리자·운영자·분석가는 `/admin`, 일반 회원은 기존 탭 미리보기를 그대로 사용한다. 세션 만료 시 로그인으로 돌아간다.
+[관리자 호스트](http://localhost:15174/)에서 운영 계정으로 로그인한다. Vite 개발 서버에서만 아이디 `admin`이 `admin@demo.test`로 변환된다. `POST /api/auth/login`으로 발급받은 관리자 호스트의 세션 쿠키를 사용하며, 세션이 만료되면 로그인 화면을 다시 표시한다.
 
 ## 대시보드
 
@@ -63,9 +63,9 @@
 
 1. [로컬 실행 안내](../infra/local/README.md)에 따라 각자 `infra/local/.env`를 준비하고 같은 폴더에서 `docker compose up -d`를 실행한다. 새 DB 볼륨에 확정 ERD가 자동 적용된다.
 
-2. `docker compose exec backend python -m scripts.seed_admin`을 한 번 실행하고 로컬 전용 비밀번호를 정한다. 이미 생성한 계정의 비밀번호는 바뀌지 않는다. 이 계정은 개발 DB에만 두고 공유 서버에 복사하지 않는다.
-3. [공용 로그인](http://localhost:15173/#/login)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 신고 검토는 게시글·댓글·계정별로 대상을 구분한다.
-4. 시연 데이터가 있는 Compose에서 `docker compose exec backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
+2. `docker compose exec admin-backend python -m scripts.seed_admin`을 한 번 실행하고 로컬 전용 비밀번호를 정한다. 이미 생성한 계정의 비밀번호는 바뀌지 않는다. 이 계정은 개발 DB에만 두고 공유 서버에 복사하지 않는다.
+3. [관리자 로그인](http://localhost:15174/)에 아이디 `admin`과 입력했던 비밀번호로 로그인한다. 회원·게시글 검색, 상태 필터와 상세, 신고 검토, 서비스 통계, 운영 기록을 확인한다. 신고 검토는 게시글·댓글·계정별로 대상을 구분한다.
+4. 시연 데이터가 있는 Compose에서 `docker compose exec admin-backend python -m tests.admin.test_integration`으로 FastAPI와 MariaDB를 함께 검증한다. 사건에 연결된 미처리 시연 신고가 필요하다. 로그인, 검토 배정, 원문 열람, 숨김과 동일 키 재시도, 감사 기록, 로그아웃을 확인하고 검증 트랜잭션은 롤백한다.
 5. 저장소 루트에서 `python3 scripts/verify.py`로 로컬 검사를 실행한다. 실행 후 `infra/local`에서 `docker compose stop`으로 종료하면 로컬 DB 볼륨과 계정이 유지된다.
 
 ## 통합 관제 공통 조건

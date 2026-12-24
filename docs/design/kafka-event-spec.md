@@ -205,7 +205,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 행동 이벤트만 `log_event()`에서 바로 보냅니다. `KAFKA_BOOTSTRAP_SERVERS`가 비어 있으면 지금처럼 표준 출력에 남깁니다.
 - `POST /api/events`는 전송 대기열이 가득 차면 503을 줍니다. 화면은 같은 `event_id`로 최대 3번 다시 보냅니다.
 
-**접속 설정** (환경 변수, 형식은 `backend/.env.example`)
+**접속 설정** (환경 변수, 형식은 `services/sns/backend/.env.example`)
 
 | 변수 | 값 |
 |---|---|

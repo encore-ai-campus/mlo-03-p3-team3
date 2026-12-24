@@ -116,7 +116,7 @@
 
 ### 4.1 기준값
 
-코드의 한 파일(`frontend/src/tracking/config.js`)에 모아 둡니다. **업계 표준이 아니라 처음 써 보는 값**입니다. 데이터가 쌓이면 분포를 보고 고칩니다.
+코드의 한 파일(`services/sns/frontend/src/tracking/config.js`)에 모아 둡니다. **업계 표준이 아니라 처음 써 보는 값**입니다. 데이터가 쌓이면 분포를 보고 고칩니다.
 
 | 대상 | "보인다"의 기준 | 유효 노출 |
 |---|---|---|
@@ -143,7 +143,7 @@
 ### 4.3 화면 모듈
 
 ```
-frontend/src/tracking/
+services/sns/frontend/src/tracking/
   config.js      기준값
   clock.js       탭·포커스·입력·가림을 보고 지금 시간을 재도 되는지 판단
   exposure.js    관찰자 하나로 모든 게시물의 보인 시간을 잼

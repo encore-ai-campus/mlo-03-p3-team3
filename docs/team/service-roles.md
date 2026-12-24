@@ -67,11 +67,11 @@
 
 | 대상 | 조정 서비스 | 규칙 |
 |---|---|---|
-| `backend/app/main.py` 라우터 등록 | 계정·관계 | 새 모듈은 한 줄 추가만 |
-| `frontend/src/router/`, `App.vue`, `layouts/` | 계정·관계 | 새 화면은 라우트 한 줄 추가 PR |
-| `backend/migrations/` 번호 | 콘텐츠 | 번호를 팀 채널에 먼저 예약 |
+| `packages/tmi_backend/app/main.py` 라우터 등록 | 계정·관계 | 새 모듈은 한 줄 추가만 |
+| `services/sns/frontend/src/router/`, `App.vue`, `layouts/` | 계정·관계 | 새 화면은 라우트 한 줄 추가 PR |
+| `database/migrations/` 번호 | 콘텐츠 | 번호를 팀 채널에 먼저 예약 |
 | `contracts/events/` | 데이터·통계 | 필드 변경은 데이터·통계 리뷰 필수 |
-| `frontend/src/components/common/` | 안전·운영 | 두 화면 이상에서 쓰는 것만 등록 |
+| `services/sns/frontend/src/components/common/` | 안전·운영 | 두 화면 이상에서 쓰는 것만 등록 |
 | `requirements*.txt`, `package.json`, `.github/workflows/` | 안전·운영 | 새 도구·라이브러리는 PR에 필요성과 영향 기재 |
 
 ## 5. 서비스별 주요 스킬
