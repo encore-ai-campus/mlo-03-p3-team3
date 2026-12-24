@@ -1,0 +1,23 @@
+server {
+    listen 8081;
+    listen 80;
+    server_name ${ADMIN_HOST};
+    root /var/www/tmi-admin;
+    index index.html;
+    include /etc/nginx/snippets/tmi-media.conf;
+
+    location = /api { return 404; }
+
+    location ^~ /api/ { return 404; }
+
+    location ^~ /assets/ { try_files $uri =404; }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        try_files $uri =503;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
