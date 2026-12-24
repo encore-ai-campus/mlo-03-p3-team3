@@ -20,7 +20,7 @@ flowchart LR
   O -. 시험 대상 교체 .-> S[(격리 HTTPS ES)]
 ```
 
-위 그림의 운영 경로는 전환 후 구성이다. 현재 검증에서는 208의 토픽 메타데이터와 그룹 오프셋만 읽고, stdin과 격리 ES를 사용한다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka ACL](../kafka/README.md), [게시물 생산 코드](../../backend/app/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
+위 그림의 운영 경로는 전환 후 구성이다. LS01~LS05에서는 208의 토픽 메타데이터와 그룹 오프셋만 읽고, stdin과 격리 ES를 사용했다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka ACL](../kafka/README.md), [게시물 생산 코드](../../services/sns/backend/tmi_sns/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
 
 ## LS01 · 설치 확인과 자원
 
@@ -161,7 +161,7 @@ unset LOGSTASH_KEYSTORE_PASS
 
 `pipeline/10-kafka.conf`는 `tmi.posts.changed.v1`만 구독하도록 설계했다. 토픽 이름의 v1과 본문의 schema_version 2는 별개다. 그룹은 `tmi-es-posts`, 클라이언트는 `tmi-logstash-posts`, 스레드는 1개다. SASL_SSL과 PLAIN을 사용하고 HTTPS 방식으로 인증서 호스트명을 검증한다. `decorate_events=basic`에서 제공하는 문자열 키와 post_id가 일치해야 한다.
 
-[JSON codec](https://www.elastic.co/docs/reference/logstash/plugins/plugins-codecs-json)은 최상위 배열을 나눌 수 있다. plain으로 메시지 경계를 유지하고 `20-filter.conf`에서 [Ruby 필터](https://www.elastic.co/docs/reference/logstash/plugins/plugins-filters-ruby) `post.rb`를 호출한다. 예외 내용과 원본이 로그에 섞이지 않도록 파싱 오류를 내부 코드로 바꾼다. 계약 외 필드, 이벤트와 상태 불일치, 유효하지 않은 UUID·양의 정수·UTC 밀리초 시각, 키 누락을 거부한다. 날짜는 [기존 직렬화](../../backend/app/common/schemas.py)와 동일한 `YYYY-MM-DDTHH:mm:ss.SSSZ`로 제한한다.
+[JSON codec](https://www.elastic.co/docs/reference/logstash/plugins/plugins-codecs-json)은 최상위 배열을 나눌 수 있다. plain으로 메시지 경계를 유지하고 `20-filter.conf`에서 [Ruby 필터](https://www.elastic.co/docs/reference/logstash/plugins/plugins-filters-ruby) `post.rb`를 호출한다. 예외 내용과 원본이 로그에 섞이지 않도록 파싱 오류를 내부 코드로 바꾼다. 계약 외 필드, 이벤트와 상태 불일치, 유효하지 않은 UUID·양의 정수·UTC 밀리초 시각, 키 누락을 거부한다. 날짜는 [기존 직렬화](../../services/sns/backend/tmi_sns/common/schemas.py)와 동일한 `YYYY-MM-DDTHH:mm:ss.SSSZ`로 제한한다.
 
 | event_type | 상태 | 최종 _source |
 |---|---|---|
@@ -291,6 +291,6 @@ curl --fail --silent http://127.0.0.1:9600/_node/stats/pipelines/tmi-posts |
 ### LS06 전 점검표
 
 - #243이 생성하는 실제 메시지 키와 seq, UTC 시각, 숨김·삭제 원문 제거 및 #247 최초 적재 순서를 합의한다.
-- ES 계정과 v1·v2·별칭·클러스터 상태를 확인한다. [FastAPI 기본값](../../backend/app/core/config.py)은 `tmi-posts-v1`이다. 실행 중인 서비스의 실제 대상은 따로 확인한다.
+- ES 계정과 v1·v2·별칭·클러스터 상태를 확인한다. [FastAPI 기본값](../../services/sns/backend/tmi_sns/core/config.py)은 `tmi-posts-v1`이다. 실행 중인 서비스의 실제 대상은 따로 확인한다.
 - 기존 Python 적재기와의 동시 쓰기를 피한다. Kafka 및 ES 자격증명을 분리하고 실제 보안 주입 경로에서 Keystore 읽기와 전용 로그 권한을 확인한다.
 - #253과 함께 큐 증가율, 거부·DLQ 건수, 색인 지연, 검색 누락을 모니터링하고 롤백 책임자를 정한다. 운영 그룹 참여·소비와 데이터 발행은 이 단계에서 수행하지 않는다.

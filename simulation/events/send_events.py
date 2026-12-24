@@ -4,8 +4,8 @@
     python send_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1
     python send_events.py day.jsonl api --host http://localhost:8000 --limit 20000
 
-운영에는 보내지 않는다. Kafka는 tmi.sim.으로 시작하는 토픽만, API는 이 PC나 --test-host로
-직접 적은 시험 서버만 받는다. 보낸 기록은 <파일>.sent.csv에 남고 check_events.py가 읽는다.
+운영에는 보내지 않는다. 이 PC의 Kafka가 아니면 tmi.sim.으로 시작하는 토픽만, API는 이 PC나
+--test-host로 직접 적은 시험 서버만 받는다. 보낸 기록은 <파일>.sent.csv에 남고 check_events.py가 읽는다.
 Kafka 로그인은 백엔드와 같은 KAFKA_* 환경 변수로 한다. 비밀번호가 없으면 물어본다.
 """
 
@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 TOPIC_PREFIX = "tmi.sim."
+LOCAL = {"localhost", "127.0.0.1"}
 BATCH = 20
 ACCOUNT_GAP = 2.1  # 서버는 회원당 1분에 30번까지 받는다.
 
@@ -48,11 +49,18 @@ def now_ms() -> int:
 # ---- Kafka로 바로 ----
 
 
-def check_topic(topic: str) -> None:
-    if not topic.startswith(TOPIC_PREFIX):
+def check_topic(topic: str, brokers: str) -> None:
+    """서비스와 이름이 같은 토픽은 이 PC의 Kafka에서만 쓴다. 컨슈머는 그 이름만 읽는다."""
+    hosts = {address.strip().rsplit(":", 1)[0] for address in brokers.split(",")}
+    if not topic.startswith(TOPIC_PREFIX) and not hosts <= LOCAL:
         raise SystemExit(
             f"운영 토픽에는 보내지 않습니다. 토픽은 {TOPIC_PREFIX}으로 시작해야 합니다."
         )
+
+
+def addresses(metadata) -> str:
+    """브로커가 알려 준 진짜 주소. 터널로 이 PC처럼 보이는 공유 Kafka를 걸러 낸다."""
+    return ",".join(f"{broker.host}:{broker.port}" for broker in metadata.brokers.values())
 
 
 def connection(brokers: str) -> dict[str, str]:
@@ -80,7 +88,9 @@ def check_ready(producer, topic: str, timeout: float = 10) -> None:
     from confluent_kafka import KafkaException
 
     try:
-        error = producer.list_topics(topic, timeout=timeout).topics[topic].error
+        metadata = producer.list_topics(topic, timeout=timeout)
+        check_topic(topic, addresses(metadata))
+        error = metadata.topics[topic].error
     except KafkaException as e:
         error = e.args[0]
     if error:
@@ -101,8 +111,10 @@ def p95(values: list[int]) -> int:
 
 
 def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> Counter:
-    """전송이 확인된 것만 record로 남긴다. p95는 보내기 시작해 확인받을 때까지다."""
-    check_topic(topic)
+    """check_ready를 먼저 부른다. 전송이 확인된 것만 record로 남긴다.
+
+    p95는 보내기 시작해 확인받을 때까지다.
+    """
     result: Counter = Counter()
     took: list[int] = []
     began = time.perf_counter()
@@ -147,7 +159,7 @@ def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> C
 
 def check_host(host: str, test_host: str | None) -> None:
     name = urlsplit(host).hostname
-    if name not in {"localhost", "127.0.0.1", test_host}:
+    if name not in LOCAL | {test_host}:
         raise SystemExit(f"{name}은 시험 서버로 적지 않은 주소입니다. 운영에는 보내지 않습니다.")
 
 
@@ -262,7 +274,7 @@ def main() -> None:
     if args.to == "kafka":
         from confluent_kafka import Producer
 
-        check_topic(args.topic)
+        check_topic(args.topic, args.brokers)
         producer = Producer(
             connection(args.brokers)
             | {

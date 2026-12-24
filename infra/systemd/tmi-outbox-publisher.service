@@ -1,0 +1,21 @@
+# event_outbox의 이벤트를 Kafka로 보낸다. 설치 방법: data-pipelines/ingestion/kafka/README.md
+# <사용자>와 경로는 실행할 서버에 맞게 바꾼다.
+[Unit]
+Description=TMI outbox publisher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<사용자>
+WorkingDirectory=/opt/tmi
+# DATABASE_URL, KAFKA_BOOTSTRAP_SERVERS, KAFKA_SECURITY_PROTOCOL, KAFKA_SASL_MECHANISM,
+# KAFKA_USERNAME, KAFKA_PASSWORD, KAFKA_CA_FILE
+EnvironmentFile=/etc/tmi/outbox-publisher.env
+ExecStart=/opt/tmi/services/sns/backend/.venv/bin/python data-pipelines/ingestion/kafka/publisher.py
+Restart=always
+RestartSec=5
+# 백엔드와 같은 서버에서 돌 때 CPU를 백엔드가 먼저 쓰게 한다.
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

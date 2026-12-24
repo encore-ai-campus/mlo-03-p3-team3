@@ -1,0 +1,86 @@
+"""사진 파일 저장소 (STORAGE_BACKEND=local).
+
+MEDIA_ROOT 아래에 저장하고 DB에는 키(상대 경로)만 둔다. 목록용 사진은 상세 키에서
+이름만 바꾼 키(`<이름>_t480.webp`)에 두므로 DB 컬럼을 늘리지 않는다.
+"""
+
+import logging
+import os
+import time
+from pathlib import Path, PurePosixPath
+from threading import Lock
+
+from tmi_advertiser.core.config import settings
+
+logger = logging.getLogger("app.media")
+
+THUMB_SUFFIX = "_t480"
+
+
+def thumb_key(key: str) -> str:
+    path = PurePosixPath(key)
+    return str(path.with_name(f"{path.stem}{THUMB_SUFFIX}{path.suffix}"))
+
+
+# 피드는 글과 프로필마다 작은 이미지가 있는지 묻는다. NFS 확인이 쌓이면 응답이 느려지므로
+# 결과를 프로세스 메모리에 둔다(#180).
+# 작은 이미지는 DB 행보다 먼저 만들고 덮어쓰지 않아 잘 바뀌지 않는다.
+PREVIEW_FOUND_TTL = 3600
+PREVIEW_MISSING_TTL = 600
+PREVIEW_CACHE_SIZE = 50_000
+_previews: dict[tuple[str, str], tuple[bool, float]] = {}
+# 게시물 사진은 월별 폴더에 모여 있다. 폴더 목록을 한 번 읽으면 처음 보는 글도 따로 확인하지 않는다.
+_listings: dict[tuple[str, str], tuple[frozenset[str], float]] = {}
+_listing_lock = Lock()
+
+
+def _listed_previews(folder: str) -> frozenset[str]:
+    cache_key = (str(settings.media_root), folder)
+    with _listing_lock:
+        cached = _listings.get(cache_key)
+        if cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
+        try:
+            with os.scandir(_path(Path(settings.media_root), folder)) as entries:
+                names = frozenset(e.name for e in entries if THUMB_SUFFIX in e.name)
+        except OSError:
+            names = frozenset()
+        _listings[cache_key] = (names, time.monotonic() + PREVIEW_FOUND_TTL)
+        return names
+
+
+def _preview_exists(candidate: str) -> bool:
+    cache_key = (str(settings.media_root), candidate)
+    now = time.monotonic()
+    cached = _previews.get(cache_key)
+    if cached is not None and now < cached[1]:
+        return cached[0]
+    path = PurePosixPath(candidate)
+    # 프로필 사진은 회원마다 폴더가 달라 목록을 읽는 이득이 없다.
+    grouped = candidate.startswith(settings.post_media_path.split("{", 1)[0])
+    # 목록을 읽은 뒤에 올라온 사진은 목록에 없으므로 파일을 직접 확인한다.
+    exists = (grouped and path.name in _listed_previews(str(path.parent))) or _path(
+        Path(settings.media_root), candidate
+    ).is_file()
+    if len(_previews) >= PREVIEW_CACHE_SIZE:
+        _previews.clear()
+    _previews[cache_key] = (exists, now + (PREVIEW_FOUND_TTL if exists else PREVIEW_MISSING_TTL))
+    return exists
+
+
+def image_preview_key(key: str) -> str:
+    if not settings.media_root:
+        return key
+    candidate = thumb_key(key)
+    return candidate if _preview_exists(candidate) else key
+
+
+def url_for(key: str) -> str:
+    return settings.media_url_prefix + key
+
+
+def _path(base: Path, key: str) -> Path:
+    path = (base / key).resolve()
+    if not path.is_relative_to(base.resolve()):
+        raise ValueError(f"저장 키가 MEDIA_ROOT 밖을 가리킵니다: {key}")
+    return path

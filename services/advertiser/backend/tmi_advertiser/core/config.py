@@ -1,0 +1,62 @@
+"""환경 설정. 비밀값은 환경 변수로만 받는다(BE-CORE-02)."""
+
+from dataclasses import dataclass, field
+from os import getenv
+
+
+def _bool(name: str, default: bool) -> bool:
+    value = getenv(name)
+    if value is None or value == "":
+        return default
+    if value.lower() in {"1", "true", "yes", "on"}:
+        return True
+    if value.lower() in {"0", "false", "no", "off"}:
+        return False
+    raise RuntimeError(f"환경 변수 {name}는 1 또는 0이어야 합니다: {value!r}")
+
+
+def _int(name: str, default: int) -> int:
+    value = getenv(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError as error:
+        raise RuntimeError(f"환경 변수 {name}는 정수여야 합니다: {value!r}") from error
+
+
+def _list(name: str) -> list[str]:
+    return [item.strip().rstrip("/") for item in getenv(name, "").split(",") if item.strip()]
+
+
+@dataclass
+class Settings:
+    database_url: str | None = None
+    session_cookie_name: str = "tmi_session"
+    session_ttl_days: int = 14
+    cookie_secure: bool = True
+    allowed_origins: list[str] = field(default_factory=list)
+    media_root: str | None = None
+    media_url_prefix: str = "/media/"
+    post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
+
+
+def load_settings() -> Settings:
+    settings = Settings(
+        database_url=getenv("DATABASE_URL") or None,
+        session_ttl_days=_int("SESSION_TTL_DAYS", 14),
+        session_cookie_name=getenv("SESSION_COOKIE_NAME", "tmi_session"),
+        cookie_secure=_bool("COOKIE_SECURE", True),
+        allowed_origins=_list("ALLOWED_ORIGINS"),
+        media_root=getenv("MEDIA_ROOT") or None,
+        media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
+        post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
+    )
+    if settings.session_ttl_days < 1:
+        raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if not settings.media_url_prefix.endswith("/"):
+        settings.media_url_prefix += "/"
+    return settings
+
+
+settings = load_settings()
