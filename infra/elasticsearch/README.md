@@ -1,25 +1,27 @@
 # TMI 게시물 검색 인덱스 v1
 
-[#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) · [대량 색인 스크립트](../../data-pipelines/ingestion/elasticsearch/backfill.py) · [검색 코드](../../backend/app/modules/search/es_repository.py)
+[#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) · [대량 색인 스크립트](../../data-pipelines/ingestion/elasticsearch/backfill.py) · [검색 코드](../../services/sns/backend/tmi_sns/modules/search/es_repository.py)
 
 [인덱스 생성 본문](mappings/posts-v1.json) · [최신순 요청 예시](queries/posts-latest.json) · [합성 게시물 8건](examples/posts.ndjson)
 
 검색어는 **제목 또는 본문 중 한 필드 안에서 연속으로** 일치해야 한다. `고양이`로 `길고양이`와 `고양이카페`를 찾는다. 별도로 입력한 태그, 댓글, 작성자 이름은 게시물 검색 대상에서 제외한다. 본문에 직접 쓴 `#고양이`는 본문에 포함된다.
 
-기본값은 MariaDB다. `SEARCH_BACKEND=elasticsearch`로 [검색 서비스](../../backend/app/modules/search/service.py)를 시작하면 [기존 API](../../docs/design/api-spec-user.md#get-apisearch)의 `scope=posts`와 `scope=all`에서 게시물 후보를 ES로 찾는다. 사용자·태그 검색과 [태그별 글 조회](../../frontend/src/views/feed/FeedView.vue)는 기존 경로를 유지한다.
+기본값은 MariaDB다. `SEARCH_BACKEND=elasticsearch`로 [검색 서비스](../../services/sns/backend/tmi_sns/modules/search/service.py)를 시작하면 [기존 API](../../docs/design/api-spec-user.md#get-apisearch)의 `scope=posts`와 `scope=all`에서 게시물 후보를 ES로 찾는다. 사용자·태그 검색과 [태그별 글 조회](../../services/sns/frontend/src/views/feed/FeedView.vue)는 기존 경로를 유지한다.
 
 ## 기존 게시물 색인 후 검색 켜기
 
-이미 실행 중인 MariaDB와 Elasticsearch가 필요하다. 아래는 저장소 루트에서 개인용 Elasticsearch에 접속하는 PowerShell 예시다. [백엔드 환경 변수 예시](../../backend/.env.example)에 맞춰 원본 DB의 `DATABASE_URL`을 프로세스 환경에 먼저 설정한다. Python이 환경 파일을 자동으로 읽지 않는다.
+이미 실행 중인 MariaDB와 Elasticsearch가 필요하다. 아래는 저장소 루트에서 개인용 Elasticsearch에 접속하는 PowerShell 예시다. [백엔드 환경 변수 예시](../../services/sns/backend/.env.example)에 맞춰 원본 DB의 `DATABASE_URL`을 프로세스 환경에 먼저 설정한다. Python이 환경 파일을 자동으로 읽지 않는다.
 
 ```powershell
-python -m pip install -r backend/requirements.txt
+python -m pip install -r services/sns/backend/requirements.txt
 $env:ELASTICSEARCH_URL = 'http://127.0.0.1:9200'
 $env:ELASTICSEARCH_POST_INDEX = 'tmi-posts-v1'
 python data-pipelines/ingestion/elasticsearch/backfill.py --create-index
 if ($LASTEXITCODE) { throw '색인 실패' }
 $env:SEARCH_BACKEND = 'elasticsearch'
-python -m uvicorn app.main:app --app-dir backend --port 8000
+cd services/sns/backend
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --port 8000
 ```
 
 브라우저에서 [고양이 검색](http://127.0.0.1:8000/api/search?scope=posts&q=%EA%B3%A0%EC%96%91%EC%9D%B4)을 열거나 실제 글에 들어 있는 단어로 바꿔 확인한다. MariaDB로 되돌리려면 `SEARCH_BACKEND=mariadb`로 API를 다시 시작한다.
@@ -59,7 +61,7 @@ flowchart LR
 
 단일 노드 실험에서는 물리 인덱스 `tmi-posts-v1` 하나에 기본 샤드 1개, 복제본 0개를 둔다. 노드 장애 시 대체본이 없다. `refresh_interval=1s`는 검색 반영 주기이고 이벤트 전달 지연까지 보장하지 않는다. 실제 클러스터 규모와 복구 요구에 맞춰 운영 설정을 결정한다.
 
-[설치 SQL](../../backend/schema/install.sql#L92)과 [Post 모델](../../backend/app/modules/posts/models.py#L22)을 기준으로 게시물 한 건을 문서 한 건으로 만든다. `_id`는 `posts.id`의 10진수 문자열이다. 아래 여섯 필드를 모두 채우고 스칼라 값으로 보낸다. `dynamic: strict`는 미정의 필드를 거절한다. 누락, null, 잘못된 상태, ID 불일치는 색인하는 쪽에서 확인한다.
+[설치 SQL](../../database/schema/install.sql#L92)과 [Post 모델](../../services/sns/backend/tmi_sns/modules/posts/models.py#L22)을 기준으로 게시물 한 건을 문서 한 건으로 만든다. `_id`는 `posts.id`의 10진수 문자열이다. 아래 여섯 필드를 모두 채우고 스칼라 값으로 보낸다. `dynamic: strict`는 미정의 필드를 거절한다. 누락, null, 잘못된 상태, ID 불일치는 색인하는 쪽에서 확인한다.
 
 | 필드 | 매핑 | 용도 |
 | --- | --- | --- |
@@ -70,7 +72,7 @@ flowchart LR
 | `status` | `keyword` | `active`만 통과 |
 | `created_at` | `date` | UTC 밀리초, 최신순 정렬 |
 
-ID는 MariaDB의 `BIGINT UNSIGNED` 범위를 따른다. [기존 인기순 커서](../../backend/app/core/pagination.py)는 ID를 `2^63` 미만으로 제한하므로 이 범위를 넘기는 데이터는 연동 전에 호환성을 확인한다.
+ID는 MariaDB의 `BIGINT UNSIGNED` 범위를 따른다. [기존 인기순 커서](../../services/sns/backend/tmi_sns/core/pagination.py)는 ID를 `2^63` 미만으로 제한하므로 이 범위를 넘기는 데이터는 연동 전에 호환성을 확인한다.
 
 ## 2. 분석기 선택
 
@@ -92,10 +94,10 @@ ID는 MariaDB의 `BIGINT UNSIGNED` 범위를 따른다. [기존 인기순 커서
 
 ## 3. FastAPI 연동 규칙
 
-[예시 쿼리](queries/posts-latest.json)의 `고양이` 두 곳과 차단 ID `[15, 28]`은 아래 합성 데이터 전용이다. 실제 요청은 JSON 객체로 구성하고 두 필드에 같은 정규화 검색어를 넣는다. 차단 목록은 서버가 [blocked_user_ids()](../../backend/app/modules/social/service.py)로 구하고 비어 있으면 `must_not`을 생략한다.
+[예시 쿼리](queries/posts-latest.json)의 `고양이` 두 곳과 차단 ID `[15, 28]`은 아래 합성 데이터 전용이다. 실제 요청은 JSON 객체로 구성하고 두 필드에 같은 정규화 검색어를 넣는다. 차단 목록은 서버가 [blocked_user_ids()](../../services/sns/backend/tmi_sns/modules/social/service.py)로 구하고 비어 있으면 `must_not`을 생략한다.
 
 1. 일괄 적재 시 `active` 문서만 색인한다. 이후 변경은 [변경분 동기화](#변경분-동기화)가 반영한다.
-2. ES는 `_source: false`로 원문 전송을 생략한다. `hits.hits[]._id`를 정수로 바꾸고 [게시물 공개 조건](../../backend/app/modules/posts/service.py#L146)과 기존 제목·본문 조건을 **후보 ID에 한정해** MariaDB에서 일괄 재확인한다. ES 순서를 복원한다. 색인 지연 중 차단·숨김·삭제된 글이나 수정 전 검색어가 목록과 건수에 남지 않게 한다. 새 글의 색인 누락은 별도 대조 및 재색인이 필요하다.
+2. ES는 `_source: false`로 원문 전송을 생략한다. `hits.hits[]._id`를 정수로 바꾸고 [게시물 공개 조건](../../services/sns/backend/tmi_sns/modules/posts/service.py#L146)과 기존 제목·본문 조건을 **후보 ID에 한정해** MariaDB에서 일괄 재확인한다. ES 순서를 복원한다. 색인 지연 중 차단·숨김·삭제된 글이나 수정 전 검색어가 목록과 건수에 남지 않게 한다. 새 글의 색인 누락은 별도 대조 및 재색인이 필요하다.
 3. 제외된 후보가 있으면 마지막으로 검사한 후보의 `sort` 값으로 다음 묶음을 가져온다. 최대 5회 조회 후에도 페이지나 건수를 확정할 수 없거나 시간 초과·샤드 실패가 발생하면 503을 반환한다. 이때 무결과로 기록하지 않는다.
 4. 현재 응답 형식과 검색 이벤트를 유지한다. 첫 쪽의 성공한 검색에만 `search.completed`를 한 번 기록한다. SQL 대조 요청과 내부 보충 조회는 이벤트를 남기지 않는다.
 

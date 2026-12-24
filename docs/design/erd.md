@@ -1,6 +1,6 @@
 # TMI ERD (v0.2)
 
-> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../backend/schema/README.md)를 참고한다.
+> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../database/schema/README.md)를 참고한다.
 > 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
 > API 계약은 [API 명세서 공통 규칙](api-spec.md), [사용자 서비스 API](api-spec-user.md), [관리자 API](api-spec-admin.md)를 본다.
 >
@@ -10,10 +10,10 @@
 
 | 항목 | 확인 내용 | 근거 |
 |---|---|---|
-| DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `backend/schema/install.sql` |
-| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `backend/requirements.txt`, `backend/app/main.py` |
-| 마이그레이션 | 번호 붙인 SQL 파일(`backend/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
-| 테스트 DB | SQLite 메모리(`backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
+| DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `services/sns/backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `database/schema/install.sql` |
+| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `services/sns/backend/requirements.txt`, `services/sns/backend/tmi_sns/main.py` |
+| 마이그레이션 | 번호 붙인 SQL 파일(`database/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
+| 테스트 DB | 임시 SQLite 파일(`tests/backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
 
 **맞지 않는 점**: 공유 스킬 `api-developer`의 설명이 "SQLite"로 적혀 있습니다. 운영 DB는 MariaDB이고 SQLite는 테스트 전용입니다. 스킬 설명을 고칠지 팀에서 정합니다.
 

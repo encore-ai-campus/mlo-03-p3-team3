@@ -26,18 +26,21 @@ MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. �
 
 ## 실행
 
+저장소 루트에서 실행합니다. 발행기는 SNS 백엔드의 DB·Outbox 매핑을 사용합니다.
+
 ```bash
+python -m pip install -r services/sns/backend/requirements.txt
 python data-pipelines/ingestion/kafka/publisher.py
 ```
 
-백엔드의 가상환경을 그대로 씁니다. 환경 변수는 `DATABASE_URL`과 [백엔드와 같은 `KAFKA_*`](../../../backend/.env.example)입니다. 서버에서는 [systemd 유닛](../../../infra/systemd/tmi-outbox-publisher.service)의 사용자와 경로를 맞춰 등록합니다.
+환경 변수는 `DATABASE_URL`과 [백엔드와 같은 `KAFKA_*`](../../../services/sns/backend/.env.example)입니다. 서버에서는 [systemd 유닛](../../../infra/systemd/tmi-outbox-publisher.service)을 등록해 켭니다. 실행 계정, 가상환경, 코드 폴더는 [컨슈머와 함께 씁니다](../mongodb/README.md#서버에서-켜기).
 
 | 계정 | 권한 |
 | --- | --- |
 | MariaDB | `tmi.event_outbox`의 SELECT, UPDATE, DELETE. 앱 계정과 따로 만듭니다 |
 | Kafka | `tmi_publisher`. 토픽 다섯 개에 쓰기([권한 표](../../../infra/kafka/README.md#접근-권한)) |
 
-환경 변수 파일(`/etc/tmi/outbox-publisher.env`)은 실행하는 사용자만 읽게 하고 저장소에 올리지 않습니다.
+환경 변수 파일(`/etc/tmi/outbox-publisher.env`)은 `root:tmi-ingest` 소유, `640`으로 두고 저장소에 올리지 않습니다.
 
 **처음 켜기 전에 확인합니다.** 켜는 순간 그동안 쌓인 이벤트를 모두 보냅니다. 토픽과 권한이 준비돼 있어야 하고, 몇 건이 나갈지 먼저 셉니다.
 

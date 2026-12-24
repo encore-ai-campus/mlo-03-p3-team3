@@ -1,0 +1,78 @@
+# TMI 운영 DB 신규 설치
+
+[확정 ERD v0.2](../../docs/design/erd.md)를 기준으로 MariaDB 10.11.14에 업무 DB와 분석 DB를 생성한다. **`tmi`와 `tmi_analytics` 중 하나라도 이미 있으면 설치가 중단된다.** 기존 DB를 삭제하거나 덮어쓰지 않는다.
+
+기존 번호 SQL 11개는 Git 이력(`c58645a`)에 보존했다. 이후 변경은 `database/migrations/`에 새 번호로 추가하고 이 설치본과 동기화한다. 이전 DB에서 신규 버전으로 전환할 때 새 DB를 준비하고 검증한 뒤 앱을 연결한다. 기존 데이터는 복사하지 않는다.
+
+## 1. 설치
+
+저장소 루트에서 `DB_HOST`에 대상 서버 주소를, `DB_USER`에 설치 계정명을 설정한 뒤 실행한다. 비밀번호는 프롬프트에 입력한다.
+
+```bash
+mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/install.sql
+```
+
+- [로컬 Compose](../../infra/local/README.md)는 새 볼륨에서 이 파일을 한 번 실행한다. 운영용 Jenkins에는 자동 실행을 연결하지 않았다. 신규 설치 시 이미 반영된 번호별 SQL을 다시 실행하지 않는다.
+- DDL은 자동 커밋되므로 실패하면 일부 객체가 남을 수 있다. 오류가 나면 실행을 멈추고 생성된 객체와 원인을 확인한다. `--force`로 계속 진행하지 않는다.
+
+## 2. 설치 결과 검증
+
+설치가 성공하면 읽기 전용 검사를 실행한다.
+
+```bash
+mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
+```
+
+| DB | 테이블 | 컬럼 | PK가 있는 테이블 | 외래 키 |
+| --- | ---: | ---: | ---: | ---: |
+| `tmi` | 42 | 321 | 42 | 67 |
+| `tmi_analytics` | 18 | 138 | 18 | 0 |
+
+`matches_production`이 1이면 운영 기준 버전과 일치한다. 분석 DB는 외래 키 조회 결과에 표시되지 않는다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.
+
+## 3. 운영 앱 연결 전 확인
+
+- 관리자 감사 로그의 상태 값은 유효한 JSON으로 저장하고 읽어야 한다. ORM은 문자열 값을 JSON으로 직렬화하고 요청 ID를 36자 이내로 제한한다. 구버전 앱과 기존 DB를 그대로 혼용하지 않는다.
+- 게시글을 작성하는 모든 경로에서 유효한 작성자 ID를 전달해야 한다.
+- 앱 연결 시간대는 UTC로 설정한다. 설치 계정, 앱 계정, 분석 계정을 분리하고 앱 계정에는 감사 로그 테이블의 SELECT·INSERT만 허용한다. 계정 생성과 권한 부여는 별도로 진행한다.
+
+## ERD 해석과 검증 기록
+
+- 개별 표에 명시한 410개 컬럼을 기준으로 삼았다. 일괄 시각 컬럼을 추가하지 않았다. 미지정 소수는 DECIMAL(24,10)으로 정했고 길이, 기본값, NULL 여부는 설치 SQL에 명시했다. 기존 신고 사건의 탐지 근거 등 알 수 없는 값은 NULL을 허용한다.
+- 분석 테이블은 논리적으로만 참조한다. 실험 지표는 지표 코드만 참조하므로 특정 지표 버전으로 고정되지 않는다. MariaDB 10.11.14에서 JSON 타입에 자동 생성되는 JSON_VALID 제약을 사용한다.
+- 자산 56건은 검토 전 반출을 막기 위해 모두 identifiable로 임시 분류했다. 담당자가 소유 서비스와 개인정보 등급, 보존 기간, 접근 역할을 검토한 뒤 분석 반출을 활성화한다.
+- 격리된 MariaDB 10.11.14에서 신규 설치, PK와 컬럼 대조, 중복 설치 차단, 외래 키·중복 신고·JSON 검증과 작성자별 게시글 조회 인덱스를 확인했다. 실제 운영 환경은 검증하지 않았다.
+
+## 기존 DB에 채팅 공감 추가
+
+[012_chat_message_reactions.sql](../migrations/012_chat_message_reactions.sql)을 새 백엔드 배포 전에 적용한다. 기존 메시지와 회원은 수정하지 않으며 구버전 앱도 같은 DB를 사용할 수 있다. 운영 실행 전 스키마와 자산 목록을 백업한다. DDL 중에는 참조 테이블의 메타데이터 잠금을 기다릴 수 있으므로 장기 트랜잭션에 막히거나 테이블·자산 정의가 예상과 다르면 배포를 멈춘다. 앱을 이전 버전으로 돌릴 때는 공감 데이터를 보존하고 새 테이블을 유지한다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 글 배경색 추가
+
+[013_post_background_color.sql](../migrations/013_post_background_color.sql)을 **새 백엔드 배포 전에** 적용한다. 새 백엔드는 글을 읽을 때마다 이 컬럼을 조회하므로, 적용하지 않고 배포하면 피드·검색·상세가 모두 실패한다. 기존 글은 NULL(기본색)로 남고, 구버전 앱도 같은 DB를 계속 사용할 수 있다. CHECK 제약을 추가하는 동안 `posts` 쓰기가 잠시 기다린다. 운영 실행 전 스키마를 백업하고, 오래 걸리는 트랜잭션이 없는 시간에 실행한다. 앱을 이전 버전으로 돌릴 때는 컬럼을 그대로 둔다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 댓글 답글 추가
+
+[014_comment_replies.sql](../migrations/014_comment_replies.sql)을 **새 백엔드 배포 전에** 적용한다. 새 백엔드는 댓글을 읽을 때마다 `parent_id`를 조회하므로, 적용하지 않고 배포하면 댓글 조회와 작성이 실패한다. 기존 댓글은 NULL(원댓글)로 남고, 구버전 앱도 같은 DB를 계속 사용할 수 있다. 다만 구버전 앱은 답글을 일반 댓글처럼 보여 준다. 운영 실행 전 스키마를 백업한다. 앱을 이전 버전으로 돌릴 때는 컬럼과 답글을 그대로 둔다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 광고용 계정 추가
+
+[015_business_profiles.sql](../migrations/015_business_profiles.sql)을 **새 백엔드 배포 전에** 적용한다. 새 백엔드는 로그인과 내 정보, 프로필을 읽을 때마다 `business_profiles`를 조회하므로, 적용하지 않고 배포하면 이 화면들이 모두 실패한다. 기존 회원은 행이 없는 상태로 남아 개인 계정으로 보이고, 구버전 앱도 같은 DB를 계속 사용할 수 있다. 앱 계정에 새 테이블의 SELECT·INSERT·UPDATE 권한이 있는지 확인한다. 앱을 이전 버전으로 돌릴 때는 테이블과 데이터를 그대로 둔다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 채팅 답장과 화남 공감 추가
+
+[016_chat_reply_and_angry.sql](../migrations/016_chat_reply_and_angry.sql)을 **새 백엔드 배포 전에** 적용한다. 새 백엔드는 메시지를 읽을 때마다 `reply_to_id`를 조회하므로, 적용하지 않고 배포하면 대화 조회와 전송이 실패한다. 기존 메시지는 NULL(답장 아님)로 남고, 구버전 앱도 같은 DB를 계속 사용할 수 있다.
+
+구버전 앱은 화남(`angry`)을 몰라, 화남 공감이 하나라도 저장된 대화를 읽으면 오류가 난다. **두 백엔드가 모두 새 버전이 된 뒤에** 화남 버튼이 있는 화면을 배포한다. 화남이 저장된 뒤에 앱을 이전 버전으로 돌려야 하면, 먼저 화남 공감을 어떻게 처리할지 정한다. 답장 컬럼과 데이터는 그대로 둔다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 게시물 체류 시간 집계 추가
+
+[017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전, 그리고 관리자 관심도 조회(`GET /api/admin/content/interest`)를 배포하기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 이 표의 SELECT가, 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 광고 성과 리포트 추가
+
+[018_ad_performance.sql](../migrations/018_ad_performance.sql)은 분석 DB에 새 표 두 개만 추가한다. 리포트 API(`GET /api/admin/ads/reports`)를 쓰기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 `tmi_analytics`의 새 표와 `ad_hourly`·`pipeline_runs` SELECT가, [집계 배치](../../data-pipelines/transforms/ad_performance.py) 계정에는 `tmi.ad_campaigns`·`ad_groups`·`ad_creatives` SELECT와 이 표들의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+
+## 기존 DB에 광고 클릭 기록 추가
+
+[019_ad_clicks.sql](../migrations/019_ad_clicks.sql)은 새 표만 추가한다. **광고를 켜기 전에** 적용한다. 앱은 CPC 광고를 눌렀을 때만 이 표를 쓰므로, 적용하지 않고 배포해도 광고가 꺼져 있으면 영향이 없다. 광고를 켠 채 적용하지 않으면 클릭 비용이 예산에서 빠지지 않아 CPC 광고가 멈추지 않는다. 앱 계정에 SELECT·INSERT·UPDATE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.

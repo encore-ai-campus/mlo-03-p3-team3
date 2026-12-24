@@ -6,7 +6,7 @@
 - 광고 이벤트로 ad_hourly, ad_exposure_daily, ad_reach_daily의 그날 행을 모두 바꾼다.
 - 하루는 한국 시간 0시부터 24시까지다. 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL,
   MONGODB_URI로 받는다(post_dwell.py와 같다).
-- 리포트는 backend/app/modules/ads/admin/report.py가 이 표들로 만든다.
+- 리포트는 services/admin/backend/tmi_admin/modules/ads/admin/report.py가 이 표들로 만든다.
 - 전환은 계산하지 않는다. 클릭한 뒤 7일 동안의 팔로우·좋아요를 연결하는 작업이 따로 필요하다.
 """
 

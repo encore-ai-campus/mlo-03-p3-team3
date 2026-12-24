@@ -24,13 +24,13 @@ from sqlalchemy import delete, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/sns/backend"))
 
-from app.common.event_log import client_config
-from app.core.config import settings
-from app.db.base import utcnow
-from app.db.session import engine
-from app.modules.events.models import EventOutbox
+from tmi_sns.common.event_log import client_config
+from tmi_sns.core.config import settings
+from tmi_sns.db.base import utcnow
+from tmi_sns.db.session import engine
+from tmi_sns.modules.events.models import EventOutbox
 
 logger = logging.getLogger("outbox-publisher")
 
