@@ -18,7 +18,7 @@ Windows PowerShell에서는 `Copy-Item .env.example .env`로 복사할 수 있�
 3. 아래 명령으로 실행한다. 처음에는 이미지 다운로드와 패키지 설치에 몇 분 걸릴 수 있다.
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 docker compose ps
 ```
 
@@ -37,21 +37,21 @@ docker compose ps
 
 | 작업 | 명령어 |
 | --- | --- |
-| 시작 또는 설정 변경 반영 | `docker compose up -d` |
+| 시작 또는 설정 변경 반영 | `docker compose up -d --build` |
 | 실행이 중단된 컨테이너까지 확인 | `docker compose ps -a` |
 | 최근 로그와 실시간 로그 확인 | `docker compose logs --tail 100 -f` |
-| 백엔드 의존성 재설치 | `docker compose restart backend` |
+| 백엔드 의존성 재설치 | `docker compose up -d --build backend` |
 | 프론트엔드 의존성 재설치 | `docker compose restart frontend` |
 | DB 접속 | `docker compose exec db mariadb -u sns_user -p tmi` |
 | 종료하고 DB 데이터 유지 | `docker compose down` |
 
-Vue와 FastAPI 소스 수정은 자동 반영된다. 일부 프로젝트만 실행할 때는 `docker compose up -d frontend`, `docker compose up -d admin-frontend`, `docker compose up -d advertiser-frontend` 중에서 선택한다. 로그 확인은 Ctrl+C로 끝낸다.
+Vue와 FastAPI 소스 수정은 자동 반영된다. 일부 프로젝트만 실행할 때는 `docker compose up -d --build frontend`, `docker compose up -d --build admin-frontend`, `docker compose up -d --build advertiser-frontend` 중에서 선택한다. 로그 확인은 Ctrl+C로 끝낸다.
 
 ## DB 초기화와 변경 사항
 
 처음 실행할 때 새 볼륨 `erd_v02_data`에 [install.sql](../../database/schema/install.sql)을 적용하고 [grants.sql](grants.sql)로 로컬 계정 권한을 설정한다. 업무 DB는 `tmi`, 분석 DB는 `tmi_analytics`다. 앱 계정은 분석 DB를 읽을 수 있고 감사 로그에는 조회와 추가만 가능하다.
 
-이전 Compose 사용자는 같은 폴더에서 `docker compose up -d`를 실행한다. 이전 `db_data` 볼륨은 보존되며 새 DB는 빈 업무 데이터로 시작한다. 기존에 실행 중인 개인용 Compose와 포트가 겹치면 `.env`의 포트를 바꾼다.
+이전 Compose 사용자는 같은 폴더에서 `docker compose up -d --build`를 실행한다. 이전 `db_data` 볼륨은 보존되며 새 DB는 빈 업무 데이터로 시작한다. 기존에 실행 중인 개인용 Compose와 포트가 겹치면 `.env`의 포트를 바꾼다.
 
 DB에 접속해 `DB_PASSWORD`를 입력한 뒤 아래 명령으로 설치 결과를 확인한다.
 
@@ -68,4 +68,4 @@ WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
 
 ### 관제 환경 확인
 
-시연 데이터 생성 후 `docker compose exec admin-backend python -m scripts.check_console`로 두 DB의 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.
+시연 데이터 생성 후 `docker compose exec admin-backend python -m tmi_admin.tools.check_console`로 두 DB의 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.

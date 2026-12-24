@@ -19,9 +19,6 @@ jobs:
   backend:
     name: backend (ruff · pytest)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/tmi_backend
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -29,15 +26,11 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: |
-            packages/tmi_backend/requirements.txt
-            packages/tmi_backend/requirements-dev.txt
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m ruff check .
-      - run: python -m ruff format --check .
-      - run: python -m ruff check --config pyproject.toml ../../services
-      - run: python -m ruff format --check --config pyproject.toml ../../services
+            services/*/backend/requirements*.txt
+            tests/backend/requirements.txt
+      - run: python -m pip install -r tests/backend/requirements.txt
       # 테스트가 0건이면 pytest가 종료 코드 5로 실패한다.
-      - run: python -m pytest
+      - run: python scripts/verify.py backend
 
   frontend:
     name: frontend (eslint · vitest · build)

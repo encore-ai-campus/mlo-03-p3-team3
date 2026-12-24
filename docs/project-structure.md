@@ -10,7 +10,7 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 ├── .agents/skills/        # 팀 공용 스킬 8종
 ├── .github/workflows/     # GitHub Actions CI (ci.yml)
 ├── services/              # sns, admin, advertiser의 Vue·FastAPI 프로젝트
-├── packages/tmi_backend/  # 공용 FastAPI 코드와 통합 테스트
+├── tests/backend/         # 서비스별 API와 교차 서비스·데이터 파이프라인 회귀 검증
 ├── database/              # 신규 설치 및 마이그레이션 SQL
 ├── contracts/events/      # 서비스 간 이벤트 스키마
 ├── data-pipelines/        # Kafka·Spark 수집·집계·탐지
@@ -31,7 +31,7 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 | 관리자 | `services/admin/frontend/` | `services/admin/backend/` | 관제 화면·신고 처리·통계·전체 광고 관리 API |
 | 광고주 | `services/advertiser/frontend/` | `services/advertiser/backend/` | 광고주 로그인·본인 캠페인 조회 |
 
-각 `frontend/`에는 Vue 소스와 독립적인 npm 잠금 파일이 있다. 각 `backend/`의 `main.py`가 해당 FastAPI 프로세스의 진입점이다. 세 백엔드는 기존 ORM·비즈니스 로직·인증을 설치 가능한 `packages/tmi_backend/` 패키지에서 재사용한다. API 노출 범위는 이 패키지의 `app/factory.py`에서 지정한다. 모듈 테스트도 이 패키지에 둔다.
+각 `frontend/`에는 Vue 소스와 독립적인 npm 잠금 파일이 있다. 각 `backend/`는 자체 FastAPI 앱, 인증, ORM, 환경 설정, Python 의존성, Dockerfile을 가진다. `uvicorn main:app`이 해당 서비스의 HTTP 진입점이다. 노출 경로는 `tmi_<서비스>/main.py`에서 등록한다. 세 앱은 같은 MariaDB의 회원·세션과 업무 테이블을 사용한다. 교차 서비스 테스트는 `tests/backend/`에서 실제 앱을 별도 클라이언트로 호출한다.
 
 `database/schema/`와 `database/migrations/`는 공유 MariaDB의 설치 SQL과 단일 마이그레이션 이력을 관리한다.
 

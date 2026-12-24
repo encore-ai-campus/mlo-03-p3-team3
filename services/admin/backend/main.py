@@ -1,3 +1,1 @@
-from app.factory import create_app
-
-app = create_app("admin")
+from tmi_admin.main import app as app

@@ -11,12 +11,12 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 | 영역 | 사용자가 할 수 있는 일 | 구현 위치 |
 | --- | --- | --- |
-| 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](packages/tmi_backend/app/modules/accounts) · [관계](packages/tmi_backend/app/modules/social) |
-| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글과 답글, `@아이디` 태그, 좋아요, 해시태그, 북마크 | [게시물](packages/tmi_backend/app/modules/posts) · [미디어](packages/tmi_backend/app/modules/media) |
-| 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](packages/tmi_backend/app/modules/feed) · [검색](packages/tmi_backend/app/modules/search) |
-| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](packages/tmi_backend/app/modules/chat) · [알림](packages/tmi_backend/app/modules/notifications) |
+| 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](services/sns/backend/tmi_sns/modules/accounts) · [관계](services/sns/backend/tmi_sns/modules/social) |
+| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글과 답글, `@아이디` 태그, 좋아요, 해시태그, 북마크 | [게시물](services/sns/backend/tmi_sns/modules/posts) · [미디어](services/sns/backend/tmi_sns/modules/media) |
+| 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](services/sns/backend/tmi_sns/modules/feed) · [검색](services/sns/backend/tmi_sns/modules/search) |
+| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](services/sns/backend/tmi_sns/modules/chat) · [알림](services/sns/backend/tmi_sns/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](services/admin/frontend/src/views/admin) |
-| 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](packages/tmi_backend/app/modules/analytics) |
+| 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](services/admin/backend/tmi_admin/modules/analytics) |
 
 관리자 화면은 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`가 역할별 메뉴를 반환하며, 각 API도 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)
 
@@ -40,10 +40,10 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 
 ### 게시물 한 건이 저장되는 과정
 
-1. `POST /api/posts` 요청이 오면 [라우터](packages/tmi_backend/app/modules/posts/router.py)가 로그인한 작성자와 입력을 확인합니다.
-2. [게시물 서비스](packages/tmi_backend/app/modules/posts/service.py)가 게시물 ID를 발급받고 본문과 입력 태그를 정리해 연결합니다.
-3. [공통 이벤트 기록 함수](packages/tmi_backend/app/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
-4. 관리자 통계는 [분석 저장소](packages/tmi_backend/app/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
+1. `POST /api/posts` 요청이 오면 [라우터](services/sns/backend/tmi_sns/modules/posts/router.py)가 로그인한 작성자와 입력을 확인합니다.
+2. [게시물 서비스](services/sns/backend/tmi_sns/modules/posts/service.py)가 게시물 ID를 발급받고 본문과 입력 태그를 정리해 연결합니다.
+3. [공통 이벤트 기록 함수](services/sns/backend/tmi_sns/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
+4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
 [신규 설치 SQL](database/schema/install.sql)은 업무 DB `tmi`에 42개, 분석 DB `tmi_analytics`에 18개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
@@ -71,7 +71,7 @@ cp -n .env.example .env
 PowerShell에서는 `if (!(Test-Path .env)) { Copy-Item .env.example .env }`를 사용합니다. 처음 만든 `.env`에 `DB_PASSWORD`와 `DB_ROOT_PASSWORD`를 서로 다른 임의의 영문·숫자 조합으로 설정합니다. 기존 설정과 데이터 볼륨은 유지합니다.
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 docker compose ps
 ```
 
@@ -121,5 +121,5 @@ docker compose ps
 | --- | --- |
 | 기획과 결정 | [TMI 기획서 v0.6](docs/planning/tmi-service-spec.md) · [추가 요구사항](docs/planning/job-market-requirements.md) · [기획 검토와 CI 선택](docs/planning/tmi-spec-review.md) · [회의록](meetings) |
 | 개발 구조 | [폴더 구조](docs/project-structure.md) · [서비스 분담](docs/team/service-roles.md) · [백엔드 기능 분할](docs/design/sns-backend-features.md) |
-| API 설계 | [공통 규칙](docs/design/api-spec.md) · [사용자](docs/design/api-spec-user.md) · [관리자](docs/design/api-spec-admin.md) · [게시물 라우터](packages/tmi_backend/app/modules/posts/router.py) |
+| API 설계 | [공통 규칙](docs/design/api-spec.md) · [사용자](docs/design/api-spec-user.md) · [관리자](docs/design/api-spec-admin.md) · [게시물 라우터](services/sns/backend/tmi_sns/modules/posts/router.py) |
 | 협업 | [개발 가이드](docs/development-guide.md) · [팀 규칙](docs/team/guideline.md) · [작업 지침](AGENTS.md) · [팀 공용 스킬](docs/team-skills.md) |

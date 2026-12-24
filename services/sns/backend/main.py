@@ -1,3 +1,1 @@
-from app.factory import create_app
-
-app = create_app("sns")
+from tmi_sns.main import app as app

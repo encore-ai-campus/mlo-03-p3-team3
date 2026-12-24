@@ -11,9 +11,9 @@
 | 항목 | 확인 내용 | 근거 |
 |---|---|---|
 | DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `services/sns/backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `database/schema/install.sql` |
-| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `packages/tmi_backend/requirements.txt`, `packages/tmi_backend/app/main.py` |
+| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `services/sns/backend/requirements.txt`, `services/sns/backend/tmi_sns/main.py` |
 | 마이그레이션 | 번호 붙인 SQL 파일(`database/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
-| 테스트 DB | SQLite 메모리(`packages/tmi_backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
+| 테스트 DB | 임시 SQLite 파일(`tests/backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
 
 **맞지 않는 점**: 공유 스킬 `api-developer`의 설명이 "SQLite"로 적혀 있습니다. 운영 DB는 MariaDB이고 SQLite는 테스트 전용입니다. 스킬 설명을 고칠지 팀에서 정합니다.
 

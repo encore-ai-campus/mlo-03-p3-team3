@@ -46,7 +46,7 @@ P1(W4)은 서비스별로 이어서 맡습니다: 계정·관계 ACC-08·09·NOT
 ## 2. 모듈 구성 규칙
 
 ```text
-packages/tmi_backend/app/
+services/sns/backend/tmi_sns/
 ├── core/        config.py, errors.py(오류 코드), security.py(해시·토큰), pagination.py(커서)
 ├── db/          base.py(Base·공통 컬럼 mixin), session.py
 ├── common/      deps.py(get_current_user·require_role·get_db), outbox.py(이벤트 기록), ratelimit.py

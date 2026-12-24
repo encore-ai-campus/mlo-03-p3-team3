@@ -1,4 +1,4 @@
-// 사람 태그(@아이디) 규칙. 알림을 보내는 backend/app/modules/notifications/mentions.py와 같아야 한다.
+// 사람 태그(@아이디) 규칙. 알림을 보내는 SNS 백엔드의 tmi_sns/modules/notifications/mentions.py와 같아야 한다.
 // 이메일·주소 속 @는 태그가 아니다. 목록에서 줄인 글 끝의 잘린 아이디(@min…)도 연결하지 않는다.
 const MENTION = /(?<![A-Za-z0-9_.+\-/@])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_]|…$)/g
 

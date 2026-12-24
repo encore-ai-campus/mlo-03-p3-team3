@@ -26,11 +26,14 @@ MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. �
 
 ## 실행
 
+저장소 루트에서 실행합니다. 발행기는 SNS 백엔드의 DB·Outbox 매핑을 사용합니다.
+
 ```bash
+python -m pip install -r services/sns/backend/requirements.txt
 python data-pipelines/ingestion/kafka/publisher.py
 ```
 
-백엔드의 가상환경을 그대로 씁니다. 환경 변수는 `DATABASE_URL`과 [백엔드와 같은 `KAFKA_*`](../../../services/sns/backend/.env.example)입니다. 서버에서는 [systemd 유닛](../../../infra/systemd/tmi-outbox-publisher.service)의 사용자와 경로를 맞춰 등록합니다.
+환경 변수는 `DATABASE_URL`과 [백엔드와 같은 `KAFKA_*`](../../../services/sns/backend/.env.example)입니다. 서버에서는 [systemd 유닛](../../../infra/systemd/tmi-outbox-publisher.service)의 사용자와 경로를 맞춰 등록합니다.
 
 | 계정 | 권한 |
 | --- | --- |

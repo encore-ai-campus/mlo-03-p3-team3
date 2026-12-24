@@ -67,7 +67,7 @@
 
 | 대상 | 조정 서비스 | 규칙 |
 |---|---|---|
-| `packages/tmi_backend/app/main.py` 라우터 등록 | 계정·관계 | 새 모듈은 한 줄 추가만 |
+| 각 서비스의 `backend/tmi_<서비스>/main.py` 라우터 등록 | 계정·관계 | 새 모듈은 한 줄 추가만 |
 | `services/sns/frontend/src/router/`, `App.vue`, `layouts/` | 계정·관계 | 새 화면은 라우트 한 줄 추가 PR |
 | `database/migrations/` 번호 | 콘텐츠 | 번호를 팀 채널에 먼저 예약 |
 | `contracts/events/` | 데이터·통계 | 필드 변경은 데이터·통계 리뷰 필수 |
