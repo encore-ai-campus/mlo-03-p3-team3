@@ -1,5 +1,9 @@
 # TMI 게시물 검색 인덱스 v1
 
+> 게시물 이벤트 색인은 [Logstash LS01~LS05](../logstash/README.md)와
+> [posts-v2.json](mappings/posts-v2.json)을 참고한다. 2026-12-24에 운영 v1·v2의 설정과 매핑을
+> 대조했다. 색인·검색 시험은 격리 ES에서 진행했다.
+
 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) · [대량 색인 스크립트](../../data-pipelines/ingestion/elasticsearch/backfill.py) · [검색 코드](../../backend/app/modules/search/es_repository.py)
 
 [인덱스 생성 본문](mappings/posts-v1.json) · [최신순 요청 예시](queries/posts-latest.json) · [합성 게시물 8건](examples/posts.ndjson)
