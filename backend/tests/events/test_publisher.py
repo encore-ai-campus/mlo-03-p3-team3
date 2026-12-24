@@ -119,6 +119,15 @@ def test_old_content_events_are_skipped_but_others_are_sent(engine, kafka):
     assert all(r.published_at for r in rows(engine))
 
 
+def test_old_search_records_are_not_sent(engine, kafka):
+    add(engine, "search.completed", {"keyword_id": 1})
+    add(engine, "like.added", {"post_id": 1, "user_id": 2})
+    assert send(engine, kafka) == (2, 0)
+    assert [m["headers"]["event_type"] for m in kafka.received] == ["like.added"]
+    search, _ = rows(engine)
+    assert search.published_at is not None and search.last_error == publisher.SKIPPED_MOVED
+
+
 def test_unconfirmed_events_are_sent_again_with_the_same_id(engine, kafka):
     add(engine, "message.created", {"room_id": 1, "body": "비밀"}, aggregate_type="message")
     kafka.down = True
