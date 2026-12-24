@@ -9,8 +9,34 @@
 | 광고주 | `services/advertiser/frontend` | `services/advertiser/backend` |
 
 - Vue는 대상 폴더에서 `npm ci`와 `npm run build`를 실행하고 `dist/`를 해당 호스트에 배포합니다.
-- FastAPI 배포에는 대상 서비스의 `backend/` 디렉터리를 사용합니다. 해당 디렉터리의 가상환경에서 `python -m pip install -r requirements.txt`로 설치하고 `python -m uvicorn main:app`으로 실행합니다. 컨테이너로 배포할 경우 이 디렉터리를 Docker 빌드 컨텍스트로 사용합니다.
+- FastAPI 배포에는 대상 서비스의 `backend/` 디렉터리를 사용하고 그 디렉터리에서 `python -m uvicorn main:app`으로 실행합니다. 컨테이너로 배포할 경우 이 디렉터리를 Docker 빌드 컨텍스트로 사용합니다.
 - HAProxy는 호스트별로 대상을 구분합니다. 각 호스트의 `/api/`는 그 서비스의 FastAPI로, 화면 요청은 해당 Nginx로 전달합니다. SNS WebSocket도 SNS FastAPI에 전달합니다. 관리자에서 쓰는 게시물 미디어는 동일한 미디어 저장소를 참조하도록 각 Nginx의 `/media/` 경로를 설정합니다.
 - SNS 호스트의 기존 `/admin` 즐겨찾기를 유지하려면 관리자 호스트로 리다이렉트합니다. 관리자와 광고주는 각 호스트에서 로그인합니다.
 - 서버별 `ALLOWED_ORIGINS`와 `COOKIE_SECURE=1`을 설정합니다. 각 대기 슬롯에서 화면과 `/api/health`를 확인한 뒤 트래픽을 전환합니다.
 - DB 마이그레이션은 [공통 설치·검증 절차](../../database/schema/README.md)를 따릅니다.
+
+## 서버 배치와 배포 스크립트
+
+세 서비스를 서버 한 대에 함께 올리고 blue/green도 함께 전환합니다. `deploy: backend`는 세 백엔드를, `deploy: frontend`는 세 화면을 배포합니다.
+
+| 서비스 | FastAPI 포트 | FastAPI 폴더 | systemd 유닛 | Nginx 화면 폴더 |
+| --- | --- | --- | --- | --- |
+| SNS | 8000 | `/opt/sns` | `sns-fastapi` | `/var/www/html` |
+| 관리자 | 8010 | `/opt/tmi-admin` | `tmi-admin` | `/var/www/tmi-admin` |
+| 광고주 | 8020 | `/opt/tmi-advertiser` | `tmi-advertiser` | `/var/www/tmi-advertiser` |
+
+| 파일 | 하는 일 |
+| --- | --- |
+| [install_backend.sh](install_backend.sh) | 대기 FastAPI 서버에 세 백엔드를 설치하고 포트별 응답을 확인합니다. 하나라도 실패하면 모두 배포 전으로 되돌립니다. |
+| [switch_haproxy.py](switch_haproxy.py) | 세 포트의 연결을 한 번에 전환합니다. 실패하면 이전 설정으로 되돌립니다. |
+| [install_frontend.sh](install_frontend.sh) | 대기 Nginx 서버에 세 화면을 설치하고 주소별 응답을 확인합니다. 실패하면 이전 화면으로 되돌립니다. |
+
+- 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
+- 서버 주소는 저장소에 두지 않고 Jenkins 작업에서 넘깁니다.
+
+### HAProxy와 Nginx에 필요한 설정
+
+아래가 없으면 배포는 서비스 전환 전에 멈춥니다.
+
+- HAProxy에 8000, 8010, 8020 포트의 `backend`가 하나씩 이상 있고, 각각 blue와 green 서버를 `server <이름> <IP>:<포트> check` 형식으로 둡니다. 세 `backend` 모두 같은 쪽에 `backup`을 붙입니다. `backend` 이름은 자유이지만 SNS는 `fastapi-server`, 서버 이름은 `fastapi1`·`fastapi2`를 유지합니다.
+- 두 Nginx 서버에 관리자와 광고주 주소의 `server` 블록을 만들고 `root`를 위 화면 폴더로 지정합니다.
