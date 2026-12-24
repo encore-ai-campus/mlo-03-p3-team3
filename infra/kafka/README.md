@@ -40,6 +40,7 @@ bash infra/kafka/apply-acls.sh
 | `tmi_mongo_chat` | 채팅 토픽과 `tmi-mongo-chat` 그룹 읽기, DLQ 쓰기 |
 | `tmi_mongo_activity` | 행동 토픽과 `tmi-mongo-activity` 그룹 읽기, DLQ 쓰기 |
 | `tmi_dlq_reader` | DLQ 토픽과 `tmi-dlq-review` 그룹 읽기 |
+| `tmi_monitor` | 감시용. 토픽과 그룹의 위치 조회(Describe)만 |
 
 ACL 스크립트는 이 표의 권한을 추가합니다. 기존 클러스터에 적용할 때는 아래 조회로 채팅 토픽에 적용되는 리터럴·접두사·와일드카드 ACL을 함께 확인합니다. 공용 컨슈머에는 채팅 권한을 부여하지 않고, DLQ에는 원본 본문 대신 오류 위치와 종류만 기록합니다.
 

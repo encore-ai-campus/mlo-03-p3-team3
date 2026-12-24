@@ -76,7 +76,7 @@
     },
     {
       "id": 2,
-      "title": "Outbox 재시도",
+      "title": "Kafka가 거절한 Outbox",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -91,8 +91,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service) (increase(tmi_outbox_retries_total[5m]))",
-          "legendFormat": "{{service}}",
+          "expr": "tmi_outbox_rejected",
+          "legendFormat": "거절됨",
           "range": true
         }
       ],
@@ -279,7 +279,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pipeline) (increase(tmi_quarantine_events_total[5m]))",
+          "expr": "increase(tmi_quarantine_events_total[5m])",
           "legendFormat": "{{pipeline}}",
           "range": true
         }

@@ -53,3 +53,34 @@ SELECT COUNT(*), MIN(occurred_at) FROM event_outbox WHERE published_at IS NULL;
 -- 거절된 이유
 SELECT last_error, COUNT(*) FROM event_outbox WHERE published_at IS NULL AND last_error IS NOT NULL GROUP BY last_error;
 ```
+
+# 파이프라인 감시
+
+`monitor.py`는 발행기와 컨슈머가 멈추거나 밀렸는지를 Prometheus 지표로 보여 줍니다. 발행기나 컨슈머가 죽어도 알 수 있게 따로 켭니다. MariaDB와 Kafka를 조회만 하고 이벤트 내용은 읽지 않습니다.
+
+```bash
+python data-pipelines/ingestion/kafka/monitor.py --group tmi-mongo-chat --group tmi-mongo-comments
+curl http://127.0.0.1:9464/metrics
+```
+
+`--group`에는 **운영에서 켠 컨슈머만** 적습니다. 꺼진 그룹을 적으면 계속 경보가 울립니다. 환경 변수는 발행기와 같고, 서버에서는 [systemd 유닛](../../../infra/systemd/tmi-pipeline-monitor.service)으로 켭니다.
+
+| 지표 | 뜻 |
+| --- | --- |
+| `tmi_outbox_pending` | Kafka로 보내지 못한 이벤트 수 |
+| `tmi_outbox_oldest_seconds` | 그중 가장 오래 기다린 시간(초) |
+| `tmi_outbox_rejected` | Kafka가 거절해 이유가 남은 이벤트 수 |
+| `tmi_outbox_publisher_up` | 발행기가 켜져 있으면 1 |
+| `kafka_consumergroup_members` | 그룹에서 동작 중인 컨슈머 수. 0이면 꺼진 것 |
+| `kafka_consumergroup_lag` | 컨슈머가 아직 읽지 않은 메시지 수 |
+| `tmi_quarantine_events_total` | 처리하지 못해 격리된 이벤트 수 |
+| `tmi_pipeline_source_up` | MariaDB·Kafka를 조회했으면 1. 0이면 위 값이 나오지 않음 |
+
+Kafka 지표 이름은 kafka_exporter와 같습니다. 이미 kafka_exporter를 쓰고 있으면 값이 두 번 더해지지 않게 한쪽만 수집합니다.
+
+경보 규칙은 [`tmi-pipeline.rules.yml`](../../../infra/monitoring/tmi-pipeline.rules.yml), 화면은 [`tmi-pipeline.json`](../../../infra/monitoring/tmi-pipeline.json)에 있습니다. 경보를 받을 채널은 아직 정하지 않았습니다.
+
+| 계정 | 권한 |
+| --- | --- |
+| MariaDB | `tmi.event_outbox`의 SELECT |
+| Kafka | `tmi_monitor`. 토픽과 그룹의 위치 조회(Describe)만 |
