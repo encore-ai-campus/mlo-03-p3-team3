@@ -1,0 +1,149 @@
+"""하루 단위 집계가 함께 쓰는 부분: 입력 읽기, 날짜, 실행 기록."""
+
+import json
+import os
+from argparse import ArgumentParser, Namespace
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection, Engine
+
+KST = timedelta(hours=9)
+KEEP = timedelta(days=30)  # MongoDB가 원본을 두는 기간(ingestion/mongodb/activity.py)
+SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def bounds(day: date) -> tuple[datetime, datetime]:
+    """한국 시간 하루의 시작과 끝(UTC)."""
+    start = datetime(day.year, day.month, day.day, tzinfo=UTC) - KST
+    return start, start + timedelta(days=1)
+
+
+def read_file(path: Path) -> Iterator[dict]:
+    """한 줄에 메시지 하나인 파일."""
+    with path.open(encoding="utf-8") as lines:
+        for line in lines:
+            if line.strip():
+                yield json.loads(line)
+
+
+def plain(value):
+    """번호는 BSON Decimal128로 저장돼 있다. 그대로 두면 회원 번호를 정수로 알아보지 못한다."""
+    return int(value.to_decimal()) if hasattr(value, "to_decimal") else value
+
+
+def from_document(document: dict) -> dict:
+    """컨슈머가 저장한 문서를 Kafka 메시지 모양으로 되돌린다. user_id는 payload 밖에 있다."""
+    payload = {name: plain(value) for name, value in document["payload"].items()}
+    event = {
+        "event_id": document["_id"],
+        "event_type": document["event_type"],
+        "occurred_at": document["occurred_at"].isoformat(),
+        "payload": payload | {"user_id": plain(document["user_id"])},
+    }
+    if "session_id" in document:
+        event["session_id"] = document["session_id"]
+    return event
+
+
+def read_mongo(collection, day: date, kinds: tuple[str, ...]) -> Iterator[dict]:
+    """그날의 이벤트. 원본이 지워지기 시작한 날은 줄어든 결과로 덮어쓰지 않게 거절한다."""
+    first, end = bounds(day)
+    if first + KEEP <= datetime.now(UTC):
+        raise SystemExit(f"{day}의 원본은 {KEEP.days}일이 지나 지워졌을 수 있어 계산하지 않습니다.")
+    query = {"event_type": {"$in": list(kinds)}, "occurred_at": {"$gte": first, "$lt": end}}
+    fields = ("event_type", "occurred_at", "user_id", "session_id", "payload")
+    yield from map(from_document, collection.find(query, dict.fromkeys(fields, 1)))
+
+
+def stored_events(day: date, kinds: tuple[str, ...]) -> Iterator[dict]:
+    from pymongo import MongoClient
+
+    with MongoClient(os.environ["MONGODB_URI"], tz_aware=True) as client:
+        yield from read_mongo(client["tmi"]["user_activities"], day, kinds)
+
+
+def events_of(
+    events: Iterable[dict], day: date, kinds: tuple[str, ...], simulated: bool = False
+) -> Iterator[tuple[datetime, dict]]:
+    """그날의 이벤트를 (일어난 시각, 이벤트)로 준다. 같은 이벤트가 두 번 와도 한 번만 준다."""
+    start, end = bounds(day)
+    seen: set[str] = set()
+    for event in events:
+        if event["event_type"] not in kinds:
+            continue
+        # 가상 데이터와 실제 데이터를 섞지 않는다. 서버가 만든 이벤트에는 session_id가 없다.
+        if event.get("session_id", "").startswith(SIMULATED) != simulated:
+            continue
+        at = datetime.fromisoformat(event["occurred_at"])
+        if start <= at < end and event["event_id"] not in seen:
+            seen.add(event["event_id"])
+            yield at, event
+
+
+@contextmanager
+def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
+    """실행을 pipeline_runs에 남긴다. 안에서 run["rows"]에 쓴 행 수를 넣는다."""
+    run = {"rows": 0}
+    with engine.begin() as db:
+        run_id = db.execute(
+            text(
+                "INSERT INTO tmi_analytics.pipeline_runs "
+                "(job, partition_dt, is_backfill, status, rows_written, started_at) "
+                "VALUES (:job, :day, 0, 'running', 0, :now)"
+            ),
+            {"job": job, "day": day, "now": utcnow()},
+        ).lastrowid
+    status = "failed"
+    try:
+        yield run
+        status = "success"
+    finally:
+        rows = run["rows"] if status == "success" else 0
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "UPDATE tmi_analytics.pipeline_runs SET status = :status, "
+                    "rows_written = :rows, ended_at = :now WHERE id = :id"
+                ),
+                {"status": status, "rows": rows, "now": utcnow(), "id": run_id},
+            )
+
+
+def insert(db: Connection, table: str, columns: tuple[str, ...], rows: list[dict]) -> None:
+    statement = text(
+        f"INSERT INTO tmi_analytics.{table} ({', '.join(columns)}) "
+        f"VALUES ({', '.join(':' + name for name in columns)})"
+    )
+    for first in range(0, len(rows), 1000):
+        db.execute(statement, rows[first : first + 1000])
+
+
+def no_events(day: date) -> SystemExit:
+    """입력을 잘못 넣었을 때 이미 계산한 날을 지우지 않는다."""
+    return SystemExit(f"{day}의 이벤트가 없습니다. 저장된 결과는 바꾸지 않았습니다.")
+
+
+def start(
+    parser: ArgumentParser, kinds: tuple[str, ...]
+) -> tuple[Namespace, Engine, Iterator[dict]]:
+    parser.add_argument("--date", type=date.fromisoformat, required=True, help="한국 시간 날짜")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--file", type=Path)
+    source.add_argument("--mongo", action="store_true", help="접속 주소는 환경 변수 MONGODB_URI")
+    args = parser.parse_args()
+    if args.date >= (datetime.now(UTC) + KST).date():
+        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
+    events = stored_events(args.date, kinds) if args.mongo else read_file(args.file)
+    return args, create_engine(os.environ["ANALYTICS_DATABASE_URL"]), events
+
+
+def show(day: date, result: dict[str, int]) -> None:
+    print(day, ", ".join(f"{name} {count:,}" for name, count in result.items()))

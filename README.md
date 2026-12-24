@@ -2,19 +2,19 @@
 
 TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수부터 조치와 이의제기까지 추적할 수 있는 SNS입니다. 분석 담당자는 회원 활동, 콘텐츠, 검색어, 재방문 통계를 확인합니다.
 
-[서비스](https://asoi.kro.kr/) · [FastAPI 문서](https://asoi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
+[서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.9.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.9.0) 기준 · 2026-12-22
-> v0.5.0부터 사진 업로드, 추천 피드, 인기순 검색, 프로필 사진, 채팅 첨부·스티커·공감을 추가했고 검색 처리량을 3배로 늘렸습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.14.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.14.0) 기준 · 2026-12-24
+> v0.10.0부터 댓글 답글, 사람 태그, 채팅 답장을 추가했고, 요청이 몰릴 때 멈추거나 실패하던 문제를 고쳤습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
 | 영역 | 사용자가 할 수 있는 일 | 구현 위치 |
 | --- | --- | --- |
 | 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](backend/app/modules/accounts) · [관계](backend/app/modules/social) |
-| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) · [미디어](backend/app/modules/media) |
+| 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글과 답글, `@아이디` 태그, 좋아요, 해시태그, 북마크 | [게시물](backend/app/modules/posts) · [미디어](backend/app/modules/media) |
 | 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](backend/app/modules/feed) · [검색](backend/app/modules/search) |
-| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 공감, 메시지 수정·삭제, 알림 | [채팅](backend/app/modules/chat) · [알림](backend/app/modules/notifications) |
+| 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](backend/app/modules/chat) · [알림](backend/app/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](frontend/src/views/admin) |
 | 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](backend/app/modules/analytics) |
 
@@ -36,7 +36,7 @@ flowchart TD
 
 브라우저는 Vue 화면과 같은 출처의 `/api` 경로로 요청합니다. HAProxy는 `/api/`, `/docs`, `/redoc`, `/openapi.json`을 FastAPI로 보내고 나머지는 Nginx로 보냅니다. 프론트엔드와 백엔드는 각각 Blue와 Green 두 대를 두며, 서비스별로 활성 서버를 독립적으로 전환합니다.
 
-사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색은 기본으로 MariaDB를 쓰며 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
+사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
 
 ### 게시물 한 건이 저장되는 과정
 
@@ -45,9 +45,19 @@ flowchart TD
 3. [공통 이벤트 기록 함수](backend/app/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
 4. 관리자 통계는 [분석 저장소](backend/app/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 41개, 분석 DB `tmi_analytics`에 15개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
+[신규 설치 SQL](backend/schema/install.sql)은 업무 DB `tmi`에 42개, 분석 DB `tmi_analytics`에 18개 테이블을 만듭니다. [설치·검증 안내](backend/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
-**구현 범위** · 현재 저장소에는 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch) 코드가 있습니다. Elasticsearch에 변경분을 자동으로 반영하는 기능은 아직 없습니다. Kafka 발행과 Spark 집계 작업은 [데이터 파이프라인](data-pipelines)에 구현할 예정입니다. [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, 가상 예산 광고와 A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+**구현 범위** · 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch)이 있습니다. 새 글을 Elasticsearch에 자동으로 반영하는 기능은 아직 없습니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+
+**만들었지만 운영에서 아직 쓰지 않는 기능**
+
+| 기능 | 지금 상태 | 켜는 조건 |
+| --- | --- | --- |
+| [행동 이벤트](docs/design/behavior-events.md): 게시물 체류 시간, 동영상 시청 | 측정과 수집 API 완료 | Kafka 연결 |
+| [Kafka 전송](docs/design/kafka-event-spec.md) | 브로커 구성, 행동 이벤트를 보내는 코드, [Outbox 발행기](data-pipelines/ingestion/kafka/README.md) 완료 | 발행기 배포, Kafka 접속 설정 |
+| [MongoDB 적재](data-pipelines/ingestion/mongodb/README.md) | 댓글·채팅·행동 컨슈머 코드 완료. 게시글은 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행 | 발행기와 컨슈머 배포 |
+| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API 완료 | 행동 이벤트 적재, [017~019 SQL](backend/migrations) 적용 |
+| [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출·성과 리포트 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
 
 ## 로컬에서 실행하기
 
@@ -85,30 +95,13 @@ docker compose ps
 | `/api/ws/rooms/{room_id}`에서 `{"type":"ready"}` 수신 | 인증과 채팅방 참여 확인을 마쳤습니다. |
 | WebSocket 종료 코드 `4401` · `4403` · `4503` | 각각 로그인 필요, 허용되지 않은 출처 또는 참여 권한 문제, 연결 확인 중 DB 장애를 뜻합니다. |
 
-## 검색 성능
+## 성능과 안정성 개선
 
-운영 경로(HAProxy → FastAPI → MariaDB)에서 Locust로 검색을 측정했습니다. 요구사항과 첫 측정은 [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)에 있습니다.
+문제와 원인, 해결 과정, 시험 결과는 위키에 정리합니다.
 
-| 항목 (로그인 사용자) | 개선 전 | 개선 후 (v0.7.0, DB 2 vCPU·4GB) |
-| --- | ---: | ---: |
-| 최대 처리량 | 3.2건/초 | **9.7건/초** (목표 9건) |
-| 초당 1건일 때 p95 | 935ms | 367ms |
-| 초당 3건일 때 p95 | 1,748ms | 427ms |
-| 실패 | 0건 | 0건 |
-| 병목 | MariaDB CPU | MariaDB CPU |
-
-개선 내용과 다음 부하 테스트는 [검색 성능 개선과 부하 테스트 계획](docs/design/search-performance-plan.md), 추천·인기순에 참고한 알고리즘은 [X 추천 알고리즘 참고 기록](docs/design/recommendation-reference.md)에 있습니다.
-
-| 완료한 개선 | 이슈 |
-| --- | --- |
-| 개수 조회를 목록 조회와 합치고 100건까지만 세기 | [#142](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142) |
-| 스캔할 때 불필요한 소문자 변환 제거 | [#156](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/156) |
-| 사용자 검색에서 회원 전체 조인 제거 | [#179](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/179) |
-| 검색 기록을 응답 뒤에 남기기 | [#147](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/147) |
-| 비로그인 검색 제한을 접속자별로 적용 | [#143](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/143) |
-| MariaDB 2 vCPU·4GB, 버퍼 풀 2GB | [#145](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/145) |
-
-위 측정은 v0.7.0 기준이라 #147, #179와 버퍼 풀 변경의 효과는 들어 있지 않습니다. Elasticsearch 도입은 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)에서 진행합니다.
+- [성능 개선: 검색(Elasticsearch)과 상세 페이지(MongoDB)](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
+- [이벤트 유실 해결: 아웃박스](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
+- [검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
 
 ## 테스트와 배포
 

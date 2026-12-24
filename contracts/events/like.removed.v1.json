@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "LikePayload": {
+      "additionalProperties": false,
+      "properties": {
+        "user_id": {
+          "title": "User Id",
+          "type": "integer"
+        },
+        "post_id": {
+          "title": "Post Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "user_id",
+        "post_id"
+      ],
+      "title": "LikePayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_seq": {
+      "title": "Event Seq",
+      "type": "integer"
+    },
+    "event_type": {
+      "const": "like.removed",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "post",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/LikePayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_seq",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "like.removed v1",
+  "type": "object"
+}

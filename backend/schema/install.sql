@@ -517,6 +517,17 @@ CREATE TABLE `ad_hidden_creatives` (
     PRIMARY KEY (`user_id`, `creative_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `ad_clicks` (
+    `impression_id` CHAR(36) NOT NULL COMMENT '노출 토큰의 번호',
+    `campaign_id` BIGINT UNSIGNED NOT NULL,
+    `creative_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NULL COMMENT '비회원이면 NULL',
+    `charged` INT NOT NULL COMMENT '예산에서 뺀 금액, 무효 클릭이면 0',
+    `clicked_at` DATETIME(3) NOT NULL COMMENT '마지막으로 누른 시각',
+    PRIMARY KEY (`impression_id`),
+    KEY `idx_ad_clicks_1` (`user_id`, `creative_id`, `clicked_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `experiments` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `exp_key` VARCHAR(40) NOT NULL COMMENT '40, 해시 시드',
@@ -696,6 +707,12 @@ ALTER TABLE `ad_hidden_creatives`
     ADD CONSTRAINT `fk_ad_hidden_creatives_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `ad_hidden_creatives`
     ADD CONSTRAINT `fk_ad_hidden_creatives_creative_id` FOREIGN KEY (`creative_id`) REFERENCES `ad_creatives` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `ad_campaigns` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_creative_id` FOREIGN KEY (`creative_id`) REFERENCES `ad_creatives` (`id`);
+ALTER TABLE `ad_clicks`
+    ADD CONSTRAINT `fk_ad_clicks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `experiments`
     ADD CONSTRAINT `fk_experiments_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`);
 ALTER TABLE `experiment_variants`
@@ -739,6 +756,30 @@ CREATE TABLE `content_hourly` (
     `likes_added` INT NOT NULL,
     `views` INT NOT NULL,
     PRIMARY KEY (`bucket_start`, `content_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `post_dwell_daily` (
+    `stat_date` DATE NOT NULL COMMENT '한국 시간 날짜',
+    `post_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.posts.id',
+    `content_type` VARCHAR(20) NOT NULL COMMENT 'text/image/video',
+    `exposures` INT NOT NULL COMMENT '피드에 보인 횟수',
+    `viewers` INT NOT NULL COMMENT '피드에서 본 회원 수',
+    `grade_skip` INT NOT NULL COMMENT '0.5초 미만',
+    `grade_skim` INT NOT NULL COMMENT '0.5~2초',
+    `grade_view` INT NOT NULL COMMENT '2~5초',
+    `grade_interest` INT NOT NULL COMMENT '5~15초',
+    `grade_high` INT NOT NULL COMMENT '15초 이상',
+    `dwell_p50_ms` INT NULL COMMENT '피드 체류 시간 중앙값, 50번 미만이면 NULL',
+    `expected_ms` INT NULL COMMENT '예상 소비 시간, 동영상은 NULL',
+    `normalized_p50` DECIMAL(4,2) NULL COMMENT '체류 ÷ 예상의 중앙값, 최대 3',
+    `detail_views` INT NOT NULL COMMENT '상세를 연 횟수',
+    `detail_p50_ms` INT NULL COMMENT '상세 체류 시간 중앙값, 50번 미만이면 NULL',
+    `video_plays` INT NOT NULL,
+    `video_completed` INT NOT NULL COMMENT '95% 이상 본 재생',
+    `video_watch_p50` DECIMAL(5,2) NULL COMMENT '본 구간 ÷ 길이(%)의 중앙값, 50번 미만이면 NULL',
+    `computed_at` DATETIME(3) NOT NULL,
+    PRIMARY KEY (`stat_date`, `post_id`),
+    KEY `idx_post_dwell_daily_1` (`post_id`, `stat_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `retention_cohort` (
@@ -820,6 +861,26 @@ CREATE TABLE `ad_hourly` (
     `spend` INT NOT NULL DEFAULT 0,
     `is_provisional` BOOLEAN NOT NULL,
     PRIMARY KEY (`bucket_start`, `creative_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_exposure_daily` (
+    `stat_date` DATE NOT NULL COMMENT '한국 시간 날짜',
+    `creative_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.ad_creatives.id',
+    `nth` TINYINT NOT NULL COMMENT '같은 회원이 그날 몇 번째로 본 것인지, 5는 5번째 이상',
+    `exposed` INT NOT NULL COMMENT '화면에 나타난 노출',
+    `viewable` INT NOT NULL COMMENT '유효 노출',
+    `dwell_hist` JSON NOT NULL COMMENT '보인 시간의 분포 {구간 시작(ms): 노출 수}',
+    PRIMARY KEY (`stat_date`, `creative_id`, `nth`),
+    KEY `idx_ad_exposure_daily_1` (`creative_id`, `stat_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `ad_reach_daily` (
+    `stat_date` DATE NOT NULL COMMENT '한국 시간 날짜',
+    `creative_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.ad_creatives.id',
+    `user_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.users.id, 리포트에는 사람 수만 보여 준다',
+    `viewable` INT NOT NULL COMMENT '이 회원의 유효 노출',
+    PRIMARY KEY (`stat_date`, `creative_id`, `user_id`),
+    KEY `idx_ad_reach_daily_1` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `experiment_results` (
@@ -913,6 +974,7 @@ INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, descrip
     ('tmi_analytics.activity_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · activity_hourly'),
     ('tmi_analytics.search_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · search_hourly'),
     ('tmi_analytics.content_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · content_hourly'),
+    ('tmi_analytics.post_dwell_daily', 'analytics', 'insight', 'identifiable', '게시물별 하루 체류 시간'),
     ('tmi_analytics.retention_cohort', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · retention_cohort'),
     ('tmi_analytics.incident_summary', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · incident_summary'),
     ('tmi_analytics.aggregation_freshness', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · aggregation_freshness'),
@@ -924,6 +986,7 @@ INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, descrip
     ('tmi.ad_daily_delivery', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_daily_delivery'),
     ('tmi.ad_user_frequency', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_user_frequency'),
     ('tmi.ad_hidden_creatives', 'db', 'insight', 'identifiable', 'ERD v0.2 · ad_hidden_creatives'),
+    ('tmi.ad_clicks', 'db', 'insight', 'identifiable', 'CPC 광고를 누른 기록'),
     ('tmi.experiments', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiments'),
     ('tmi.experiment_variants', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_variants'),
     ('tmi.experiment_metrics', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_metrics'),
@@ -932,6 +995,8 @@ INSERT INTO tmi.data_assets (asset_key, layer, owner_service, pii_level, descrip
     ('tmi_analytics.trend_topics', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_topics'),
     ('tmi_analytics.trend_cooccurrence_daily', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_cooccurrence_daily'),
     ('tmi_analytics.ad_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · ad_hourly'),
+    ('tmi_analytics.ad_exposure_daily', 'analytics', 'insight', 'identifiable', '광고 소재별 하루 노출과 보인 시간'),
+    ('tmi_analytics.ad_reach_daily', 'analytics', 'insight', 'identifiable', '광고를 본 회원'),
     ('tmi_analytics.experiment_results', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · experiment_results'),
     ('tmi_analytics.dq_checks', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · dq_checks'),
     ('tmi_analytics.dq_check_runs', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · dq_check_runs'),

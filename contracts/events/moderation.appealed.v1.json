@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AppealPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "appeal_id": {
+          "title": "Appeal Id",
+          "type": "integer"
+        },
+        "action_id": {
+          "title": "Action Id",
+          "type": "integer"
+        },
+        "user_id": {
+          "title": "User Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "appeal_id",
+        "action_id",
+        "user_id"
+      ],
+      "title": "AppealPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_seq": {
+      "title": "Event Seq",
+      "type": "integer"
+    },
+    "event_type": {
+      "const": "moderation.appealed",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "appeal",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/AppealPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_seq",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "moderation.appealed v1",
+  "type": "object"
+}

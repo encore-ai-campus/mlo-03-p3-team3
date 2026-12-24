@@ -1,0 +1,20 @@
+{
+  "event_id": "723da3d2-e9d8-42c9-817a-2c03fb5ab909",
+  "event_seq": 10495,
+  "event_type": "message.deleted",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "message",
+  "aggregate_id": 36,
+  "payload": {
+    "message_id": 36,
+    "room_id": 7,
+    "seq": 12,
+    "sender_id": 16301,
+    "message_type": "deleted",
+    "body": null,
+    "ref_id": null,
+    "reply_to_id": null,
+    "created_at": "2026-12-23T01:29:26.636Z"
+  }
+}

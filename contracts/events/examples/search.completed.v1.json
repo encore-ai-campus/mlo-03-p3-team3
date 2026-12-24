@@ -1,0 +1,17 @@
+{
+  "event_id": "570ca391-63a6-4de9-bd90-ed5368ad4cc3",
+  "event_type": "search.completed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "search_keyword",
+  "aggregate_id": 812,
+  "payload": {
+    "user_id": 16301,
+    "search_id": "0f3b7f7c-31b7-4a43-9c5e-6f2f4d1c8a90",
+    "keyword_id": 812,
+    "scope": "posts",
+    "result_count": 37,
+    "latency_ms": 46
+  }
+}

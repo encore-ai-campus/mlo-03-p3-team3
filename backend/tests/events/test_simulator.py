@@ -5,10 +5,13 @@ import sys
 from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
+from app.common.event_log import client_config
+from app.core.config import load_settings
 from app.modules.events import service
 from app.modules.events.schemas import EventBatch
 
@@ -118,11 +121,13 @@ def test_habits_differ_by_type():
 
 
 def test_production_is_refused(day_file):
-    for topic in ("tmi.activity.v1", "tmi.posts.v1"):
-        with pytest.raises(SystemExit):
-            send_events.to_kafka([], None, topic, None)
-        with pytest.raises(SystemExit):
-            list(check_events.from_kafka("localhost:9092", topic))
+    for topic in ("tmi.activity.recorded.v1", "tmi.posts.changed.v1"):
+        for brokers in ("kafka.example:9093", "localhost:9092,kafka.example:9093"):
+            with pytest.raises(SystemExit):
+                send_events.check_topic(topic, brokers)
+            with pytest.raises(SystemExit):
+                list(check_events.from_kafka(brokers, topic))
+        send_events.check_topic(topic, "localhost:9092, 127.0.0.1:9093")  # 이 PC의 Kafka
     for host in ("https://mytmi.kro.kr", "http://192.168.0.205:8000"):
         with pytest.raises(SystemExit):
             send_events.check_host(host, None)
@@ -130,13 +135,61 @@ def test_production_is_refused(day_file):
     send_events.check_host("http://test-api:8000", "test-api")
 
 
-def test_kafka_round_trip(day_file, day):
+@pytest.fixture
+def kafka_env(monkeypatch):
+    for name in ("SECURITY_PROTOCOL", "SASL_MECHANISM", "USERNAME", "PASSWORD", "CA_FILE"):
+        monkeypatch.delenv(f"KAFKA_{name}", raising=False)
+    return lambda **values: [monkeypatch.setenv(f"KAFKA_{k}", v) for k, v in values.items()]
+
+
+def test_kafka_login_matches_backend(kafka_env, monkeypatch):
+    """같은 환경 변수를 넣으면 백엔드와 같은 접속 설정이 나온다."""
+    monkeypatch.setenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9093")
+    assert send_events.connection("kafka:9093") == client_config(load_settings())
+    kafka_env(SECURITY_PROTOCOL="SASL_SSL", USERNAME="sim", PASSWORD="test", CA_FILE="ca.pem")
+    assert send_events.connection("kafka:9093") == client_config(load_settings())
+    kafka_env(SASL_MECHANISM="PLAIN")
+    config = send_events.connection("kafka:9093")
+    assert config == client_config(load_settings())
+    assert config["sasl.mechanism"] == "PLAIN" and config["ssl.ca.location"] == "ca.pem"
+
+
+def test_kafka_password_is_asked_when_missing(kafka_env, monkeypatch):
+    monkeypatch.setattr(send_events, "getpass", lambda prompt: "typed")
+    kafka_env(USERNAME="sim")
+    with pytest.raises(SystemExit):  # 계정만 넣고 접속 방식을 빠뜨림
+        send_events.connection("kafka:9093")
+    kafka_env(SECURITY_PROTOCOL="SASL_SSL")
+    assert send_events.connection("kafka:9093")["sasl.password"] == "typed"
+    kafka_env(USERNAME="")
+    with pytest.raises(SystemExit):
+        send_events.connection("kafka:9093")
+
+
+def test_tunnel_to_shared_kafka_is_refused():
+    """이 PC의 주소로 접속해도 브로커가 알려 준 주소가 다르면 보내지 않는다."""
+    metadata = SimpleNamespace(brokers={1: SimpleNamespace(host="kafka.example", port=9093)})
+    producer = SimpleNamespace(list_topics=lambda topic, timeout: metadata)
+    with pytest.raises(SystemExit, match="운영 토픽"):
+        send_events.check_ready(producer, "tmi.chat.changed.v1")
+
+
+def test_unreachable_kafka_stops_before_sending():
+    from confluent_kafka import Producer
+
+    producer = Producer({"bootstrap.servers": "127.0.0.1:1", "log_level": 0})
+    with pytest.raises(SystemExit, match="보낼 수 없습니다"):
+        send_events.check_ready(producer, "tmi.sim.activity.v1", timeout=1)
+
+
+def test_kafka_round_trip(day_file, day, kafka_env):
     """라이브러리의 가짜 브로커로 보내고 다시 읽어 대조한다."""
     from confluent_kafka import Producer
 
     producer = Producer({"test.mock.num.brokers": 1})
     brokers = ",".join(f"{b.host}:{b.port}" for b in producer.list_topics().brokers.values())
     topic = "tmi.sim.activity.v1"
+    send_events.check_ready(producer, topic)
     with send_events.sent_log(day_file).open("w", encoding="utf-8") as log:
         result = send_events.to_kafka(
             send_events.lines(day_file, None),
@@ -144,6 +197,7 @@ def test_kafka_round_trip(day_file, day):
             topic,
             lambda *row: log.write(",".join(map(str, row)) + "\n"),
         )
+    assert result.pop("p95 ms") >= 0
     assert result == {"보냄": len(day)}
     sent = check_events.read_sent(day_file)
     table, strange = check_events.compare(sent, check_events.from_kafka(brokers, topic))

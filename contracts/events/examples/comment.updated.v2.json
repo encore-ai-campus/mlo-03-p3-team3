@@ -1,0 +1,20 @@
+{
+  "event_id": "5aff6f1d-124e-41cf-8b3c-7c48cbc47653",
+  "event_seq": 10488,
+  "event_type": "comment.updated",
+  "schema_version": 2,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "comment",
+  "aggregate_id": 25571,
+  "payload": {
+    "comment_id": 25571,
+    "post_id": 50605,
+    "parent_id": null,
+    "author_id": 16302,
+    "status": "active",
+    "version": 2,
+    "content": "어디 바다예요?",
+    "created_at": "2026-12-23T01:29:26.636Z",
+    "updated_at": "2026-12-23T02:05:07.123Z"
+  }
+}

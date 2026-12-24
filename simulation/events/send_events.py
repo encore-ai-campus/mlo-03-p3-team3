@@ -1,10 +1,12 @@
-"""make_events.py가 만든 이벤트를 보내고, 보낸 시각을 기록한다.
+"""make_events.py나 make_chat.py가 만든 이벤트를 보내고, 보낸 시각을 기록한다.
 
     python send_events.py day.jsonl kafka --brokers localhost:9092 --topic tmi.sim.activity.v1
+    python send_events.py chat.jsonl kafka --brokers localhost:9092 --topic tmi.sim.chat.changed.v1
     python send_events.py day.jsonl api --host http://localhost:8000 --limit 20000
 
-운영에는 보내지 않는다. Kafka는 tmi.sim.으로 시작하는 토픽만, API는 이 PC나 --test-host로
-직접 적은 시험 서버만 받는다. 보낸 기록은 <파일>.sent.csv에 남고 check_events.py가 읽는다.
+운영에는 보내지 않는다. 이 PC의 Kafka가 아니면 tmi.sim.으로 시작하는 토픽만, API는 이 PC나
+--test-host로 직접 적은 시험 서버만 받는다. 보낸 기록은 <파일>.sent.csv에 남고 check_events.py가 읽는다.
+Kafka 로그인은 백엔드와 같은 KAFKA_* 환경 변수로 한다. 비밀번호가 없으면 물어본다.
 """
 
 from __future__ import annotations
@@ -20,11 +22,13 @@ import urllib.request
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from getpass import getpass
 from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 
 TOPIC_PREFIX = "tmi.sim."
+LOCAL = {"localhost", "127.0.0.1"}
 BATCH = 20
 ACCOUNT_GAP = 2.1  # 서버는 회원당 1분에 30번까지 받는다.
 
@@ -45,34 +49,94 @@ def now_ms() -> int:
 # ---- Kafka로 바로 ----
 
 
-def check_topic(topic: str) -> None:
-    if not topic.startswith(TOPIC_PREFIX):
+def check_topic(topic: str, brokers: str) -> None:
+    """서비스와 이름이 같은 토픽은 이 PC의 Kafka에서만 쓴다. 컨슈머는 그 이름만 읽는다."""
+    hosts = {address.strip().rsplit(":", 1)[0] for address in brokers.split(",")}
+    if not topic.startswith(TOPIC_PREFIX) and not hosts <= LOCAL:
         raise SystemExit(
             f"운영 토픽에는 보내지 않습니다. 토픽은 {TOPIC_PREFIX}으로 시작해야 합니다."
         )
 
 
+def addresses(metadata) -> str:
+    """브로커가 알려 준 진짜 주소. 터널로 이 PC처럼 보이는 공유 Kafka를 걸러 낸다."""
+    return ",".join(f"{broker.host}:{broker.port}" for broker in metadata.brokers.values())
+
+
+def connection(brokers: str) -> dict[str, str]:
+    """접속 설정. 변수 이름과 기본값은 백엔드(common/event_log.py)와 같다. 출력하지 않는다."""
+    protocol = os.environ.get("KAFKA_SECURITY_PROTOCOL") or "PLAINTEXT"
+    username = os.environ.get("KAFKA_USERNAME")
+    config = {"bootstrap.servers": brokers, "security.protocol": protocol}
+    if protocol.startswith("SASL_"):
+        if not username:
+            raise SystemExit("Kafka에 로그인하려면 KAFKA_USERNAME이 필요합니다.")
+        config |= {
+            "sasl.mechanism": os.environ.get("KAFKA_SASL_MECHANISM") or "SCRAM-SHA-512",
+            "sasl.username": username,
+            "sasl.password": os.environ.get("KAFKA_PASSWORD") or getpass(f"{username} 비밀번호: "),
+        }
+    elif username:
+        raise SystemExit("로그인하려면 KAFKA_SECURITY_PROTOCOL을 SASL_SSL로 지정하세요.")
+    if protocol.endswith("SSL") and (ca := os.environ.get("KAFKA_CA_FILE")):
+        config["ssl.ca.location"] = ca
+    return config
+
+
+def check_ready(producer, topic: str, timeout: float = 10) -> None:
+    """접속, 로그인, 토픽을 보내기 전에 확인한다. 자세한 원인은 라이브러리가 화면에 적는다."""
+    from confluent_kafka import KafkaException
+
+    try:
+        metadata = producer.list_topics(topic, timeout=timeout)
+        check_topic(topic, addresses(metadata))
+        error = metadata.topics[topic].error
+    except KafkaException as e:
+        error = e.args[0]
+    if error:
+        raise SystemExit(f"Kafka에 보낼 수 없습니다: {error.name()} {error.str()}")
+
+
+def is_chat(kind: str) -> bool:
+    return kind.startswith("message.")
+
+
+def key_of(event: dict) -> str:
+    """순서를 지킬 단위. 채팅은 대화방, 행동은 회원이다(명세 §4)."""
+    return str(event["payload"]["room_id" if is_chat(event["event_type"]) else "user_id"])
+
+
+def p95(values: list[int]) -> int:
+    return sorted(values)[int((len(values) - 1) * 0.95)] if values else 0
+
+
 def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> Counter:
-    """메시지 키는 회원 번호다. 전송이 확인된 것만 record로 남긴다."""
-    check_topic(topic)
+    """check_ready를 먼저 부른다. 전송이 확인된 것만 record로 남긴다.
+
+    p95는 보내기 시작해 확인받을 때까지다.
+    """
     result: Counter = Counter()
+    took: list[int] = []
     began = time.perf_counter()
 
     def delivered(event_id: str, kind: str, at: int):
         def done(error, _message) -> None:
-            result["실패" if error else "보냄"] += 1
+            result[f"실패({error.name()})" if error else "보냄"] += 1
             if not error:
+                took.append(now_ms() - at)
                 record(event_id, kind, at)
 
         return done
 
     for n, line in enumerate(source):
-        if rate and n % 100 == 0:
-            time.sleep(max(0, n / rate - (time.perf_counter() - began)))
+        if rate and n % max(1, rate // 50) == 0:
+            # 쉬는 동안에도 확인 응답을 읽어야 걸린 시간이 부풀지 않는다.
+            while (wait := n / rate - (time.perf_counter() - began)) > 0:
+                producer.poll(wait)
         event = json.loads(line)
         kind = event["event_type"]
         message = {
-            "key": str(event["payload"]["user_id"]),
+            "key": key_of(event),
             "value": line.strip().encode(),
             "headers": {"event_type": kind, "schema_version": str(event["schema_version"])},
             "on_delivery": delivered(event["event_id"], kind, now_ms()),
@@ -84,7 +148,9 @@ def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> C
             except BufferError:
                 producer.poll(0.1)  # 대기열이 비기를 기다린다. 시험이므로 버리지 않는다.
         producer.poll(0)
-    producer.flush(60)
+    if left := producer.flush(60):
+        result["확인 못 함"] = left
+    result["p95 ms"] = p95(took)
     return result
 
 
@@ -93,7 +159,7 @@ def to_kafka(source, producer, topic: str, record, rate: int | None = None) -> C
 
 def check_host(host: str, test_host: str | None) -> None:
     name = urlsplit(host).hostname
-    if name not in {"localhost", "127.0.0.1", test_host}:
+    if name not in LOCAL | {test_host}:
         raise SystemExit(f"{name}은 시험 서버로 적지 않은 주소입니다. 운영에는 보내지 않습니다.")
 
 
@@ -160,7 +226,7 @@ class Account:
 
 def to_api(source, accounts: list[Account], record) -> Counter:
     result: Counter = Counter()
-    took: list[float] = []
+    took: list[int] = []
     free = deque(accounts)
 
     def work(batch: list[dict]) -> None:
@@ -182,9 +248,8 @@ def to_api(source, accounts: list[Account], record) -> Counter:
 
     with ThreadPoolExecutor(len(accounts)) as pool:
         list(pool.map(work, batches(source)))
-    took.sort()
     result["요청"] = len(took)
-    result["p95 ms"] = round(took[int(len(took) * 0.95)]) if took else 0
+    result["p95 ms"] = p95(took)
     return result
 
 
@@ -206,6 +271,21 @@ def main() -> None:
     )
     args = ap.parse_args()
 
+    if args.to == "kafka":
+        from confluent_kafka import Producer
+
+        check_topic(args.topic, args.brokers)
+        producer = Producer(
+            connection(args.brokers)
+            | {
+                "enable.idempotence": True,
+                "partitioner": "murmur2_random",
+                "compression.type": "lz4",
+                "linger.ms": 50,
+            }
+        )
+        check_ready(producer, args.topic)
+
     began = time.perf_counter()
     source = lines(args.file, args.limit)
     with sent_log(args.file).open("w", encoding="utf-8", newline="\n") as log:
@@ -214,17 +294,6 @@ def main() -> None:
             log.write(f"{event_id},{kind},{at}\n")
 
         if args.to == "kafka":
-            from confluent_kafka import Producer
-
-            producer = Producer(
-                {
-                    "bootstrap.servers": args.brokers,
-                    "enable.idempotence": True,
-                    "partitioner": "murmur2_random",
-                    "compression.type": "lz4",
-                    "linger.ms": 50,
-                }
-            )
             result = to_kafka(source, producer, args.topic, record, args.rate)
         else:
             check_host(args.host, args.test_host)

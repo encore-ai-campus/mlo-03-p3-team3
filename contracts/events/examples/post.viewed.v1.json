@@ -1,0 +1,16 @@
+{
+  "event_id": "0a6fe1c2-cb23-4554-843b-507fda5e7f69",
+  "event_type": "post.viewed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "received_at": "2026-12-23T02:05:21.040Z",
+  "session_id": "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "device": "mobile",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "impression_id": "5b0c2c0e-6f0e-4a52-9f3c-0d1f1c7a9e11",
+    "post_id": 50605,
+    "user_id": 16301
+  }
+}

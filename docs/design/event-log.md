@@ -58,24 +58,26 @@
 
 | 이벤트 | 언제 | 토픽 | 키 |
 |---|---|---|---|
-| `post.created`·`updated`·`deleted` | 작성자가 글을 쓰고, 고치고, 지움 | `tmi.posts.v1` | `post_id` |
-| `post.hidden`·`restored` | 관리자가 글을 숨기고 되돌림 | `tmi.posts.v1` | `post_id` |
-| `comment.created`·`updated`·`deleted` | 댓글이나 대댓글을 쓰고, 고치고, 지움 | `tmi.comments.v1` | `post_id` |
-| `comment.hidden`·`restored` | 관리자가 댓글을 숨기고 되돌림 | `tmi.comments.v1` | `post_id` |
-| `message.created`·`updated`·`deleted` | 채팅을 보내고, 고치고, 전송을 취소함 | `tmi.chat.v1` | `room_id` |
-| `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.v1` | `user_id` |
-| `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.v1` | `user_id` |
-| `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.v1` | `follower_id` |
-| `search.completed` | 검색 결과를 받음 | `tmi.activity.v1` | `user_id` |
-| `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.v1` | `user_id` |
-| `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.v1` | `user_id` |
-| `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.v1` | 회원 번호 |
-| `block.created`·`removed` | 회원을 차단하고 해제 | `tmi.ops.v1` | 회원 번호 |
-| `report.created` | 신고 | `tmi.ops.v1` | 신고 번호 |
-| `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.v1` | 조치 번호 |
-| `moderation.appealed` | 조치에 이의제기 | `tmi.ops.v1` | 이의제기 번호 |
+| `post.created`·`updated`·`deleted` | 작성자가 글을 쓰고, 고치고, 지움 | `tmi.posts.changed.v1` | `post_id` |
+| `post.hidden`·`restored` | 관리자가 글을 숨기고 되돌림 | `tmi.posts.changed.v1` | `post_id` |
+| `comment.created`·`updated`·`deleted` | 댓글이나 대댓글을 쓰고, 고치고, 지움 | `tmi.comments.changed.v1` | `post_id` |
+| `comment.hidden`·`restored` | 관리자가 댓글을 숨기고 되돌림 | `tmi.comments.changed.v1` | `post_id` |
+| `message.created`·`updated`·`deleted` | 채팅을 보내고, 고치고, 전송을 취소함 | `tmi.chat.changed.v1` | `room_id` |
+| `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.recorded.v1` | `user_id` |
+| `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.recorded.v1` | `user_id` |
+| `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.recorded.v1` | `follower_id` |
+| `search.completed` | 검색 결과를 받음 | `tmi.activity.recorded.v1` | `user_id` |
+| `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
+| `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.recorded.v1` | `user_id` |
+| `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |
+| `block.created`·`removed` | 회원을 차단하고 해제 | `tmi.ops.recorded.v1` | 회원 번호 |
+| `report.created` | 신고 | `tmi.ops.recorded.v1` | 신고 번호 |
+| `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.recorded.v1` | 조치 번호 |
+| `moderation.appealed` | 조치에 이의제기 | `tmi.ops.recorded.v1` | 이의제기 번호 |
 
-**아직 없는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.snapshot`(#247), 광고 `ad.viewed`·`exposed`·`clicked`(#254).
+| `ad.viewed`·`exposed`·`clicked` | 광고가 1초 보임, 사라짐, 광고를 누름 | `tmi.activity.recorded.v1` | `user_id` |
+
+**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다. `ad.*`는 광고 화면이 없어 아직 생기지 않습니다.
 
 ## 5. 실제 이벤트
 
@@ -339,13 +341,18 @@ LIMIT 20;
 
 ## 9. 이벤트를 추가하거나 바꿀 때
 
-1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../backend/app/modules/chat/events.py)에 있습니다.
+1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../backend/app/modules/chat/events.py)에 있습니다. 나머지는 남기는 곳의 값과 [`events/payloads.py`](../../backend/app/modules/events/payloads.py)를 함께 고칩니다. 새 이벤트는 [`events/contracts.py`](../../backend/app/modules/events/contracts.py)의 목록에도 넣습니다.
 2. 대상 행을 **잠근 뒤** 같은 트랜잭션에서 기록합니다.
 3. 필드의 뜻을 바꾸거나 없애면 `schema_version`을 올립니다. 추가만 하면 올리지 않습니다.
-4. `backend`에서 형식 파일을 다시 만듭니다. 코드와 다르면 CI가 실패합니다.
+4. `backend`에서 형식 파일을 다시 만들고, [`examples/`](../../contracts/events/examples)에 같은 이름의 예시를 넣습니다.
 
 ```bash
 python -m app.modules.events.contracts
 ```
 
-형식 파일은 [`contracts/events/`](../../contracts/events)에 있습니다. 좋아요, 팔로우, 계정, 신고, 검색, 광고의 형식 파일은 아직 없습니다(#239).
+형식 파일은 [`contracts/events/`](../../contracts/events)에 있습니다. 다음 경우에 CI가 실패합니다.
+
+- 형식 파일이 코드와 다르거나, 예시가 없거나 형식에 맞지 않을 때
+- **어떤 테스트에서든 서버가 남긴 이벤트가 형식과 다르거나 형식 파일이 없을 때.** 모든 백엔드 테스트가 자동으로 확인합니다. 일부러 불완전한 이벤트를 쓰는 테스트에만 `@pytest.mark.any_event`를 붙입니다.
+
+받는 쪽은 예시 파일을 시험 데이터로 쓰면 됩니다. Kafka가 없어도 컨슈머를 만들고 시험할 수 있습니다.

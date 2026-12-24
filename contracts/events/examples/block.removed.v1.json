@@ -1,0 +1,13 @@
+{
+  "event_id": "7ed1963d-4631-56fa-86f9-3c0ee60baac5",
+  "event_seq": 10504,
+  "event_type": "block.removed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "user",
+  "aggregate_id": 16303,
+  "payload": {
+    "blocker_id": 16301,
+    "blocked_id": 16303
+  }
+}

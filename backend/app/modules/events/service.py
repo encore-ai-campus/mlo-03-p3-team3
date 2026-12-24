@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
@@ -17,8 +18,15 @@ def _stamp(value: datetime) -> str:
     return text + "Z"
 
 
-def collect(batch: EventBatch, user_id: int | None) -> BatchResult:
-    """형식이 맞는 이벤트만 Kafka 전송 대기열에 넣는다. 글이 실제로 있는지는 받는 쪽이 확인한다."""
+def collect(
+    batch: EventBatch,
+    user_id: int | None,
+    on_ad_click: Callable[[token.Impression], None] = lambda seen: None,
+) -> BatchResult:
+    """형식이 맞는 이벤트만 Kafka 전송 대기열에 넣는다. 글이 실제로 있는지는 받는 쪽이 확인한다.
+
+    on_ad_click은 받아들인 광고 클릭마다 부른다. 화면이 같은 이벤트를 다시 보내면 또 부른다.
+    """
     received = datetime.now(UTC)
     # 기기 시계가 틀릴 수 있어, 보낸 시각과 받은 시각의 차이만큼 옮긴다.
     skew = received - batch.sent_at
@@ -59,4 +67,6 @@ def collect(batch: EventBatch, user_id: int | None) -> BatchResult:
             # 앞에서 넣은 것도 화면이 다시 보내지만, event_id가 같아 받는 쪽에서 걸러진다.
             raise service_unavailable()
         accepted += 1
+        if event.event_type == "ad.clicked":
+            on_ad_click(seen)
     return BatchResult(accepted=accepted, rejected=len(batch.events) - accepted)

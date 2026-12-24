@@ -12,6 +12,18 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.modules.chat.events import MessagePayload
+from app.modules.events.payloads import (
+    AccountPayload,
+    ActionPayload,
+    AdHiddenPayload,
+    AdServedPayload,
+    AppealPayload,
+    BlockPayload,
+    FollowPayload,
+    LikePayload,
+    ReportPayload,
+    SearchPayload,
+)
 from app.modules.events.schemas import EVENT_TYPES, Strict, contract
 from app.modules.posts.events import (
     SCHEMA_VERSION,
@@ -27,14 +39,37 @@ OUTBOX_EVENTS = (
     *(
         (f"{target}.{action}", SCHEMA_VERSION, target, payload)
         for target, payload in (("post", PostPayload), ("comment", CommentPayload))
-        for action in ("created", "updated", "hidden", "restored", "deleted")
+        # captured는 이미 있는 것을 처음 옮길 때 쓴다(#247).
+        for action in ("created", "updated", "hidden", "restored", "deleted", "captured")
     ),
     *((f"bookmark.{action}", 1, "post", BookmarkPayload) for action in ("added", "removed")),
     *(
         (f"message.{action}", 1, "message", MessagePayload)
-        for action in ("created", "updated", "deleted")
+        for action in ("created", "updated", "deleted", "captured")
     ),
+    *((f"like.{action}", 1, "post", LikePayload) for action in ("added", "removed")),
+    *((f"follow.{action}", 1, "user", FollowPayload) for action in ("created", "removed")),
+    *((f"block.{action}", 1, "user", BlockPayload) for action in ("created", "removed")),
+    *((f"account.{action}", 1, "user", AccountPayload) for action in ("created", "withdrawn")),
+    ("report.created", 1, "report", ReportPayload),
+    ("moderation.action_applied", 1, "moderation_action", ActionPayload),
+    ("moderation.appealed", 1, "appeal", AppealPayload),
 )
+
+# 서버가 Outbox를 거치지 않고 바로 보내는 이벤트(common/event_log.py)
+LOGGED_EVENTS = (
+    ("search.completed", 1, "search_keyword", SearchPayload),
+    ("ad.served", 1, "ad_creative", AdServedPayload),
+    ("ad.hidden", 1, "ad_creative", AdHiddenPayload),
+)
+
+
+def _schema(message: type[BaseModel], name: str, version: int) -> dict[str, Any]:
+    return (
+        {"$schema": "https://json-schema.org/draft/2020-12/schema"}
+        | message.model_json_schema(mode="serialization")
+        | {"title": f"{name} v{version}"}
+    )
 
 
 def outbox_contract(
@@ -52,16 +87,31 @@ def outbox_contract(
         aggregate_id: int
         payload: payload_type
 
-    return (
-        {"$schema": "https://json-schema.org/draft/2020-12/schema"}
-        | Message.model_json_schema(mode="serialization")
-        | {"title": f"{name} v{version}"}
-    )
+    return _schema(Message, name, version)
+
+
+def logged_contract(
+    name: str, version: int, target: str, payload_type: type[BaseModel]
+) -> dict[str, Any]:
+    """log_event()가 보내는 형식. 순서를 정하는 event_seq가 없고 받은 시각이 있다."""
+
+    class Message(Strict):
+        event_id: UUID
+        event_type: Literal[name]
+        schema_version: Literal[version]
+        occurred_at: datetime
+        received_at: datetime
+        aggregate_type: Literal[target]
+        aggregate_id: int
+        payload: payload_type
+
+    return _schema(Message, name, version)
 
 
 def files() -> dict[Path, str]:
     schemas = [contract(model) for model in EVENT_TYPES]
     schemas += [outbox_contract(*event) for event in OUTBOX_EVENTS]
+    schemas += [logged_contract(*event) for event in LOGGED_EVENTS]
     result = {}
     for schema in schemas:
         path = FOLDER / f"{schema['title'].replace(' ', '.')}.json"

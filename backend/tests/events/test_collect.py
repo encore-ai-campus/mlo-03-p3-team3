@@ -16,6 +16,7 @@ from app.modules.ads import token
 from app.modules.events import contracts
 from app.modules.events import service as events_service
 from app.modules.events.router import BATCH_LIMIT
+from tests.contracts import problems
 
 NOW = datetime(2026, 12, 23, 3, 0, tzinfo=UTC)
 
@@ -78,6 +79,7 @@ def sent(monkeypatch) -> list[tuple[dict, int | None]]:
     out: list[tuple[dict, int | None]] = []
 
     def publish(message, key=None):
+        assert problems(message) == []
         out.append((message, key))
         return True
 
@@ -221,6 +223,7 @@ def broker(monkeypatch):
     sink.close()
 
 
+@pytest.mark.any_event
 def test_kafka_keeps_order_per_member(broker, monkeypatch):
     delivered = []
     done = broker._delivered

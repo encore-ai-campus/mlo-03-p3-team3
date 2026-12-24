@@ -1,0 +1,20 @@
+{
+  "event_id": "58f3b746-d5af-42be-896d-560d0f64e51a",
+  "event_seq": 10494,
+  "event_type": "message.updated",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "message",
+  "aggregate_id": 36,
+  "payload": {
+    "message_id": 36,
+    "room_id": 7,
+    "seq": 12,
+    "sender_id": 16301,
+    "message_type": "text",
+    "body": "모레 볼까?",
+    "ref_id": null,
+    "reply_to_id": null,
+    "created_at": "2026-12-23T01:29:26.636Z"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "event_id": "004d88d9-fd66-48ec-b461-3c208ee18ddf",
+  "event_seq": 10508,
+  "event_type": "moderation.action_applied",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "moderation_action",
+  "aggregate_id": 41,
+  "payload": {
+    "action_id": 41,
+    "type": "hide",
+    "target_id": 25571
+  }
+}
