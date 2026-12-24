@@ -1,5 +1,5 @@
 import { createClock } from './clock'
-import { ENABLED, LOGOUT_WAIT_MS } from './config'
+import { LOGOUT_WAIT_MS } from './config'
 import { createExposure } from './exposure'
 import { createQueue } from './queue'
 import { createVisit } from './visit'
@@ -12,7 +12,7 @@ let tracker
 // 게시물을 처음 보여 줄 때 시작한다. 지원하지 않는 브라우저에서는 null이고 아무것도 재지 않는다.
 export function tracking() {
   if (tracker === undefined) {
-    const supported = ENABLED && typeof IntersectionObserver !== 'undefined' && !!globalThis.crypto?.randomUUID
+    const supported = typeof IntersectionObserver !== 'undefined' && !!globalThis.crypto?.randomUUID
     tracker = supported ? start() : null
   }
   return tracker

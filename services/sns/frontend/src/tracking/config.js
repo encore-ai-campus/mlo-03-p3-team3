@@ -1,8 +1,5 @@
 // 행동 측정 기준값 (docs/design/behavior-events.md §4). 업계 표준이 아니라 처음 써 보는 값이다.
 
-// 운영에서는 Kafka가 준비된 뒤에 켠다. 먼저 켜면 누가 무엇을 봤는지가 서버 로그에 남는다.
-export const ENABLED = import.meta.env.DEV
-
 export const MIN_VISIBLE = 0.5 // 게시물의 절반, 또는 화면 높이의 절반
 // 광고의 유효 노출. 큰 광고는 화면에 다 들어오기 어려워 30%만 보여도 된다.
 export const AD_RATIO = 0.5
