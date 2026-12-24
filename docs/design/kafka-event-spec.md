@@ -219,7 +219,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 보내지 못하면 1분에 한 번 건수와 이유를 오류 로그에 남깁니다. 권한이 없으면 `TOPIC_AUTHORIZATION_FAILED`, 연결이나 로그인에 실패하면 `_MSG_TIMED_OUT`입니다.
 - 브로커가 알려 주는 주소(`advertised.listeners`)에 FastAPI 서버에서 접속할 수 있어야 합니다. 호스트 이름이면 서버에서 그 이름을 찾을 수 있어야 합니다.
 
-**발행기** (`data-pipelines/ingestion/kafka/publisher.py`, 별도 프로세스)
+**발행기** ([`data-pipelines/ingestion/kafka/publisher.py`](../../data-pipelines/ingestion/kafka/README.md), 별도 프로세스)
 1. `published_at IS NULL`인 행을 `id` 순서로 최대 200건 읽습니다. 없으면 0.5초 쉽니다.
 2. 토픽과 키를 정해 보냅니다.
 3. Kafka가 받았다고 확인한 행만 `published_at`을 채웁니다.
@@ -229,6 +229,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | 동시 실행 | **하나만.** MariaDB 이름 잠금(`GET_LOCK`) | 둘이 나눠 보내면 같은 글의 순서가 바뀔 수 있음. `SKIP LOCKED`로 나누지 않음 |
 | `enable.idempotence` | `true` | 재시도해도 중복·순서 바뀜이 없음 |
 | `acks` | `all` | 한 대일 때는 `1`과 같지만, 늘렸을 때 고치지 않아도 됨 |
+| `message.timeout.ms` | `0`(제한 없음) | 시간이 다 된 앞의 이벤트만 빠지고 뒤의 것이 먼저 나가면 순서가 바뀜. Kafka가 돌아올 때까지 기다림 |
 | 라이브러리 | `confluent-kafka` | Python 3.13 설치 파일 제공, 위 설정 지원 |
 
 - 보내기는 성공했는데 `published_at`을 채우기 전에 멈추면 같은 이벤트를 다시 보냅니다. 받는 쪽이 거릅니다.
