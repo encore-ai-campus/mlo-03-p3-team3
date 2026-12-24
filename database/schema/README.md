@@ -71,7 +71,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 
 ## 기존 DB에 관심 급증 게시물 추가
 
-[020_post_surge_5m.sql](../migrations/020_post_surge_5m.sql)은 분석 DB에 새 표만 추가한다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)을 켜기 전에 적용한다. 앱은 아직 이 표를 읽지 않아 배포 순서와 관계없다. Spark 계정에는 이 표의 SELECT·INSERT·DELETE만 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+[020_post_surge_5m.sql](../migrations/020_post_surge_5m.sql)은 분석 DB에 새 표만 추가한다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)을 켜기 전, 그리고 관리자 급증 목록 조회(`GET /api/admin/content/surge`)를 배포하기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 이 표의 SELECT가, Spark 계정에는 이 표의 SELECT·INSERT·DELETE만 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
 
 ## 기존 DB에 광고 성과 리포트 추가
 

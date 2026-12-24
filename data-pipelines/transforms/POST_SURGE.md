@@ -62,11 +62,11 @@ flowchart LR
 
 ## 결과 보기
 
+관리자 화면의 **콘텐츠·상호작용 → 지금 급증한 게시글**에서 봅니다. DB에서 바로 볼 때는 아래를 실행합니다.
+
 ```sql
 SELECT post_id, window_end, interested, usual
 FROM tmi_analytics.post_surge_5m
 WHERE is_surge AND window_end > UTC_TIMESTAMP() - INTERVAL 5 MINUTE
 ORDER BY interested / usual DESC;
 ```
-
-관리자 화면에는 아직 연결하지 않았습니다.
