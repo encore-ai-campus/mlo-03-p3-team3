@@ -95,25 +95,13 @@ docker compose ps
 | `/api/ws/rooms/{room_id}`에서 `{"type":"ready"}` 수신 | 인증과 채팅방 참여 확인을 마쳤습니다. |
 | WebSocket 종료 코드 `4401` · `4403` · `4503` | 각각 로그인 필요, 허용되지 않은 출처 또는 참여 권한 문제, 연결 확인 중 DB 장애를 뜻합니다. |
 
-## 성능 개선
+## 성능과 안정성 개선
 
-느렸던 이유와 전환 과정은 [위키 · 성능 개선](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)에 정리했습니다.
+문제와 원인, 해결 과정, 시험 결과는 위키에 정리합니다.
 
-### 검색: MariaDB → Elasticsearch (운영 중)
-
-`LIKE '%검색어%'`가 검색할 때마다 글 전체를 훑어 DB CPU가 먼저 한계에 닿았습니다. 조회문과 DB 서버를 개선한 뒤 Elasticsearch로 전환했습니다.
-
-| 운영 서버, 로그인 사용자 | 처음 (v0.6.0) | MariaDB 개선 (v0.11.0) | Elasticsearch (v0.11.0) |
-| --- | ---: | ---: | ---: |
-| 최대 처리량 (목표 9건/초) | 3.2건/초 | 12.6건/초 | **25.0건/초** |
-| 50명이 검색할 때 p95 | - | 5.03초 | **1.97초** |
-| 먼저 한계에 닿는 곳 | DB CPU | DB CPU | 백엔드 CPU |
-
-v0.13.0에서는 100명까지 실패 없이 처리했고, 처리량은 초당 약 20건이었습니다. [요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD) · [측정 결과](docs/design/search-es-mariadb-comparison.md) · [개선 과정](docs/design/search-performance-plan.md)
-
-### 게시물 상세: MariaDB → MongoDB (적용 중)
-
-댓글이 100만 개로 늘면 최근 인기 글을 여는 것이 느려집니다. 임시 DB에서 16명이 함께 열었을 때 MariaDB는 초당 1.6건, 색인을 더한 MariaDB는 824건, MongoDB는 1,518건을 처리했습니다. 지금 운영 화면은 MariaDB에서 읽습니다.
+- [성능 개선: 검색(Elasticsearch)과 상세 페이지(MongoDB)](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
+- [이벤트 유실 해결: 아웃박스](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
+- [검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
 
 ## 테스트와 배포
 
