@@ -22,7 +22,7 @@ import pymysql
 
 HERE = Path(__file__).resolve().parent
 PERSONA_DIR = HERE.parent / "personas"
-BACKEND_DIR = HERE.parents[1] / "backend"
+BACKEND_DIR = HERE.parents[1] / "packages/tmi_backend"
 sys.path.insert(0, str(PERSONA_DIR))
 from plan_day import COMMON_TERMS, SEARCH_TERMS  # noqa: E402
 
