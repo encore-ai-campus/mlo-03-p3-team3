@@ -1,11 +1,12 @@
 name: tmi-spark
 services:
   post-surge:
+    image: tmi-spark:${SPARK_RELEASE:-local}
     build:
-      context: ../../data-pipelines/transforms
-      dockerfile: ../../infra/spark/Dockerfile
-    # 접속 정보. 저장소에 올리지 않는다(.gitignore).
-    env_file: .env
+      context: ../..
+      dockerfile: infra/spark/Dockerfile
+    # 접속 정보. 저장소에 올리지 않는다(.gitignore). 서버에서는 설치 스크립트가 위치를 정한다.
+    env_file: ${SPARK_ENV_FILE:-.env}
     environment:
       KAFKA_CA_FILE: /run/secrets/kafka_ca
     secrets: [kafka_ca]

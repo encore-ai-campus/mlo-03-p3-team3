@@ -16,6 +16,9 @@ from sqlalchemy.engine import Engine
 
 TOPIC = "tmi.activity.recorded.v1"
 GROUP = "tmi-spark-surge"
+# 읽은 위치와 세던 값을 두는 폴더. count()에서 세는 방식을 바꾸면 번호를 올린다.
+# 새 번호는 Kafka에 남은 기록을 처음부터 다시 세고, 이전 코드로 되돌리면 이전 번호에서 이어진다.
+CHECKPOINT = "post-surge-v1"
 SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
 INTEREST_MS, SKIP_MS = 5_000, 500  # 체류 시간 집계의 관심 등급과 같다(post_dwell.py).
 
@@ -48,6 +51,7 @@ PAST = text(
     "SELECT window_end, post_id, interested FROM tmi_analytics.post_surge_5m "
     "WHERE window_end >= :first AND window_end < :last AND post_id IN :ids"
 ).bindparams(bindparam("ids", expanding=True))
+CHECK = text("SELECT 1 FROM tmi_analytics.post_surge_5m LIMIT 1")
 EXPIRE = text("DELETE FROM tmi_analytics.post_surge_5m WHERE window_end < :before")
 
 
@@ -173,6 +177,8 @@ def main() -> None:
     from pyspark.sql import SparkSession
 
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"], pool_pre_ping=True)
+    with engine.connect() as db:  # 새 기록이 올 때까지 DB 접속 문제가 숨지 않게 먼저 본다.
+        db.execute(CHECK)
     spark = (
         SparkSession.builder.appName("tmi-post-surge")
         .config("spark.sql.session.timeZone", "UTC")
@@ -191,15 +197,20 @@ def main() -> None:
         print(f"batch {number}: windows {len(rows)}, surges {surges}", flush=True)
 
     messages = spark.readStream.format("kafka").options(**kafka_options(os.environ)).load()
-    (
+    query = (
         count(messages)
         .writeStream.outputMode("update")
-        .option("checkpointLocation", os.environ["CHECKPOINT_DIR"])
+        .option("checkpointLocation", f"{os.environ['CHECKPOINT_DIR']}/{CHECKPOINT}")
         .trigger(processingTime="1 minute")
         .foreachBatch(write)
         .start()
-        .awaitTermination()
     )
+    ready = False
+    while not query.awaitTermination(5):  # 작업이 실패하면 여기서 예외가 난다.
+        if not ready and query.status["message"].startswith("Waiting"):
+            # Kafka를 한 번 끝까지 읽었다. 설치 스크립트(install_spark.sh)가 이 줄을 기다린다.
+            ready = True
+            print("ready", flush=True)
 
 
 if __name__ == "__main__":

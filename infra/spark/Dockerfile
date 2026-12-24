@@ -1,4 +1,4 @@
-# 항상 켜 두는 Spark 작업(data-pipelines/transforms/post_surge.py). 실행 방법은 같은 폴더의 POST_SURGE.md
+# 항상 켜 두는 Spark 작업(data-pipelines/transforms/post_surge.py). 설치 방법은 README.md
 FROM apache/spark:3.5.8-python3
 USER root
 # Kafka 커넥터. Spark 3.5.8이 정한 버전이며 Spark를 올릴 때 함께 바꾼다.
@@ -9,7 +9,8 @@ ADD --chmod=644 --checksum=sha256:ea0505ee7515e58b1ac0e686e4d1a5d9f7d808e251a61b
 # 이미지의 Python 3.10을 지원하는 버전. 백엔드의 SQLAlchemy 2.1은 3.10에서 설치되지 않는다.
 RUN pip install --no-cache-dir -q sqlalchemy==2.0.59 pymysql==1.2.4 \
     && mkdir /checkpoint && chown spark:spark /checkpoint
-COPY post_surge.py /app/
+COPY data-pipelines/transforms/post_surge.py /app/
 USER spark
-ENV PYTHONUNBUFFERED=1 CHECKPOINT_DIR=/checkpoint
-CMD ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "/app/post_surge.py"]
+# MASTER는 Spark가 계산할 곳. 지금은 이 컨테이너 안이고, 여러 대로 늘리면 접속 정보 파일에서 바꾼다.
+ENV PYTHONUNBUFFERED=1 CHECKPOINT_DIR=/checkpoint MASTER=local[2]
+CMD ["/opt/spark/bin/spark-submit", "--driver-memory", "1g", "/app/post_surge.py"]
