@@ -1,0 +1,49 @@
+# 이벤트 파이프라인 경보 규칙 (#252). 값은 data-pipelines/ingestion/kafka/monitor.py가 내보낸다.
+groups:
+  - name: tmi-pipeline
+    rules:
+      - alert: PipelineMonitorDown
+        expr: absent(tmi_pipeline_source_up) or tmi_pipeline_source_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "파이프라인 상태를 읽지 못함 {{ $labels.source }}"
+      - alert: OutboxPublisherDown
+        expr: tmi_outbox_publisher_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Outbox 발행기가 꺼져 있음"
+      - alert: OutboxDelayed
+        expr: tmi_outbox_oldest_seconds > 300
+        labels: {severity: critical}
+        annotations:
+          summary: "Kafka로 보내지 못한 이벤트가 {{ $value | humanizeDuration }}째 기다림"
+      - alert: OutboxRejected
+        expr: tmi_outbox_rejected > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Kafka가 이벤트 {{ $value }}건을 거절함. event_outbox.last_error 확인"
+      - alert: ConsumerDown
+        expr: kafka_consumergroup_members == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "컨슈머가 꺼져 있음: {{ $labels.consumergroup }}"
+      # 5분 전에 이미 있던 메시지를 아직 읽지 못했다. 메시지가 계속 들어와도 정상이면 울리지 않는다.
+      - alert: ConsumerDelayed
+        expr: |
+          count by (consumergroup, topic) (
+            kafka_consumergroup_current_offset
+              < on (topic, partition) group_left ()
+            (kafka_topic_partition_current_offset offset 5m)
+          ) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "컨슈머가 5분 넘게 밀림: {{ $labels.consumergroup }}"
+      - alert: EventsQuarantined
+        expr: increase(tmi_quarantine_events_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "처리하지 못해 격리된 이벤트가 있음. tmi.dlq.quarantined.v1 확인"
