@@ -1,5 +1,9 @@
 # TMI 게시물 검색 인덱스 v1
 
+> 2026-12-24부터 게시물 검색은 `tmi-posts` 별칭을 통해 [v2](mappings/posts-v2.json)를 읽는다.
+> 변경분은 [Logstash](../logstash/README.md)가 반영한다. 아래 v1 일괄 색인과 Python 동기화 절차는
+> 이전 구성의 참고 자료다. 운영 v2에 두 동기화 프로그램을 함께 실행하지 않는다.
+
 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) · [대량 색인 스크립트](../../data-pipelines/ingestion/elasticsearch/backfill.py) · [검색 코드](../../services/sns/backend/tmi_sns/modules/search/es_repository.py)
 
 [인덱스 생성 본문](mappings/posts-v1.json) · [최신순 요청 예시](queries/posts-latest.json) · [합성 게시물 8건](examples/posts.ndjson)

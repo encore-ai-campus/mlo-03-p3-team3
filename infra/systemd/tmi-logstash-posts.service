@@ -1,0 +1,25 @@
+# 게시글 검색 전용 Logstash. 설치 및 전환 절차는 infra/logstash/README.md에 있다.
+[Unit]
+Description=TMI posts search indexing
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=logstash
+Group=logstash
+WorkingDirectory=/var/lib/logstash-posts
+EnvironmentFile=/etc/sysconfig/logstash
+EnvironmentFile=/etc/logstash/tmi-posts/settings/posts.env
+UMask=0077
+LimitNOFILE=16384
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStartPre=/usr/share/logstash/bin/logstash --path.settings /etc/logstash/tmi-posts/settings --config.test_and_exit
+ExecStart=/usr/share/logstash/bin/logstash --path.settings /etc/logstash/tmi-posts/settings
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=180s
+
+[Install]
+WantedBy=multi-user.target
