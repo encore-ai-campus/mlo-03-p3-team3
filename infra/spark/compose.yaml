@@ -1,0 +1,23 @@
+name: tmi-spark
+services:
+  post-surge:
+    build:
+      context: ../../data-pipelines/transforms
+      dockerfile: ../../infra/spark/Dockerfile
+    # 접속 정보. 저장소에 올리지 않는다(.gitignore).
+    env_file: .env
+    environment:
+      KAFKA_CA_FILE: /run/secrets/kafka_ca
+    secrets: [kafka_ca]
+    volumes: ["checkpoint:/checkpoint"]
+    restart: always
+    cpus: 2
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+volumes:
+  checkpoint:
+secrets:
+  kafka_ca:
+    file: ${KAFKA_CA_PATH:?Kafka CA 파일의 위치를 정해 주세요}

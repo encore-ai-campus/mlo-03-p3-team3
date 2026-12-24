@@ -69,6 +69,10 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 
 [017_post_dwell_daily.sql](../migrations/017_post_dwell_daily.sql)은 분석 DB에 새 표만 추가한다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)를 처음 실행하기 전, 그리고 관리자 관심도 조회(`GET /api/admin/content/interest`)를 배포하기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 이 표의 SELECT가, 배치 계정에는 `tmi.posts` SELECT와 `tmi_analytics.post_dwell_daily`·`pipeline_runs`의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
 
+## 기존 DB에 관심 급증 게시물 추가
+
+[020_post_surge_5m.sql](../migrations/020_post_surge_5m.sql)은 분석 DB에 새 표만 추가한다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)을 켜기 전에 적용한다. 앱은 아직 이 표를 읽지 않아 배포 순서와 관계없다. Spark 계정에는 이 표의 SELECT·INSERT·DELETE만 필요하다. Jenkins는 이 SQL을 실행하지 않는다.
+
 ## 기존 DB에 광고 성과 리포트 추가
 
 [018_ad_performance.sql](../migrations/018_ad_performance.sql)은 분석 DB에 새 표 두 개만 추가한다. 리포트 API(`GET /api/admin/ads/reports`)를 쓰기 전에 적용한다. 적용하지 않고 배포하면 이 API만 503이고 다른 기능은 그대로다. 앱 계정에는 `tmi_analytics`의 새 표와 `ad_hourly`·`pipeline_runs` SELECT가, [집계 배치](../../data-pipelines/transforms/ad_performance.py) 계정에는 `tmi.ad_campaigns`·`ad_groups`·`ad_creatives` SELECT와 이 표들의 SELECT·INSERT·UPDATE·DELETE가 필요하다. Jenkins는 이 SQL을 실행하지 않는다.

@@ -513,6 +513,17 @@ erDiagram
     decimal video_watch_p50
     datetime computed_at
   }
+  post_surge_5m {
+    datetime window_end PK "5분 구간의 끝"
+    bigint post_id PK
+    int exposures
+    int viewers "5명 미만은 저장 안 함"
+    int interested "5초 이상 본 회원"
+    int skipped
+    decimal usual "직전 1시간의 5분 평균"
+    boolean is_surge
+    datetime computed_at
+  }
   retention_cohort {
     date cohort_date PK
     smallint day_n PK "1/7/30"
@@ -542,6 +553,7 @@ erDiagram
 | event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
 | activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
 | post_dwell_daily | tmi_analytics | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
+| post_surge_5m | tmi_analytics | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
 | aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 
 열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.
