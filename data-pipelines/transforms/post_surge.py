@@ -1,0 +1,206 @@
+"""최근 5분 동안 관심이 급증한 게시물 찾기 (#261). Spark Structured Streaming으로 항상 켜 둔다.
+
+- Kafka의 행동 토픽에서 피드 노출(post.exposed)을 읽어, 5분 구간을 1분마다 글별로 센다.
+- 직전 1시간의 5분당 평균보다 크게 늘어난 글을 tmi_analytics.post_surge_5m에 표시한다.
+- 같은 구간을 다시 계산하면 행을 바꾼다. 멈췄다 켜져도 체크포인트부터 이어서 읽는다.
+- 실행 방법과 기준은 POST_SURGE.md에 있다. Spark 이미지에 맞춰 Python 3.10에서도 돌아야 한다.
+"""
+
+import math
+import os
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy.engine import Engine
+
+TOPIC = "tmi.activity.recorded.v1"
+GROUP = "tmi-spark-surge"
+SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+INTEREST_MS, SKIP_MS = 5_000, 500  # 체류 시간 집계의 관심 등급과 같다(post_dwell.py).
+
+WINDOW = timedelta(minutes=5)
+PAST_WINDOWS = 12  # 비교할 직전 1시간
+STORED_VIEWERS = 5
+# 저장하지 않은 구간은 본 회원이 5명보다 적었다는 뜻이라 관심 회원을 2명으로 본다.
+QUIET = 2.0
+MIN_INTERESTED = 10
+MIN_TIMES = 3
+KEEP = timedelta(days=7)
+
+COLUMNS = (
+    "window_end",
+    "post_id",
+    "exposures",
+    "viewers",
+    "interested",
+    "skipped",
+    "usual",
+    "is_surge",
+    "computed_at",
+)
+# REPLACE는 같은 구간의 행을 통째로 바꾼다.
+SAVE = text(
+    f"REPLACE INTO tmi_analytics.post_surge_5m ({', '.join(COLUMNS)}) "
+    f"VALUES ({', '.join(':' + name for name in COLUMNS)})"
+)
+PAST = text(
+    "SELECT window_end, post_id, interested FROM tmi_analytics.post_surge_5m "
+    "WHERE window_end >= :first AND window_end < :last AND post_id IN :ids"
+).bindparams(bindparam("ids", expanding=True))
+EXPIRE = text("DELETE FROM tmi_analytics.post_surge_5m WHERE window_end < :before")
+
+
+# ---- 판단 ----
+
+
+def surged(interested: int, usual: float) -> bool:
+    """평소의 3배가 넘고, 우연히 몰린 정도(표준편차 5배)도 넘어야 급증이다."""
+    needed = max(MIN_INTERESTED, MIN_TIMES * usual, usual + 5 * math.sqrt(usual))
+    return interested >= needed
+
+
+def judge(rows: list[dict], past: dict[tuple[datetime, int], int]) -> None:
+    """구간마다 겹치지 않는 직전 12개 구간의 평균과 비교해 usual과 is_surge를 채운다."""
+    known = past | {(row["window_end"], row["post_id"]): row["interested"] for row in rows}
+    for row in rows:
+        before = [
+            known.get((row["window_end"] - n * WINDOW, row["post_id"]), QUIET)
+            for n in range(1, PAST_WINDOWS + 1)
+        ]
+        usual = max(QUIET, sum(before) / PAST_WINDOWS)
+        row["usual"] = round(usual, 2)
+        row["is_surge"] = surged(row["interested"], usual)
+
+
+def as_time(value) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
+
+
+def save(engine: Engine, counted: Iterable[dict], now: datetime) -> int:
+    rows = [dict(row, computed_at=now) for row in counted]
+    with engine.begin() as db:
+        if rows:
+            ends = [row["window_end"] for row in rows]
+            found = db.execute(
+                PAST,
+                {
+                    "first": min(ends) - PAST_WINDOWS * WINDOW,
+                    "last": max(ends),
+                    "ids": sorted({row["post_id"] for row in rows}),
+                },
+            )
+            judge(rows, {(as_time(end), post): interested for end, post, interested in found})
+            for first in range(0, len(rows), 1000):
+                db.execute(SAVE, rows[first : first + 1000])
+        db.execute(EXPIRE, {"before": now - KEEP})
+    return sum(row["is_surge"] for row in rows)
+
+
+# ---- Spark ----
+
+
+def kafka_options(env: dict[str, str]) -> dict[str, str]:
+    """다른 파이프라인과 같은 환경 변수를 Spark의 Kafka 옵션으로 바꾼다."""
+    options = {
+        "kafka.bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
+        "kafka.group.id": GROUP,  # 권한을 이 그룹 하나에만 주기 위해 정한다.
+        "subscribe": TOPIC,
+        # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
+        "startingOffsets": "earliest",
+        "failOnDataLoss": "false",
+    }
+    protocol = env.get("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT")
+    options["kafka.security.protocol"] = protocol
+    if protocol.startswith("SASL"):
+        user, password = (
+            env[name].replace("\\", "\\\\").replace('"', '\\"')
+            for name in ("KAFKA_USERNAME", "KAFKA_PASSWORD")
+        )
+        options["kafka.sasl.mechanism"] = env.get("KAFKA_SASL_MECHANISM", "PLAIN")
+        options["kafka.sasl.jaas.config"] = (
+            "org.apache.kafka.common.security.plain.PlainLoginModule required "
+            f'username="{user}" password="{password}";'
+        )
+    if env.get("KAFKA_CA_FILE"):
+        options["kafka.ssl.truststore.type"] = "PEM"
+        options["kafka.ssl.truststore.location"] = env["KAFKA_CA_FILE"]
+    return options
+
+
+def count(messages):
+    """Kafka 메시지를 5분 구간별, 글별로 센다."""
+    from pyspark.sql import functions as F
+
+    schema = (
+        "event_id STRING, event_type STRING, occurred_at TIMESTAMP, session_id STRING, "
+        "payload STRUCT<post_id: BIGINT, user_id: BIGINT, surface: STRING, visible_ms: BIGINT>"
+    )
+    event = F.from_json(F.col("value").cast("string"), schema).alias("e")
+    exposed = messages.select("timestamp", event).where(
+        (F.col("e.event_type") == "post.exposed")
+        & F.col("e.payload.surface").startswith("home_")
+        & F.col("e.payload.post_id").isNotNull()
+        & ~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED)
+        # 시각이 미래인 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
+        & (F.col("e.occurred_at") <= F.col("timestamp") + F.expr("INTERVAL 1 MINUTE"))
+    )
+    viewer, ms = F.col("user_id"), F.col("visible_ms")
+    return (
+        exposed.select("e.event_id", F.col("e.occurred_at").alias("at"), "e.payload.*")
+        .withWatermark("at", "2 minutes")  # 화면은 30초마다 모아 보낸다.
+        .dropDuplicatesWithinWatermark(["event_id"])
+        .groupBy(F.window("at", "5 minutes", "1 minute"), "post_id")
+        .agg(
+            F.count("*").alias("exposures"),
+            F.approx_count_distinct(viewer, 0.02).alias("viewers"),
+            F.approx_count_distinct(F.when(ms >= INTEREST_MS, viewer), 0.02).alias("interested"),
+            F.count(F.when(ms < SKIP_MS, 1)).alias("skipped"),
+        )
+        .where(F.col("viewers") >= STORED_VIEWERS)
+        .select(
+            F.date_format("window.end", "yyyy-MM-dd HH:mm:ss").alias("window_end"),
+            "post_id",
+            "exposures",
+            "viewers",
+            "interested",
+            "skipped",
+        )
+    )
+
+
+def main() -> None:
+    from pyspark.sql import SparkSession
+
+    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"], pool_pre_ping=True)
+    spark = (
+        SparkSession.builder.appName("tmi-post-surge")
+        .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.sql.shuffle.partitions", "4")
+        .getOrCreate()
+    )
+    spark.sparkContext.setLogLevel("WARN")
+
+    def write(batch, number: int) -> None:
+        # datetime으로 받으면 서버 시간대로 바뀐다. UTC 글자로 받아 그대로 쓴다.
+        rows = [
+            row.asDict() | {"window_end": datetime.fromisoformat(row["window_end"])}
+            for row in batch.collect()
+        ]
+        surges = save(engine, rows, datetime.now(timezone.utc).replace(tzinfo=None))  # noqa: UP017
+        print(f"batch {number}: windows {len(rows)}, surges {surges}", flush=True)
+
+    messages = spark.readStream.format("kafka").options(**kafka_options(os.environ)).load()
+    (
+        count(messages)
+        .writeStream.outputMode("update")
+        .option("checkpointLocation", os.environ["CHECKPOINT_DIR"])
+        .trigger(processingTime="1 minute")
+        .foreachBatch(write)
+        .start()
+        .awaitTermination()
+    )
+
+
+if __name__ == "__main__":
+    main()
