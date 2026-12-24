@@ -16,7 +16,13 @@ from app.modules.notifications.service import notify
 from app.modules.posts.events import record_post
 from app.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from app.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
-from app.modules.posts.tags import collect_tags, normalize_tag, replace_post_tags, tags_by_post
+from app.modules.posts.tags import (
+    add_post_tags,
+    collect_tags,
+    normalize_tag,
+    replace_post_tags,
+    tags_by_post,
+)
 from app.modules.social.service import blocked_user_ids, is_blocked_between, summary
 
 EXCERPT_LENGTH = 120
@@ -178,7 +184,7 @@ def lock_post(db: Session, post_id: int, user: User) -> Post:
 
 
 def _owned_post(db: Session, post_id: int, user: User) -> Post:
-    post = visible_post(db, post_id, user, lock=True)
+    post = lock_post(db, post_id, user)
     if post.author_id != user.id:
         raise forbidden("본인이 쓴 글만 바꿀 수 있습니다.")
     return post
@@ -238,7 +244,7 @@ def create_post(db: Session, author: User, payload: PostCreate) -> Post:
     )
     db.add(post)
     db.flush()
-    tags = replace_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
+    tags = add_post_tags(db, post.id, collect_tags(payload.content, payload.tags))
     # 사진 연결도 같은 트랜잭션: 글 저장이 실패하면 사진은 uploaded로 남아 다시 붙일 수 있다.
     media_service.attach(db, author, post.id, payload.media_ids)
     record_post(db, "post.created", post, tags)
