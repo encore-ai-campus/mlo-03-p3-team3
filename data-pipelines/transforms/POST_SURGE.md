@@ -27,38 +27,22 @@ flowchart LR
 
 ## 켜기
 
-**CPU 2개와 메모리 2GB를 쓸 수 있는 서버에 Docker로 켭니다.** 서비스가 도는 FastAPI와 MariaDB 서버에는 켜지 않습니다. 한 대에서만 켭니다.
+**전용 VM 한 대에서만 켭니다.** 서비스가 도는 FastAPI와 MariaDB 서버에는 켜지 않습니다. VM 준비와 배포는 [Spark VM 안내](../../infra/spark/README.md)를 따르고, 먼저 아래 권한을 준비합니다.
 
 1. [020_post_surge_5m.sql](../../database/migrations/020_post_surge_5m.sql)을 적용하고 계정을 만듭니다.
 
    ```sql
-   CREATE USER 'tmi_spark'@'<서버 IP>' IDENTIFIED BY '<비밀번호>';
-   GRANT SELECT, INSERT, DELETE ON tmi_analytics.post_surge_5m TO 'tmi_spark'@'<서버 IP>';
+   CREATE USER 'tmi_spark'@'<VM IP>' IDENTIFIED BY '<비밀번호>';
+   GRANT SELECT, INSERT, DELETE ON tmi_analytics.post_surge_5m TO 'tmi_spark'@'<VM IP>';
    ```
 
 2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-surge` 그룹의 읽기 권한을 줍니다. MongoDB 컨슈머와 계정을 나눠 씁니다.
-3. `infra/spark/.env`를 만듭니다. 커밋하지 않습니다. DB 비밀번호의 특수 문자는 URL 인코딩합니다.
 
-   ```ini
-   KAFKA_BOOTSTRAP_SERVERS=<주소>:9093
-   KAFKA_SECURITY_PROTOCOL=SASL_SSL
-   KAFKA_SASL_MECHANISM=PLAIN
-   KAFKA_USERNAME=<계정>
-   KAFKA_PASSWORD=<비밀번호>
-   ANALYTICS_DATABASE_URL=mysql+pymysql://tmi_spark:<비밀번호>@<MariaDB 주소>:3306/tmi_analytics?charset=utf8mb4
-   # 이 서버에 있는 Kafka CA 파일. 컨테이너가 읽을 수 있어야 합니다.
-   KAFKA_CA_PATH=/etc/tmi/kafka-ca.pem
-   ```
+켜지면 `ready`가 한 번 나오고, 새 기록이 있을 때 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
 
-4. 켜고 확인합니다. 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
+서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 `checkpoint` 볼륨에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
 
-   ```bash
-   cd infra/spark
-   docker compose up -d --build
-   docker compose logs -f --tail 20
-   ```
-
-서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 `checkpoint` 볼륨에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **집계 방식을 바꾸면 이전 체크포인트를 쓸 수 없어** 볼륨을 지우고 다시 켭니다. 그러면 Kafka에 남은 7일치를 처음부터 다시 셉니다.
+개발 PC에서 켜 볼 때는 `infra/spark/.env`에 접속 정보와 `KAFKA_CA_PATH`를 적고, 그 폴더에서 `docker compose up --build`를 실행합니다. `.env`는 커밋하지 않습니다.
 
 ## 결과 보기
 
