@@ -56,7 +56,7 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 | [행동 이벤트](docs/design/behavior-events.md): 게시물 체류 시간, 동영상 시청 | 측정과 수집 API 완료 | Kafka 연결 |
 | [Kafka 전송](docs/design/kafka-event-spec.md) | 브로커 구성, 행동 이벤트를 보내는 코드, [Outbox 발행기](data-pipelines/ingestion/kafka/README.md) 완료 | 발행기 배포, Kafka 접속 설정 |
 | [MongoDB 적재](data-pipelines/ingestion/mongodb/README.md) | 댓글·채팅·행동 컨슈머 코드 완료. 게시글은 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행 | 발행기와 컨슈머 배포 |
-| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API 완료 | 행동 이벤트 적재, [017~019 SQL](backend/migrations) 적용 |
+| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API 완료 | 행동 이벤트 적재, [017~019 SQL](database/migrations) 적용 |
 | [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출·성과 리포트 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
 
 ## 로컬에서 실행하기
