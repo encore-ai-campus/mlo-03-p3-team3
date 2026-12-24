@@ -239,54 +239,17 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 `tmi.posts.changed.v1`만 읽습니다. **어떤 이벤트든 문서 전체를 덮어쓰고, 지우지 않습니다.** 숨기거나 지운 글은 `status`가 바뀌고 제목·본문이 비워집니다. 검색은 이미 `status=active`만 찾습니다.
 
-```conf
-# 초안. 실제 Kafka·ES에서 아직 실행하지 않음
-input {
-  kafka {
-    bootstrap_servers => "${KAFKA_BOOTSTRAP_SERVERS}"
-    topics => ["tmi.posts.changed.v1"]
-    group_id => "tmi-es-posts"
-    auto_offset_reset => "earliest"
-    codec => json { ecs_compatibility => "disabled" }
-  }
-}
-filter {
-  if [aggregate_type] != "post" or ![event_seq] { drop {} }
-  mutate {
-    rename => {
-      "aggregate_id" => "[@metadata][id]"
-      "event_seq" => "[@metadata][seq]"
-      "[payload][post_id]" => "post_id"
-      "[payload][author_id]" => "author_id"
-      "[payload][status]" => "status"
-      "[payload][title]" => "title"
-      "[payload][content]" => "content"
-      "[payload][created_at]" => "created_at"
-    }
-  }
-  mutate {
-    remove_field => ["payload", "event", "event_id", "event_type", "schema_version", "occurred_at", "aggregate_type"]
-  }
-}
-output {
-  elasticsearch {
-    hosts => ["${ELASTICSEARCH_URL}"]
-    api_key => "${ELASTICSEARCH_API_KEY}"
-    data_stream => false
-    manage_template => false
-    index => "tmi-posts-v2"
-    document_id => "%{[@metadata][id]}"
-    version => "%{[@metadata][seq]}"
-    version_type => "external_gte"
-  }
-}
-```
+2026-12-24에 검증한 [실행 설정과 시험 절차](../../infra/logstash/README.md)를 기준으로 합니다. 설정 변경 시 아래 파일과 격리 시험을 함께 확인합니다.
 
-- **순서:** `external_gte`는 저장된 것보다 번호가 작은 메시지를 거절합니다. Logstash는 기본적으로 [순서를 보장하지 않지만](https://www.elastic.co/docs/reference/logstash/processing) 이 설정으로 결과가 맞습니다. 거절된 메시지는 경고만 남기고 버려집니다([출력 플러그인](https://www.elastic.co/docs/reference/logstash/plugins/plugins-outputs-elasticsearch)).
-- **지우지 않는 이유:** 문서를 지우면 ES가 번호를 오래 기억하지 않아, 늦게 온 옛 메시지가 지운 글을 되살릴 수 있습니다.
-- **유실:** Logstash는 저장하기 전에 읽은 위치를 넘길 수 있고, 디스크 대기열을 켜도 [완전히 막을 수 없습니다](https://www.elastic.co/docs/reference/logstash/tips-best-practices). 그래서 **하루 한 번 MariaDB와 건수·내용을 대조**합니다.
-- **색인:** 새 색인 `tmi-posts-v2`를 만들어 채운 뒤 별칭 `tmi-posts`를 옮깁니다. 매핑은 v1과 같게 하되 `dynamic`을 `false`로 바꿉니다. Logstash가 붙이는 `@timestamp` 때문에 `strict`면 저장이 거절됩니다.
-- ES가 거절한 문서(400·404)는 Logstash의 dead letter queue를 켜서 남깁니다.
+| 단계 | 설정 | 동작 |
+|---|---|---|
+| 입력 | [10-kafka.conf](../../infra/logstash/pipeline/10-kafka.conf) | SASL_SSL로 `tmi-es-posts` 그룹에 참여합니다. plain 코덱으로 메시지 경계를 유지하고 Kafka 키·파티션·오프셋을 읽습니다. |
+| 변환 | [20-filter.conf](../../infra/logstash/pipeline/20-filter.conf), [post.rb](../../infra/logstash/pipeline/post.rb) | 키와 게시물 ID, 스키마 버전 2, 이벤트 종류와 상태를 검증합니다. 공개 글은 6개 필드, 비공개 글은 제목과 본문을 뺀 4개 필드로 문서를 만듭니다. |
+| 출력 | [90-elasticsearch.conf](../../infra/logstash/pipeline/90-elasticsearch.conf) | HTTPS로 `tmi-posts-v2`에 씁니다. 문서 ID는 게시물 ID이고 외부 버전은 Outbox의 `event_seq`입니다. 검색은 읽기 별칭 `tmi-posts`를 사용합니다. |
+
+- **순서와 삭제** — `external_gte`는 이전 버전을 409로 거절하고 같은 버전은 허용합니다. 같은 번호로 재발행할 때는 같은 내용을 보내야 합니다. 숨김·삭제 상태와 버전을 남겨 늦게 온 이벤트가 글을 되살리지 못하게 합니다.
+- **실패 문서** — 형식 오류는 원문 없이 오류 코드와 위치 정보를 로컬 거부 파일에 남깁니다. ES의 문서별 400·404 오류는 [전용 DLQ](../../infra/logstash/logstash.yml.example)에 최대 256 MiB, 2일 동안 보관합니다. 409는 DLQ에 쌓지 않습니다.
+- **유실 점검** — `enable_auto_commit=false`여도 큐에 들어간 시점에 소비 위치를 기록할 수 있습니다. ES 저장 전에 디스크가 유실될 수 있어 MariaDB와의 일일 대조가 필요합니다([#252](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/252)).
 
 ## 9. Python 컨슈머 → MongoDB
 
@@ -325,7 +288,7 @@ collection.update_one(
 | MongoDB 중단 | 컨슈머가 읽은 위치를 넘기지 않고 다시 시도 | 자동. **보존 기간(3~7일)보다 오래 멈추면** 처음 적재를 다시 실행 |
 | ES 중단 | Logstash가 계속 다시 시도 | 자동. Logstash까지 멈췄으면 하루 한 번 대조로 빠진 글을 확인 |
 | MariaDB를 백업으로 되돌림 | `event_seq`도 옛 값으로 돌아가 새 변경이 거절될 수 있음 | ES 색인과 MongoDB를 새로 만들고 처음 적재를 실행 |
-| 메시지가 잘못됨 | 3번 시도한 뒤 `tmi.dlq.quarantined.v1`에 기록하고 다음으로 진행 | 원인을 고치고 다시 처리 |
+| Python 컨슈머의 메시지가 잘못됨 | 3번 시도한 뒤 `tmi.dlq.quarantined.v1`에 기록하고 다음으로 진행 | 원인을 고치고 다시 처리 |
 | ES·MongoDB를 처음부터 다시 만들기 | - | 처음 적재(`*.captured`)를 다시 실행 |
 
 `tmi.dlq.quarantined.v1`에는 **원래 토픽·파티션·위치와 오류 종류만** 넣고 내용은 넣지 않습니다. 채팅 본문이 더 오래 남지 않게 하기 위해서입니다.
@@ -344,6 +307,8 @@ collection.update_one(
 채팅 토픽은 발행기와 MongoDB 컨슈머만 읽고 쓸 수 있게 계정별 권한(ACL)을 나눕니다. Kafka·MongoDB 접속 정보는 환경 변수로만 받습니다.
 
 ## 12. 전환 순서
+
+이 절은 전체 파이프라인의 계획입니다. 2026-12-24 게시물 검색 전환에서는 4단계의 이벤트 발행에 앞서 MariaDB 스냅샷을 ES에 직접 적재했습니다. [실제 대조 결과](../../infra/logstash/README.md#ls06-운영-연동-결과)와 [#247](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/247)의 최초 적재 범위를 구분합니다.
 
 1. Kafka와 토픽, MongoDB와 컬렉션을 준비합니다.
 2. FastAPI를 `schema_version` 2로 바꿔 배포합니다. Kafka가 없어도 동작합니다.

@@ -1,8 +1,8 @@
 # TMI 게시물 검색 인덱스 v1
 
-> 게시물 이벤트 색인은 [Logstash LS01~LS05](../logstash/README.md)와
-> [posts-v2.json](mappings/posts-v2.json)을 참고한다. 2026-12-24에 운영 v1·v2의 설정과 매핑을
-> 대조했다. 색인·검색 시험은 격리 ES에서 진행했다.
+> 2026-12-24부터 게시물 검색은 `tmi-posts` 별칭을 통해 [v2](mappings/posts-v2.json)를 읽는다.
+> 변경분은 [Logstash](../logstash/README.md)가 반영한다. 아래 v1 일괄 색인과 Python 동기화 절차는
+> 이전 구성의 참고 자료다. 운영 v2에 두 동기화 프로그램을 함께 실행하지 않는다.
 
 [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144) · [대량 색인 스크립트](../../data-pipelines/ingestion/elasticsearch/backfill.py) · [검색 코드](../../services/sns/backend/tmi_sns/modules/search/es_repository.py)
 

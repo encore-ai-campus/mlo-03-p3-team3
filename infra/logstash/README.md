@@ -1,6 +1,6 @@
 # 게시물 검색 색인 파이프라인
 
-[#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245) · LS01~LS05. 운영 전환은 LS06에서 별도로 승인한다. 이 디렉터리의 설정을 서비스 설정 폴더에 그대로 복사하거나 서비스로 시작하지 않는다.
+[#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245) · 게시물 변경을 Kafka에서 읽어 Elasticsearch의 `tmi-posts-v2`에 반영한다. SNS는 읽기 별칭 `tmi-posts`로 검색한다. 저장소에는 설정 예제와 테스트만 공개하며 실제 인증정보는 서버에서 관리한다.
 
 ```mermaid
 flowchart LR
@@ -15,12 +15,12 @@ flowchart LR
   O -->|문서 400 / 404| D[로컬 DLQ]
   O -->|구버전 409| X[제외]
   B[230 Kibana] --> E
-  A[FastAPI 검색] --> V[(기본값 tmi-posts-v1)]
+  A[FastAPI 게시물 검색] --> V[읽기 별칭 tmi-posts] --> E
   T[계약 예제 + stdin] -. 독립 시험 .-> F
   O -. 시험 대상 교체 .-> S[(격리 HTTPS ES)]
 ```
 
-위 그림의 운영 경로는 전환 후 구성이다. LS01~LS05에서는 208의 토픽 메타데이터와 그룹 오프셋만 읽고, stdin과 격리 ES를 사용했다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka ACL](../kafka/README.md), [게시물 생산 코드](../../services/sns/backend/tmi_sns/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
+실선은 운영 경로다. 격리 시험에서는 합성 이벤트를 stdin 또는 로컬 Kafka에 넣고 별도 ES에 기록한다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka ACL](../kafka/README.md), [게시물 생산 코드](../../services/sns/backend/tmi_sns/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
 
 ## LS01 · 설치 확인과 자원
 
@@ -43,7 +43,7 @@ sudo -u logstash /usr/share/logstash/bin/logstash-plugin list --verbose |
 
 검증 기준은 Elastic 9.6.0, 번들 JDK 21.0.13, Kafka integration 12.2.2, Elasticsearch output 12.1.6, plain 3.1.0, JSON 3.1.1, JSON filter 3.2.1, mutate 3.6.0, Ruby 3.1.8, file 4.3.0, stdout 3.1.4다. 재설치나 추가 플러그인이 필요 없었다. 미설치 환경은 서명 검증된 Elastic 9.x APT에서 먼저 `apt-get -s install logstash=1:9.6.0-1`로 다른 패키지 변경 여부를 확인한다.
 
-230은 4 vCPU, 메모리 7893 MiB 중 처음 약 6219 MiB 가용, Kibana 약 1.82 GiB, 루트 여유 4.8 GiB였다. 기존 힙 1 GiB 고정을 유지할 수 있다. 시험은 512 MiB로 실행했다. 운영 후보는 worker 1개, batch 최대 125건, 대기 50ms, PQ 1 GiB, DLQ 256 MiB다. 같은 파일시스템의 Kibana와 로그 증가량을 확인하고 여유 2 GiB 미만이면 운영 전환을 보류한다. 기존 9600 포트 사용 상태와 로그 디렉터리 쓰기 권한도 확인한다. 시험은 API를 끈다.
+230은 4 vCPU, 메모리 7893 MiB 중 처음 약 6219 MiB 가용, Kibana 약 1.82 GiB, 루트 여유 4.8 GiB였다. 기존 힙 1 GiB 고정을 유지할 수 있다. 시험은 512 MiB로 실행했다. 운영 설정은 worker 1개, batch 최대 125건, 대기 50ms, PQ 1 GiB, DLQ 256 MiB다. 같은 파일시스템의 Kibana와 로그 증가량을 확인하고 여유 2 GiB 미만이면 운영 전환을 보류한다. 기존 9600 포트 사용 상태와 로그 디렉터리 쓰기 권한도 확인한다. 시험은 API를 끈다.
 
 ## LS02 · 인증과 매핑
 
@@ -64,7 +64,7 @@ sudo -u logstash python3 infra/logstash/scripts/inspect-es.py --cluster-state
 
 SAN에 접속 IP가 있어야 한다. 마지막 명령은 보안 터미널에서 ES의 `tmi_logstash` 암호를 묻는다. 계정·역할, 버전, 인덱스별 상태와 유효 권한을 확인한다. 임시 인덱스 이름은 권한 조회에만 쓴다. 401이면 자격증명을, 403이면 해당 API의 권한을 확인한다.
 
-2026-12-24 검증에서 230의 기존 Keystore로 231에 Basic 인증이 성공했다. 실제 Logstash 출력 플러그인으로도 빈 입력을 연결해 버전 9.6.0을 확인했다. 두 인덱스 모두 green이고 별칭은 없다. v1과 v2의 설정과 매핑은 기본값을 포함해 저장소 정의와 일치했다.
+2026-12-24 검증에서 230의 기존 Keystore로 231에 Basic 인증이 성공했다. 실제 Logstash 출력 플러그인으로도 빈 입력을 연결해 버전 9.6.0을 확인했다. 전환 전에는 두 인덱스가 모두 green이고 별칭이 없었다. 전환 후에는 v2에만 읽기 별칭을 연결했다. v1과 v2의 설정과 매핑은 기본값을 포함해 저장소 정의와 일치했다.
 
 | 전용 계정의 권한 범위 | 확인 결과 |
 |---|---|
@@ -75,7 +75,7 @@ SAN에 접속 IP가 있어야 한다. 마지막 명령은 보안 터미널에서
 
 일반 설정·매핑·별칭 API는 `view_index_metadata`가 없어 403을 반환한다. 이 권한이 있으면 옵션 없이 실행한다. `--cluster-state`는 [클러스터 상태 API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-cluster-state)의 `monitor` 권한으로 두 인덱스의 메타데이터만 한 번 조회한다. 내부 표현이 달라질 수 있으므로 반복 모니터링에 사용하지 않는다.
 
-[Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk)의 `index` 작업은 `create` 권한으로 가능하다. `create_doc`만 부여하면 기존 ID를 교체할 수 없다. 파이프라인은 삭제도 상태 문서로 교체하므로 v2에 물리 삭제 권한을 요구하지 않는다. 운영 인덱스 쓰기는 수행하지 않았다.
+[Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk)의 `index` 작업은 `create` 권한으로 가능하다. `create_doc`만 부여하면 기존 ID를 교체할 수 없다. 파이프라인은 삭제도 상태 문서로 교체하므로 v2에 물리 삭제 권한을 요구하지 않는다. 위 점검 스크립트는 인덱스에 쓰지 않는다.
 
 저장소 [v1](../elasticsearch/mappings/posts-v1.json)의 `dynamic: strict`를 [v2](../elasticsearch/mappings/posts-v2.json)에서 `false`로 바꿨다. 두 ID는 unsigned_long, status는 keyword, created_at은 date, title과 content는 positions 및 norms 비활성 설정의 text다. tmi_bigram은 lowercase와 고정 2-gram, 빈 token_chars로 공백·기호를 보존한다. 한 글자 단독 매치는 보장하지 않는다. 단일 노드 후보는 primary 1, replica 0, refresh 1s다. `dynamic: false`만으로는 불필요한 필드가 _source에서 빠지지 않으므로 필터에서 새 문서를 만든다. 공유 인덱스 생성·수정 명령은 포함하지 않았다.
 
@@ -153,9 +153,28 @@ fi
 unset LOGSTASH_KEYSTORE_PASS
 ```
 
-230의 systemd 유닛은 `/etc/sysconfig/logstash`에서 `LOGSTASH_KEYSTORE_PASS`를 받는다. 일반 셸에서 직접 실행한 CLI에는 이 값이 자동으로 전달되지 않는다. 담당자는 기존 서비스와 같은 비밀 주입 경로를 사용해 `logstash-keystore list`로 키 이름만 확인한다. SSH 암호, ES 계정 암호, Keystore 암호는 별도 관리한다. 2026-12-24 확인 시 `TMI_ES_URL`과 `TMI_ES_PASSWORD`가 등록되어 있었다. 운영 전환 전에 `TMI_KAFKA_JAAS`와 `TMI_KAFKA_TRUSTSTORE_PASSWORD` 주입을 준비한다.
+230의 systemd 유닛은 `/etc/sysconfig/logstash`에서 `LOGSTASH_KEYSTORE_PASS`를 받는다. 일반 셸에서 직접 실행한 CLI에는 이 값이 자동으로 전달되지 않는다. 담당자는 기존 서비스와 같은 비밀 주입 경로를 사용해 `logstash-keystore list`로 키 이름만 확인한다. SSH 암호, ES 계정 암호, Keystore 암호는 별도 관리한다.
 
 기존 Keystore의 무결성 오류가 나면 설정 경로와 소유자, 기존 비밀 주입 경로를 확인한다. 자동 재생성·비밀번호 재설정은 하지 않는다. 서비스 준비 시 `logstash.yml.example`, `pipelines.yml.example`, `log4j2.properties.example`의 확장자 `.example`을 제거한 사본을 전용 설정 경로에서 함께 검토한다. Log4j 예시는 예외와 메시지 본문을 숨긴다. 운영 디렉터리와 큐·로그는 전용 소유자와 umask 0077로 제한한다.
+
+### 230 게시글 전용 실행 환경
+
+2026-12-24에 [tmi-logstash-posts.service](../systemd/tmi-logstash-posts.service)를 설치해 실행하고 부팅 시 자동 시작을 활성화했다. 기본 `logstash.service`와 원본 Keystore는 유지했다.
+
+| 경로 | 구성 |
+|---|---|
+| `/etc/logstash/tmi-posts/` | 파이프라인 설정 3개와 `post.rb`. 디렉터리 0750, 설정 파일 0640, 소유자 root:logstash |
+| `/etc/logstash/tmi-posts/settings/` | 전용 Logstash·파이프라인·로그 설정, JVM 옵션 사본, 경로 4개를 담은 `posts.env` |
+| `settings/logstash.keystore` | 기존 ES URL·암호를 복사하고 Kafka JAAS·Truststore 암호를 추가한 별도 파일. logstash 소유, 0600 |
+| `/var/lib/logstash-posts/`, `/var/log/logstash-posts/` | 데이터·PQ·DLQ·거부·로그 디렉터리 0700. 거부 파일 `rejected/events.jsonl`은 0600 |
+
+인증정보를 교체할 때는 게시글 전용 사본도 따로 갱신한다. Keystore를 여는 암호의 주입 경로는 두 서비스가 공유한다. 설정 검사만 실행해도 초기 큐 파일이 생긴다. 이벤트 수는 서비스가 멈춘 상태에서 `pqcheck`의 `elementCount`로 확인한다.
+
+```bash
+systemctl show tmi-logstash-posts -p LoadState -p ActiveState -p UnitFileState -p MainPID
+sudo systemd-analyze verify /etc/systemd/system/tmi-logstash-posts.service
+sudo -u logstash /usr/share/logstash/bin/pqcheck /var/lib/logstash-posts/queue/tmi-posts
+```
 
 ## LS04 · 공통 변환과 오류 처리
 
@@ -181,7 +200,7 @@ unset LOGSTASH_KEYSTORE_PASS
 | event_id | `[@metadata][event_id]`. _source에서 제외 |
 | payload의 나머지 필드, Kafka 메타데이터, 원본 message, 시스템 필드 | _source에서 제외 |
 
-검증에 성공한 새 이벤트에만 `route=index`를 지정한다. `route=reject`이면 실패 시각, 고정 토픽명, 확인 가능한 파티션·오프셋, 유형, 코드만 파일로 남긴다. 원본을 가진 미분류 이벤트는 어느 출력에도 보내지 않는다. 거부 파일은 7일 이내 회전·삭제하고 권한을 정기 점검한다. 보존·회전은 운영 전 구성할 항목이다.
+검증에 성공한 새 이벤트에만 `route=index`를 지정한다. `route=reject`이면 실패 시각, 고정 토픽명, 확인 가능한 파티션·오프셋, 유형, 코드만 파일로 남긴다. 원본을 가진 미분류 이벤트는 어느 출력에도 보내지 않는다. 거부 파일은 7일 이내 회전·삭제하고 권한을 정기 점검한다. 거부 파일의 회전 및 보존 설정은 별도로 점검한다.
 
 ## LS05 · 출력, 순서 및 복구
 
@@ -189,11 +208,11 @@ unset LOGSTASH_KEYSTORE_PASS
 
 [Kafka input](https://www.elastic.co/docs/reference/logstash/plugins/plugins-inputs-kafka)의 `enable_auto_commit=false`에서는 레코드를 Logstash 메모리 큐나 PQ에 넣은 뒤 오프셋을 커밋한다. ES 저장 확인보다 빠르다. `earliest`는 유효한 커밋 위치가 없을 때만 적용된다. [PQ](https://www.elastic.co/docs/reference/logstash/persistent-queues)는 입력 원문을 담고 재시작 시 미확인 항목을 재처리한다. 체크포인트를 쓰기마다 남기는 설정은 디스크 비용을 높인다. 단일 VM 디스크 유실에는 별도 재적재 계획이 필요하다.
 
-[Elasticsearch output](https://www.elastic.co/docs/reference/logstash/plugins/plugins-outputs-elasticsearch)은 연결·Bulk 요청 자체의 실패와 문서별 실패를 구분한다. 개별 400·404는 [DLQ](https://www.elastic.co/docs/reference/logstash/dead-letter-queues), 409는 경고 후 제외된다. DLQ에는 검증된 공개 본문과 오류 원인이 들어갈 수 있다. 0700 디렉터리, 256 MiB 및 2일 보존 후보를 사용한다. 기간 만료와 용량 초과 전에 조치한다. 로그에 원문을 남기는 debug, rubydebug, 구성 덤프를 금지한다.
+[Elasticsearch output](https://www.elastic.co/docs/reference/logstash/plugins/plugins-outputs-elasticsearch)은 연결·Bulk 요청 자체의 실패와 문서별 실패를 구분한다. 개별 400·404는 [DLQ](https://www.elastic.co/docs/reference/logstash/dead-letter-queues), 409는 경고 후 제외된다. DLQ에는 검증된 공개 본문과 오류 원인이 들어갈 수 있다. 운영 DLQ는 디렉터리 권한 0700, 최대 크기 256 MiB, 보존 기간 2일을 사용한다. 기간 만료와 용량 초과 전에 조치한다. 로그에 원문을 남기는 debug, rubydebug, 구성 덤프를 금지한다.
 
 ## 재현 순서
 
-저장소 루트에서 실행한다. Python 3.12+, Logstash 9.6.0, OpenSSL이 필요하다. 기본 `LS_HOME`은 `/usr/share/logstash`다. 시험은 계정이 읽을 수 있는 저장소 사본에서 비특권 사용자로 실행한다. 테스트 경로·로그·PQ·DLQ는 매번 임시 생성한다. 테스트 입력은 한 줄에 문자열 키, 구분 문자 `|`, JSON 한 건이다. 운영용 입력은 문법 검사에서만 읽는다.
+저장소 루트에서 실행한다. Python 3.12+, Logstash 9.6.0, OpenSSL이 필요하다. 기본 `LS_HOME`은 `/usr/share/logstash`다. 시험은 계정이 읽을 수 있는 저장소 사본에서 비특권 사용자로 실행한다. 테스트 경로·로그·PQ·DLQ는 매번 임시 생성한다. LS01~LS05 시험 입력은 한 줄에 문자열 키, 구분 문자 `|`, JSON 한 건이다. LS06 격리 시험은 로컬 Kafka를 사용한다.
 
 ```bash
 infra/logstash/scripts/check-config.sh
@@ -228,6 +247,23 @@ infra/logstash/scripts/test-pipeline.sh integration
 | 잘못된 입력 45건 | 추가 색인 없이 거부 코드 일치 |
 | 시험용 title 타입 long | 실제 ES 문서 오류 400과 DLQ의 document_parsing_exception 확인 |
 
+### LS06 · 발행기와 로컬 Kafka 연동
+
+위의 격리 ES가 실행 중인 **같은 개발 호스트**에서 정리 전에 실행한다. `ES_TEST_DIR`은 방금 출력된 디렉터리로 지정하고, Logstash를 별도 폴더에 풀었다면 그 경로를 `LS_HOME`으로 지정한다. [교차 서비스 테스트 환경](../../tests/backend/requirements.txt)의 기존 의존성을 사용한다.
+
+```bash
+docker pull apache/kafka:3.9.1
+tests/backend/.venv/bin/python -B infra/logstash/tests/run.py isolated
+```
+
+[격리 시험](tests/isolated.py)은 메모리 SQLite에 합성 Outbox 행을 넣고 [발행기](../../data-pipelines/ingestion/kafka/publisher.py)의 `connect()`와 `publish_batch()`를 실행한다. 새 Kafka 컨테이너의 루프백 포트에서 6개 파티션과 전용 그룹 `tmi-ls06-test`를 쓴다. 시험용 입력 사본에서 접속 주소와 그룹을 바꾸고 로컬 Kafka에만 PLAINTEXT를 쓴다. ES는 HTTPS와 전용 역할, 임시 인덱스를 사용한다. 시험이 끝나면 생성한 Kafka 컨테이너와 임시 인덱스가 정리된다.
+
+- 잘못된 키 1건이 격리된 뒤 측정을 시작한다. 작성·수정·숨김·복구·삭제마다 Outbox 커밋 직후부터 ES 검색과 문서 검증까지 5초 이내인지 확인한다.
+- 별도 글의 `post.captured`를 넣고 삭제한 글의 원문이 비어 있는지, 새 글만 검색되는지, Kafka 그룹이 거부 1건을 포함해 7건을 커밋했는지 확인한다.
+- 운영 MariaDB, 발행기 상시 실행·잠금, Kafka SASL_SSL과 ACL, 실제 SNS 검색 API의 지연은 운영 연동 시 따로 확인한다.
+
+### 격리 ES 정리
+
 230과 개발 호스트를 분리하면 검증된 SSH의 원격 루프백 포워딩으로만 연결한다. 230의 시험 계정 전용 0700 디렉터리에 `files/http.crt`, `password`만 안전하게 전달하고 `url`은 `https://127.0.0.1:할당포트`로 지정한다. 개인 키는 개발 호스트에 둔다. 시험 종료 시 포워딩과 전송한 시험용 사본을 정리한다.
 
 개발 호스트에서 컨테이너 이름을 먼저 대조하고 아래처럼 해당 인스턴스만 제거한다. 정상 정리 후 `docker ps -a`에서 해당 이름이 사라져야 한다.
@@ -245,16 +281,17 @@ infra/logstash/scripts/test-pipeline.sh integration
 rmdir "$ES_TEST_DIR"
 ```
 
-## Kibana Dev Tools와 운영 전 확인
+## Kibana Dev Tools와 운영 확인
 
-공유 231에서는 인가된 담당자가 읽기만 수행한다. 시험 인덱스는 별도 클러스터에만 존재하며 자동으로 정리된다. 다음 검색은 v2에 적재된 데이터가 있을 때 ID와 정렬값만 반환한다.
+공유 231에서는 인가된 담당자가 읽기만 수행한다. 시험 인덱스는 별도 클러스터에만 존재하며 자동으로 정리된다. 읽기 별칭의 연결 대상과 문서 수를 확인하고, 공개 게시물의 ID·버전·정렬값을 조회한다.
 
 ```http
 GET /_cluster/health
 GET /tmi-posts-v1,tmi-posts-v2/_settings
 GET /tmi-posts-v1,tmi-posts-v2/_mapping
 GET /tmi-posts-v1,tmi-posts-v2/_alias
-GET /tmi-posts-v2/_search
+GET /tmi-posts/_count
+GET /tmi-posts/_search
 {
   "size": 10,
   "_source": false,
@@ -274,23 +311,39 @@ GET /tmi-posts-v2/_search
 ### 장애 확인과 롤백
 
 ```bash
-systemctl is-active logstash kibana
+systemctl is-active tmi-logstash-posts logstash kibana
 df -h /var/lib
 sudo du -sh /var/lib/logstash-posts/{queue,dlq,rejected}
 curl --fail --silent http://127.0.0.1:9600/_node/stats/pipelines/tmi-posts |
-  python3 -c 'import json,sys; p=json.load(sys.stdin)["pipelines"]["tmi-posts"]; print(p["events"],p["queue"])'
+  python3 -c 'import json,sys; p=json.load(sys.stdin)["pipelines"]["tmi-posts"]; print(p["events"], p["queue"]["events_count"], [(o["id"], o.get("documents", {})) for o in p["plugins"]["outputs"]])'
 ```
 
-마지막 두 명령은 서비스 전환 뒤의 경로와 API에만 적용한다. 시험 중에는 포트가 닫혀 있는 것이 정상이다.
+실행 중인 전용 서비스의 통계 API는 로컬 9600 포트에서만 접근한다. 파이프라인 처리 건수와 ES 색인 성공 건수는 다를 수 있다. `posts_output`의 `documents`와 ES 버전 충돌 수, DLQ와 거부 파일을 함께 본다.
 
 1. 입력 정체 시 Kafka 인증, 인증서 만료, 그룹 권한, 보존 기간과 남은 디스크를 확인한다. 큐가 차면 입력에 역압력이 걸린다. 장애가 7일을 넘기면 보존 범위와 #247 스냅샷을 대조한다.
 2. ES 401·403이면 전용 계정과 권한을 담당자에게 확인한다. 연결 오류는 TLS와 인증을 복구한 뒤 기존 PQ를 그대로 사용한다. 409는 구버전 여부를 먼저 확인하고 최신 문서를 강제로 덮어쓰지 않는다.
 3. 검증 거부는 토픽·파티션·오프셋과 코드로 원인을 추적한다. 매핑 오류는 수정 후 승인된 격리 환경에서 DLQ를 검토한다. 공개 상태와 최신 seq를 확인한 건만 별도 절차로 재처리한다. 운영 오프셋을 임의로 되돌리지 않는다.
-4. 롤백 시 이전 설정과 PQ·DLQ를 보존한다. 운영 전환 뒤에는 승인된 변경 창에서 게시물 파이프라인만 중지하고 이전 버전과 호환되는 설정으로 복귀한다. API 읽기 대상과 별칭은 별도 승인 항목이다. LS01~LS05에는 서비스나 별칭 전환이 없다.
+4. 롤백 시 이전 설정과 PQ·DLQ를 보존한다. 운영 전환 뒤에는 승인된 변경 창에서 게시물 파이프라인만 중지하고 이전 버전과 호환되는 설정으로 복귀한다. 이전 인덱스로 검색을 돌리려면 먼저 변경분과 공개 상태를 대조하고 해당 인덱스의 읽기 권한을 확인한다. 두 SNS 서버의 환경 설정과 별칭 전환은 함께 계획한다.
 
-### LS06 전 점검표
+### LS06 운영 연동 결과
 
-- #243이 생성하는 실제 메시지 키와 seq, UTC 시각, 숨김·삭제 원문 제거 및 #247 최초 적재 순서를 합의한다.
-- ES 계정과 v1·v2·별칭·클러스터 상태를 확인한다. [FastAPI 기본값](../../services/sns/backend/tmi_sns/core/config.py)은 `tmi-posts-v1`이다. 실행 중인 서비스의 실제 대상은 따로 확인한다.
-- 기존 Python 적재기와의 동시 쓰기를 피한다. Kafka 및 ES 자격증명을 분리하고 실제 보안 주입 경로에서 Keystore 읽기와 전용 로그 권한을 확인한다.
-- #253과 함께 큐 증가율, 거부·DLQ 건수, 색인 지연, 검색 누락을 모니터링하고 롤백 책임자를 정한다. 운영 그룹 참여·소비와 데이터 발행은 이 단계에서 수행하지 않는다.
+2026-12-24 한국 시간 기준으로 확인했다. 아래 수치는 해당 시점의 기록이다.
+
+| 대상 | 확인 결과 |
+|---|---|
+| Kafka | 게시물 토픽은 파티션 6개, 보존 7일이다. `tmi-es-posts`가 SASL_SSL로 구독한다. |
+| Logstash | 전용 유닛은 active, enabled다. 15시 36분에 입력 18건, ES 성공 16건, 재시도 대상이 아닌 실패 2건, 큐 대기와 필터 거부 각 0건을 확인했다. ES에서 실패 2건은 버전 충돌로 집계됐다. |
+| Elasticsearch | `tmi-posts`는 `tmi-posts-v2` 한 곳에 연결했고 `is_write_index=false`로 설정했다. 쓰기는 물리 인덱스로 보낸다. |
+| SNS | 두 서버 모두 `SEARCH_BACKEND=elasticsearch`, `ELASTICSEARCH_POST_INDEX=tmi-posts`와 별칭 읽기 전용 키를 사용한다. 각 서버와 HAProxy 경유 검색에서 v2에만 있던 게시물을 확인했다. |
+
+**최초 적재와 대조**
+
+MariaDB 읽기 전용 스냅샷을 v2에 직접 적재한 뒤 변경 이벤트를 소비했다. 적재할 때 게시물별 마지막 변경 이벤트의 Outbox ID를 외부 버전으로 사용했고 이력이 없는 초기 행은 1로 시작했다. Outbox 보존 기간 이후의 재구축에는 이 기준을 그대로 적용하지 않는다. [#247](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/247)의 `*.captured` 발행과 MongoDB 최초 적재는 별도 작업이다.
+
+15시 34분에 MariaDB와 v2에서 각각 35,787건(공개 35,781건, 삭제 6건)을 대조했다. ID 누락·중복, 색인 필드 및 외부 버전 불일치가 없었다. 삭제 문서에는 제목과 본문이 없었다. 기존 Python 동기화 프로그램과 Logstash가 같은 인덱스에 동시에 쓰지 않도록 한다.
+
+**시험 범위와 후속 점검**
+
+- 격리 환경에서 [발행기](../../data-pipelines/ingestion/kafka/README.md)의 Outbox 발행부터 ES 조회까지 작성·수정·숨김·복구·삭제를 각각 한 번씩 측정했다. 모두 5초 이내였고 삭제 후 구버전 재전송으로 문서가 되살아나지 않았다.
+- 운영 Outbox에서 관측한 게시물 변경은 작성·수정·삭제였다. 운영에서 숨김·복구 및 API 요청부터 검색 반영까지의 지연은 따로 측정해야 한다.
+- [#252](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/252)에서 미발행 수, 소비 지연, 큐 증가량, 실패 경보와 일일 자동 대조·복구를 다룬다. Kafka 격리 토픽만 집계하면 로컬 거부 파일과 ES DLQ를 놓친다.
