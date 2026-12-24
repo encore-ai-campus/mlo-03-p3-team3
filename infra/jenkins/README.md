@@ -22,8 +22,8 @@
 | 서비스 | FastAPI 포트 | FastAPI 폴더 | systemd 유닛 | Nginx 화면 폴더 |
 | --- | --- | --- | --- | --- |
 | SNS | 8000 | `/opt/sns` | `sns-fastapi` | `/var/www/html` |
-| 관리자 | 8010 | `/opt/tmi-admin` | `tmi-admin` | `/var/www/tmi-admin` |
-| 광고주 | 8020 | `/opt/tmi-advertiser` | `tmi-advertiser` | `/var/www/tmi-advertiser` |
+| 광고주 | 8010 | `/opt/tmi-advertiser` | `tmi-advertiser` | `/var/www/tmi-advertiser` |
+| 관리자 | 8020 | `/opt/tmi-admin` | `tmi-admin` | `/var/www/tmi-admin` |
 
 | 파일 | 하는 일 |
 | --- | --- |

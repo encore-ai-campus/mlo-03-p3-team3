@@ -23,7 +23,7 @@ from urllib.request import urlopen
 CONFIG = Path("/etc/haproxy/haproxy.cfg")
 STATS = "http://127.0.0.1:9000/stats;csv"
 HOST = "www.mytmi.kro.kr"
-SERVICES = {"8000": "sns", "8010": "admin", "8020": "advertiser"}
+SERVICES = {"8000": "sns", "8010": "advertiser", "8020": "admin"}
 SECTIONS = ("global", "defaults", "frontend", "backend", "listen")
 
 
