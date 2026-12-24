@@ -50,16 +50,34 @@ def _get_or_create(db: Session, name: str, display_name: str) -> Hashtag:
             db.add(tag)
         return tag
     except IntegrityError:
-        return db.scalars(select(Hashtag).where(Hashtag.name == name)).one()
+        # MariaDB의 일반 조회에는 트랜잭션을 시작한 뒤 저장된 행이 보이지 않아 잠금 조회로 읽는다.
+        stmt = select(Hashtag).where(Hashtag.name == name).with_for_update(read=True)
+        return db.scalars(stmt).one()
+
+
+def add_post_tags(db: Session, post_id: int, tags: list[tuple[str, str]]) -> list[str]:
+    """태그가 없는 글에 태그를 단다. 새 태그는 review_status=pending으로 만든다."""
+    # 여러 글이 같은 새 태그들을 서로 다른 순서로 만들면 서로를 기다리게 되므로 이름순으로 만든다.
+    ids = {name: _get_or_create(db, name, display_name).id for name, display_name in sorted(tags)}
+    for position, (name, _) in enumerate(tags):
+        db.add(PostHashtag(post_id=post_id, hashtag_id=ids[name], position=position))
+    return [name for name, _ in tags]
 
 
 def replace_post_tags(db: Session, post_id: int, tags: list[tuple[str, str]]) -> list[str]:
-    """글의 태그를 통째로 다시 계산한다. 새 태그는 review_status=pending으로 만든다."""
-    db.execute(delete(PostHashtag).where(PostHashtag.post_id == post_id))
-    for position, (name, display_name) in enumerate(tags):
-        tag = _get_or_create(db, name, display_name)
-        db.add(PostHashtag(post_id=post_id, hashtag_id=tag.id, position=position))
-    return [name for name, _ in tags]
+    """글의 태그를 통째로 바꾼다. 글을 lock_post로 잠근 뒤에 부른다.
+
+    글 번호만으로 지우면 MariaDB가 그 주변의 빈 구간까지 잠가, 동시에 저장하는 다른 글의 태그를
+    막는다. 그래서 지금 달린 태그를 읽어 그 행만 지운다.
+    """
+    current = db.scalars(select(PostHashtag.hashtag_id).where(PostHashtag.post_id == post_id)).all()
+    if current:
+        db.execute(
+            delete(PostHashtag).where(
+                PostHashtag.post_id == post_id, PostHashtag.hashtag_id.in_(current)
+            )
+        )
+    return add_post_tags(db, post_id, tags)
 
 
 def tags_by_post(db: Session, post_ids: list[int], *, latest: bool = False) -> dict[int, list[str]]:
