@@ -1,2 +1,3 @@
 -r requirements.txt
--r ../../../packages/tmi_backend/requirements-dev.txt
+
+ruff==0.17.8

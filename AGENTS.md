@@ -30,17 +30,17 @@
 
 ## 4. 백엔드 규칙
 
-- packages/tmi_backend/app/modules 아래 기능별로 개발한다.
+- 각 서비스의 `backend/tmi_<서비스>/modules` 아래 기능별로 개발한다.
 - router.py는 HTTP 요청과 응답을 담당한다.
 - schemas.py는 Pydantic 기반 데이터 검증을 담당한다.
 - service.py는 비즈니스 로직을 담당한다.
 - models.py는 ORM 모델을 담당한다.
 - DB 접근 로직이 커지면 repository.py로 분리한다.
-- 환경설정은 app/core에서 관리한다.
-- DB 연결은 app/db에서 관리한다.
+- 환경설정은 백엔드 패키지의 core에서 관리한다.
+- DB 연결은 백엔드 패키지의 db에서 관리한다.
 - 인증 및 권한 검증을 서버에서 수행한다.
-- 백엔드 의존성은 `packages/tmi_backend/requirements.txt`(서버 배포), 개발·CI 도구는 `packages/tmi_backend/requirements-dev.txt`에서 관리한다.
-- 테스트는 `packages/tmi_backend/tests/<모듈>/test_*.py`에 둔다. 린트·포맷은 ruff, 테스트는 pytest를 사용한다(설정 `packages/tmi_backend/pyproject.toml`).
+- 서비스별 배포·개발 의존성은 각 `backend/requirements.txt`와 `backend/requirements-dev.txt`에서 관리한다. 교차 서비스 검증 환경은 `tests/backend/requirements.txt`를 사용한다.
+- 테스트는 `tests/backend/tests/<모듈>/test_*.py`에 둔다. 린트·포맷은 ruff, 테스트는 pytest를 사용한다(설정은 각 백엔드와 테스트 경로의 `pyproject.toml`).
 - 게시글 표준 경로는 `/api/posts`다.
 
 ## 5. 프론트엔드 규칙

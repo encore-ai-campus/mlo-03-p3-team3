@@ -9,7 +9,7 @@
 | 광고주 | `services/advertiser/frontend` | `services/advertiser/backend` |
 
 - Vue는 대상 폴더에서 `npm ci`와 `npm run build`를 실행하고 `dist/`를 해당 호스트에 배포합니다.
-- FastAPI는 대상 폴더에서 `python -m pip install -r requirements.txt`를 실행합니다. 같은 체크아웃의 `packages/tmi_backend`를 함께 유지한 상태에서 `uvicorn main:app`으로 실행합니다.
+- FastAPI 배포에는 대상 서비스의 `backend/` 디렉터리를 사용합니다. 해당 디렉터리의 가상환경에서 `python -m pip install -r requirements.txt`로 설치하고 `python -m uvicorn main:app`으로 실행합니다. 컨테이너로 배포할 경우 이 디렉터리를 Docker 빌드 컨텍스트로 사용합니다.
 - HAProxy는 호스트별로 대상을 구분합니다. 각 호스트의 `/api/`는 그 서비스의 FastAPI로, 화면 요청은 해당 Nginx로 전달합니다. SNS WebSocket도 SNS FastAPI에 전달합니다. 관리자에서 쓰는 게시물 미디어는 동일한 미디어 저장소를 참조하도록 각 Nginx의 `/media/` 경로를 설정합니다.
 - SNS 호스트의 기존 `/admin` 즐겨찾기를 유지하려면 관리자 호스트로 리다이렉트합니다. 관리자와 광고주는 각 호스트에서 로그인합니다.
 - 서버별 `ALLOWED_ORIGINS`와 `COOKIE_SECURE=1`을 설정합니다. 각 대기 슬롯에서 화면과 `/api/health`를 확인한 뒤 트래픽을 전환합니다.

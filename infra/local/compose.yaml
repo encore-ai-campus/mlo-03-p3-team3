@@ -1,7 +1,6 @@
 name: mlo-03-p3-team-dev
 
 x-backend-env: &backend-env
-  PYTHONPATH: /repo/packages/tmi_backend
   DATABASE_URL: mysql+pymysql://sns_user:${DB_PASSWORD:?}@db:3306/tmi?charset=utf8mb4
   PYTHONDONTWRITEBYTECODE: "1"
   TMI_LOCAL_COMPOSE: "1"
@@ -12,13 +11,7 @@ x-backend-env: &backend-env
   MEDIA_SERVE_LOCAL: "1"
 
 x-backend: &backend
-  image: python:3.13-slim
-  volumes:
-    - ../..:/repo:ro
-    - pip_cache:/root/.cache/pip
-    - media_data:/srv/tmi/media
-    - chat_media_data:/srv/tmi/chat-media
-  command: sh -c "pip install -q -r /repo/packages/tmi_backend/requirements.txt && exec uvicorn main:app --host 0.0.0.0 --reload --reload-dir . --reload-dir /repo/packages/tmi_backend/app"
+  command: ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--reload"]
   depends_on:
     db:
       condition: service_healthy
@@ -61,7 +54,11 @@ services:
 
   backend:
     <<: *backend
-    working_dir: /repo/services/sns/backend
+    build: ../../services/sns/backend
+    volumes:
+      - ../../services/sns/backend:/app:ro
+      - media_data:/srv/tmi/media
+      - chat_media_data:/srv/tmi/chat-media
     environment:
       <<: *backend-env
       SEARCH_BACKEND: ${SEARCH_BACKEND:-mariadb}
@@ -90,7 +87,10 @@ services:
 
   admin-backend:
     <<: *backend
-    working_dir: /repo/services/admin/backend
+    build: ../../services/admin/backend
+    volumes:
+      - ../../services/admin/backend:/app:ro
+      - media_data:/srv/tmi/media
     environment:
       <<: *backend-env
       SESSION_COOKIE_NAME: tmi_admin_session
@@ -114,7 +114,10 @@ services:
 
   advertiser-backend:
     <<: *backend
-    working_dir: /repo/services/advertiser/backend
+    build: ../../services/advertiser/backend
+    volumes:
+      - ../../services/advertiser/backend:/app:ro
+      - media_data:/srv/tmi/media:ro
     environment:
       <<: *backend-env
       SESSION_COOKIE_NAME: tmi_advertiser_session
@@ -140,7 +143,6 @@ volumes:
   erd_v02_data:
   media_data:
   chat_media_data:
-  pip_cache:
   npm_cache:
   sns_node_modules:
   admin_node_modules:

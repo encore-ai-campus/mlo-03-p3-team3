@@ -1,3 +1,1 @@
-from app.factory import create_app
-
-app = create_app("advertiser")
+from tmi_advertiser.main import app as app

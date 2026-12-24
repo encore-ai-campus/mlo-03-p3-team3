@@ -12,13 +12,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND = ROOT / "packages/tmi_backend"
+BACKEND_TESTS = ROOT / "tests/backend"
 SERVICES = ROOT / "services"
 SERVICE_NAMES = ("sns", "admin", "advertiser")
 
 
 def backend_python() -> str:
-    for candidate in (BACKEND / ".venv/Scripts/python.exe", BACKEND / ".venv/bin/python"):
+    for candidate in (
+        BACKEND_TESTS / ".venv/Scripts/python.exe",
+        BACKEND_TESTS / ".venv/bin/python",
+    ):
         if candidate.exists():
             return str(candidate)
     return sys.executable
@@ -33,21 +36,22 @@ def npm() -> str:
 
 def steps(target: str) -> list[tuple[str, list[str], Path]]:
     py = backend_python()
-    backend = [
-        ("ruff check", [py, "-m", "ruff", "check", "."], BACKEND),
-        ("ruff format", [py, "-m", "ruff", "format", "--check", "."], BACKEND),
-        (
-            "서비스 Ruff 검사",
-            [py, "-m", "ruff", "check", "--config", "pyproject.toml", str(SERVICES)],
-            BACKEND,
-        ),
-        (
-            "서비스 Ruff 포맷",
-            [py, "-m", "ruff", "format", "--check", "--config", "pyproject.toml", str(SERVICES)],
-            BACKEND,
-        ),
-        ("pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND),
-    ]
+    backend = []
+    for service in SERVICE_NAMES:
+        cwd = SERVICES / service / "backend"
+        backend.extend(
+            [
+                (f"{service} Ruff 검사", [py, "-m", "ruff", "check", "."], cwd),
+                (f"{service} Ruff 포맷", [py, "-m", "ruff", "format", "--check", "."], cwd),
+            ]
+        )
+    backend.extend(
+        [
+            ("테스트 Ruff 검사", [py, "-m", "ruff", "check", "."], BACKEND_TESTS),
+            ("테스트 Ruff 포맷", [py, "-m", "ruff", "format", "--check", "."], BACKEND_TESTS),
+            ("백엔드 pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND_TESTS),
+        ]
+    )
     frontend = []
     if target in {"all", "frontend"}:
         npm_command = npm()

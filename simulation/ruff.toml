@@ -1,5 +1,5 @@
 # backend 규칙을 따르되, 페르소나 md 템플릿·한국어 설명 문자열의 줄 길이는 예외로 둔다.
-extend = "../packages/tmi_backend/pyproject.toml"
+extend = "../services/sns/backend/pyproject.toml"
 
 [lint]
 extend-ignore = ["E501"]

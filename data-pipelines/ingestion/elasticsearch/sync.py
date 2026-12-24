@@ -21,20 +21,20 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
 
-import backfill  # 같은 폴더. backend 경로도 여기서 등록한다.
+import backfill  # 같은 폴더. SNS 백엔드 경로를 여기서 등록한다.
 import httpx2
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.db import elasticsearch
-from app.db.base import utcnow
-from app.db.session import engine
-from app.modules.events.models import EventOutbox
-from app.modules.moderation.models import Action
-from app.modules.posts.models import Post
+from tmi_sns.core.config import settings
+from tmi_sns.db import elasticsearch
+from tmi_sns.db.base import utcnow
+from tmi_sns.db.session import engine
+from tmi_sns.modules.events.models import EventOutbox
+from tmi_sns.modules.moderation.models import Action
+from tmi_sns.modules.posts.models import Post
 
 logger = logging.getLogger("search-sync")
 

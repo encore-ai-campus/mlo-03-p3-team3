@@ -12,7 +12,7 @@
 - [관리자](../services/admin/README.md)
 - [광고주](../services/advertiser/README.md)
 
-전체 검사 전에 `packages/tmi_backend/`에서 가상환경을 만들고 `python -m pip install -r requirements-dev.txt`를 실행합니다. 세 서비스의 `frontend/`에서 각각 `npm ci`를 실행합니다. 실제 환경 변수는 배포 환경이나 개인 셸에서 주입합니다.
+전체 검사 전에 가상환경을 활성화하고 저장소 루트에서 `python -m pip install -r tests/backend/requirements.txt`를 실행합니다. 세 서비스의 `frontend/`에서 각각 `npm ci`를 실행합니다. 실제 환경 변수는 배포 환경이나 개인 셸에서 주입합니다.
 
 ## 검사와 CI
 

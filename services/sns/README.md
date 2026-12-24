@@ -14,6 +14,16 @@ python -m pip install -r requirements.txt
 python -m uvicorn main:app --port 8000
 ```
 
+같은 `backend/` 디렉터리에서 컨테이너를 빌드하고 실행할 수 있습니다.
+DB를 쓰는 요청에는 컨테이너가 접근할 수 있는 `DATABASE_URL`을 설정합니다.
+
+```bash
+docker build -t tmi-sns .
+docker run --rm -p 127.0.0.1:8000:8000 tmi-sns
+```
+
+`GET /api/health`로 앱 기동을 확인합니다.
+
 ## 프론트엔드
 
 이 폴더의 `frontend/`에서 Node.js 24로 실행합니다.

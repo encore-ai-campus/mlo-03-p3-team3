@@ -22,7 +22,7 @@ import pymysql
 
 HERE = Path(__file__).resolve().parent
 PERSONA_DIR = HERE.parent / "personas"
-BACKEND_DIR = HERE.parents[1] / "packages/tmi_backend"
+BACKEND_DIR = HERE.parents[1] / "services/sns/backend"
 sys.path.insert(0, str(PERSONA_DIR))
 from plan_day import COMMON_TERMS, SEARCH_TERMS  # noqa: E402
 
@@ -106,7 +106,7 @@ def seed(args) -> None:
     if not LOAD_PASSWORD:
         sys.exit("LOAD_PASSWORD 환경변수가 필요합니다.")
     sys.path.insert(0, str(BACKEND_DIR))
-    from app.core.security import hash_password  # 팀 백엔드와 같은 scrypt 해시
+    from tmi_sns.core.security import hash_password  # 팀 백엔드와 같은 scrypt 해시
 
     pw = hash_password(LOAD_PASSWORD)
     cur.executemany(

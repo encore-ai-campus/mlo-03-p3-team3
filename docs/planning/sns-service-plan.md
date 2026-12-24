@@ -29,7 +29,7 @@
 
 ## 2. 구현 출발점과 우선순위
 
-현재 [FastAPI 라우터](../../packages/tmi_backend/app/modules/posts/router.py)와 [Vue 호출부](../../services/sns/frontend/src/api/posts.js)는 배포 검증 경로 `/api/posts1`을 사용한다. POST가 있고 PATCH·DELETE는 테스트 플래그가 필요하다. 초기 SQL(`c58645a`의 `database/migrations/001_create_posts.sql`)은 id·title·content만 가지며 스키마는 제목 100자·본문 2,000자를 검사한다. 목록 조회 API는 main에 없다. 열린 [PR #5](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/5)는 `/api/posts` 경로에서 페이지 구분 없이 배열을 반환하므로, 경로(`/api/posts1`)와 응답 형식(`items`·`next_cursor`)을 함께 조정한다. [개발 가이드](../development-guide.md)의 ‘게시글 목록은 `GET /api/posts1`’ 예시도 실제 코드와 다르다. [회의록](../../meetings/2026-12-17.md)·README의 직접 API 연결 설계와 AGENTS.md·현재 코드의 HAProxy `/api` 경유 방식도 서로 다르므로 1단계 착수 전에 하나로 정한다. 인증·피드·태그 등 1단계 기능 대부분은 아직 코드가 없다(`accounts`·`social`·`feed` 모듈과 Vue `router`·`stores` 폴더가 비어 있다).
+현재 [FastAPI 라우터](../../services/sns/backend/tmi_sns/modules/posts/router.py)와 [Vue 호출부](../../services/sns/frontend/src/api/posts.js)는 배포 검증 경로 `/api/posts1`을 사용한다. POST가 있고 PATCH·DELETE는 테스트 플래그가 필요하다. 초기 SQL(`c58645a`의 `database/migrations/001_create_posts.sql`)은 id·title·content만 가지며 스키마는 제목 100자·본문 2,000자를 검사한다. 목록 조회 API는 main에 없다. 열린 [PR #5](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/5)는 `/api/posts` 경로에서 페이지 구분 없이 배열을 반환하므로, 경로(`/api/posts1`)와 응답 형식(`items`·`next_cursor`)을 함께 조정한다. [개발 가이드](../development-guide.md)의 ‘게시글 목록은 `GET /api/posts1`’ 예시도 실제 코드와 다르다. [회의록](../../meetings/2026-12-17.md)·README의 직접 API 연결 설계와 AGENTS.md·현재 코드의 HAProxy `/api` 경유 방식도 서로 다르므로 1단계 착수 전에 하나로 정한다. 인증·피드·태그 등 1단계 기능 대부분은 아직 코드가 없다(`accounts`·`social`·`feed` 모듈과 Vue `router`·`stores` 폴더가 비어 있다).
 
 | 단계 | 사용자에게 열리는 기능 | 운영자가 확인하는 결과 | 다음 단계 조건 |
 |---|---|---|---|

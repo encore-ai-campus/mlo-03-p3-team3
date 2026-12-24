@@ -1,6 +1,0 @@
-# 개발·CI 전용 도구. 서버 배포에는 requirements.txt만 사용한다.
--r requirements.txt
-
-# 이벤트가 contracts/events의 형식과 맞는지 테스트에서 검사한다.
-jsonschema==4.26.0
-ruff==0.17.8
