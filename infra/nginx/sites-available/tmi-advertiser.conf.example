@@ -1,0 +1,22 @@
+server {
+    listen 8082;
+    listen 80;
+    server_name ${ADS_HOST};
+    root /var/www/tmi-advertiser;
+    index index.html;
+
+    location = /api { return 404; }
+
+    location ^~ /api/ { return 404; }
+
+    location ^~ /assets/ { try_files $uri =404; }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        try_files $uri =503;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
