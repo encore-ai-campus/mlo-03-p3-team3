@@ -1,0 +1,79 @@
+defaults
+    mode http
+    timeout connect 5s
+    timeout client 50s
+    timeout server 50s
+
+listen stats
+    bind ${STATS_BIND}:9000
+    mode http
+    option dontlog-normal
+    stats enable
+    stats realm Haproxy\ Statistics
+    stats uri /stats
+
+frontend webserver
+    bind *:80
+    bind *:443 ssl crt ${TLS_PEM_PATH}
+    mode http
+    http-request redirect scheme https unless { ssl_fc }
+    http-request set-header X-Forwarded-Proto https if { ssl_fc }
+    acl is_api path_beg /api/ /docs /redoc /openapi.json
+    acl is_api path -i /api
+    acl tmi_admin hdr(host),lower,field(1,:) -m str ${ADMIN_HOST} ${ADMIN_HOST}.
+    acl tmi_ads hdr(host),lower,field(1,:) -m str ${ADS_HOST} ${ADS_HOST}.
+    use_backend fastapi-admin if tmi_admin is_api
+    use_backend fastapi-advertiser if tmi_ads is_api
+    use_backend nginx-admin if tmi_admin
+    use_backend nginx-advertiser if tmi_ads
+    use_backend fastapi-server if is_api
+    default_backend nginx-server
+
+backend nginx-server
+    mode http
+    option httpchk
+    http-check send meth GET uri / ver HTTP/1.1 hdr Host ${SNS_HOST}
+    http-check expect status 200
+    server nginx1 ${NGINX_1}:8080 check backup
+    server nginx2 ${NGINX_2}:8080 check
+
+backend fastapi-server
+    mode http
+    option forwardfor
+    option httpchk GET /api/health
+    server fastapi1 ${FASTAPI_1}:8000 check backup
+    server fastapi2 ${FASTAPI_2}:8000 check
+
+backend nginx-admin
+    mode http
+    option httpchk
+    http-check send meth GET uri / ver HTTP/1.1 hdr Host ${ADMIN_HOST}
+    http-check expect status 200
+    server admin-web1 ${NGINX_1}:8081 check backup
+    server admin-web2 ${NGINX_2}:8081 check
+
+backend fastapi-admin
+    mode http
+    option forwardfor
+    option httpchk
+    http-check send meth GET uri /api/health ver HTTP/1.1 hdr Host ${ADMIN_HOST}
+    http-check expect status 200
+    server admin-api1 ${FASTAPI_1}:8020 check downinter 5s backup
+    server admin-api2 ${FASTAPI_2}:8020 check downinter 5s
+
+backend nginx-advertiser
+    mode http
+    option httpchk
+    http-check send meth GET uri / ver HTTP/1.1 hdr Host ${ADS_HOST}
+    http-check expect status 200
+    server advertiser-web1 ${NGINX_1}:8082 check backup
+    server advertiser-web2 ${NGINX_2}:8082 check
+
+backend fastapi-advertiser
+    mode http
+    option forwardfor
+    option httpchk
+    http-check send meth GET uri /api/health ver HTTP/1.1 hdr Host ${ADS_HOST}
+    http-check expect status 200
+    server advertiser-api1 ${FASTAPI_1}:8010 check downinter 5s backup
+    server advertiser-api2 ${FASTAPI_2}:8010 check downinter 5s
