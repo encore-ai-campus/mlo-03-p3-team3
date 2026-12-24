@@ -1,0 +1,22 @@
+# 어제 하루의 행동 기록을 집계한다. tmi-daily@.timer가 매일 새벽에 실행한다.
+# 설치 방법: data-pipelines/transforms/README.md
+# %i는 data-pipelines/transforms의 파일 이름이다: tmi-daily@post_dwell, @ad_performance
+[Unit]
+Description=TMI daily aggregation (%i)
+After=network-online.target
+Wants=network-online.target
+# 실패하면 10분 간격으로 모두 세 번까지 실행한다. 다시 실행해도 결과는 같다.
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=tmi-ingest
+WorkingDirectory=/opt/tmi/releases/current
+# ANALYTICS_DATABASE_URL, MONGODB_URI
+EnvironmentFile=/etc/tmi/daily.env
+ExecStart=/opt/tmi/.venv/bin/python -B data-pipelines/transforms/%i.py --mongo
+Restart=on-failure
+RestartSec=10min
+# 백엔드와 같은 서버에서 돌 때 CPU를 백엔드가 먼저 쓰게 한다.
+Nice=10

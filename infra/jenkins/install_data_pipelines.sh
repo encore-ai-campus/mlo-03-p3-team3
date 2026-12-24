@@ -53,6 +53,8 @@ assert activity.load_contracts() and chat.load_contracts()
 assert comments.load_contracts(comments.EVENT_STATUS, 2)
 runpy.run_path("data-pipelines/ingestion/kafka/publisher.py", run_name="preflight")
 PY
+    # 새벽에만 실행되는 집계도 불러올 수 있는지 미리 본다.
+    "$python" -B data-pipelines/transforms/post_dwell.py --help >/dev/null
 )
 
 # 2. 켜져 있던 서비스만 새 코드로 바꾼다. 꺼져 있던 서버에는 코드만 올라간다.
