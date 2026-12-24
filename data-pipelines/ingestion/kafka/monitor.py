@@ -169,11 +169,12 @@ def main() -> int:
 
     from confluent_kafka.admin import AdminClient
 
-    admin = AdminClient(client_config() | {"log_level": 0})
+    config = client_config() | {"log_level": 0}
     groups = list(dict.fromkeys(args.group))
     sources = {
         "mariadb": lambda: read_database(engine),
-        "kafka": lambda: read_kafka(admin, groups),
+        # Kafka가 다시 켜진 뒤 쓰던 연결이 회복되지 않는 일이 있어 매번 새로 연결한다.
+        "kafka": lambda: read_kafka(AdminClient(config), groups),
     }
     with ThreadingHTTPServer((args.host, args.port), handler(sources)) as server:
         logger.info("http://%s:%d/metrics", args.host, args.port)
