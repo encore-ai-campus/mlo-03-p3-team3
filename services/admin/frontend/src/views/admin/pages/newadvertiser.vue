@@ -49,12 +49,12 @@ async function copy() {
         <dt>임시 비밀번호</dt><dd><code>{{ made.password }}</code></dd>
       </dl>
       <p class="notice warn">임시 비밀번호는 지금만 볼 수 있습니다. 광고주에게 전달하고, 로그인한 뒤 SNS 설정에서 바꾸도록 안내하세요.</p>
-      <div class="tools">
+      <div class="actions">
         <button class="primary" @click="copy">로그인 정보 복사</button>
-        <a href="#advertisers">광고주 목록 보기</a>
         <button @click="made = null">하나 더 만들기</button>
-        <span role="status">{{ copied }}</span>
+        <a href="#advertisers">광고주 목록 보기</a>
       </div>
+      <p role="status">{{ copied }}</p>
     </article>
     <article v-else class="panel stack">
       <div><h2>광고주 계정 만들기</h2>
@@ -77,7 +77,12 @@ input { width: 100%; }
 dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px 16px; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-code { font-size: 1.1em; user-select: all; }
+code { font: inherit; user-select: all; }
+.actions { display: grid; grid-template-columns: repeat(3, 160px); gap: 8px; }
+.actions > * { display: grid; place-items: center; min-height: 42px; padding: 8px 12px; font-weight: 500; }
+.actions a { color: inherit; background: white; border: 1px solid #d2d7de; border-radius: 8px; }
+.actions a:hover { background: #edf3ff; }
+@media (max-width: 850px) { .actions { grid-template-columns: minmax(0, 1fr); } .actions > * { min-height: 44px; } }
 .notice { padding: 10px 12px; border-radius: 8px; }
 article:focus { outline: none; }
 #handle-help { margin-top: -8px; }
