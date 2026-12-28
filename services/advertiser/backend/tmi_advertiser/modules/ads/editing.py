@@ -1,7 +1,11 @@
 """광고주가 직접 광고를 만들고 고쳐 심사에 낸다 (P0, #221)."""
 
-from fastapi import APIRouter, UploadFile
-from sqlalchemy import delete, select
+import unicodedata
+from typing import Annotated
+
+from fastapi import APIRouter, Query, UploadFile
+from sqlalchemy import delete, func, insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tmi_advertiser.common.deps import ActiveUser, Db
@@ -17,6 +21,7 @@ from tmi_advertiser.modules.ads.access import (
     expired,
     invalid,
     is_promotion,
+    linked_post,
     own_campaign,
     own_creative,
     own_group,
@@ -24,6 +29,7 @@ from tmi_advertiser.modules.ads.access import (
 )
 from tmi_advertiser.modules.ads.models import (
     HASHTAGS,
+    POST_HASHTAGS,
     AdCampaign,
     AdCreative,
     AdGroup,
@@ -48,6 +54,8 @@ from tmi_advertiser.modules.ads.schemas import (
     Options,
     Profile,
     ProfileEdit,
+    TagNames,
+    Targeting,
 )
 from tmi_advertiser.modules.ads.states import CampaignSummary, image_url, present, usage
 from tmi_advertiser.modules.media import images, service, storage
@@ -198,6 +206,60 @@ def options(advertiser: CurrentAdvertiser, db: Db) -> Options:
     )
 
 
+def _clean_tag(raw: str) -> str:
+    """SNS와 같은 방법으로 다듬는다. 저장할 이름은 이 값의 소문자다."""
+    return unicodedata.normalize("NFKC", raw).strip().lstrip("#").strip()
+
+
+def _tag_ids(db: Session, tags: list[str]) -> list[int]:
+    """적은 태그의 번호. SNS 글쓰기처럼 처음 보는 태그는 새로 만든다."""
+    wanted: dict[str, str] = {}
+    for raw in tags:
+        shown = _clean_tag(raw)
+        if not 1 <= len(shown.lower()) <= 50:
+            raise invalid("태그는 1~50자로 적어 주세요.")
+        wanted.setdefault(shown.lower(), shown)
+    find = select(HASHTAGS.c.id, HASHTAGS.c.review_status)
+    ids = []
+    for name, shown in wanted.items():
+        by_name = find.where(HASHTAGS.c.name == name)
+        row = db.execute(by_name).one_or_none()
+        if row is None:
+            new = {"name": name, "display_name": shown, "review_status": "pending"}
+            try:
+                with db.begin_nested():
+                    db.execute(insert(HASHTAGS).values(**new, created_at=utcnow()))
+            except IntegrityError:
+                pass  # 그 사이 다른 요청이 같은 태그를 만들었다.
+            # 일반 조회에는 방금 다른 요청이 만든 행이 보이지 않아 잠금 조회로 읽는다.
+            row = db.execute(by_name.with_for_update(read=True)).one()
+        if row.review_status == "rejected":
+            raise invalid(f"'{shown}' 태그는 쓸 수 없습니다.")
+        ids.append(row.id)
+    return ids
+
+
+@router.get("/targeting/tags", response_model=TagNames)
+def find_tags(
+    advertiser: CurrentAdvertiser, db: Db, q: Annotated[str, Query(max_length=51)] = ""
+) -> TagNames:
+    """앞부분이 같은 태그를 글에 많이 쓴 순서로 찾는다. 비우면 많이 쓴 태그를 준다.
+    추천일 뿐이고 광고주는 없는 태그도 적을 수 있다."""
+    return TagNames(
+        items=db.scalars(
+            select(HASHTAGS.c.display_name)
+            .join(POST_HASHTAGS, POST_HASHTAGS.c.hashtag_id == HASHTAGS.c.id)
+            .where(
+                HASHTAGS.c.review_status != "rejected",
+                HASHTAGS.c.name.startswith(_clean_tag(q).lower(), autoescape=True),
+            )
+            .group_by(HASHTAGS.c.id, HASHTAGS.c.name, HASHTAGS.c.display_name)
+            .order_by(func.count(POST_HASHTAGS.c.post_id).desc(), HASHTAGS.c.name)
+            .limit(10)
+        ).all()
+    )
+
+
 def _groups(db: Session, rows: list[AdGroup]) -> list[Group]:
     interests: dict[int, list[str]] = {row.id: [] for row in rows}
     tags: dict[int, list[str]] = {row.id: [] for row in rows}
@@ -237,8 +299,9 @@ def _groups(db: Session, rows: list[AdGroup]) -> list[Group]:
     ]
 
 
-def _set_targets(db: Session, row: AdGroup, interest_ids: list[str]) -> None:
-    wanted = list(dict.fromkeys(interest_ids))
+def _set_targets(db: Session, row: AdGroup, targeting: Targeting) -> None:
+    wanted = list(dict.fromkeys(targeting.interest_ids))
+    tags = _tag_ids(db, targeting.tags)
     known = set(
         db.scalars(
             select(AdInterest.code).where(
@@ -253,7 +316,8 @@ def _set_targets(db: Session, row: AdGroup, interest_ids: list[str]) -> None:
         AdGroupTarget(ad_group_id=row.id, target_type="segment", target_value=code)
         for code in wanted
     )
-    row.use_interest = bool(wanted)
+    db.add_all(AdGroupTarget(ad_group_id=row.id, target_type="tag", target_ref=tag) for tag in tags)
+    row.use_interest = bool(wanted or tags)
 
 
 @router.get("/campaigns/{campaign_id}/groups", response_model=GroupList)
@@ -279,7 +343,7 @@ def create_group(
     )
     db.add(row)
     db.flush()
-    _set_targets(db, row, payload.targeting.interest_ids)
+    _set_targets(db, row, payload.targeting)
     reopen(campaign)
     db.commit()
     return _groups(db, [row])[0]
@@ -299,7 +363,7 @@ def edit_group(group_id: int, payload: GroupEdit, advertiser: CurrentAdvertiser,
     if payload.enabled is not None:
         row.status = "active" if payload.enabled else "paused"
     if payload.targeting is not None:
-        _set_targets(db, row, payload.targeting.interest_ids)
+        _set_targets(db, row, payload.targeting)
         reopen(campaign)
     db.commit()
     return _groups(db, [row])[0]
@@ -329,7 +393,7 @@ def _creatives(db: Session, condition) -> list[Creative]:
             image_url=image_url(key),
             landing_type=row.landing_type,
             landing_url=row.landing_url,
-            post_id=row.landing_post_id,
+            post_id=row.landing_post_id if row.landing_type == "post" else None,
             post_title=title,
             enabled=row.enabled,
             review_status=row.review_status.upper(),
@@ -343,7 +407,7 @@ def _creatives(db: Session, condition) -> list[Creative]:
                 MediaAsset,
                 (MediaAsset.id == AdCreative.media_id) & (MediaAsset.status != "deleted"),
             )
-            .outerjoin(Post, Post.id == AdCreative.landing_post_id)
+            .outerjoin(Post, linked_post())
             .where(condition)
             .order_by(AdCreative.id)
         )
@@ -419,7 +483,9 @@ def edit_creative(
     for name, value in changes.items():
         setattr(row, name, value)
     if "landing_url" in changes:
-        row.landing_type, row.landing_post_id = "url", None
+        if row.landing_type == "post":
+            row.landing_post_id = None
+        row.landing_type = "url"
     if reviewed:
         row.review_status, row.version = "draft", row.version + 1
         row.reviewed_by = row.reviewed_at = row.review_note = None
