@@ -51,6 +51,7 @@ infra/
 ├── nginx/                  # Nginx 설정 사본
 ├── jenkins/                # Jenkins Job·파이프라인 정의 사본, 배포 절차
 ├── systemd/                # sns-fastapi 등 서비스 유닛
+├── spark/                  # Spark VM 준비와 실행 환경
 └── monitoring/             # Prometheus·Loki·Alloy 설정, Grafana 대시보드 JSON·경보 규칙
 ```
 

@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.14.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.14.0) 기준 · 2026-12-24
-> v0.10.0부터 댓글 답글, 사람 태그, 채팅 답장을 추가했고, 요청이 몰릴 때 멈추거나 실패하던 문제를 고쳤습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.18.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.18.0) 기준 · 2026-12-28
+> 관리자 화면에 최근 5분 동안 관심이 급증한 게시글 목록을 추가했고, 채팅을 보낸 직후 연결이 끊기면 메시지가 사라지던 문제를 고쳤습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
@@ -34,18 +34,18 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 3. [공통 이벤트 기록 함수](services/sns/backend/tmi_sns/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
 4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](database/schema/install.sql)은 업무 DB `tmi`에 42개, 분석 DB `tmi_analytics`에 18개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
+[신규 설치 SQL](database/schema/install.sql)은 업무 DB `tmi`에 42개, 분석 DB `tmi_analytics`에 19개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 테이블 수와 제약 조건을 확인할 수 있습니다.
 
 **구현 범위** · 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch)이 있습니다. 새 글을 Elasticsearch에 자동으로 반영하는 기능은 아직 없습니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+
+**운영 중인 데이터 수집** · 게시물 체류 시간과 동영상 시청([행동 이벤트](docs/design/behavior-events.md)), 글·댓글·채팅의 변경을 [Kafka로 보내고](data-pipelines/ingestion/kafka/README.md), 댓글·채팅·행동 기록을 [MongoDB에 쌓습니다](data-pipelines/ingestion/mongodb/README.md). 게시글 적재는 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행합니다.
 
 **만들었지만 운영에서 아직 쓰지 않는 기능**
 
 | 기능 | 지금 상태 | 켜는 조건 |
 | --- | --- | --- |
-| [행동 이벤트](docs/design/behavior-events.md): 게시물 체류 시간, 동영상 시청 | 측정과 수집 API 완료 | Kafka 연결 |
-| [Kafka 전송](docs/design/kafka-event-spec.md) | 브로커 구성, 행동 이벤트를 보내는 코드, [Outbox 발행기](data-pipelines/ingestion/kafka/README.md) 완료 | 발행기 배포, Kafka 접속 설정 |
-| [MongoDB 적재](data-pipelines/ingestion/mongodb/README.md) | 댓글·채팅·행동 컨슈머 코드 완료. 게시글은 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행 | 발행기와 컨슈머 배포 |
-| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API 완료 | 행동 이벤트 적재, [017~019 SQL](database/migrations) 적용 |
+| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API, [매일 새벽 실행 설정](data-pipelines/transforms/README.md) 완료 | 서버에 매일 실행 설치 |
+| [관심 급증 게시글 찾기](data-pipelines/transforms/POST_SURGE.md) | 5분 단위로 세는 Spark 작업과 관리자 목록 완료. 작업을 켜기 전에는 목록이 비어 있음 | Kafka 읽기 계정, Spark 작업 켜기 |
 | [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출·성과 리포트 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
 
 ## 로컬에서 실행하기

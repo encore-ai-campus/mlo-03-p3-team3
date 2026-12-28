@@ -115,6 +115,8 @@ class ReplyPreview(BaseModel):
 
 class MessageResponse(MessageReactions):
     id: int
+    # 보낸 화면이 어느 메시지가 저장됐는지 확인하고 못 보낸 것만 다시 보내는 데 쓴다.
+    client_request_id: str
     room_id: int
     seq: int
     sender: UserSummary | None

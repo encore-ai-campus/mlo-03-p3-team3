@@ -1,4 +1,4 @@
-# develop → main 배포 PR의 라벨 규칙 검사. Jenkins가 이 라벨로 배포 대상·슬롯을 정한다.
+# develop → main 배포 PR의 라벨 규칙과 README 기준 버전 검사. Jenkins가 이 라벨로 배포 대상·슬롯을 정한다.
 name: Deploy labels
 
 on:
@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -22,4 +24,6 @@ jobs:
         env:
           LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
           HEAD_REF: ${{ github.head_ref }}
-        run: python scripts/release_version.py check --head "$HEAD_REF" --labels "$LABELS"
+        run: |
+          python scripts/release_version.py check --head "$HEAD_REF" --labels "$LABELS" \
+            --tags "$(git tag -l 'v*')" --readme README.md

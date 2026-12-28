@@ -20,6 +20,11 @@ def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def yesterday() -> date:
+    """한국 시간으로 이미 끝난 마지막 날."""
+    return (utcnow() + KST).date() - timedelta(days=1)
+
+
 def bounds(day: date) -> tuple[datetime, datetime]:
     """한국 시간 하루의 시작과 끝(UTC)."""
     start = datetime(day.year, day.month, day.day, tzinfo=UTC) - KST
@@ -134,12 +139,15 @@ def no_events(day: date) -> SystemExit:
 def start(
     parser: ArgumentParser, kinds: tuple[str, ...]
 ) -> tuple[Namespace, Engine, Iterator[dict]]:
-    parser.add_argument("--date", type=date.fromisoformat, required=True, help="한국 시간 날짜")
+    last = yesterday()
+    parser.add_argument(
+        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path)
     source.add_argument("--mongo", action="store_true", help="접속 주소는 환경 변수 MONGODB_URI")
     args = parser.parse_args()
-    if args.date >= (datetime.now(UTC) + KST).date():
+    if args.date > last:
         raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
     events = stored_events(args.date, kinds) if args.mongo else read_file(args.file)
     return args, create_engine(os.environ["ANALYTICS_DATABASE_URL"]), events

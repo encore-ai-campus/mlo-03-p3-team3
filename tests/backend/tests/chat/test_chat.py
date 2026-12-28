@@ -460,6 +460,27 @@ def test_websocket_delivers_saved_message_to_room(auth_client, other_client):
     assert other_client.get("/api/rooms").json()["items"][0]["unread_count"] == 0
 
 
+def test_client_request_id_identifies_saved_messages(auth_client, other_client):
+    """저장됐다는 답을 놓친 화면이 저장된 메시지를 요청 번호로 찾는다."""
+    room = direct(auth_client)
+    path = f"/api/rooms/{room['id']}/messages"
+    with auth_client.websocket_connect(f"/api/ws/rooms/{room['id']}") as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        socket.send_json({"type": "send", "client_request_id": "ws-1", "body": "하나"})
+        assert socket.receive_json()["client_request_id"] == "ws-1"
+    # 끊긴 뒤 같은 번호로 다시 보내도 처음 저장한 메시지로 답한다.
+    again = send(auth_client, room["id"], "하나", "ws-1")
+    assert again.status_code == 200 and again.json()["client_request_id"] == "ws-1"
+    second = send(auth_client, room["id"], "둘", "rest-1").json()
+    assert auth_client.delete(f"{path}/{second['id']}").status_code == 200
+
+    items = auth_client.get(path, params={"after_seq": 0}).json()["items"]
+    assert [(m["seq"], m["client_request_id"], m["message_type"]) for m in items] == [
+        (1, "ws-1", "text"),
+        (2, "rest-1", "deleted"),
+    ]
+
+
 def test_websocket_rejects_anonymous_outsider_and_foreign_origin(
     client, new_client, auth_client, other_client
 ):
