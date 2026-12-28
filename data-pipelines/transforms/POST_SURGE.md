@@ -1,6 +1,6 @@
 # 최근 5분 관심 급증 게시물 (Spark)
 
-[post_surge.py](post_surge.py)는 항상 켜 두는 Spark Structured Streaming 작업입니다. Kafka의 행동 기록을 읽어 **지금 갑자기 관심이 몰린 글**을 `tmi_analytics.post_surge_5m`에 표시합니다. [행동 이벤트 명세 §9.3](../../docs/design/behavior-events.md#93-실시간)
+[post_surge.py](post_surge.py)는 항상 켜 두는 Spark Structured Streaming 작업입니다. Kafka의 행동 기록을 읽어 **지금 갑자기 관심이 몰린 글**을 `tmi_admin.post_surge_5m`에 표시합니다. [행동 이벤트 명세 §9.3](../../docs/design/behavior-events.md#93-실시간)
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
 
    ```sql
    CREATE USER 'tmi_spark'@'<VM IP>' IDENTIFIED BY '<비밀번호>';
-   GRANT SELECT, INSERT, DELETE ON tmi_analytics.post_surge_5m TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT, INSERT, DELETE ON tmi_admin.post_surge_5m TO 'tmi_spark'@'<VM IP>';
    ```
 
 2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-surge` 그룹의 읽기 권한을 줍니다. MongoDB 컨슈머와 계정을 나눠 씁니다.
@@ -57,7 +57,7 @@ spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8 data-pi
 
 ```sql
 SELECT post_id, window_end, interested, usual
-FROM tmi_analytics.post_surge_5m
+FROM tmi_admin.post_surge_5m
 WHERE is_surge AND window_end > UTC_TIMESTAMP() - INTERVAL 5 MINUTE
 ORDER BY interested / usual DESC;
 ```
