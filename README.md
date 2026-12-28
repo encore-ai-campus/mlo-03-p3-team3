@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.18.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.18.0) 기준 · 2026-12-28
-> 관리자 화면에 최근 5분 동안 관심이 급증한 게시글 목록을 추가했고, 채팅을 보낸 직후 연결이 끊기면 메시지가 사라지던 문제를 고쳤습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.19.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.19.0) 기준 · 2026-12-28
+> 광고주가 직접 광고를 만들고 관리자가 심사하면 SNS 피드에 광고가 나옵니다. 관리자가 광고주 계정을 만들 수 있고, 광고주도 비밀번호를 직접 바꿀 수 있습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
