@@ -23,6 +23,7 @@ from tmi_admin.modules.ads.admin.schemas import (
     Target,
 )
 from tmi_admin.modules.ads.models import (
+    WAITING_REVIEW,
     AdCampaign,
     AdCreative,
     AdDailyDelivery,
@@ -481,11 +482,29 @@ def edit_creative(db: Session, user: User, creative_id: int, payload: CreativeEd
     return result
 
 
+def _review_item(db: Session, row: AdCreative) -> dict:
+    """심사자가 누가 무엇을 얼마나 알리는지 보고 판단할 수 있게 덧붙인다."""
+    group = db.get(AdGroup, row.ad_group_id)
+    campaign = db.get(AdCampaign, group.campaign_id)
+    advertiser = advertiser_data(db, db.get(Advertiser, campaign.advertiser_id))
+    post = db.get(Post, row.landing_post_id) if row.landing_post_id else None
+    return creative_data(db, row) | {
+        "advertiser_name": advertiser["name"],
+        "advertiser_handle": advertiser["handle"],
+        "post_title": post.title if post else None,
+        "post_status": post.status if post else None,
+        "days": max(1, (campaign.ends_at - campaign.starts_at).days),
+        "use_interest": group.use_interest,
+    }
+
+
 def list_creatives(db: Session, limit: int, cursor: str | None, review_status: str | None) -> dict:
     stmt = select(AdCreative)
-    if review_status:
+    if review_status == "pending":
+        stmt = stmt.where(WAITING_REVIEW)
+    elif review_status:
         stmt = stmt.where(AdCreative.review_status == review_status)
-    return page(db, stmt, AdCreative, limit, cursor, lambda row: creative_data(db, row))
+    return page(db, stmt, AdCreative, limit, cursor, lambda row: _review_item(db, row))
 
 
 def review(db: Session, user: User, creative_id: int, payload: Review) -> dict:

@@ -212,3 +212,15 @@ def test_local_tool_registers_and_reviews(new_client, engine):
         assert prepare(db, "shop1") == 1
         assert prepare(db, "shop1") == 0
     assert state(member, ADS) == "ready"
+
+
+def test_review_queue_shows_what_the_reviewer_needs(brand, operator, post_id, campaign_id, site):  # noqa: F811
+    queue = f"{BASE}/ad-creatives?review_status=pending"
+    [item] = ok(operator.get(queue))["items"]
+    assert (item["advertiser_name"], item["advertiser_handle"]) == ("브랜드", "brand1")
+    assert (item["post_title"], item["days"], item["use_interest"]) == ("겨울 신메뉴", 7, False)
+    assert ok(operator.get(f"{BASE}/queue-counts"))["ads"] == 1
+    # 광고주가 먼저 끝낸 광고는 심사할 필요가 없다.
+    ok(site.post(f"{SITE}/campaigns/{campaign_id}/end"))
+    assert ok(operator.get(queue))["items"] == []
+    assert ok(operator.get(f"{BASE}/queue-counts"))["ads"] == 0

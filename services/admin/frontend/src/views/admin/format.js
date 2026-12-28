@@ -24,8 +24,9 @@ const labels = {
   active:'정상', suspended:'정지', withdrawn:'탈퇴', deleted:'삭제', hidden:'숨김', open:'접수',
   post:'게시글', user:'회원', incident:'사건', comment:'댓글', hide:'숨김', restore:'복원',
   suspend:'정지', unsuspend:'정지 해제', dismiss:'기각', review:'검토 시작', reveal:'원문 열람',
+  approved:'승인', rejected:'반려',
   admin:'관리자', member:'일반', operator:'운영자', analyst:'분석가', ad_manager:'광고관리자',
 }
 export const label = value => labels[value] ?? value
 export const tone = value => ['received','pending','open','suspended','hidden'].includes(value)
-  ? 'warn' : ['active','actioned'].includes(value) ? 'ok' : ''
+  ? 'warn' : ['active','actioned','approved'].includes(value) ? 'ok' : ''

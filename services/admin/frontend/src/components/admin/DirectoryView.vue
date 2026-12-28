@@ -43,7 +43,7 @@ function search() {
 }
 function display(field,value) {
   if (field.endsWith('_at')) return when(value)
-  if (['status','role','action','reason_code','target_type'].includes(field)) return label(value)
+  if (['status','review_status','role','action','reason_code','target_type'].includes(field)) return label(value)
   return value ?? '—'
 }
 let revision = 0
@@ -90,7 +90,7 @@ async function changed(message) {
         <thead><tr><th v-for="name in columns" :key="name">{{ name }}</th><th>상세</th></tr></thead>
         <tbody><tr v-for="row in data.items" :key="row.id" :class="{picked:row.id===selected?.id}">
           <td v-for="(name,field) in columns" :key="field" :data-title="name">
-            <span :class="field==='status' ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
+            <span :class="['status','review_status'].includes(field) ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
           </td>
           <td><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
         </tr></tbody>

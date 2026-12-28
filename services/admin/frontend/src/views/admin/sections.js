@@ -2,7 +2,7 @@ export const groups = {
   현황:['overview'],
   '서비스 통계':['statistics','traffic','content','search','retention'],
   '안전 관제':['posts','anomaly','reports','appeals'],
-  '운영 관리':['users','policies','audit'],
+  '운영 관리':['ads','users','policies','audit'],
 }
 
 export const sections = {
@@ -16,6 +16,7 @@ export const sections = {
   anomaly:['이상 행동 탐지','M12 3l10 18H2zM12 9v5m0 3v.2','reports'],
   reports:['신고·조치','M5 21V4q4-2 7 0t8 0v10q-4 2-8 0t-7 0'],
   appeals:['이의제기·탐지 품질','M10 4l-7 6 7 6M4 10h11q6 0 6 6v4','reports'],
+  ads:['광고 심사','M4 10v4l11 5V5zM7 15.5 8 20h3l-.8-3.2M19 10v4','reports'],
   users:['회원·계정 상태','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M16 9l2 2 4-5'],
   policies:['탐지 정책·경보','M3 6h6m4 0h8M9 4v4h4V4z M3 16h10m4 0h4M13 14v4h4v-4z','audit'],
   audit:['권한·감사 기록','M5 5h14v16H5zM9 3h6v4H9zM9 12h6m-6 4h4'],

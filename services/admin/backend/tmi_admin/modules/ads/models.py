@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, SmallInteger, String
+from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, SmallInteger, String, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tmi_admin.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDateTime, utcnow
@@ -125,3 +125,11 @@ class AdClick(Base):
     user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
     charged: Mapped[int] = mapped_column(Integer)
     clicked_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+# 심사할 소재. 광고주가 먼저 끝낸 광고는 뺀다.
+WAITING_REVIEW = (AdCreative.review_status == "pending") & AdCreative.ad_group_id.in_(
+    select(AdGroup.id)
+    .join(AdCampaign, AdCampaign.id == AdGroup.campaign_id)
+    .where(AdCampaign.status != "ended")
+)

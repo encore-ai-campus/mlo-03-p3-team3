@@ -7,6 +7,7 @@ from tmi_admin.core.pagination import older_than, split_page
 from tmi_admin.db.base import utcnow
 from tmi_admin.modules.admin.actions.service import audit
 from tmi_admin.modules.admin.service import timestamp
+from tmi_admin.modules.ads.models import WAITING_REVIEW, AdCreative
 from tmi_admin.modules.moderation.models import (
     OPEN_REPORT_STATUSES,
     Appeal,
@@ -158,4 +159,5 @@ def queue_counts(db):
         "anomaly": groups.get("anomaly_rule", 0),
         "reports": reports,
         "appeals": appeals,
+        "ads": db.scalar(select(func.count(AdCreative.id)).where(WAITING_REVIEW)),
     }

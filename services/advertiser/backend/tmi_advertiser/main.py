@@ -1,8 +1,10 @@
 from socket import gethostname
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from tmi_advertiser.common.middleware import register_middleware
+from tmi_advertiser.core.config import settings
 from tmi_advertiser.core.errors import register_error_handlers
 from tmi_advertiser.modules.accounts.router import auth_router
 from tmi_advertiser.modules.ads.advertiser import router as advertiser_router
@@ -14,6 +16,14 @@ def create_app() -> FastAPI:
     register_middleware(app)
     app.include_router(auth_router)
     app.include_router(advertiser_router)
+
+    # 운영 환경에서 미디어는 Nginx가 제공한다.
+    if settings.media_serve_local and settings.media_root:
+        app.mount(
+            settings.media_url_prefix.rstrip("/"),
+            StaticFiles(directory=settings.media_root, check_dir=False),
+            name="media",
+        )
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
