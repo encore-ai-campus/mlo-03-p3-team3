@@ -1,6 +1,6 @@
 # Spark VM 준비와 배포
 
-항상 켜 두는 Spark 작업을 돌리는 VM입니다. Docker 없이 VM에 Spark를 설치하고 systemd 서비스로 켭니다. **지금은 한 대로 시작하고, 같은 크기의 VM을 더해 클러스터로 늘릴 수 있게 자리를 잡아 둡니다.** 지금 도는 작업은 [관심 급증 게시물 찾기](../../data-pipelines/transforms/POST_SURGE.md) 하나입니다.
+항상 켜 두는 Spark 작업을 돌리는 VM입니다. Docker 없이 VM에 Spark를 설치하고 systemd 서비스로 켭니다. `spark-01` 한 대에서는 [관심 급증 게시물 찾기](../../data-pipelines/transforms/POST_SURGE.md)를 돌리고, 나머지는 [클러스터](#클러스터yarn에서-돌리기)에서 돌립니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -14,12 +14,10 @@
 
 | VM | CPU | 메모리 | 디스크 | 역할 | 시기 |
 | --- | ---: | ---: | ---: | --- | --- |
-| `spark-01` | 1 | 2GB | 40GB | 작업 실행. 늘린 뒤에는 관리 역할도 함께 | 지금 |
-| `spark-02`, `spark-03` | 1 | 2GB | 40GB | 계산만 나눠 맡음 | 필요할 때 |
+| `spark-01` | 1 | 2GB | 40GB | 급증 탐지 | 지금 |
 
 - 작업 하나가 CPU 1개와 메모리 1.5GB까지 씁니다. CPU 1개로 밀린 노출 기록 60만 건을 읽는 시험에서 메모리를 최대 1.2GB 썼습니다. **2GB VM에는 작업을 하나만 켭니다.**
 - 밀린 기록은 1분에 1만 건씩 나눠 읽습니다. 한 번에 모두 읽으면 메모리가 넘쳐 작업이 꺼집니다.
-- IP는 이어진 번호 세 개를 처음부터 정해 둡니다. 나중에 Kafka와 MariaDB의 허용 주소를 한 번에 정리할 수 있습니다.
 - VM이 있는 PC는 항상 켜 두고 절전을 끕니다. 멈춘 동안의 기록은 Kafka 보존 기간(7일) 안이면 다시 켰을 때 이어서 읽습니다.
 
 ## 처음 한 번 준비
@@ -64,7 +62,7 @@ git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/systemd data-pipelines
 - Spark나 Python 패키지의 버전을 바꿀 때는 `prepare_vm.sh`를 고쳐 VM에서 다시 실행한 뒤 배포합니다.
 - 새 코드가 첫 묶음을 읽어 저장하고 `ready`를 남겨야 성공입니다. 밀린 기록이 많으면 그 뒤로도 이어서 읽습니다. DB나 Kafka에 닿지 못하거나 꺼지면 이전 코드로 되돌립니다.
 - **세는 방식을 바꾸면 `post_surge.py`의 `CHECKPOINT` 번호를 올립니다.** 올리지 않으면 작업이 꺼지거나, 꺼지지 않고 이전 방식으로 세던 값과 섞입니다. 번호를 올리면 Kafka에 남은 기록부터 다시 셉니다.
-- 작업을 더할 때는 `data-pipelines/transforms`에 코드를 넣고 `install_spark.sh`의 `jobs`에 파일 이름을 추가합니다. 새 작업도 준비가 끝나면 `ready`를 출력해야 하고, 다른 작업과 같은 체크포인트 폴더를 쓰지 않습니다.
+- 작업을 더할 때는 `data-pipelines/transforms`에 코드를 넣고 `install_spark.sh`의 `streams`에 파일 이름을 추가합니다. 배치는 `batches`에 넣고 같은 이름의 `.timer`를 만듭니다. 항상 켜 두는 새 작업도 준비가 끝나면 `ready`를 출력해야 하고, 다른 작업과 같은 체크포인트 폴더를 쓰지 않습니다.
 
 상태는 VM에서 확인합니다. Spark 화면은 VM 안에서만 열리므로 `ssh -L 4040:127.0.0.1:4040 <계정>@<VM IP>`로 접속한 뒤 `http://localhost:4040`에서 봅니다.
 
@@ -73,16 +71,42 @@ systemctl status tmi-spark@post_surge
 journalctl -u tmi-spark@post_surge -n 20
 ```
 
-## 클러스터로 늘릴 때
+## 클러스터(YARN)에서 돌리기
 
-`batch` 처리 시간이 실행 간격인 1분에 가까워지거나, 작업이 늘어 한 대의 CPU와 메모리가 모자랄 때 늘립니다. **한 PC에 VM을 더하면 계산만 나눠집니다.** PC가 꺼지면 모두 멈추므로 고장에 대비하려면 다른 PC에 둡니다.
+급증 탐지는 `spark-01` 한 대에서 돌고, 나머지 작업은 HDFS·YARN 클러스터에서 돕니다. 작업을 보내는 곳은 `gateway` VM이고 계산은 워커가 나눠 맡습니다. `install_spark.sh`가 VM 이름을 보고 켤 작업을 정합니다.
 
-| 바꿀 것 | 내용 |
+| VM | 항상 켜 두는 작업 | 정해진 시각의 배치 |
+| --- | --- | --- |
+| `spark-01` | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 없음 |
+| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분 |
+
+| 파일 | 하는 일 |
 | --- | --- |
-| 계산할 곳 | `spark.env`에 `MASTER=spark://spark-01:7077`. 지금은 서비스 파일의 기본값 `local[2]` |
-| 통신 | `spark.env`에 `SPARK_LOCAL_IP=<VM IP>`. 지금은 VM 안에서만 통신 |
-| Spark | `spark-01`에서 `/opt/spark/sbin/start-master.sh`, 나머지에서 `start-worker.sh`를 켜는 서비스 추가 |
-| 체크포인트 | 모든 VM이 함께 쓰는 저장소(NFS나 HDFS)로 이동. 세던 값을 worker가 직접 저장하기 때문 |
-| 파일 | 모든 VM의 같은 위치에 Kafka CA 파일 |
+| [tmi-spark-cluster@.service](../systemd/tmi-spark-cluster@.service) | 클러스터에서 항상 켜 두는 작업 |
+| [tmi-spark-batch@.service](../systemd/tmi-spark-batch@.service) | 한 번 돌고 끝나는 배치. 실패하면 10분 간격으로 세 번까지 |
+| `tmi-spark-batch@<작업>.timer` | 배치를 실행할 시각 |
+| [run_batch.sh](../../data-pipelines/transforms/run_batch.sh) | 배치 하나를 YARN으로 보냅니다. 다시 계산할 때도 씁니다 |
 
-집계 코드는 바꾸지 않습니다. 클러스터 구성은 아직 만들거나 시험하지 않았습니다.
+### 준비
+
+1. `gateway`가 클러스터에 붙어 있어야 합니다. `/etc/hadoop`, `/opt/hadoop`, `/opt/spark`와 작업 크기를 적은 `/opt/spark/conf/yarn.conf`를 씁니다. 지금은 관리자 384MB, 실행기 768MB입니다.
+2. **YARN의 `yarn.scheduler.capacity.maximum-am-resource-percent`를 0.5로 올립니다.** 기본값 0.1이면 항상 켜 둔 작업 하나로 관리자 몫이 다 차서 배치가 시작하지 못하고 계속 기다립니다.
+3. `gateway`에서 `sudo bash prepare_vm.sh gateway`를 실행합니다. Kafka 연결 파일과 Python 패키지를 더하고, 작업을 보낼 때마다 올리지 않도록 Spark 파일을 HDFS에 한 번 둡니다.
+4. `/etc/tmi-spark/spark.env`와 `/etc/tmi-spark/kafka-ca.pem`을 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한은 작업마다 안내에 있습니다. CA 파일은 `gateway`에만 둡니다.
+5. [배포](#배포)와 같은 방법으로 설치합니다. 배치는 `usage_hourly`가 Kafka와 DB에 닿은 것을 확인한 뒤에 예약됩니다.
+
+읽은 위치와 세던 값은 HDFS의 `/user/tmi-spark/checkpoints`에 있습니다. 배치는 한 번에 하나만 돌고, 겹치면 앞의 것이 끝날 때까지 기다립니다.
+
+```bash
+systemctl status 'tmi-spark-cluster@*'
+systemctl list-timers 'tmi-spark-batch@*'
+journalctl -u tmi-spark-batch@members_daily -n 20
+```
+
+지난 날짜를 다시 계산할 때는 아래처럼 실행합니다.
+
+```bash
+sudo systemd-run --pipe --wait -p User=tmi-spark -p EnvironmentFile=/etc/tmi-spark/spark.env \
+  -p WorkingDirectory=/opt/tmi-spark/current \
+  bash data-pipelines/transforms/run_batch.sh members_daily --date 2026-12-27
+```
