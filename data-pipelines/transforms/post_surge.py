@@ -145,13 +145,14 @@ def count(messages):
         "payload STRUCT<post_id: BIGINT, user_id: BIGINT, surface: STRING, visible_ms: BIGINT>"
     )
     event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    exposed = messages.select("timestamp", event).where(
+    # 시계가 빠른 서버의 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
+    received = F.least("timestamp", F.current_timestamp())
+    exposed = messages.select(received.alias("received"), event).where(
         (F.col("e.event_type") == "post.exposed")
         & F.col("e.payload.surface").startswith("home_")
         & F.col("e.payload.post_id").isNotNull()
         & ~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED)
-        # 시각이 미래인 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
-        & (F.col("e.occurred_at") <= F.col("timestamp") + F.expr("INTERVAL 1 MINUTE"))
+        & (F.col("e.occurred_at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
     )
     viewer, ms = F.col("user_id"), F.col("visible_ms")
     return (

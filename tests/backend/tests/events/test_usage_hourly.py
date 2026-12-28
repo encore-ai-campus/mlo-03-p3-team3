@@ -71,6 +71,12 @@ def test_the_same_hour_is_replaced_not_added(db):
     assert saved == {"active_users": 5, "sessions": 4}
 
 
+def test_feed_views_are_times_and_the_rest_are_people(db):
+    usage.save(db, [counted("feed_views", 3, total=40), counted("active_users", 3, total=9)], NOW)
+    saved = {row["metric"]: row["value"] for row in rows(db, "activity_hourly")}
+    assert saved == {"feed_views": 40, "active_users": 3}
+
+
 def test_daily_members_are_written_at_the_hour_of_the_last_event(db):
     usage.save(db, [counted("dau", 7, bucket=None)], NOW)
     later = HOUR + timedelta(hours=2, minutes=1)
