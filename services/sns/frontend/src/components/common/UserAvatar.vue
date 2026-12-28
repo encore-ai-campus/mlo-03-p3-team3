@@ -6,16 +6,12 @@ defineProps({
 })
 </script>
 <template>
-  <span class="avatar" :class="'tone' + (handle.length % 5)" aria-hidden="true">
+  <span class="avatar" aria-hidden="true">
     <img v-if="src" :src="src" alt="">
-    <template v-else>{{ (name || handle)[0] }}</template>
+    <svg v-else viewBox="0 0 36 36" fill="currentColor"><circle cx="18" cy="14" r="6.5" /><path d="M18 23c-7.2 0-12.5 4.6-12.5 11v2h25v-2c0-6.4-5.3-11-12.5-11Z" /></svg>
   </span>
 </template>
 <style scoped>
-.avatar { width: var(--size, 36px); aspect-ratio: 1; border-radius: 50%; background: #e8eeff; color: #0b3ba8; display: inline-grid; place-items: center; font-weight: bold; flex: none; overflow: hidden; }
-img { width: 100%; height: 100%; object-fit: cover; }
-.tone1 { background: #fde7ea; color: #9f1239; }
-.tone2 { background: #e3f4ee; color: #0f4535; }
-.tone3 { background: #ede9fe; color: #4c1d95; }
-.tone4 { background: #fef3c7; color: #78350f; }
+.avatar { width: var(--size, 36px); aspect-ratio: 1; border-radius: 50%; background: #e9ebee; color: #8a919c; display: inline-grid; place-items: center; flex: none; overflow: hidden; }
+img, svg { width: 100%; height: 100%; object-fit: cover; }
 </style>
