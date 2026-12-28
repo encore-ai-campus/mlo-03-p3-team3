@@ -22,9 +22,9 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 ## 서비스 구조
 
-![브라우저에서 HAProxy, Nginx, FastAPI를 거쳐 DB에 저장하고, Kafka를 통해 검색과 MongoDB, Spark로 보내는 구조](docs/system-architecture.png)
+![TMI 서비스 구조](docs/design/TMI-architecture-v10.png)
 
-실선은 운영 중이고, 점선은 준비를 마치고 켜기 전입니다. Spark를 켜기 전까지 관리자 화면의 일부 통계는 비어 있습니다. [Spark 작업 목록](data-pipelines/transforms/README.md) · [켜는 방법](infra/spark/README.md)
+2026-12-28 기준으로 Hadoop 마스터 3대와 워커 3대는 켜져 있고, [Spark 작업](data-pipelines/transforms/README.md)은 개발을 마치고 [켜기 전](infra/spark/README.md)입니다. 켜기 전까지 관리자 화면의 일부 통계는 비어 있습니다. MinIO와 Debezium은 아직 서비스와 연결하지 않았습니다. [전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-v0200)
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 

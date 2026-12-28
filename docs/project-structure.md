@@ -18,7 +18,7 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 ├── infra/                 # 서버·프록시·배포·모니터링 설정(비밀값 제외)
 ├── docs/                  # 기획·팀 규칙·기능 문서
 ├── meetings/              # 데일리 회의록
-└── scripts/               # 검증 스크립트(verify.py, verify_team_skills.py), 서비스 구조 그림(draw_architecture.py)
+└── scripts/               # 검증 스크립트(verify.py, verify_team_skills.py)
 ```
 
 ## 배포 프로젝트
