@@ -11,7 +11,7 @@ const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['done'])
 const role = inject('consoleRole', null)
 const row = ref(props.item)
-const notice = ref('')
+const notify = inject('notify', () => {})
 const error = ref('')
 const path = 'admin/ad-campaigns/' + props.item.id
 const ready = computed(() => row.value.groups.some(group => group.status === 'active' &&
@@ -24,7 +24,7 @@ const review = (decision, reason) => api(path + '/review', { method: 'PATCH', bo
 const change = (step, reason) => api(`${path}/${step}`, { method: 'POST', body: { reason } })
 // 소재를 심사한 뒤 바로 캠페인을 심사할 수 있게 목록으로 돌아가지 않는다.
 async function refresh(message) {
-  notice.value = message
+  notify(message)
   error.value = ''
   try {
     row.value = await api(path)
@@ -46,7 +46,6 @@ async function refresh(message) {
       <div v-if="row.review_note"><dt>심사 의견</dt><dd>{{ row.review_note }}</dd></div>
       <div v-if="row.suspend_reason"><dt>중단 사유</dt><dd>{{ row.suspend_reason }}</dd></div>
     </dl>
-    <p v-if="notice" role="status" class="notice">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="row.review_status === 'PENDING' && row.delivery_status !== 'ENDED'">
       <h3>캠페인 심사</h3>
@@ -73,5 +72,4 @@ dl div { display: grid; grid-template-columns: 72px minmax(0, 1fr); }
 dt { color: var(--muted); }
 dd { margin: 0; }
 .group { padding-top: 12px; border-top: 1px solid var(--line); }
-.notice { padding: 10px 12px; border-radius: 8px; background: #eaf1ff; }
 </style>

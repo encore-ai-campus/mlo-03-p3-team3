@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import { api } from '../../../api/admin/session'
 import AdReview from '../../../components/admin/AdReview.vue'
@@ -19,7 +19,7 @@ const queue = useResource(() => 'admin/ads/review-queue?' + new URLSearchParams(
 const selected = ref(null)
 const detail = ref(null)
 const failure = ref('')
-const notice = ref('')
+const notify = inject('notify', () => {})
 let revision = 0
 const cards = computed(() => {
   const data = now.data.value
@@ -36,7 +36,7 @@ const others = computed(() => Object.entries(now.data.value.campaigns).filter(([
 async function open(row) {
   const current = ++revision
   selected.value = null
-  failure.value = notice.value = ''
+  failure.value = ''
   detail.value?.focus()
   if (window.innerWidth <= 1050) detail.value?.scrollIntoView({ block: 'start' })
   try {
@@ -53,7 +53,7 @@ async function done(message) {
   if (page.value > 1 && queue.data.value?.items.length === 1) page.value--
   else queue.reload()
   now.reload()
-  notice.value = message
+  notify(message)
 }
 </script>
 <template>
@@ -78,7 +78,6 @@ async function done(message) {
     <div class="line"><h2>심사 대기</h2>
       <select v-model="type" aria-label="심사 대상" @change="page = 1"><option value="">전체</option><option v-for="(name, key) in TYPES" :key="key" :value="key">{{ name }}</option></select>
     </div>
-    <p v-if="notice" class="panel" role="status">{{ notice }}</p>
     <RequestStatus :busy="queue.busy.value" :error="queue.error.value" @retry="queue.reload" />
     <div class="split">
       <div v-if="queue.data.value" class="panel stack">

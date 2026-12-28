@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { inject, ref } from 'vue'
 import { api } from '../../../api/admin/session'
 import AdvertiserForm from '../../../components/admin/AdvertiserForm.vue'
 import CreditForm from '../../../components/admin/CreditForm.vue'
@@ -10,18 +10,17 @@ import { label, tone, when } from '../format'
 defineOptions({ name: 'ConsoleAdvertisers' })
 const columns = { name: '이름', handle: '아이디', status: '상태', created_at: '등록일' }
 const added = ref(0)
-const notice = ref('')
+const notify = inject('notify', () => {})
 const change = id => (step, reason) =>
   api(`admin/advertisers/${id}/${step}`, { method: 'POST', body: { reason } })
 function registered(message) {
-  notice.value = message
+  notify(message)
   added.value++
 }
 </script>
 <template>
   <section class="stack">
     <AdvertiserForm @done="registered" />
-    <p v-if="notice" class="panel" role="status">{{ notice }}</p>
     <DirectoryView v-slot="{ item, changed }" :key="added" title="광고주" path="advertisers" :columns="columns"
       :statuses="['active', 'suspended']" placeholder="이름 또는 아이디">
       <h3>{{ item.name }} · @{{ item.handle }}</h3>

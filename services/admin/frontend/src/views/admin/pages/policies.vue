@@ -1,5 +1,5 @@
 <script setup>
-import {computed,ref,watch} from 'vue'
+import {computed,inject,ref,watch} from 'vue'
 import {useResource} from '../../../api/admin/resource'
 import {api} from '../../../api/admin/session'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
@@ -12,6 +12,7 @@ const versions=computed(()=>(data.value?.items||[]).filter(p=>p.rule_code===code
 const form=ref({})
 const sending=ref(false)
 const message=ref('')
+const notify=inject('notify',()=>{})
 const failure=ref('')
 const account=computed(()=>code.value.startsWith('N'))
 function fill(p){
@@ -33,7 +34,7 @@ async function run(scan){
     }else{
       const body={...form.value,terms:form.value.terms.split('\n').map(t=>t.trim()).filter(Boolean)}
       const row=await api('admin/policies',{method:'POST',body})
-      message.value=row.rule_code+' v'+row.version+' 저장 완료'
+      notify(row.rule_code+' v'+row.version+' 저장을 완료했습니다.')
       await reload()
     }
   } catch(e){failure.value=e.message}
