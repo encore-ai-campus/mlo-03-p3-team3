@@ -21,7 +21,7 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 관리자 화면은 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`가 역할별 메뉴를 반환하며, 각 API도 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)
 
 ## 서비스 구조
-![TMI-architecture-v7.png](../../docs/TMI-architecture-v7.png)
+![TMI-architecture-v7.png](./docs/design/TMI-architecture-v7.png)
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 
