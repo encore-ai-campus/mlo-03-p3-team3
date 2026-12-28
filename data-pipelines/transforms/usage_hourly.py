@@ -2,7 +2,7 @@
 
 - Kafka의 행동 토픽을 읽어 1분마다 지금 시간의 값을 고쳐 쓴다.
 - activity_hourly: active_users(그 시간에 활동한 회원), sessions(그 시간의 방문),
-  dau(한국 시간 0시부터 그 시간까지 활동한 회원)
+  dau(한국 시간 0시부터 그 시간까지 활동한 회원), active_5m(가장 최근에 끝난 5분의 활동 회원)
 - search_hourly: 검색어별 검색 수, 검색한 회원 수, 결과가 없던 검색 수
 - aggregation_freshness: 화면 위쪽의 '마지막 집계 시각'
 - 값은 잠정(is_provisional)이다. WAU, MAU, 재방문은 하루 배치가 맡는다.
@@ -21,7 +21,9 @@ GROUP = "tmi-spark-usage"
 CHECKPOINT = "usage-hourly-v1"  # 세는 방식을 바꾸면 번호를 올린다.
 METRICS = ("active_users", "sessions", "dau")
 SEARCH = "search"
+RECENT = "active_5m"
 BEAT = timedelta(minutes=1)
+FIVE = timedelta(minutes=5)
 
 SAVE_ACTIVITY = text(
     "REPLACE INTO tmi_admin.activity_hourly "
@@ -62,6 +64,24 @@ def save(engine: Engine, rows: list[dict], now: datetime) -> datetime | None:
             for first in range(0, len(values), 1000):
                 db.execute(statement, values[first : first + 1000])
     return max((row["last_at"] for row in rows), default=None)
+
+
+def last_five(now: datetime) -> datetime:
+    """가장 최근에 끝난 5분의 시작. 방금 끝난 5분은 기록이 도착하도록 1분을 기다린다."""
+    end = now - BEAT
+    return end.replace(minute=end.minute // 5 * 5, second=0, microsecond=0) - FIVE
+
+
+def save_recent(engine: Engine, seen: dict[datetime, int], since: datetime, now: datetime) -> None:
+    """최근 5분 활동자. 아무도 없으면 0으로 바꾼다. 켜지기 전의 5분은 알 수 없어 건너뛴다."""
+    five = last_five(now)
+    for old in [start for start in seen if start < five]:
+        del seen[old]
+    if five < since and five not in seen:
+        return
+    row = {"bucket": five.replace(minute=0), "kind": RECENT, "people": seen.get(five, 0)}
+    with engine.begin() as db:
+        db.execute(SAVE_ACTIVITY, row | {"now": now})
 
 
 def beat(engine: Engine, last: datetime | None, behind: bool, now: datetime) -> None:
@@ -112,12 +132,12 @@ def count(messages):
     # 광고를 내보낸 기록(ad.served)은 서버가 남긴다. 회원의 행동이 아니다.
     acted = user.isNotNull() & (F.col("event_type") != "ad.served")
 
-    def place(when, kind, item, who):
+    def place(when, kind, item, who, bucket=hour):
         return F.when(
             when,
             F.struct(
                 F.lit(kind).alias("kind"),
-                hour.alias("bucket"),
+                bucket.alias("bucket"),
                 item.cast("bigint").alias("item"),
                 who.alias("who"),
             ),
@@ -130,6 +150,7 @@ def count(messages):
             place(acted, "active_users", none, user),
             place(F.col("session_id").isNotNull(), "sessions", none, F.col("session_id")),
             place(acted, "dau", none, user),
+            place(acted, RECENT, none, user, F.window("at", "5 minutes").start),
             place(searched, SEARCH, F.col("keyword_id"), user),
         )
     )
@@ -138,7 +159,7 @@ def count(messages):
     return (
         events.select("at", "result_count", F.explode(places).alias("p"))
         .select("at", "result_count", "p.*")
-        # dau는 하루에 한 자리다. 나머지는 시간마다 나눈다.
+        # dau는 하루에 한 자리다. 나머지는 시간이나 5분마다 나눈다.
         .withColumn("bucket", F.when(F.col("kind") != "dau", F.col("bucket")))
         .groupBy(day, "kind", "bucket", "item")
         .agg(
@@ -174,6 +195,8 @@ def main() -> None:
     )
     spark.sparkContext.setLogLevel("WARN")
     state = {"last": None}
+    seen: dict[datetime, int] = {}
+    since = datetime.now(UTC).replace(tzinfo=None)
 
     def write(batch, number: int) -> None:
         # datetime으로 받으면 서버 시간대로 바뀐다. UTC 글자로 받아 그대로 쓴다.
@@ -181,6 +204,7 @@ def main() -> None:
         for row in rows:
             for name in ("bucket", "last_at"):
                 row[name] = row[name] and datetime.fromisoformat(row[name])
+        seen.update({row["bucket"]: row["people"] for row in rows if row["kind"] == RECENT})
         last = save(engine, rows, datetime.now(UTC).replace(tzinfo=None))
         state["last"] = max(filter(None, (state["last"], last)), default=None)
         print(f"batch {number}: rows {len(rows)}", flush=True)
@@ -200,7 +224,10 @@ def main() -> None:
             continue
         now = datetime.now(UTC).replace(tzinfo=None)
         if beaten is None or now - beaten >= BEAT:
-            beat(engine, state["last"], is_behind(query.lastProgress), now)
+            behind = is_behind(query.lastProgress)
+            beat(engine, state["last"], behind, now)
+            if not behind:
+                save_recent(engine, seen, since, now)
             beaten = now
         if not ready:
             ready = True
