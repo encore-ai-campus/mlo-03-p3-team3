@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from tmi_admin.modules.accounts.schemas import Email
+
 # DB의 INT 범위
 Points = Annotated[int, Field(ge=1, le=2_000_000_000)]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
@@ -52,6 +54,14 @@ class Edit(Body):
 class AdvertiserCreate(Body):
     name: Name
     handle: Annotated[str, Field(pattern=r"^[a-z0-9_]{3,20}$")]
+
+
+class AdvertiserAccount(Body):
+    """새 SNS 계정과 광고주를 함께 만든다. 이름은 닉네임으로도 쓴다."""
+
+    email: Email
+    handle: Annotated[str, Field(pattern=r"^[a-z0-9_]{3,20}$")]
+    name: Annotated[str, Field(min_length=1, max_length=30)]
 
 
 class AdvertiserEdit(Edit):
