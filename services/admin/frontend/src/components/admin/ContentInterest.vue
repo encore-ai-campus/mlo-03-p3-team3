@@ -21,11 +21,11 @@ const rate=value=>value==null?'데이터 부족':value+'%'
       <h2>유형별 관심도</h2>
       <p v-if="!data.types.length" class="muted">체류 시간이 아직 집계되지 않았습니다.</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th>유형</th><th>노출</th><th>체류 시간</th><th>관심</th><th>건너뜀</th><th>영상 완주</th></tr></thead>
+        <thead><tr><th>유형</th><th class="number">노출</th><th class="number">체류 시간</th><th class="number">관심</th><th class="number">건너뜀</th><th class="number">영상 완주</th></tr></thead>
         <tbody><tr v-for="row in data.types" :key="row.content_type">
-          <td>{{ types[row.content_type]||row.content_type }}</td><td>{{ display(row.exposures) }}</td>
-          <td>{{ seconds(row.dwell_ms) }}</td><td>{{ rate(row.interest_rate) }}</td><td>{{ rate(row.skip_rate) }}</td>
-          <td>{{ row.content_type==='video'?rate(row.completion_rate):'—' }}</td>
+          <td>{{ types[row.content_type]||row.content_type }}</td><td class="number">{{ display(row.exposures) }}</td>
+          <td class="number">{{ seconds(row.dwell_ms) }}</td><td class="number">{{ rate(row.interest_rate) }}</td><td class="number">{{ rate(row.skip_rate) }}</td>
+          <td class="number">{{ row.content_type==='video'?rate(row.completion_rate):'—' }}</td>
         </tr></tbody>
       </table></div>
       <small>{{ data.from }} ~ {{ data.to }} 하루 단위 집계 · 관심은 5초 이상, 건너뜀은 0.5초 미만으로 본 노출의 비율입니다.</small>
@@ -36,11 +36,11 @@ const rate=value=>value==null?'데이터 부족':value+'%'
           :class="{primary:tab===key}" @click="tab=key">{{ name }}</button></div></div>
       <p v-if="!items.length" class="muted">표시 조건을 충족한 게시글이 없습니다.</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th>게시글</th><th>유형</th><th>노출</th><th>체류 시간</th><th>관심</th><th>건너뜀</th><th>좋아요</th></tr></thead>
+        <thead><tr><th>게시글</th><th>유형</th><th class="number">노출</th><th class="number">체류 시간</th><th class="number">관심</th><th class="number">건너뜀</th><th class="number">좋아요</th></tr></thead>
         <tbody><tr v-for="row in items" :key="row.id">
           <td class="title" :title="row.title">{{ row.title }}</td><td>{{ types[row.content_type]||row.content_type }}</td>
-          <td>{{ display(row.exposures) }}</td><td>{{ seconds(row.dwell_ms) }}</td>
-          <td>{{ rate(row.interest_rate) }}</td><td>{{ rate(row.skip_rate) }}</td><td>{{ display(row.likes) }}</td>
+          <td class="number">{{ display(row.exposures) }}</td><td class="number">{{ seconds(row.dwell_ms) }}</td>
+          <td class="number">{{ rate(row.interest_rate) }}</td><td class="number">{{ rate(row.skip_rate) }}</td><td class="number">{{ display(row.likes) }}</td>
         </tr></tbody>
       </table></div>
       <small>{{ hints[tab] }} 노출이 50번 이상인 게시글을 10개까지 표시합니다.</small>

@@ -14,7 +14,7 @@ def freshness(db):
         db,
         """SELECT pipeline, computed_at, GREATEST(lag_seconds,
        TIMESTAMPDIFF(SECOND,computed_at,UTC_TIMESTAMP())) AS lag_seconds
-       FROM tmi_analytics.aggregation_freshness""",
+       FROM tmi_admin.aggregation_freshness""",
     )
     if not rows:
         return {"state": "missing", "computed_at": None, "lag_seconds": None}

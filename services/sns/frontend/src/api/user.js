@@ -22,7 +22,8 @@ export const auth = {
 }
 
 export const posts = {
-  feed: (tab, cursor) => api('feed' + query({ tab, cursor })),
+  // 광고를 받는 순간 노출로 세므로, 광고를 그리는 화면만 ads를 켠다.
+  feed: (tab, cursor, ads) => api('feed' + query({ tab, cursor, ads: ads || undefined })),
   newCount: (tab, sinceId) => api('feed/new-count' + query({ tab, since_id: sinceId })),
   get: id => api('posts/' + id),
   create: body => api('posts', { method: 'POST', body }),
@@ -127,6 +128,14 @@ export const media = {
     return data
   },
   remove: id => api('media/' + id, { method: 'DELETE' }),
+}
+
+// 광고주로 등록된 회원만 쓴다. 집행과 성과는 광고주 사이트가 맡는다.
+export const ads = {
+  mine: () => api('ads/campaigns'),
+  promote: body => api('ads/campaigns', { method: 'POST', body }),
+  hide: (id, on) => api(`ads/${id}/hide`, { method: on ? 'PUT' : 'DELETE' }),
+  why: token => api('ads/why' + query({ token })),
 }
 
 export const REPORT_REASONS = [

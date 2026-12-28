@@ -1,4 +1,5 @@
 from datetime import timedelta
+from importlib import import_module
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,3 +90,13 @@ def test_advertiser_campaigns_require_account_and_only_show_its_rows(
     result = client.get("/api/advertiser/campaigns")
     assert result.status_code == 200
     assert [item["name"] for item in result.json()["items"]] == ["두 번째 캠페인"]
+
+
+@pytest.mark.parametrize("surface", APPS)
+def test_local_media_is_served_by_every_service(surface, tmp_path, monkeypatch):
+    """로컬에는 Nginx가 없어 세 서비스가 같은 사진 폴더를 직접 제공한다."""
+    main = import_module(f"tmi_{surface}.main")
+    (tmp_path / "photo.txt").write_text("사진")
+    monkeypatch.setattr(main.settings, "media_root", str(tmp_path))
+    monkeypatch.setattr(main.settings, "media_serve_local", True)
+    assert TestClient(main.create_app()).get("/media/photo.txt").text == "사진"

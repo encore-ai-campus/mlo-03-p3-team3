@@ -94,7 +94,7 @@ def add_creative(api, group: int, **changes) -> dict:
 
 
 def review(api, creative: dict, decision: str, note: str = ""):
-    body = {"decision": decision, "version": creative["version"], "note": note}
+    body = {"decision": decision, "review_version": creative["version"], "reason": note}
     return api.patch(f"{BASE}/ad-creatives/{creative['id']}/review", json=body)
 
 
@@ -186,9 +186,7 @@ def test_roles_are_separated(
         ("post", "/advertisers", {"name": "a", "handle": "tester1"}),
         ("get", f"/advertisers/{advertiser}", None),
         ("patch", f"/advertisers/{advertiser}", {"name": "b"}),
-        ("get", "/ad-campaigns", None),
         ("post", "/ad-campaigns", body),
-        ("get", f"/ad-campaigns/{campaign}", None),
         ("patch", f"/ad-campaigns/{campaign}", {"name": "b"}),
         ("post", f"/ad-campaigns/{campaign}/submit", {}),
         ("post", f"/ad-campaigns/{campaign}/groups", {"placement": "feed"}),
@@ -209,6 +207,9 @@ def test_roles_are_separated(
     for api, status in ((analyst, 403), (brand_on_admin, 403), (admin_client, 401)):
         assert review(api, creative, "approved").status_code == status
         assert api.get(f"{BASE}/ad-creatives").status_code == status
+        # 캠페인 조회는 심사하는 운영자까지만 할 수 있다.
+        for path in ("/ad-campaigns", f"/ad-campaigns/{campaign}"):
+            assert api.get(BASE + path).status_code == status
 
     set_user(engine, "tester1", role="admin")
     ok(review(manager, creative, "approved"))
@@ -228,7 +229,7 @@ def test_advertiser_rules(
     ok(step(manager, campaign, "submit"))
     assert len(shown(client)) == 1
     path = f"{BASE}/advertisers/{advertiser}"
-    assert ok(manager.patch(path, json={"status": "suspended"}))["status"] == "suspended"
+    ok(manager.post(f"{path}/suspend", json={"reason": "정책 위반"}))
     ads_on.now += serving.CANDIDATE_TTL
     assert shown(client) == []
     body = campaign_body(advertiser)

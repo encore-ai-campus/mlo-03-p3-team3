@@ -18,6 +18,7 @@ from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts import business
 from tmi_sns.modules.accounts.models import Profile, TermsAgreement, User, UserSession
 from tmi_sns.modules.accounts.schemas import MeResponse, SignupRequest
+from tmi_sns.modules.ads.promote import is_advertiser
 from tmi_sns.modules.media.service import avatar_url
 from tmi_sns.modules.social.service import remove_follows_of
 
@@ -157,6 +158,7 @@ def me_response(db: Session, user: User) -> MeResponse:
         if suspended
         else ("active" if user.status == "suspended" else user.status),
         account_type=business.account_type(db, user),
+        is_advertiser=is_advertiser(db, user),
         personalized_ads=user.personalized_ads,
         suspended_until=user.suspended_until if suspended else None,
         created_at=user.created_at,

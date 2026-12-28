@@ -36,3 +36,7 @@ def set_user(engine: Engine, handle: str, **values) -> None:
     with Session(engine) as session:
         session.execute(update(User).where(User.handle == handle).values(**values))
         session.commit()
+
+
+# SQLite에는 데이터베이스 구분이 없어 tmi_ads, tmi_admin의 표도 한 파일에 만든다.
+ONE_DB = {"schema_translate_map": {"tmi_ads": None, "tmi_admin": None}}

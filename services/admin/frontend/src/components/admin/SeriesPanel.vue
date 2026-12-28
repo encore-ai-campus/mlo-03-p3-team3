@@ -24,9 +24,9 @@ const description = p=>p.label+' · '+display(p.value)+props.unit+' · 비교 '+
       </div>
       <small aria-live="polite">{{ active && rows.includes(active)?description(active):'막대를 선택해 상세 수치를 확인하세요.' }}</small>
       <details><summary>수치 표 보기</summary>
-        <div class="scroll"><table><thead><tr><th>한국 시간</th><th>현재</th><th>비교</th></tr></thead>
+        <div class="scroll"><table><thead><tr><th>한국 시간</th><th class="number">현재</th><th class="number">비교</th></tr></thead>
           <tbody><tr v-for="p in rows" :key="p.label"><td>{{ p.label }}</td>
-            <td>{{ display(p.value) }} {{ p.provisional?'잠정':'' }}</td><td>{{ display(p.previous) }}</td>
+            <td class="number">{{ display(p.value) }} {{ p.provisional?'잠정':'' }}</td><td class="number">{{ display(p.previous) }}</td>
           </tr></tbody>
         </table></div>
       </details>

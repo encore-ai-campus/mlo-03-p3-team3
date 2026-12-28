@@ -58,12 +58,12 @@ async function run(scan){
         <h2>{{ rules[code] }} · 버전 이력</h2>
         <p v-if="!versions.length" class="muted">등록된 버전이 없습니다. 변경 사유를 입력해 첫 버전을 저장하세요.</p>
         <div v-else class="scroll"><table>
-          <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th>설정</th></tr></thead>
+          <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th class="act">설정</th></tr></thead>
           <tbody><tr v-for="p in versions" :key="p.id">
             <td>v{{ p.version }} <span v-if="p.active" class="tag ok">사용 중</span><br><small>{{ when(p.created_at) }}</small></td>
             <td>{{ label(p.target) }}</td><td>{{ p.window_seconds }}초 · {{ p.threshold }}회</td>
             <td>{{ label(p.severity) }}</td>
-            <td><button :disabled="sending" @click="fill(p)">불러오기</button></td>
+            <td class="act"><button :disabled="sending" @click="fill(p)">불러오기</button></td>
           </tr></tbody>
         </table></div>
         <small>복원하려면 이전 설정을 불러온 뒤 활성 여부와 사유를 지정해 새 버전으로 저장하세요.</small>

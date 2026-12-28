@@ -1,0 +1,55 @@
+/* SNS(user.css)와 같은 색과 글꼴을 쓴다. 상태 색은 광고 디자인 자료 값이다. */
+* { box-sizing: border-box; }
+:root {
+  --blue: #0866ff; --blue-dark: #0757db; --line: #dbdbdb; --soft: #efefef; --muted: #6b6b6b;
+  --on: #1a7f37; --wait: #8a5a00; --no: #c1272d;
+}
+body { margin: 0; font: 14px/1.5 'Noto Sans KR', 'Malgun Gothic', sans-serif; color: #000; background: white; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1 { font-size: 24px; letter-spacing: -.4px; }
+h2 { font-size: 16px; }
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; padding: 0; background: transparent; cursor: pointer; }
+:focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
+.logo { font-weight: 700; font-size: 30px; letter-spacing: -1.5px; line-height: 1.1; }
+.logo i { color: var(--blue); font-style: normal; }
+.sub { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 8px; background: var(--soft); font-weight: 700; white-space: nowrap; transition: background-color .15s ease; }
+.btn:hover { background: #e2e2e2; }
+.btn.pri { background: var(--blue); color: white; }
+.btn.pri:hover { background: var(--blue-dark); }
+.btn.line { background: white; box-shadow: inset 0 0 0 1px var(--line); }
+.btn.bad { background: transparent; color: var(--no); padding: 0 8px; }
+.btn.bad.fill { background: var(--no); color: white; padding: 0 16px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.st::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.st.on { color: var(--on); }
+.st.wait { color: var(--wait); }
+.st.no { color: var(--no); }
+.st.end { color: var(--muted); }
+.box { border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; min-width: 0; }
+.alert { padding: 12px 14px; border: 1px solid var(--no); border-radius: 8px; color: var(--no); }
+.empty { padding: 56px 16px; display: grid; justify-items: center; gap: 6px; text-align: center; }
+.empty .btn { margin-top: 12px; }
+.skeleton { border-radius: 8px; background: var(--soft); animation: pulse 1.4s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* 입력 폼 */
+.form { display: grid; gap: 18px; }
+.field { display: grid; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.field > span:first-child, .field legend { font-weight: 700; font-size: 13px; padding: 0; }
+.field small { color: var(--muted); font-size: 13px; }
+.form input:not([type=radio], [type=checkbox], [type=file]), .form textarea, .form select, select.pick { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; font: inherit; font-size: 16px; }
+.form textarea { resize: vertical; min-height: 88px; }
+.form :is(input, textarea, select):focus-visible, select.pick:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.form input:disabled { background: #f5f5f5; color: var(--muted); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.choice { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); flex: none; }
+.notice:not(:empty) { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #eaf1ff; }
+.why { padding: 12px 14px; border-radius: 8px; background: #fdf1f1; }
