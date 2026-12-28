@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 OUT = pathlib.Path(__file__).resolve().parents[1] / "docs" / "system-architecture.png"
-CHROME = sys.argv[1] if len(sys.argv) > 1 else r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 W, H = 1240, 880
 INK, SUB = "#1f2430", "#5b6472"
 WEB, APP, DATA, EVENT, GRAY = "#2f6fb5", "#23806a", "#6d55a8", "#c0622a", "#8a93a0"
@@ -61,16 +61,25 @@ def picture():
         f'fill="{FILL[APP]}" stroke="{APP}" stroke-width="1.6"/>'
     )
     out += text(585, 250, "FastAPI 2대 · Blue/Green", 16, INK, 700)
-    for i, (name, what) in enumerate([("SNS", "글 · 댓글 · 채팅"), ("관리자", "통계 · 신고 · 조치"), ("광고주", "광고 등록 · 성과")]):
+    services = [
+        ("SNS", "글 · 댓글 · 채팅"),
+        ("관리자", "통계 · 신고 · 조치"),
+        ("광고주", "광고 등록 · 성과"),
+    ]
+    for i, (name, what) in enumerate(services):
         x = 316 + 182 * i
         out += f'<rect x="{x}" y="264" width="174" height="60" rx="8" fill="#fff" stroke="{APP}"/>'
         out += text(x + 87, 290, name, 14, INK, 700) + text(x + 87, 310, what)
     out += line([(385, 166), (385, 224)], WEB, "API", (396, 200), anchor="start")
     out += line([(1085, 166), (1085, 282), (872, 282)], GRAY, "배포", (980, 273))
 
-    out += box(300, 420, 240, 96, "MariaDB · 원본", ["tmi · tmi_ads · tmi_admin", "서비스별 DB 3개"], DATA)
+    out += box(
+        300, 420, 240, 96, "MariaDB · 원본", ["tmi · tmi_ads · tmi_admin", "서비스별 DB 3개"], DATA
+    )
     out += box(640, 420, 200, 96, "Elasticsearch", ["글 검색"], DATA)
-    out += box(950, 420, 220, 96, "MongoDB", ["댓글 · 채팅 · 행동 저장", "화면은 아직 읽지 않음"], DATA)
+    out += box(
+        950, 420, 220, 96, "MongoDB", ["댓글 · 채팅 · 행동 저장", "화면은 아직 읽지 않음"], DATA
+    )
     out += line([(420, 338), (420, 418)], APP, "읽기 · 쓰기", (431, 384), anchor="start")
     out += line([(740, 338), (740, 418)], APP, "검색", (751, 384), anchor="start")
 
@@ -84,38 +93,52 @@ def picture():
     out += line([(680, 656), (968, 656)], EVENT)
     out += line([(800, 594), (800, 518)], EVENT, "새 글 반영", (811, 560), anchor="start")
     out += line([(1060, 594), (1060, 518)], EVENT, "저장", (1071, 560), anchor="start")
-    out += line([(300, 294), (210, 294), (210, 706), (560, 706), (560, 676)], EVENT, "행동 기록", (201, 380), anchor="end")
+    out += line(
+        [(300, 294), (210, 294), (210, 706), (560, 706), (560, 676)],
+        EVENT,
+        "행동 기록",
+        (201, 380),
+        anchor="end",
+    )
 
     out += box(500, 750, 200, 84, "Spark", ["집계 · 도배 탐지"], EVENT, off=True)
-    out += box(800, 750, 220, 84, "HDFS · YARN", ["마스터 3대 · 워커 3대", "클러스터는 켜져 있음"], DATA)
+    out += box(
+        800, 750, 220, 84, "HDFS · YARN", ["마스터 3대 · 워커 3대", "클러스터는 켜져 있음"], DATA
+    )
     out += line([(630, 674), (630, 748)], EVENT, off=True)
     out += line([(700, 792), (798, 792)], EVENT, "원본 저장", (749, 783), off=True)
-    out += line([(500, 792), (252, 792), (252, 468), (298, 468)], EVENT, "집계 결과", (376, 783), off=True)
+    out += line(
+        [(500, 792), (252, 792), (252, 468), (298, 468)], EVENT, "집계 결과", (376, 783), off=True
+    )
 
     out += box(40, 750, 170, 84, "관제", ["Grafana · Prometheus", "Loki · Alloy"], GRAY)
     out += box(1050, 750, 150, 84, "MinIO", ["설치됨 · 연결 전"], GRAY, off=True)
     out += line([(40, 862), (84, 862)], INK) + text(94, 867, "운영 중", anchor="start")
-    out += line([(170, 862), (214, 862)], INK, off=True) + text(224, 867, "준비됨 · 켜기 전", anchor="start")
+    out += line([(170, 862), (214, 862)], INK, off=True) + text(
+        224, 867, "준비됨 · 켜기 전", anchor="start"
+    )
     return out
 
 
 def main():
     marks = "".join(
-        f'<marker id="m{c[1:]}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" '
-        f'orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="{c}"/></marker>'
+        f'<marker id="m{c[1:]}" viewBox="0 0 10 10" refX="8" refY="5" '
+        f'markerWidth="7" markerHeight="7"'
+        f' orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="{c}"/></marker>'
         for c in (INK, WEB, APP, DATA, EVENT, GRAY)
     )
     page = (
         '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}'
         'svg{display:block;font-family:"Malgun Gothic","Noto Sans KR",sans-serif}</style>'
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}"><defs>{marks}</defs>{picture()}</svg>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}">'
+        f"<defs>{marks}</defs>{picture()}</svg>"
     )
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         source = pathlib.Path(tmp) / "page.html"
         source.write_text(page, encoding="utf-8")
         subprocess.run(
             [
-                CHROME,
+                sys.argv[1] if len(sys.argv) > 1 else CHROME,
                 "--headless=new",
                 "--disable-gpu",
                 "--hide-scrollbars",
