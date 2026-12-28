@@ -90,13 +90,19 @@ docker compose ps
 | `/api/ws/rooms/{room_id}`에서 `{"type":"ready"}` 수신 | 인증과 채팅방 참여 확인을 마쳤습니다. |
 | WebSocket 종료 코드 `4401` · `4403` · `4503` | 각각 로그인 필요, 허용되지 않은 출처 또는 참여 권한 문제, 연결 확인 중 DB 장애를 뜻합니다. |
 
-## 성능과 안정성 개선
+## 문제와 해결
 
-문제와 원인, 해결 과정, 시험 결과는 위키에 정리합니다.
+문제, 원인, 해결, 시험 결과를 위키에 한 쪽씩 정리합니다.
 
-- [성능 개선: 검색(Elasticsearch)과 상세 페이지(MongoDB)](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
-- [이벤트 유실 해결: 아웃박스](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
-- [검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+- [검색이 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+- [상세 페이지가 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
+- [요청이 몰리면 멈추는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9A%94%EC%B2%AD-%EB%AA%B0%EB%A6%BC-%ED%95%B4%EA%B2%B0)
+- [이벤트가 사라지는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
+- [관리자 통계가 비어 있는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8D%B0%EC%9D%B4%ED%84%B0-%ED%8C%8C%EC%9D%B4%ED%94%84%EB%9D%BC%EC%9D%B8)
+- [도배를 사람이 찾아야 하는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8F%84%EB%B0%B0-%EC%9E%90%EB%8F%99-%ED%83%90%EC%A7%80)
+- [서버 한 대가 멈추는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%9C%EB%B2%84-%EC%A4%91%EB%8B%A8-%EB%8C%80%EB%B9%84)
+
+자세한 측정값: [검색](docs/design/search-performance-requirements.md) · [데이터 파이프라인](docs/design/pipeline-test-results.md)
 
 ## 테스트와 배포
 
