@@ -1,83 +1,125 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { campaigns, login, logout } from './api'
+import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
+import { campaigns, logout } from './api'
+import { snsUrl } from './campaign'
+import AdsView from './views/AdsView.vue'
+import DashboardView from './views/DashboardView.vue'
+import LoginView from './views/LoginView.vue'
 
-const email = ref('')
-const password = ref('')
-const result = ref(null)
-const busy = ref(false)
+const MENU = {
+  dashboard: ['대시보드', 'M4 5h7v6H4zM13 5h7v3h-7zM13 11h7v8h-7zM4 14h7v5H4z'],
+  ads: ['광고', 'M4 10v4l11 5V5z M15 9a4 4 0 0 1 0 6 M7 15l1 5h3l-1-3.7'],
+}
+const account = ref(null)
 const needsLogin = ref(false)
-const error = ref('')
+const error = ref(null)
+const route = ref(location.hash)
+const page = computed(() => MENU[route.value.split('/')[1]] ? route.value.split('/')[1] : 'dashboard')
+const state = computed(() => route.value.split('/')[2] || '')
 
 async function load() {
-  result.value = await campaigns()
-  needsLogin.value = false
-}
-
-async function run(action) {
-  busy.value = true
-  error.value = ''
+  error.value = null
   try {
-    await action()
+    account.value = await campaigns()
+    needsLogin.value = false
   } catch (err) {
-    if (err.status === 401) {
-      if (needsLogin.value) error.value = err.message
-      needsLogin.value = true
-      result.value = null
-    } else {
-      error.value = err.message
+    if (err.status === 401) expire()
+    else {
+      // 광고주가 아닌 계정이면 로그인 화면 대신 이유를 보여 준다.
+      needsLogin.value = false
+      error.value = err
     }
-  } finally {
-    busy.value = false
   }
 }
-
-function submit() {
-  return run(async () => {
-    await login(email.value, password.value)
-    password.value = ''
-    needsLogin.value = false
-    await load()
-  })
+function expire() {
+  account.value = null
+  error.value = null
+  needsLogin.value = true
 }
-
-function signOut() {
-  return run(async () => {
+async function signOut() {
+  try {
     await logout()
-    result.value = null
-    needsLogin.value = true
-  })
+    expire()
+  } catch (err) {
+    error.value = err
+  }
 }
-
-onMounted(() => run(load))
+function replace(changed) {
+  account.value.items = account.value.items.map(item => item.id === changed.id ? changed : item)
+}
+function navigate() {
+  route.value = location.hash
+  window.scrollTo(0, 0)
+}
+onMounted(() => {
+  window.addEventListener('hashchange', navigate)
+  load()
+})
+onUnmounted(() => window.removeEventListener('hashchange', navigate))
+watchEffect(() => {
+  document.title = (needsLogin.value ? '로그인' : MENU[page.value][0]) + ' · tmi 광고'
+})
 </script>
 
 <template>
-  <section class="portal">
-    <h1>TMI 광고주</h1>
-    <p v-if="busy" role="status">불러오는 중…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="needsLogin" @submit.prevent="submit">
-      <label for="email">이메일</label>
-      <input id="email" v-model.trim="email" type="email" autocomplete="username" required>
-      <label for="password">비밀번호</label>
-      <input id="password" v-model="password" type="password" autocomplete="current-password" required>
-      <button :disabled="busy">로그인</button>
-    </form>
-    <template v-else>
-      <button v-if="result || error" :disabled="busy" @click="signOut">로그아웃</button>
-      <template v-if="result">
-        <h2>{{ result.advertiser }} 캠페인</h2>
-        <ul v-if="result.items.length">
-          <li v-for="item in result.items" :key="item.id">{{ item.name }} · {{ item.status }}</li>
-        </ul>
-        <p v-else>등록된 캠페인이 없습니다.</p>
-      </template>
+  <LoginView v-if="needsLogin" @entered="load" />
+  <section v-else-if="error" class="stop">
+    <div class="logo">tmi<i>.</i></div>
+    <template v-if="error.status === 403">
+      <h1>광고를 쓸 수 없는 계정이에요</h1>
+      <p class="sub">관리자가 광고주로 등록하면 바로 쓸 수 있어요. 운영팀에 등록을 요청하거나 다른 계정으로 로그인하세요.</p>
     </template>
+    <template v-else>
+      <h1>광고 정보를 불러오지 못했어요</h1>
+      <p class="sub" role="alert">{{ error.message }}</p>
+    </template>
+    <div><button class="btn" @click="load">다시 시도</button><button class="btn pri" @click="signOut">다른 계정으로 로그인</button></div>
   </section>
+  <p v-else-if="!account" class="stop sub" role="status">불러오는 중…</p>
+  <div v-else class="shell">
+    <aside>
+      <a class="logo" href="#/dashboard" aria-label="tmi 광고 대시보드">tmi<i>.</i> <span>광고</span></a>
+      <nav aria-label="광고 메뉴">
+        <a v-for="([label, path], id) in MENU" :key="id" :href="'#/' + id" :aria-current="page === id ? 'page' : null">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="path" /></svg>{{ label }}
+        </a>
+      </nav>
+      <a class="btn pri" :href="snsUrl() + '/#/ads/new'">게시물 홍보하기</a>
+      <div class="account"><strong>{{ account.advertiser }}</strong><button @click="signOut">로그아웃</button></div>
+    </aside>
+    <div class="content">
+      <DashboardView v-if="page === 'dashboard'" :items="account.items" @expired="expire" />
+      <AdsView v-else :items="account.items" :state="state" @changed="replace" @expired="expire" />
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.portal { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
-form { display: grid; gap: .75rem; max-width: 22rem; }
+.stop { max-width: 440px; margin: 18dvh auto 0; padding: 0 24px; display: grid; gap: 12px; }
+.stop .logo { margin-bottom: 12px; }
+.stop div:last-child { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100dvh; }
+aside { position: sticky; top: 0; height: 100dvh; padding: 32px 12px 20px; display: flex; flex-direction: column; gap: 24px; border-right: 1px solid var(--line); }
+aside .logo { padding: 0 12px; }
+.logo span { font-size: 18px; letter-spacing: -.5px; }
+nav { display: grid; gap: 4px; }
+nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 15px; }
+nav a:hover { background: #f5f5f5; }
+nav [aria-current] { background: var(--soft); font-weight: 700; }
+.account { margin-top: auto; padding: 14px 12px 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.account button { min-height: 32px; flex: none; color: var(--muted); font-size: 13px; }
+.account button:hover { color: black; }
+.content { padding: 36px 48px 64px; }
+.content > * { max-width: 1010px; }
+@media (max-width: 860px) {
+  .shell { display: block; }
+  aside { position: static; height: auto; padding: 14px 16px 0; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
+  aside .logo { padding: 0; }
+  nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(2, 1fr); }
+  nav a { justify-content: center; border-radius: 0; border-bottom: 2px solid transparent; }
+  nav [aria-current] { background: none; border-color: black; }
+  aside > .btn { grid-row: 1; grid-column: 2; }
+  .account { grid-column: 1 / -1; grid-row: 3; margin: 0; padding: 4px 0; border-top: 0; font-size: 13px; }
+  .content { padding: 24px 16px 48px; }
+}
 </style>

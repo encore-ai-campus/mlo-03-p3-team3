@@ -8,6 +8,7 @@ import FeedView from './views/feed/FeedView.vue'
 import ComposeView from './views/posts/ComposeView.vue'
 import SettingsView from './views/profile/SettingsView.vue'
 import SafetyView from './views/safety/SafetyView.vue'
+import AdsView from './views/ads/AdsView.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
 import { session, loadSession, refreshCounts, signOut } from './stores/session'
@@ -15,8 +16,10 @@ import { trackRoute } from './stores/postOrigin'
 import { leavePlace } from './composables/place'
 import './assets/user.css'
 
-// 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 안전 센터 · 프로필, 맨 아래 설정
-const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', safety: '안전 센터', profile: '프로필', settings: '설정' }
+// 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 광고 · 안전 센터 · 프로필, 맨 아래 설정
+const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', ads: '광고', safety: '안전 센터', profile: '프로필', settings: '설정' }
+// 광고 메뉴는 관리자가 등록한 광고주에게만 보인다.
+const menu = computed(() => Object.fromEntries(Object.entries(nav).filter(([id]) => id !== 'ads' || session.user?.is_advertiser)))
 const route = ref(location.hash)
 const notice = ref('')
 const postDeleted = ref(0)
@@ -82,7 +85,7 @@ function showPostDeleted() {
     <nav aria-label="주 메뉴" class="sidebar">
       <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
       <a class="logo" href="/" aria-label="tmi 홈 새로고침"><span>tmi<i>.</i></span></a>
-      <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
+      <a v-for="(label, id) in menu" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
         <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <i v-else class="icon">
           <UserIcon :name="id" />
@@ -99,6 +102,7 @@ function showPostDeleted() {
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
       <SafetyView v-else-if="page === 'safety'" />
+      <AdsView v-else-if="page === 'ads'" :param="param" />
       <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
     </div>
     <div class="post-notice" role="status">

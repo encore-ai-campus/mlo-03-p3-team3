@@ -129,6 +129,12 @@ export const media = {
   remove: id => api('media/' + id, { method: 'DELETE' }),
 }
 
+// 광고주로 등록된 회원만 쓴다. 집행과 성과는 광고주 사이트가 맡는다.
+export const ads = {
+  mine: () => api('ads/campaigns'),
+  promote: body => api('ads/campaigns', { method: 'POST', body }),
+}
+
 export const REPORT_REASONS = [
   ['spam', '스팸'], ['abuse', '괴롭힘 또는 비방'], ['hate', '혐오 표현'],
   ['sexual', '성적인 내용'], ['privacy', '개인정보 노출'], ['etc', '기타'],

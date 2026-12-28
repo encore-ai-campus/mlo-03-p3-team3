@@ -1,11 +1,11 @@
 """광고 (ERD §8). 표는 schema/install.sql에 이미 있다. 관리 기능(AD01·AD02)과 같이 쓴다."""
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String
+from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from tmi_advertiser.db.base import Base, BigId, TimestampMixin, UtcDateTime
+from tmi_advertiser.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDateTime, utcnow
 
 
 class Advertiser(TimestampMixin, Base):
@@ -36,3 +36,50 @@ class AdCampaign(TimestampMixin, Base):
     ends_at: Mapped[datetime] = mapped_column(UtcDateTime)
     status: Mapped[str] = mapped_column(String(20))
     created_by: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))
+
+
+class AdGroup(Base):
+    __tablename__ = "ad_groups"
+    __table_args__ = (
+        Index("ix_ad_groups_campaign", "campaign_id", "status"),
+        Index("ix_ad_groups_placement", "placement", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
+    placement: Mapped[str] = mapped_column(String(20))
+    frequency_cap_daily: Mapped[int] = mapped_column(TinyInt, default=3)
+    use_interest: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class AdCreative(TimestampMixin, Base):
+    __tablename__ = "ad_creatives"
+    __table_args__ = (Index("ix_ad_creatives_group", "ad_group_id", "review_status"),)
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_groups.id"))
+    headline: Mapped[str] = mapped_column(String(40))
+    body: Mapped[str] = mapped_column(String(200))
+    media_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("media_assets.id"))
+    landing_type: Mapped[str] = mapped_column(String(20))
+    landing_post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("posts.id"))
+    review_status: Mapped[str] = mapped_column(String(20), default="pending")
+    reviewed_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    review_note: Mapped[str | None] = mapped_column(String(300))
+    reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class AdDailyDelivery(Base):
+    """캠페인의 시간대별 노출 수와 가상 지출. 날짜와 시각은 한국 시간이다."""
+
+    __tablename__ = "ad_daily_delivery"
+
+    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"), primary_key=True)
+    delivery_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    hour: Mapped[int] = mapped_column(TinyInt, primary_key=True, autoincrement=False)
+    served: Mapped[int] = mapped_column(Integer, default=0)
+    spend: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
