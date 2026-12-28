@@ -1,12 +1,14 @@
 <script setup>
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { chat, posts, timeAgo } from '../../api/user'
+import { discard, dropRoom, enqueue, retry, saved, unsent, waiting } from '../../stores/outbox'
 import { session } from '../../stores/session'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
+import { openConnection } from './connection'
 import { REACTIONS, replyText } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
@@ -51,14 +53,14 @@ const active = ref(null)
 const copied = ref(false)
 let copiedTimer = null
 const pending = ref(false)
-let socket = null
-let retry = null
-let delay = 1000
+let connection = null
 let closed = false
 let refreshVersion = 0
 let roomVersion = 0
 
 const me = computed(() => session.user.handle)
+// 이 방에서 아직 저장됐다는 답을 받지 못했거나 보내지 못한 메시지
+const sending = computed(() => room.value ? unsent(room.value.id) : [])
 const others = target => target.members.filter(member => member.user.handle !== me.value)
 function title(target) {
   if (target.kind === 'group') return target.title || others(target).map(m => m.user.nickname).join(', ') || '그룹 대화'
@@ -87,6 +89,7 @@ function subtitle(target) {
   return names.length > 2 ? `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}명` : names.join(', ')
 }
 function preview(item) {
+  if (unsent(item.id).some(entry => entry.state === 'failed')) return '보내지 못한 메시지가 있어요'
   if (item.state === 'invited') return `‘${title(item)}’ 그룹에 초대했어요 · ${item.members.length}명`
   if (!item.last_message) return '새 대화'
   const mineText = item.last_message.sender?.handle === me.value ? '나: ' : item.kind === 'group' && item.last_message.sender ? item.last_message.sender.handle + ': ' : ''
@@ -260,6 +263,7 @@ function add(message) {
 }
 
 function applyMessage(message) {
+  if (room.value) saved(room.value.id, message)
   if (message.message_type === 'deleted') {
     // 전송을 취소한 원본의 내용은 답장과 입력창에서도 바로 지운다.
     if (replying.value?.id === message.id) replying.value = null
@@ -293,6 +297,7 @@ async function syncMessages(id) {
       after = page.items.at(-1)?.seq ?? after
       if (!page.has_more || after >= end) break
     }
+    connection?.synced()
     if (received) markRead()
   } catch (err) {
     if (version === refreshVersion && room.value?.id === id && err.status === 404) {
@@ -313,8 +318,7 @@ async function loadShared(id) {
 function markRead() {
   const last = messages.value.at(-1)
   if (!room.value || !last || room.value.state !== 'joined') return
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'read', seq: last.seq }))
-  else chat.read(room.value.id, last.seq).catch(() => {})
+  if (!connection?.read(last.seq)) chat.read(room.value.id, last.seq).catch(() => {})
   const listed = rooms.value.find(item => item.id === room.value.id)
   if (listed) listed.unread_count = 0
   // 서버 읽음 처리와 경쟁하지 않게 배지는 화면의 목록으로 다시 센다.
@@ -322,44 +326,28 @@ function markRead() {
 }
 
 function disconnect() {
-  clearTimeout(retry)
-  if (socket) {
-    socket.onclose = null
-    socket.onmessage = null
-    socket.close()
-    socket = null
-  }
+  connection?.leave()
+  connection = null
 }
 function connect(id) {
   disconnect()
   if (closed) return
-  socket = new WebSocket(chat.socketUrl(id))
-  socket.onmessage = event => {
-    const data = JSON.parse(event.data)
-    if (data.type === 'ready') {
-      delay = 1000
-      syncMessages(id)
-    } else if (data.type === 'message' && data.room_id === id) {
-      add(data)
-      room.value.can_delete = false
-      if (data.sender?.handle !== me.value) markRead()
-      loadRooms()
-    } else if (data.type === 'message_changed' && data.room_id === id) {
-      syncMessages(id)
-      loadRooms()
-    } else if (data.type === 'room_deleted' && data.room_id === id) {
-      closeRoom()
-      loadRooms()
-    } else if (data.type === 'error') {
-      error.value = data.detail
-    }
-  }
-  socket.onclose = event => {
-    socket = null
-    if (closed || event.code === 4401 || event.code === 4403) return
-    // 서버가 내려가 있을 때 계속 두드리지 않도록 간격을 30초까지 늘린다.
-    delay = Math.min(delay * 2, 30000)
-    retry = setTimeout(() => connect(id), delay)
+  connection = openConnection(id, { receive: data => receive(id, data), sync: () => syncMessages(id) })
+}
+function receive(id, data) {
+  if (data.type === 'message' && data.room_id === id) {
+    add(data)
+    room.value.can_delete = false
+    if (data.sender?.handle !== me.value) markRead()
+    loadRooms()
+  } else if (data.type === 'message_changed' && data.room_id === id) {
+    syncMessages(id)
+    loadRooms()
+  } else if (data.type === 'room_deleted' && data.room_id === id) {
+    closeRoom()
+    loadRooms()
+  } else if (data.type === 'error') {
+    error.value = data.detail
   }
 }
 
@@ -386,7 +374,7 @@ async function openRoom(id) {
   try {
     const page = await chat.messages(id, { limit: 30 })
     if (version !== roomVersion) return
-    page.items.forEach(add)
+    page.items.forEach(applyMessage)
     hasMore.value = page.has_more
     markRead()
   } catch (err) {
@@ -439,58 +427,48 @@ async function send(sticker = '') {
   const body = sticker || text.value.trim()
   if (uploading.value || !room.value) return
   const original = replying.value
-  const reply = original ? { reply_to_id: original.id } : {}
-  if (attachment.value || sticker) {
-    const selection = attachment.value
-    const version = roomVersion
-    const id = room.value.id
-    uploading.value = true
-    error.value = ''
-    try {
-      const sent = selection
-        ? await chat.sendAttachment(id, selection.file, body, selection.requestId, original?.id)
-        : await chat.send(id, { client_request_id: crypto.randomUUID(), message_type: 'text', body, ...reply })
-      if (version !== roomVersion) return
-      applyMessage(sent)
-      if (replying.value === original) replying.value = null
-      if (selection) {
-        clearAttachment()
-        text.value = ''
-      } else {
-        closeStickers()
-      }
-      room.value.can_delete = false
-      loadRooms()
-    } catch (err) {
-      if (version === roomVersion) error.value = err.message
-    } finally {
-      if (version === roomVersion) uploading.value = false
-    }
-    return
-  }
-  if (!body) return
   const id = room.value.id
-  const payload = { client_request_id: crypto.randomUUID(), message_type: 'text', body, ...reply }
-  text.value = ''
+  if (attachment.value && !sticker) return sendAttachment(id, body, original)
+  if (!body) return
+  error.value = ''
+  enqueue(id, {
+    client_request_id: crypto.randomUUID(), message_type: 'text', body, ...(original && { reply_to_id: original.id }),
+  })
   replying.value = null
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: 'send', ...payload }))
+  if (sticker) closeStickers()
+  else text.value = ''
+  connection?.flush()
+}
+
+async function sendAttachment(id, body, original) {
+  // 첨부는 따로 올리므로 앞에 보낸 메시지보다 먼저 저장되지 않게 한다.
+  if (waiting(id).length) {
+    error.value = '앞에 보낸 메시지를 아직 전송하고 있어요. 전송이 끝나면 다시 보내 주세요.'
     return
   }
+  const selection = attachment.value
+  const version = roomVersion
+  uploading.value = true
+  error.value = ''
   try {
-    const sent = await chat.send(id, payload)
-    if (room.value?.id === id) {
-      add(sent)
-      room.value.can_delete = false
-    }
+    const sent = await chat.sendAttachment(id, selection.file, body, selection.requestId, original?.id)
+    if (version !== roomVersion) return
+    applyMessage(sent)
+    if (replying.value === original) replying.value = null
+    clearAttachment()
+    text.value = ''
+    room.value.can_delete = false
     loadRooms()
   } catch (err) {
-    if (room.value?.id === id) {
-      text.value = body
-      replying.value = original
-      error.value = err.message
-    }
+    if (version === roomVersion) error.value = err.message
+  } finally {
+    if (version === roomVersion) uploading.value = false
   }
+}
+
+function resend(entry) {
+  retry(entry)
+  connection?.flush()
 }
 async function accept() {
   await chat.accept(room.value.id)
@@ -505,12 +483,14 @@ async function leave() {
     error.value = err.message
     return
   }
+  dropRoom(room.value.id)
   closeRoom()
   await loadRooms()
 }
 
 function closeRoom() {
   const id = room.value?.id
+  if (dropRoom(id)) error.value = '대화방이 없어져 보내지 못한 메시지가 있어요.'
   disconnect()
   ++roomVersion
   ++refreshVersion
@@ -566,7 +546,10 @@ async function deleteRoom() {
   error.value = ''
   try {
     await chat.deleteRoom(id)
-    if (version === roomVersion && room.value?.id === id) closeRoom()
+    if (version === roomVersion && room.value?.id === id) {
+      dropRoom(id)
+      closeRoom()
+    }
     loadRooms()
   } catch (err) {
     if (version === roomVersion) error.value = err.message
@@ -580,6 +563,7 @@ const day = value => new Date(value).toLocaleDateString('ko-KR', { month: 'long'
 const mine = message => message.sender?.handle === me.value
 
 watch(() => props.contact, contact => route(contact))
+watch(() => sending.value.map(entry => entry.payload.client_request_id + entry.state).join(), scrollDown)
 loadRooms().then(() => route(props.contact))
 const timer = setInterval(() => {
   loadRooms()
@@ -663,7 +647,7 @@ onUnmounted(() => {
       </div>
       <div v-else ref="log" class="messages" role="log" aria-label="대화 내용">
         <button v-if="hasMore" class="secondary older" @click="older">이전 메시지 보기</button>
-        <div v-if="!messages.length" class="identity">
+        <div v-if="!messages.length && !sending.length" class="identity">
           <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" /><h2>{{ title(room) }}</h2>
           <p>첫 메시지를 보내 보세요.</p>
         </div>
@@ -710,6 +694,20 @@ onUnmounted(() => {
             </template>
           </div>
         </template>
+        <div v-for="entry in sending" :key="entry.payload.client_request_id" class="bubble out unsent">
+          <div class="said">
+            <small v-if="entry.payload.reply_to_id">답장</small>
+            <p class="text">{{ entry.payload.body }}</p>
+            <template v-if="entry.state === 'failed'">
+              <small role="alert" class="error">보내지 못했어요. {{ entry.reason }}</small>
+              <div class="row">
+                <button type="button" class="secondary small" @click="resend(entry)">다시 보내기</button>
+                <button type="button" class="secondary small" @click="discard(entry)">삭제</button>
+              </div>
+            </template>
+            <small v-else-if="!entry.onWire" role="status">연결되면 보낼게요.</small>
+          </div>
+        </div>
       </div>
       <div v-if="replying" class="replying row">
         <div class="grow"><small role="status">{{ mine(replying) ? '나' : nameOf(replying) }}에게 답장 보내는 중</small><p>{{ replyText(replying) }}</p></div>
@@ -726,7 +724,7 @@ onUnmounted(() => {
       </div>
       <p v-if="copied" class="copied" role="status">메시지를 복사했어요.</p>
       <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
-      <p v-if="uploading" class="attachment-status" role="status">{{ attachment ? '첨부를 보내고 있어요.' : '스티커를 보내고 있어요.' }}</p>
+      <p v-if="uploading" class="attachment-status" role="status">첨부를 보내고 있어요.</p>
       <div v-if="stickersOpen" id="chat-stickers" class="stickers row" role="group" aria-label="보낼 스티커 선택" @keydown.esc.stop.prevent="closeStickers">
         <button v-for="(sticker, index) in stickers" :key="sticker.symbol" :ref="element => { if (index === 0) stickerFirst = element }" type="button" class="emoji" :disabled="uploading" :aria-label="sticker.label + ' 스티커 보내기'" @click="send(sticker.symbol)">{{ sticker.symbol }}</button>
       </div>
@@ -826,6 +824,8 @@ aside header { font-size: 19px; }
 .out .said { align-items: flex-end; }
 .bubble .text { max-width: 100%; padding: 10px 16px; background: #efefef; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .out .text { background: var(--blue); color: white; }
+.unsent .text { opacity: .6; }
+.unsent .error { margin: 0; }
 .deleted .text { background: #efefef; color: var(--muted); }
 .quoted { display: block; max-width: 100%; padding: 6px 12px; border-left: 3px solid var(--line); border-radius: 4px; text-align: left; color: var(--muted); font-size: 13px; }
 .out .quoted { border-left: 0; border-right: 3px solid var(--line); text-align: right; }

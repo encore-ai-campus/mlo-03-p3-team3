@@ -141,6 +141,7 @@ def to_message(message: ChatMessage, hidden: set[int] = frozenset()) -> MessageR
     sender = message.sender
     return MessageResponse(
         id=message.id,
+        client_request_id=message.client_request_id,
         room_id=message.room_id,
         seq=message.seq,
         sender=summary(sender) if sender.status != "withdrawn" else None,

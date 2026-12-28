@@ -272,7 +272,7 @@
 - `GET /api/rooms`: 참여·초대 중인 방을 최근 대화 순으로(최대 100개). 차단 관계인 상대와의 1:1 방은 숨깁니다. `GET /api/rooms/{id}`: 방 하나.
 - `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
 - `DELETE /api/rooms/{id}` → `204`. 만든 회원이 참여 중이며 전송 내역이 없는 방(`can_delete: true`)을 모든 목록에서 제거하고 그룹 초대 알림을 정리합니다. 다른 회원은 403, 전송 내역이 있으면 409, 이미 삭제된 방은 404입니다.
-- `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.
+- `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. `MessageResponse.client_request_id`는 보낼 때 쓴 요청 번호이며 전송을 취소한 메시지에도 남습니다. 초대 수락 전에는 403 `NOT_JOINED`입니다.
 - `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id, reply_to_id }` → `201`(같은 요청 번호면 `200`과 해당 메시지의 현재 상태). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다.
 - 답장: 보낼 때 `reply_to_id`(선택)에 원본 메시지 번호를 넣습니다. REST, 첨부, WebSocket이 같습니다. 같은 방의 메시지가 아니거나 차단 관계인 회원의 메시지면 404, 전송을 취소한 메시지면 409 `INVALID_STATE`입니다.
 - `MessageResponse.reply_to`: 답장이 아니면 `null`, 답장이면 `{ id, seq, sender, message_type, body, ref_id }`입니다. `body`는 앞 100자입니다. 원본이 전송 취소되면 `message_type: "deleted"`, 차단 관계인 회원의 원본이면 `message_type: "hidden"`이고 둘 다 내용이 비어 있습니다.
@@ -289,8 +289,10 @@
 - 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다. DB에 일시적으로 연결할 수 없으면 4503으로 닫습니다(잠시 후 재접속).
 - 연결이 확인되면 서버가 먼저 `{ "type": "ready" }`를 보냅니다.
 - 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`. 답장이면 `"reply_to_id": 9000`을 더합니다.
-- 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
+- 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "client_request_id": "uuid", "sender": { … }, "body": "…", "created_at": "…" }`
 - 같은 `client_request_id`를 다시 보내면 원래 `seq`로 응답합니다(중복 방지).
+- 웹 화면은 같은 `client_request_id`의 `message`를 받을 때까지 보낸 메시지를 보관합니다. 끊기면 다시 붙어 `ready`를 받고 `after_seq`로 저장된 대화를 확인한 뒤, 없는 것만 같은 번호로 보낸 순서대로 다시 보냅니다. 방을 옮겨도 남은 메시지를 마저 보내고, 새로고침하거나 창을 닫으려 하면 브라우저가 먼저 묻습니다.
+- `error`로 거절된 메시지는 뒤의 메시지와 순서가 바뀌지 않도록 자동으로 다시 보내지 않습니다. 화면에 남겨 두고 회원이 다시 보내거나 지우게 합니다.
 - 메시지 수정·삭제 시 `{ "type": "message_changed", "room_id": 1, "seq": 120 }`, 빈 방 삭제 시 `{ "type": "room_deleted", "room_id": 1 }`을 보냅니다. 웹 화면은 저장된 대화 내역을 다시 읽고 재접속 및 주기 조회로 다른 서버에서 생긴 변경도 반영합니다.
 - 읽음: `{ "type": "read", "seq": 120 }`. 실패는 `{ "type": "error", "code", "detail", "client_request_id" }`로 받고, 방에서 나가거나 로그인이 풀리면 4403·4401로 닫힙니다.
 - FastAPI 2대 사이에서 메시지를 전달할 방법이 필요합니다(Q-3). 구현은 같은 서버 연결끼리만 바로 전달하고, 다른 서버 연결은 `after_seq` 복구로 받습니다.
