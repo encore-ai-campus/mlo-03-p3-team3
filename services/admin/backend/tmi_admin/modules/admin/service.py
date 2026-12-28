@@ -69,7 +69,9 @@ def user_detail(db, handle):
     user = db.scalar(select(User).where(User.handle == handle))
     if user is None:
         raise not_found()
-    posts = db.scalar(select(func.count(Post.id)).where(Post.author_id == user.id))
+    posts = db.scalar(
+        select(func.count(Post.id)).where(Post.author_id == user.id, Post.status != "ad")
+    )
     reports = db.scalar(
         select(func.count(Report.id)).where(
             Report.target_type == "user", Report.target_id == user.id
@@ -107,7 +109,8 @@ def post_data(post: Post):
 
 
 def posts(db, limit, cursor, q, status):
-    stmt = select(Post)
+    # 광고용 글은 광고 관리에서 다룬다.
+    stmt = select(Post).where(Post.status != "ad")
     if q:
         stmt = stmt.where(
             Post.status != "deleted",

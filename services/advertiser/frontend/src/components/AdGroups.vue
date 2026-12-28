@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { createCreative, createGroup, editCreative, editGroup } from '../api'
-import { audienceText, changed } from '../campaign'
+import { audienceText, changed, targetingOf } from '../campaign'
 import AdThumb from './AdThumb.vue'
 import CreativeForm from './CreativeForm.vue'
 import EditDialog from './EditDialog.vue'
@@ -19,8 +19,8 @@ const title = (group, index) => group.name || `그룹 ${index + 1}`
 
 function openGroup(group) {
   const now = group?.targeting ?? { interest_ids: [] }
-  const audience = now.tags?.length ? 'keep' : now.interest_ids.length ? 'interest' : 'all'
-  form.value = { name: group?.name ?? '', audience, interest_ids: [...now.interest_ids] }
+  const audience = now.tags?.length ? 'tag' : now.interest_ids.length ? 'interest' : 'all'
+  form.value = { name: group?.name ?? '', audience, interest_ids: [...now.interest_ids], tags: [...(now.tags ?? [])] }
   editing.value = { kind: 'group', row: group, before: JSON.parse(JSON.stringify(form.value)) }
 }
 function openCreative(group, row) {
@@ -30,12 +30,11 @@ function openCreative(group, row) {
 async function save() {
   const { kind, group, row, before } = editing.value
   if (kind === 'group') {
-    const { name, audience, interest_ids } = form.value
-    if (audience === 'interest' && !interest_ids.length) throw new Error('관심사를 하나 이상 골라 주세요.')
-    const targeting = { interest_ids: audience === 'interest' ? interest_ids : [], placements: ['FEED'] }
+    const { name } = form.value
+    const targeting = targetingOf(form.value)
     if (!row) await createGroup(props.campaignId, { name, targeting })
     else {
-      const moved = audience !== before.audience || (audience === 'interest' && 'interest_ids' in changed(form.value, before))
+      const moved = Object.keys(changed(targeting, targetingOf(before))).length
       const body = { ...(name !== before.name && { name }), ...(moved && { targeting }) }
       if (Object.keys(body).length) await editGroup(row.group_id, body)
     }
@@ -96,7 +95,7 @@ async function toggle(edit, id, enabled) {
       :title="(editing.kind === 'group' ? '그룹' : '광고 내용') + (editing.row ? ' 고치기' : ' 추가')"
       :note="editing.kind === 'group' ? '대상을 바꾸면 심사를 다시 받아야 나가요.' : '내용을 바꾸면 심사를 다시 받아야 나가요.'"
       @close="editing = null" @expired="emit('expired')">
-      <GroupForm v-if="editing.kind === 'group'" v-model="form" :interests="interests" :kept="editing.before.audience === 'keep' ? audienceText(editing.row.targeting, names) : ''" />
+      <GroupForm v-if="editing.kind === 'group'" v-model="form" :interests="interests" @expired="emit('expired')" />
       <CreativeForm v-else v-model="form" :post-title="editing.row?.landing_type === 'post' ? editing.row.post_title ?? '삭제된 글' : ''" :profile="editing.row?.landing_type === 'profile'" @expired="emit('expired')" @uploading="uploading = $event" />
     </EditDialog>
   </section>

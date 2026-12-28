@@ -8,6 +8,7 @@ from tmi_sns.core.errors import AppError, forbidden, not_found
 from tmi_sns.core.pagination import encode_ids, older_than, split_page
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.ads import ad_posts
 from tmi_sns.modules.media import service as media_service
 from tmi_sns.modules.media import storage as media_storage
 from tmi_sns.modules.moderation.models import Action
@@ -101,7 +102,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         content=post.content,
         author=author_summary(post.author),
         tags=tags_by_post(db, [post.id]).get(post.id, []),
-        media=media_service.media_items(db, post.id),
+        media=media_service.media_items(db, post.id, ad=post.status == "ad"),
         background_color=post.background_color,
         like_count=post.like_count,
         comment_count=post.comment_count,
@@ -121,7 +122,9 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
     edited = edited_post_ids(db, posts)
-    thumbnails = media_service.thumbnails(db, ids)
+    thumbnails = media_service.thumbnails(
+        db, ids, [post.id for post in posts if post.status == "ad"]
+    )
     items = []
     for post in posts:
         thumbnail_url, thumbnail_kind = thumbnails.get(post.id, (None, None))
@@ -155,9 +158,14 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
 
 
 def visible_post(db: Session, post_id: int, viewer: User | None, lock: bool = False) -> Post:
-    """deleted는 누구에게나, hidden은 작성자 외에게, 차단 관계면 서로에게 404."""
+    """deleted와 심사를 통과하지 않은 광고는 누구에게나, hidden은 작성자 외에게,
+    차단 관계면 서로에게 404."""
     post = db.get(Post, post_id, with_for_update=lock)
     if post is None or post.status == "deleted":
+        raise post_not_found()
+    if post.status == "ad" and not db.scalar(
+        select(Post.id).where(Post.id == post.id, ad_posts.is_open())
+    ):
         raise post_not_found()
     is_author = viewer is not None and post.author_id == viewer.id
     if post.status == "hidden" and not is_author:
@@ -187,6 +195,8 @@ def _owned_post(db: Session, post_id: int, user: User) -> Post:
     post = lock_post(db, post_id, user)
     if post.author_id != user.id:
         raise forbidden("본인이 쓴 글만 바꿀 수 있습니다.")
+    if post.status == "ad":
+        raise invalid_state("광고는 광고주 사이트에서 바꿀 수 있습니다.")
     return post
 
 
@@ -318,7 +328,7 @@ def list_latest(db: Session, viewer: User | None, limit: int, cursor: str | None
 
 def _likeable_post(db: Session, post_id: int, user: User) -> Post:
     post = lock_post(db, post_id, user)
-    if post.status != "active":
+    if not post.takes_reactions:
         raise invalid_state("숨김 처리된 글에는 좋아요를 누를 수 없습니다.")
     return post
 

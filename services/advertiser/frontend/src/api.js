@@ -25,6 +25,7 @@ export const editCampaign = (id, body) => send('PATCH', 'advertiser/campaigns/' 
 export const changeState = (id, step) => request(`advertiser/campaigns/${id}/${step}`, { method: 'POST' })
 
 export const targetingOptions = () => request('advertiser/targeting/options')
+export const findTags = q => request('advertiser/targeting/tags' + query({ q }))
 export const createGroup = (campaignId, body) => send('POST', `advertiser/campaigns/${campaignId}/groups`, body)
 export const editGroup = (id, body) => send('PATCH', 'advertiser/ad-groups/' + id, body)
 export const createCreative = (groupId, body) => send('POST', `advertiser/ad-groups/${groupId}/creatives`, body)

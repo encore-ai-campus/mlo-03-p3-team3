@@ -22,11 +22,23 @@ class AdCreativeView(BaseModel):
     landing: AdLanding
 
 
+class AdReactions(BaseModel):
+    """좋아요·댓글·저장을 하는 글. 게시물 광고는 그 게시물, 나머지는 광고용 글이다."""
+
+    id: int
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+    bookmarked_by_me: bool
+
+
 class AdSlot(BaseModel):
     # 화면에서 광고가 놓일 칸 번호(1부터). 5면 네 번째 글 다음이다.
     slot_index: int
     impression_token: str
     creative: AdCreativeView
+    # 글을 준비하지 못하면 null이고, 화면은 반응 버튼을 숨긴다.
+    post: AdReactions | None = None
     label: Literal["광고"] = "광고"
 
 

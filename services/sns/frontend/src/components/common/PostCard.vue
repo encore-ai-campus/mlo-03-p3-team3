@@ -41,6 +41,9 @@ const deleteError = ref('')
 const deleteConfirm = ref(null)
 const author = computed(() => item.value.author)
 const mine = computed(() => item.value.is_mine ?? author.value?.handle === session.user?.handle)
+// 광고의 반응을 모으는 글이다. 내용은 광고주 사이트에서만 고친다.
+const isAd = computed(() => item.value.status === 'ad')
+const open = computed(() => isAd.value || item.value.status === 'active')
 const body = computed(() => item.value.content ?? item.value.excerpt)
 const card = ref(null)
 const endExposure = useExposure(card, () => ({
@@ -177,7 +180,9 @@ async function removeComment(entry, root = null) {
 async function report(reason) {
   const body = target.value
     ? { target_type: 'comment', target_id: target.value.id, reason_code: reason }
-    : { target_type: 'post', target_id: item.value.id, reason_code: reason }
+    : isAd.value
+      ? { target_type: 'user', target_handle: author.value.handle, reason_code: reason }
+      : { target_type: 'post', target_id: item.value.id, reason_code: reason }
   try {
     await safety.report(body)
     menu.value = '신고해 주셔서 감사합니다'
@@ -232,6 +237,7 @@ watch(menu, (now, before) => {
       <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>
       <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.is_edited ? ' · 수정됨' : '' }}</span>
+      <span v-if="isAd" class="muted">광고</span>
       <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
       <button class="more" aria-label="게시물 옵션" @click="target = null; menu = '게시물 옵션'">•••</button>
     </div>
@@ -244,7 +250,7 @@ watch(menu, (now, before) => {
     </div>
     <div class="actions">
       <div class="row">
-        <button aria-label="좋아요" :aria-pressed="item.liked_by_me" :disabled="item.status !== 'active'" @click="like"><UserIcon name="heart" /></button>
+        <button aria-label="좋아요" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
         <a :href="'#/post/' + item.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
         <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
@@ -257,7 +263,7 @@ watch(menu, (now, before) => {
         <div v-for="root in comments" :key="root.id">
           <CommentRow
             :entry="root"
-            :can-reply="item.status === 'active'"
+            :can-reply="open"
             @reply="startReply(root, root)"
             @edit="startEdit(root)"
             @remove="removeComment(root)"
@@ -269,7 +275,7 @@ watch(menu, (now, before) => {
                 v-for="entry in threads[root.id].items"
                 :key="entry.id"
                 :entry="entry"
-                :can-reply="item.status === 'active' && root.status === 'active'"
+                :can-reply="open && root.status === 'active'"
                 @reply="startReply(entry, root)"
                 @edit="startEdit(entry)"
                 @remove="removeComment(entry, root)"
@@ -292,7 +298,7 @@ watch(menu, (now, before) => {
       <form class="row" @submit.prevent="submit">
         <UserAvatar v-if="detail && session.user" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <div class="field">
-          <input ref="input" v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="item.status !== 'active'">
+          <input ref="input" v-model="comment" maxlength="500" placeholder="댓글 달기" aria-label="댓글 달기" :disabled="!open">
           <button class="blue" :disabled="!comment.trim() || busy">{{ editing ? '수정' : '게시' }}</button>
         </div>
         <MentionMenu v-model="comment" :field="input" up />
@@ -303,11 +309,11 @@ watch(menu, (now, before) => {
       <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
         <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
-          <template v-if="mine">
+          <template v-if="mine && !isAd">
             <a :href="'#/edit/' + item.id">수정</a>
             <button class="danger" @click="menu = '게시물을 삭제할까요?'">삭제</button>
           </template>
-          <template v-else-if="author">
+          <template v-else-if="author && !mine">
             <button class="danger" @click="menu = '신고'">신고</button>
             <button class="danger" @click="menu = '차단'">차단</button>
           </template>

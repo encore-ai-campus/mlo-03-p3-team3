@@ -23,7 +23,9 @@ def overview(db: Session, role: str) -> dict:
             select(func.count(User.id)).where(User.created_at >= start, User.created_at <= now)
         )
         metrics["posts"] = db.scalar(
-            select(func.count(Post.id)).where(Post.created_at >= start, Post.created_at <= now)
+            select(func.count(Post.id)).where(
+                Post.created_at >= start, Post.created_at <= now, Post.status != "ad"
+            )
         )
     if role in OPERATIONS:
         metrics["pending"] = db.scalar(

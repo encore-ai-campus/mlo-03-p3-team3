@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from tmi_sns.core.pagination import older_than, split_page
 from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.ads import ad_posts
 from tmi_sns.modules.posts.events import record_bookmark
 from tmi_sns.modules.posts.models import Bookmark, Post
 from tmi_sns.modules.posts.schemas import PostPage
@@ -43,7 +44,11 @@ def my_bookmarks(db: Session, user: User, limit: int, cursor: str | None) -> Pos
         .join(Bookmark, Bookmark.post_id == Post.id)
         .where(
             Bookmark.user_id == user.id,
-            or_(Post.status == "active", (Post.status == "hidden") & (Post.author_id == user.id)),
+            or_(
+                Post.status == "active",
+                (Post.status == "hidden") & (Post.author_id == user.id),
+                (Post.status == "ad") & ad_posts.is_open(),
+            ),
         )
     )
     hidden = blocked_user_ids(db, user.id)
