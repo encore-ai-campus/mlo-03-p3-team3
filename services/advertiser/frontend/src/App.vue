@@ -18,6 +18,7 @@ const MENU = {
 }
 const account = ref(null)
 const needsLogin = ref(false)
+const notice = ref('')
 const error = ref(null)
 const reason = ref('')
 const route = ref(location.hash)
@@ -32,6 +33,7 @@ async function load() {
   try {
     account.value = await campaigns()
     needsLogin.value = false
+    notice.value = ''
   } catch (err) {
     if (err.status === 401) expire()
     else {
@@ -46,6 +48,10 @@ function expire() {
   account.value = null
   error.value = null
   needsLogin.value = true
+}
+function passwordChanged() {
+  notice.value = '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인하세요.'
+  expire()
 }
 async function signOut() {
   try {
@@ -73,7 +79,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <LoginView v-if="needsLogin" @entered="load" />
+  <LoginView v-if="needsLogin" :notice="notice" @entered="load" />
   <section v-else-if="error" class="stop">
     <div class="logo">tmi<i>.</i></div>
     <template v-if="error.status === 403">
@@ -104,7 +110,7 @@ watchEffect(() => {
       <DashboardView v-if="page === 'dashboard'" :items="account.items" @expired="expire" />
       <ReportView v-else-if="page === 'reports'" @expired="expire" />
       <BillingView v-else-if="page === 'billing'" @expired="expire" />
-      <ProfileView v-else-if="page === 'profile'" @changed="account.advertiser = $event" @expired="expire" />
+      <ProfileView v-else-if="page === 'profile'" @changed="account.advertiser = $event" @password-changed="passwordChanged" @expired="expire" />
       <NewAdView v-else-if="state === 'new'" @created="load" @expired="expire" />
       <DetailView v-else-if="/^\d+$/.test(state)" :id="state" :key="state" @changed="replace" @expired="expire" />
       <AdsView v-else :items="account.items" :state="state" @changed="replace" @expired="expire" />

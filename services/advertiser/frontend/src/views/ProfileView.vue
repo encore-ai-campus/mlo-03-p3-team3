@@ -4,7 +4,7 @@ import { editProfile, profile } from '../api'
 import { changed } from '../campaign'
 import PasswordForm from '../components/PasswordForm.vue'
 
-const emit = defineEmits(['changed', 'expired'])
+const emit = defineEmits(['changed', 'expired', 'password-changed'])
 const data = ref(null)
 const form = ref(null)
 const busy = ref(false)
@@ -55,7 +55,7 @@ load()
       <p class="notice" role="status">{{ notice }}</p>
       <button class="btn pri" :disabled="busy">{{ busy ? '저장하는 중…' : '저장' }}</button>
     </form>
-    <PasswordForm v-if="data" :email="data.email" @expired="emit('expired')" />
+    <PasswordForm v-if="data" :email="data.email" @done="emit('password-changed')" @expired="emit('expired')" />
   </section>
 </template>
 <style scoped>

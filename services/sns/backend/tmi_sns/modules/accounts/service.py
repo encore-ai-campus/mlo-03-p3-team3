@@ -106,10 +106,8 @@ def logout(db: Session, token: str | None) -> None:
     db.commit()
 
 
-def change_password(
-    db: Session, user: User, current_password: str, new_password: str, keep_session_id: int
-) -> None:
-    """현재 비밀번호를 확인하고, 지금 쓰는 세션을 뺀 나머지 세션을 모두 끊는다(U03)."""
+def change_password(db: Session, user: User, current_password: str, new_password: str) -> None:
+    """현재 비밀번호를 확인하고, 지금 쓰는 기기를 포함한 모든 세션을 끊는다(U03)."""
     if not verify_password(current_password, user.password_hash):
         raise AppError(422, "INVALID_PASSWORD", "현재 비밀번호가 올바르지 않습니다.")
 
@@ -118,7 +116,6 @@ def change_password(
         update(UserSession)
         .where(
             UserSession.user_id == user.id,
-            UserSession.id != keep_session_id,
             UserSession.revoked_at.is_(None),
         )
         .values(revoked_at=utcnow())

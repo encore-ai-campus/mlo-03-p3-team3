@@ -153,7 +153,7 @@ def test_suspension_ends_without_batch_job(auth_client, engine):
     assert me["status"] == "active" and me["suspended_until"] is None
 
 
-def test_password_change_revokes_other_sessions(auth_client, new_client):
+def test_password_change_signs_out_every_device(auth_client, new_client):
     other_device = new_client()
     login = {"email": "tester1@example.com", "password": PASSWORD}
     assert other_device.post("/api/auth/login", json=login).status_code == 200
@@ -164,7 +164,7 @@ def test_password_change_revokes_other_sessions(auth_client, new_client):
     )
 
     assert response.status_code == 204
-    assert auth_client.get("/api/auth/me").status_code == 200
+    assert auth_client.get("/api/auth/me").status_code == 401
     assert other_device.get("/api/auth/me").status_code == 401
     relogin = new_client().post(
         "/api/auth/login", json={"email": "tester1@example.com", "password": "brand-new-pass"}

@@ -655,11 +655,10 @@ def test_password_changed_on_the_ad_site_works_on_sns(site, brand, new_client): 
     assert brand.get("/api/auth/me").status_code == 200
 
     assert site.patch(path, json=body).status_code == 204
-    # 지금 쓰는 로그인만 남고 SNS를 포함한 다른 로그인은 끊긴다.
-    assert site.get("/api/auth/me").status_code == 200
+    # 지금 쓰는 기기와 SNS까지 모두 로그아웃된다.
+    assert site.get("/api/auth/me").status_code == 401
     assert brand.get("/api/auth/me").status_code == 401
+    assert site.patch(path, json=body).status_code == 401
     login = {"email": "brand1@example.com", "password": "brand-new-pass"}
     ok(new_client().post("/api/auth/login", json=login))
-    assert site.patch(path, json=body).status_code == 422
-    site.post("/api/auth/logout")
-    assert site.patch(path, json=body).status_code == 401
+    ok(site.post("/api/auth/login", json=login))

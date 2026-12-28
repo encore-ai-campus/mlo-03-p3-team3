@@ -109,7 +109,7 @@ loadFollowing()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     </div>
-    <a class="settings" href="#/settings">알림 설정</a>
+    <a class="settings" href="#/settings/notifications">알림 설정</a>
   </SidePanel>
 </template>
 

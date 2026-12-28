@@ -52,7 +52,7 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 .secondary { background: #efefef; }
 .logo { font-weight: 700; font-size: 30px; letter-spacing: -1.5px; line-height: 1.1; }
 .logo i, h1.logo span { color: var(--blue); font-style: normal; }
-.messaging .content { padding: 0; }
+.messaging .content, .setting .content { padding: 0; }
 .sidebar { position: fixed; z-index: 2; inset: 0 auto 0 0; width: var(--side); border-right: 1px solid var(--line); padding: 8px 12px 20px; background: white; display: flex; flex-direction: column; gap: 4px; --size: 24px; }
 .sidebar a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; position: relative; }
 .sidebar a:not(.logo) { gap: 16px; font-size: 16px; }

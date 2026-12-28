@@ -64,6 +64,11 @@ async function logout() {
   await signOut()
   location.hash = '/login'
 }
+// 서버가 모든 기기의 로그인을 끊었다. 화면도 로그인으로 돌려보낸다.
+async function passwordChanged() {
+  notice.value = '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인해 주세요.'
+  await logout()
+}
 function registered() {
   notice.value = ''
   enter()
@@ -81,7 +86,7 @@ function showPostDeleted() {
   <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
     <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
   </AuthView>
-  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages' }">
+  <div v-else class="shell" :class="{ alerting, messaging: page === 'messages', setting: page === 'settings' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
       <a class="logo" href="/" aria-label="tmi 홈 새로고침"><span>tmi<i>.</i></span></a>
@@ -100,7 +105,7 @@ function showPostDeleted() {
       <MessagesView v-if="page === 'messages'" :key="'messages'" :contact="param" />
       <ProfileView v-else-if="page === 'profile'" :key="route" :handle="param || session.user.handle" />
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
-      <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" />
+      <SettingsView v-else-if="page === 'settings'" :section="param" @logout="logout" @password-changed="passwordChanged" />
       <SafetyView v-else-if="page === 'safety'" />
       <AdsView v-else-if="page === 'ads'" :param="param" />
       <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
