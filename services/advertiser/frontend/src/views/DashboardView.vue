@@ -32,6 +32,7 @@ watch(days, load, { immediate: true })
 const count = state => props.items.filter(item => item.state === state).length
 const todos = computed(() => [
   { key: 'rejected', title: n => `광고 ${n}개가 승인되지 않았어요`, text: '이유를 확인하고 문구를 고쳐 다시 내세요.', action: '이유 보기' },
+  { key: 'suspended', title: n => `광고 ${n}개를 운영팀이 중단했어요`, text: '중단한 이유를 확인하세요.', action: '이유 보기' },
   { key: 'ready', title: n => `광고 ${n}개를 시작할 수 있어요`, text: '승인됐어요. 시작한 때부터 기간을 세요.', action: '시작하기' },
   { key: 'in_review', title: n => `광고 ${n}개를 검토하고 있어요`, text: '승인되면 여기에서 시작할 수 있어요.', action: '보기' },
 ].map(todo => ({ ...todo, count: count(todo.key) })).filter(todo => todo.count))
@@ -91,7 +92,7 @@ const results = computed(() => [
         <h2>지금 홍보 중</h2>
         <ul v-if="running.length">
           <li v-for="item in running" :key="item.id">
-            <a href="#/ads/active">
+            <a :href="'#/ads/' + item.id">
               <AdThumb :src="item.image_url || ''" :name="item.name" />
               <span><strong>{{ item.name }}</strong><small class="num">{{ daysLeft(item.ends_at) }}일 남음, {{ item.served.toLocaleString('ko-KR') }}번 내보냄</small></span>
             </a>

@@ -4,11 +4,14 @@ import { campaigns, logout } from './api'
 import { snsUrl } from './campaign'
 import AdsView from './views/AdsView.vue'
 import DashboardView from './views/DashboardView.vue'
+import DetailView from './views/DetailView.vue'
 import LoginView from './views/LoginView.vue'
+import ReportView from './views/ReportView.vue'
 
 const MENU = {
   dashboard: ['대시보드', 'M4 5h7v6H4zM13 5h7v3h-7zM13 11h7v8h-7zM4 14h7v5H4z'],
   ads: ['광고', 'M4 10v4l11 5V5z M15 9a4 4 0 0 1 0 6 M7 15l1 5h3l-1-3.7'],
+  reports: ['성과', 'M4 4v16h16M8 16v-4M12 16V8M16 16v-6'],
 }
 const account = ref(null)
 const needsLogin = ref(false)
@@ -66,8 +69,9 @@ watchEffect(() => {
   <section v-else-if="error" class="stop">
     <div class="logo">tmi<i>.</i></div>
     <template v-if="error.status === 403">
-      <h1>광고를 쓸 수 없는 계정이에요</h1>
-      <p class="sub">관리자가 광고주로 등록하면 바로 쓸 수 있어요. 운영팀에 등록을 요청하거나 다른 계정으로 로그인하세요.</p>
+      <h1>{{ error.code === 'ADVERTISER_SUSPENDED' ? '정지된 광고주 계정이에요' : '광고를 쓸 수 없는 계정이에요' }}</h1>
+      <p v-if="error.code === 'ADVERTISER_SUSPENDED'" class="sub">모든 광고가 멈췄어요. 다시 쓰려면 운영팀에 문의하세요.</p>
+      <p v-else class="sub">관리자가 광고주로 등록하면 바로 쓸 수 있어요. 운영팀에 등록을 요청하거나 다른 계정으로 로그인하세요.</p>
     </template>
     <template v-else>
       <h1>광고 정보를 불러오지 못했어요</h1>
@@ -89,6 +93,8 @@ watchEffect(() => {
     </aside>
     <div class="content">
       <DashboardView v-if="page === 'dashboard'" :items="account.items" @expired="expire" />
+      <ReportView v-else-if="page === 'reports'" @expired="expire" />
+      <DetailView v-else-if="/^\d+$/.test(state)" :id="state" :key="state" @changed="replace" @expired="expire" />
       <AdsView v-else :items="account.items" :state="state" @changed="replace" @expired="expire" />
     </div>
   </div>
@@ -115,7 +121,7 @@ nav [aria-current] { background: var(--soft); font-weight: 700; }
   .shell { display: block; }
   aside { position: static; height: auto; padding: 14px 16px 0; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
   aside .logo { padding: 0; }
-  nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(2, 1fr); }
+  nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, 1fr); }
   nav a { justify-content: center; border-radius: 0; border-bottom: 2px solid transparent; }
   nav [aria-current] { background: none; border-color: black; }
   aside > .btn { grid-row: 1; grid-column: 2; }

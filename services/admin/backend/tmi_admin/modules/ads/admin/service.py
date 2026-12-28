@@ -241,6 +241,15 @@ def edit_advertiser(db: Session, user: User, advertiser_id: int, payload: Advert
 # ---- 캠페인 ----
 
 
+def _owned(db: Session, row: AdCampaign) -> dict:
+    """누구의 캠페인인지 덧붙인다."""
+    owner = advertiser_data(db, db.get(Advertiser, row.advertiser_id))
+    return campaign_data(db, row) | {
+        "advertiser_name": owner["name"],
+        "advertiser_handle": owner["handle"],
+    }
+
+
 def list_campaigns(
     db: Session, limit: int, cursor: str | None, advertiser_id: int | None, status: str | None
 ) -> dict:
@@ -251,7 +260,7 @@ def list_campaigns(
         over = AdCampaign.status.in_(("active", "paused")) & (AdCampaign.ends_at <= utcnow())
         same = AdCampaign.status == status
         stmt = stmt.where(same | over if status == "ended" else same & ~over)
-    return page(db, stmt, AdCampaign, limit, cursor, lambda row: campaign_data(db, row))
+    return page(db, stmt, AdCampaign, limit, cursor, lambda row: _owned(db, row))
 
 
 def get_campaign(db: Session, campaign_id: int) -> dict:
@@ -266,8 +275,8 @@ def get_campaign(db: Session, campaign_id: int) -> dict:
     for creative in db.scalars(
         select(AdCreative).where(AdCreative.ad_group_id.in_(creatives)).order_by(AdCreative.id)
     ):
-        creatives[creative.ad_group_id].append(creative_data(db, creative))
-    return campaign_data(db, row) | {
+        creatives[creative.ad_group_id].append(_review_item(db, creative))
+    return _owned(db, row) | {
         "groups": [group_data(db, g) | {"creatives": creatives[g.id]} for g in groups]
     }
 

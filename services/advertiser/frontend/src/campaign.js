@@ -6,9 +6,11 @@ export const STATES = {
   ready: { label: '시작 전', tone: 'wait' },
   active: { label: '진행 중', tone: 'on' },
   paused: { label: '멈춤', tone: 'wait' },
+  suspended: { label: '운영팀이 중단함', tone: 'no' },
   ended: { label: '끝남', tone: 'end' },
 }
 
+const DAY = 86400000
 const END = ['end', '끝내기']
 const ACTIONS = {
   ready: [['start', '광고 시작'], END],
@@ -17,6 +19,27 @@ const ACTIONS = {
   ended: [],
 }
 export const actionsFor = state => ACTIONS[state] ?? [END]
+
+export function periodText(item) {
+  if (item.state === 'ended') return `${dateText(item.starts_at)}부터 ${dateText(item.ends_at)}까지`
+  if (['active', 'paused', 'suspended'].includes(item.state)) return `${dateText(item.starts_at)}부터 ${dateText(item.ends_at)}까지, ${daysLeft(item.ends_at)}일 남음`
+  return `시작하면 ${Math.max(1, Math.round((new Date(item.ends_at) - new Date(item.starts_at)) / DAY))}일 동안`
+}
+
+export const countText = value => value == null ? '-' : value.toLocaleString('ko-KR')
+
+// 화면에서 본 횟수 대비 클릭. 본 횟수가 없으면 0%가 아니라 알 수 없음이다.
+export function clickRate(results) {
+  if (!results?.viewable) return '-'
+  return (results.clicks / results.viewable * 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '%'
+}
+
+// 한국 시간 오늘까지 days일. 화면의 끝나는 날은 그날을 포함한다.
+export function lastDays(days, now = Date.now()) {
+  const day = ago => new Date(now + 9 * 3600000 - ago * DAY).toISOString().slice(0, 10)
+  return { from: day(days - 1), until: day(0) }
+}
+export const nextDay = value => new Date(Date.parse(value) + DAY).toISOString().slice(0, 10)
 
 export function changeText(now, before) {
   if (!before) return ''
@@ -42,7 +65,7 @@ export function chart(daily) {
 }
 
 export function daysLeft(end, now = new Date()) {
-  return Math.max(0, Math.ceil((new Date(end) - now) / 86400000))
+  return Math.max(0, Math.ceil((new Date(end) - now) / DAY))
 }
 
 // 날짜만 있는 값(2026-12-28)은 UTC로 읽혀 하루 어긋날 수 있어 직접 나눈다.

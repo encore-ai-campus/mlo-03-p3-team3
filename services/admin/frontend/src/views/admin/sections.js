@@ -2,7 +2,8 @@ export const groups = {
   현황:['overview'],
   '서비스 통계':['statistics','traffic','content','search','retention'],
   '안전 관제':['posts','anomaly','reports','appeals'],
-  '운영 관리':['ads','users','policies','audit'],
+  '광고 운영':['ads','advertisers','campaigns','adreports'],
+  '운영 관리':['users','policies','audit'],
 }
 
 export const sections = {
@@ -17,12 +18,17 @@ export const sections = {
   reports:['신고·조치','M5 21V4q4-2 7 0t8 0v10q-4 2-8 0t-7 0'],
   appeals:['이의제기·탐지 품질','M10 4l-7 6 7 6M4 10h11q6 0 6 6v4','reports'],
   ads:['광고 심사','M4 10v4l11 5V5zM7 15.5 8 20h3l-.8-3.2M19 10v4','reports'],
+  advertisers:['광고주','M4 21V9h16v12zM3 9l2-5h14l2 5M10 21v-6h4v6','audit'],
+  campaigns:['캠페인 관제','M4 5h16v14H4zM4 10h16M9 14h7','audit'],
+  adreports:['광고 성과','M4 4v16h16M8 16v-4m4 4V8m4 8v-6','statistics'],
   users:['회원·계정 상태','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M16 9l2 2 4-5'],
   policies:['탐지 정책·경보','M3 6h6m4 0h8M9 4v4h4V4z M3 16h10m4 0h4M13 14v4h4v-4z','audit'],
   audit:['권한·감사 기록','M5 5h14v16H5zM9 3h6v4H9zM9 12h6m-6 4h4'],
 }
+// 서버가 관리자에게만 여는 화면. 운영자는 감사 기록을 볼 수 있어 역할까지 확인한다.
+const adminOnly = ['policies','advertisers','campaigns']
 export function permitted(page, allowed, role) {
-  return Object.hasOwn(sections,page) && (page !== 'policies' || role === 'admin') &&
+  return Object.hasOwn(sections,page) && (!adminOnly.includes(page) || role === 'admin') &&
     allowed.includes(sections[page][2] || page)
 }
 export function sectionFor(hash, allowed, role) {

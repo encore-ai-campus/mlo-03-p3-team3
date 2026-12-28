@@ -224,3 +224,66 @@ def test_review_queue_shows_what_the_reviewer_needs(brand, operator, post_id, ca
     ok(site.post(f"{SITE}/campaigns/{campaign_id}/end"))
     assert ok(operator.get(queue))["items"] == []
     assert ok(operator.get(f"{BASE}/queue-counts"))["ads"] == 0
+
+
+def test_campaign_detail_shows_content_and_audience(site, brand, post_id):  # noqa: F811
+    campaign = ok(brand.post(ADS, json=promotion(post_id, audience="interest")), 201)["id"]
+    data = ok(site.get(f"{SITE}/campaigns/{campaign}"))
+    assert (data["headline"], data["body"], data["post_id"]) == (
+        "겨울 신메뉴",
+        "따뜻한 라떼",
+        post_id,
+    )
+    assert (data["state"], data["placement"], data["tags"]) == ("in_review", "feed", ["카페"])
+    assert (len(data["daily"]), data["results"]) == (30, None)
+    assert "budget" not in str(data) and "spend" not in str(data)
+    assert site.get(f"{SITE}/campaigns/{campaign + 1}").status_code == 404
+
+
+def test_report_counts_only_the_chosen_days(site, campaign_id, engine):
+    today = (utcnow() + timedelta(hours=9)).date()
+    with Session(engine) as db:
+        for ago, served in ((0, 100), (1, 5), (2, 7), (3, 100)):
+            day = today - timedelta(days=ago)
+            db.add(
+                AdDailyDelivery(
+                    campaign_id=campaign_id, delivery_date=day, hour=1, served=served, spend=1
+                )
+            )
+        db.commit()
+    first = today - timedelta(days=2)
+    data = ok(site.get(f"{SITE}/reports?from={first}&to={today}"))
+    assert [(row["id"], row["served"], row["results"]) for row in data["items"]] == [
+        (campaign_id, 12, None)
+    ]
+    assert ok(site.get(f"{SITE}/reports?from=2026-01-01&to=2026-01-02"))["items"] == []
+    for wrong in (f"from={today}&to={today}", "from=2026-01-01&to=2026-06-01"):
+        assert site.get(f"{SITE}/reports?{wrong}").status_code == 422
+
+
+def test_forced_stop_cannot_be_undone_by_the_advertiser(  # noqa: F811
+    site,
+    operator,  # noqa: F811
+    campaign_id,
+    engine,
+):
+    judge(operator, engine, "approved")
+    ok(site.post(f"{SITE}/campaigns/{campaign_id}/start"))
+    judge(operator, engine, "suspended", "비정상 클릭 확인")
+    row = ok(site.get(f"{SITE}/campaigns"))["items"][0]
+    assert (row["state"], row["review_note"]) == ("suspended", "비정상 클릭 확인")
+    for step in ("start", "pause", "resume"):
+        assert site.post(f"{SITE}/campaigns/{campaign_id}/{step}").status_code == 409
+
+
+def test_suspended_advertiser_is_told_why(site, manager, advertiser):  # noqa: F811
+    ok(manager.patch(f"{BASE}/advertisers/{advertiser}", json={"status": "suspended"}))
+    refused = site.get(f"{SITE}/campaigns")
+    assert (refused.status_code, refused.json()["code"]) == (403, "ADVERTISER_SUSPENDED")
+
+
+def test_manager_sees_whose_campaign_it_is(manager, campaign_id):  # noqa: F811
+    [row] = ok(manager.get(f"{BASE}/ad-campaigns"))["items"]
+    assert (row["advertiser_name"], row["advertiser_handle"]) == ("브랜드", "brand1")
+    detail = ok(manager.get(f"{BASE}/ad-campaigns/{campaign_id}"))
+    assert detail["groups"][0]["creatives"][0]["post_title"] == "겨울 신메뉴"

@@ -6,6 +6,7 @@ async function request(path, options) {
     const detail = typeof data?.detail === 'string' ? data.detail : '요청을 처리하지 못했습니다.'
     const error = new Error(detail)
     error.status = response.status
+    error.code = data?.code
     throw error
   }
   return data
@@ -13,6 +14,14 @@ async function request(path, options) {
 
 export function campaigns() {
   return request('advertiser/campaigns')
+}
+
+export function campaign(id) {
+  return request('advertiser/campaigns/' + id)
+}
+
+export function reports(from, to) {
+  return request('advertiser/reports?' + new URLSearchParams({ from, to }))
 }
 
 export function summary(days) {

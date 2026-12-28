@@ -10,8 +10,9 @@ const props = defineProps({
   statuses:Array, placeholder:String, keyField:{type:String,default:'id'},
   queryField:{type:String,default:'q'},
   title:{type:String,required:true}, filter:{type:String,default:'status'},
-  inline:Boolean,
+  inline:Boolean, labels:{type:Object,default:()=>({})},
 })
+const named = value => props.labels[value] ?? label(value)
 const query = ref('')
 const applied = ref('')
 const status = ref('')
@@ -43,7 +44,8 @@ function search() {
 }
 function display(field,value) {
   if (field.endsWith('_at')) return when(value)
-  if (['status','review_status','role','action','reason_code','target_type'].includes(field)) return label(value)
+  if (['status','review_status','role','action','reason_code','target_type'].includes(field)) return named(value)
+  if (field === 'served') return value.toLocaleString('ko-KR')
   return value ?? '—'
 }
 let revision = 0
@@ -76,7 +78,7 @@ async function changed(message) {
       <input v-if="placeholder" v-model="query" :placeholder="placeholder" :aria-label="placeholder" maxlength="80" type="search">
       <select v-if="statuses" v-model="status" :aria-label="title+' 필터'" @change="search">
         <option value="">전체</option>
-        <option v-for="key in statuses" :key="key" :value="key">{{ label(key) }}</option>
+        <option v-for="key in statuses" :key="key" :value="key">{{ named(key) }}</option>
       </select>
       <button v-if="placeholder" class="primary" type="submit">검색</button>
       <button type="button" @click="reload">새로고침</button>

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { api } from '../../api/admin/session'
-import { decisions } from '../../views/admin/ads'
+import { decisions, REVIEW } from '../../views/admin/ads'
 import { label, tone, when } from '../../views/admin/format'
 
 const props = defineProps({ item: { type: Object, required: true } })
@@ -39,7 +39,7 @@ async function decide(decision, name) {
     <div class="copy"><b>{{ item.headline }}</b><p>{{ item.body }}</p></div>
   </figure>
   <dl>
-    <div><dt>상태</dt><dd><span class="tag" :class="tone(item.review_status)">{{ label(item.review_status) }}</span></dd></div>
+    <div><dt>상태</dt><dd><span class="tag" :class="tone(item.review_status)">{{ REVIEW[item.review_status] }}</span></dd></div>
     <div><dt>누르면</dt><dd>{{ item.post_title ? `게시글 #${item.landing_post_id} ${item.post_title}` : '광고주 프로필' }}</dd></div>
     <div><dt>대상</dt><dd>{{ item.use_interest ? '태그에 관심 있는 회원' : '모든 회원' }}</dd></div>
     <div><dt>기간</dt><dd>{{ item.days }}일</dd></div>

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, changeText, chart, daysLeft, snsUrl, STATES } from '../../src/campaign'
+import { actionsFor, changeText, chart, clickRate, daysLeft, lastDays, nextDay, snsUrl, STATES } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -34,4 +34,20 @@ it('남은 날을 올림해 센다', () => {
 it('SNS 주소는 광고주 주소에서 만들고 로컬 설정이 있으면 그것을 쓴다', () => {
   expect(snsUrl('ads.mytmi.kro.kr')).toBe('https://www.mytmi.kro.kr')
   expect(snsUrl('localhost', 'http://localhost:15173')).toBe('http://localhost:15173')
+})
+
+it('운영팀이 중단한 광고는 끝내기만 할 수 있다', () => {
+  expect(actionsFor('suspended').map(([step]) => step)).toEqual(['end'])
+})
+
+it('본 횟수가 없으면 클릭률을 만들지 않는다', () => {
+  expect(clickRate({ viewable: 200, clicks: 5 })).toBe('2.5%')
+  expect(clickRate({ viewable: 0, clicks: 0 })).toBe('-')
+  expect(clickRate(null)).toBe('-')
+})
+
+it('조회 기간은 한국 시간 오늘을 포함한다', () => {
+  // 한국 시간 1월 1일 0시 30분
+  expect(lastDays(7, Date.parse('2026-12-31T15:30:00Z'))).toEqual({ from: '2026-12-26', until: '2027-01-01' })
+  expect(nextDay('2026-12-31')).toBe('2027-01-01')
 })
