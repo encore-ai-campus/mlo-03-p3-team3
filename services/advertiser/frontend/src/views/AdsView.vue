@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { countText, periodText, snsUrl, STATES, wonText } from '../campaign'
+import { countText, periodText, STATES, wonText } from '../campaign'
 import AdActions from '../components/AdActions.vue'
 import AdThumb from '../components/AdThumb.vue'
 
@@ -51,8 +51,8 @@ function failed(message) {
     </ul>
     <div v-else class="empty">
       <h2>{{ items.length ? '여기에 해당하는 광고가 없어요' : '아직 낸 광고가 없어요' }}</h2>
-      <p class="sub">사진과 문구를 넣어 새로 만들거나, tmi에 올린 게시물을 광고로 낼 수 있어요.</p>
-      <div class="choices"><a class="btn pri" href="#/ads/new">새 광고 만들기</a><a class="btn" :href="snsUrl() + '/#/ads/new'">게시물 홍보하기</a></div>
+      <p class="sub">사진과 문구를 넣어 만들면, 승인된 뒤 다른 사람의 피드에 나가요.</p>
+      <div class="choices"><a class="btn pri" href="#/ads/new">새 광고 만들기</a></div>
     </div>
   </section>
 </template>
