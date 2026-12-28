@@ -45,13 +45,13 @@ async function save() {
     if (!row) await createCreative(group.group_id, { name: copy.headline, ...copy })
     else if (Object.keys(copy).length) await editCreative(row.creative_id, copy)
   }
-  emit('changed', '저장했어요.')
+  emit('changed', '저장했어요')
 }
 async function toggle(edit, id, enabled) {
   busy.value = true
   try {
     await edit(id, { enabled })
-    emit('changed', enabled ? '켰어요.' : '껐어요. 다시 켤 때까지 나가지 않아요.')
+    emit('changed', ...(enabled ? ['켰어요'] : ['껐어요', '다시 켤 때까지 나가지 않아요.']))
   } catch (err) {
     if (err.status === 401) emit('expired')
     else emit('failed', err.message)

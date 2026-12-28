@@ -5,7 +5,7 @@ import AdActions from '../components/AdActions.vue'
 import AdThumb from '../components/AdThumb.vue'
 
 const props = defineProps({ items: { type: Array, required: true }, state: { type: String, default: '' } })
-const emit = defineEmits(['changed', 'expired'])
+const emit = defineEmits(['changed', 'expired', 'notify'])
 const GROUPS = {
   '': { label: '전체', has: () => true },
   active: { label: '진행 중', has: state => ['ready', 'active', 'exhausted', 'paused', 'suspended'].includes(state) },
@@ -18,15 +18,13 @@ const tab = computed(() => GROUPS[props.state] ? props.state
 const shown = computed(() => props.items.filter(item => GROUPS[tab.value].has(item.state)))
 const count = key => props.items.filter(item => GROUPS[key].has(item.state)).length
 const error = ref('')
-const notice = ref('')
 
-function changed(item, message) {
+function changed(item, title, text) {
   error.value = ''
-  notice.value = `${item.name}: ${message}`
+  emit('notify', title, text ? `${item.name}: ${text}` : item.name)
   emit('changed', item)
 }
 function failed(message) {
-  notice.value = ''
   error.value = message
 }
 </script>
@@ -37,7 +35,6 @@ function failed(message) {
       <a v-for="(group, key) in GROUPS" :key="key" :href="'#/ads' + (key && '/' + key)" :aria-current="tab === key ? 'page' : null">{{ group.label }} <span class="num">{{ count(key) }}</span></a>
     </nav>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
-    <p class="notice" role="status">{{ notice }}</p>
     <ul v-if="shown.length">
       <li v-for="item in shown" :key="item.id">
         <AdThumb :src="item.image_url || ''" :name="item.name" />
