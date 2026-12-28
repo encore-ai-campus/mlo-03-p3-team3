@@ -103,6 +103,19 @@ systemctl list-timers 'tmi-spark-batch@*'
 journalctl -u tmi-spark-batch@members_daily -n 20
 ```
 
+### 실행 간격
+
+처음 정한 값입니다. 운영에서 걸리는 시간을 본 뒤 조정합니다. 한 번에 30초 안팎이 걸려 서로 겹치지 않습니다.
+
+| 작업 | 간격 | 이유 |
+| --- | --- | --- |
+| `usage_hourly` | 1분 | 화면의 현재 값 |
+| `content_hourly` | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
+| `members_daily` | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
+| `trend_daily` | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
+
+배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
+
 지난 날짜를 다시 계산할 때는 아래처럼 실행합니다.
 
 ```bash
