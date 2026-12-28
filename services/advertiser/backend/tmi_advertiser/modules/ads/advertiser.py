@@ -22,10 +22,12 @@ from tmi_advertiser.modules.ads.access import (
 )
 from tmi_advertiser.modules.ads.billing import SPEND, Page, Size, kst_start, spent
 from tmi_advertiser.modules.ads.models import (
+    HASHTAGS,
     AdCampaign,
     AdCreative,
     AdDailyDelivery,
     AdGroup,
+    AdGroupTarget,
     AdTransaction,
 )
 from tmi_advertiser.modules.ads.states import (
@@ -212,9 +214,9 @@ def _results(
         if getattr(scope, name) is not None
     )
     mine = (
-        "FROM tmi_analytics.{table} t JOIN tmi.ad_creatives c ON c.id = t.creative_id "
-        "JOIN tmi.ad_groups g ON g.id = c.ad_group_id "
-        "JOIN tmi.ad_campaigns p ON p.id = g.campaign_id "
+        "FROM tmi_analytics.{table} t JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
+        "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id "
+        "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id "
         f"WHERE p.advertiser_id = :advertiser {only}AND "
     )
     hourly, daily = KEYS[unit]
@@ -344,12 +346,10 @@ def campaign(campaign_id: int, advertiser: CurrentAdvertiser, db: Db) -> Campaig
     ).one_or_none() or (None, None, None)
     tags = (
         db.scalars(
-            text(
-                "SELECT h.display_name FROM ad_group_targets t JOIN hashtags h "
-                "ON h.id = t.target_ref WHERE t.target_type = 'tag' AND t.ad_group_id = :group "
-                "ORDER BY t.id"
-            ),
-            {"group": group.id},
+            select(HASHTAGS.c.display_name)
+            .join(AdGroupTarget, AdGroupTarget.target_ref == HASHTAGS.c.id)
+            .where(AdGroupTarget.target_type == "tag", AdGroupTarget.ad_group_id == group.id)
+            .order_by(AdGroupTarget.id)
         ).all()
         if group
         else []

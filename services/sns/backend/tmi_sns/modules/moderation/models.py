@@ -18,7 +18,7 @@ from tmi_sns.db.base import Base, BigId, TinyInt, UtcDateTime, utcnow
 
 class DetectionPolicy(Base):
     __tablename__ = "detection_policies"
-    __table_args__ = (UniqueConstraint("rule_code", "version"),)
+    __table_args__ = (UniqueConstraint("rule_code", "version"), {"schema": "tmi_admin"})
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     rule_code: Mapped[str] = mapped_column(String(20))
@@ -35,13 +35,16 @@ class DetectionPolicy(Base):
 
 class Incident(Base):
     __tablename__ = "moderation_incidents"
+    __table_args__ = {"schema": "tmi_admin"}
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     target_type: Mapped[str] = mapped_column(String(20))
     target_id: Mapped[int] = mapped_column(BigId)
     status: Mapped[str] = mapped_column(String(20), default="open", index=True)
     source: Mapped[str] = mapped_column(String(20), default="report")
-    policy_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("detection_policies.id"))
+    policy_id: Mapped[int | None] = mapped_column(
+        BigId, ForeignKey("tmi_admin.detection_policies.id")
+    )
     target_version: Mapped[int | None] = mapped_column(Integer)
     severity: Mapped[str | None] = mapped_column(String(20))
     dedup_key: Mapped[str | None] = mapped_column(String(191), unique=True)
@@ -75,7 +78,9 @@ class Report(Base):
     reason_code: Mapped[str] = mapped_column(String(32))
     detail: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(20), default="received", index=True)
-    incident_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("moderation_incidents.id"))
+    incident_id: Mapped[int | None] = mapped_column(
+        BigId, ForeignKey("tmi_admin.moderation_incidents.id")
+    )
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     resolved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # 미종결이면 1, 종결이면 NULL인 생성 열. NULL은 유일 제약에서 서로 다르게 취급된다.
@@ -90,11 +95,14 @@ class Report(Base):
 
 class Action(Base):
     __tablename__ = "moderation_actions"
+    __table_args__ = {"schema": "tmi_admin"}
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    incident_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("moderation_incidents.id"))
+    incident_id: Mapped[int | None] = mapped_column(
+        BigId, ForeignKey("tmi_admin.moderation_incidents.id")
+    )
     reverts_action_id: Mapped[int | None] = mapped_column(
-        BigId, ForeignKey("moderation_actions.id")
+        BigId, ForeignKey("tmi_admin.moderation_actions.id")
     )
     operator_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))
     action_type: Mapped[str] = mapped_column(String(20))
@@ -112,7 +120,9 @@ class Appeal(Base):
     __tablename__ = "appeals"
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    action_id: Mapped[int] = mapped_column(BigId, ForeignKey("moderation_actions.id"), unique=True)
+    action_id: Mapped[int] = mapped_column(
+        BigId, ForeignKey("tmi_admin.moderation_actions.id"), unique=True
+    )
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), index=True)
     reason: Mapped[str] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(20), default="received")

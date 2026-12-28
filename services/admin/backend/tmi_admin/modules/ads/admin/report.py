@@ -24,7 +24,8 @@ JOB = "ad_performance"
 MIN_SAMPLES = 50
 KEYS = {"campaign": "g.campaign_id", "group": "g.id", "creative": "c.id"}
 JOIN = (
-    "JOIN tmi.ad_creatives c ON c.id = t.creative_id JOIN tmi.ad_groups g ON g.id = c.ad_group_id "
+    "JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
+    "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id "
 )
 SUMS = ("served", "viewable", "clicks", "invalid_clicks", "spend")
 CSV_COLUMNS = (
@@ -128,7 +129,7 @@ def _measure(
         # CPC는 누를 때 뺀 금액이다(serving.charge_click).
         budget = analytics(
             db,
-            "SELECT campaign_id AS id, SUM(spend) AS spend FROM tmi.ad_daily_delivery "
+            "SELECT campaign_id AS id, SUM(spend) AS spend FROM tmi_ads.ad_daily_delivery "
             "WHERE delivery_date BETWEEN :first AND :last GROUP BY campaign_id",
             first=times["first"],
             last=times["last"],
@@ -143,10 +144,10 @@ def _names(db: Session, level: Level, ids: list[int]) -> dict[int, str]:
     if not ids:
         return {}
     sql = {
-        "campaign": "SELECT id, name FROM tmi.ad_campaigns",
-        "group": "SELECT g.id, p.name FROM tmi.ad_groups g "
-        "JOIN tmi.ad_campaigns p ON p.id = g.campaign_id",
-        "creative": "SELECT id, headline AS name FROM tmi.ad_creatives",
+        "campaign": "SELECT id, name FROM tmi_ads.ad_campaigns",
+        "group": "SELECT g.id, p.name FROM tmi_ads.ad_groups g "
+        "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id",
+        "creative": "SELECT id, headline AS name FROM tmi_ads.ad_creatives",
     }[level]
     return {row["id"]: row["name"] for row in analytics(db, sql) if row["id"] in ids}
 

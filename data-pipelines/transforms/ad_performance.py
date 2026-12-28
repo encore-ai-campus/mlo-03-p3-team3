@@ -248,14 +248,14 @@ def run(engine: Engine, events: Iterable[dict], day: date) -> dict[str, int]:
         campaigns = {
             row["id"]: dict(row)
             for row in db.execute(
-                text("SELECT id, bid_type, bid_amount, daily_budget FROM tmi.ad_campaigns")
+                text("SELECT id, bid_type, bid_amount, daily_budget FROM tmi_ads.ad_campaigns")
             ).mappings()
         }
         owner = dict(
             db.execute(
                 text(
-                    "SELECT c.id, g.campaign_id FROM tmi.ad_creatives c "
-                    "JOIN tmi.ad_groups g ON g.id = c.ad_group_id"
+                    "SELECT c.id, g.campaign_id FROM tmi_ads.ad_creatives c "
+                    "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id"
                 )
             )
             .tuples()

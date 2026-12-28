@@ -16,7 +16,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from tests.contracts import problems
-from tests.helpers import PASSWORD, signed_up
+from tests.helpers import ONE_DB, PASSWORD, signed_up
 from tmi_admin.common.ratelimit import limiter as admin_limiter
 from tmi_admin.core.config import settings as admin_settings
 from tmi_admin.db.base import Base as AdminBase
@@ -44,7 +44,9 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
     # 메모리 DB는 연결 하나를 모든 스레드가 함께 써야 해서, 채팅처럼 요청이 겹치면 Python이 강제
     # 종료되기도 한다. 파일로 두면 운영처럼 요청마다 연결을 따로 쓴다.
     path = tmp_path_factory.mktemp("db") / "test.db"
-    test_engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 30})
+    test_engine = create_engine(
+        f"sqlite:///{path}", connect_args={"timeout": 30}, execution_options=ONE_DB
+    )
 
     @event.listens_for(test_engine, "connect")
     def fast(connection, _record) -> None:

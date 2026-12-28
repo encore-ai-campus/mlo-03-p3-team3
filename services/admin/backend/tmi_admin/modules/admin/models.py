@@ -8,6 +8,7 @@ from tmi_admin.db.base import Base, BigId, UtcDateTime, utcnow
 
 class AuditLog(Base):
     __tablename__ = "admin_audit_logs"
+    __table_args__ = {"schema": "tmi_admin"}
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     actor_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))

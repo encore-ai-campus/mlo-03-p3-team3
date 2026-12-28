@@ -11,10 +11,10 @@ def test_missing_analytics_tables():
                     "users",
                     "posts",
                     "reports",
-                    "admin_audit_logs",
-                    "moderation_incidents",
                     "search_keywords",
                 },
+                "tmi_ads": {"advertisers", "ad_campaigns", "ad_creatives"},
+                "tmi_admin": {"admin_audit_logs", "moderation_incidents"},
                 "tmi_analytics": set(),
             }
         )

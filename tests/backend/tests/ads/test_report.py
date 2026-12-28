@@ -47,6 +47,7 @@ def store(engine, tmp_path, monkeypatch):
 
     def attach(connection, _record) -> None:
         connection.execute(f"ATTACH '{engine.url.database}' AS tmi")
+        connection.execute(f"ATTACH '{engine.url.database}' AS tmi_ads")
         connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_analytics")
 
     event.listen(engine, "connect", attach)

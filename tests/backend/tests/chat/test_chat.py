@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 from starlette.websockets import WebSocketDisconnect
 
-from tests.helpers import set_user, signed_up
+from tests.helpers import ONE_DB, set_user, signed_up
 from tests.posts.test_reactions import create
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
@@ -116,7 +116,10 @@ def _png() -> bytes:
 
 def test_messages_and_attachments_work_without_reactions_table(monkeypatch, tmp_path):
     db_engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        execution_options=ONE_DB,
     )
     tables = [
         table for table in Base.metadata.sorted_tables if table != ChatMessageReaction.__table__

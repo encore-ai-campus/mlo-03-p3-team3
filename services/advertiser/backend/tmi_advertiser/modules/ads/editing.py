@@ -1,7 +1,7 @@
 """광고주가 직접 광고를 만들고 고쳐 심사에 낸다 (P0, #221)."""
 
 from fastapi import APIRouter, UploadFile
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from tmi_advertiser.common.deps import ActiveUser, Db
@@ -23,6 +23,7 @@ from tmi_advertiser.modules.ads.access import (
     reopen,
 )
 from tmi_advertiser.modules.ads.models import (
+    HASHTAGS,
     AdCampaign,
     AdCreative,
     AdGroup,
@@ -209,10 +210,7 @@ def _groups(db: Session, rows: list[AdGroup]) -> list[Group]:
     names = (
         dict(
             db.execute(
-                text(
-                    "SELECT id, display_name FROM hashtags WHERE id IN "
-                    f"({', '.join(str(int(ref)) for ref in refs)})"
-                )
+                select(HASHTAGS.c.id, HASHTAGS.c.display_name).where(HASHTAGS.c.id.in_(refs))
             ).all()
         )
         if refs

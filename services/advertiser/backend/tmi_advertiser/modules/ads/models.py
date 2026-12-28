@@ -14,6 +14,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    column,
+    table,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +24,7 @@ from tmi_advertiser.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDate
 
 class Advertiser(TimestampMixin, Base):
     __tablename__ = "advertisers"
+    __table_args__ = {"schema": "tmi_ads"}
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
@@ -37,10 +40,15 @@ class Advertiser(TimestampMixin, Base):
 
 class AdCampaign(TimestampMixin, Base):
     __tablename__ = "ad_campaigns"
-    __table_args__ = (Index("ix_ad_campaigns_status", "status", "starts_at", "ends_at"),)
+    __table_args__ = (
+        Index("ix_ad_campaigns_status", "status", "starts_at", "ends_at"),
+        {"schema": "tmi_ads"},
+    )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    advertiser_id: Mapped[int] = mapped_column(BigId, ForeignKey("advertisers.id"), index=True)
+    advertiser_id: Mapped[int] = mapped_column(
+        BigId, ForeignKey("tmi_ads.advertisers.id"), index=True
+    )
     name: Mapped[str] = mapped_column(String(100))
     objective: Mapped[str] = mapped_column(String(20))
     bid_type: Mapped[str] = mapped_column(String(20))
@@ -69,10 +77,11 @@ class AdGroup(Base):
     __table_args__ = (
         Index("ix_ad_groups_campaign", "campaign_id", "status"),
         Index("ix_ad_groups_placement", "placement", "status"),
+        {"schema": "tmi_ads"},
     )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
+    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("tmi_ads.ad_campaigns.id"))
     name: Mapped[str | None] = mapped_column(String(100))
     placement: Mapped[str] = mapped_column(String(20))
     frequency_cap_daily: Mapped[int] = mapped_column(TinyInt, default=3)
@@ -83,10 +92,13 @@ class AdGroup(Base):
 
 class AdCreative(TimestampMixin, Base):
     __tablename__ = "ad_creatives"
-    __table_args__ = (Index("ix_ad_creatives_group", "ad_group_id", "review_status"),)
+    __table_args__ = (
+        Index("ix_ad_creatives_group", "ad_group_id", "review_status"),
+        {"schema": "tmi_ads"},
+    )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_groups.id"))
+    ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("tmi_ads.ad_groups.id"))
     name: Mapped[str | None] = mapped_column(String(100))
     headline: Mapped[str] = mapped_column(String(40))
     body: Mapped[str] = mapped_column(String(200))
@@ -108,8 +120,11 @@ class AdDailyDelivery(Base):
     """캠페인의 시간대별 노출 수와 가상 지출. 날짜와 시각은 한국 시간이다."""
 
     __tablename__ = "ad_daily_delivery"
+    __table_args__ = {"schema": "tmi_ads"}
 
-    campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"), primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(
+        BigId, ForeignKey("tmi_ads.ad_campaigns.id"), primary_key=True
+    )
     delivery_date: Mapped[date] = mapped_column(Date, primary_key=True)
     hour: Mapped[int] = mapped_column(TinyInt, primary_key=True, autoincrement=False)
     served: Mapped[int] = mapped_column(Integer, default=0)
@@ -119,10 +134,13 @@ class AdDailyDelivery(Base):
 
 class AdGroupTarget(Base):
     __tablename__ = "ad_group_targets"
-    __table_args__ = (Index("ix_ad_group_targets_ref", "target_type", "target_ref"),)
+    __table_args__ = (
+        Index("ix_ad_group_targets_ref", "target_type", "target_ref"),
+        {"schema": "tmi_ads"},
+    )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_groups.id"), index=True)
+    ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("tmi_ads.ad_groups.id"), index=True)
     target_type: Mapped[str] = mapped_column(String(20))
     target_ref: Mapped[int | None] = mapped_column(BigId)
     target_value: Mapped[str | None] = mapped_column(String(100))
@@ -132,6 +150,7 @@ class AdInterest(Base):
     """광고주가 고르는 관심사. 민감정보 관심사는 넣지 않는다."""
 
     __tablename__ = "ad_interests"
+    __table_args__ = {"schema": "tmi_ads"}
 
     code: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(50))
@@ -143,10 +162,10 @@ class AdAccount(Base):
     """광고주의 가상 잔액. 원장 합계와 같아야 한다."""
 
     __tablename__ = "ad_accounts"
-    __table_args__ = (CheckConstraint("balance >= 0"),)
+    __table_args__ = (CheckConstraint("balance >= 0"), {"schema": "tmi_ads"})
 
     advertiser_id: Mapped[int] = mapped_column(
-        BigId, ForeignKey("advertisers.id"), primary_key=True, autoincrement=False
+        BigId, ForeignKey("tmi_ads.advertisers.id"), primary_key=True, autoincrement=False
     )
     balance: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
@@ -160,19 +179,20 @@ class AdTransaction(Base):
         UniqueConstraint("advertiser_id", "idempotency_key"),
         Index("ix_ad_transactions_advertiser", "advertiser_id", "created_at"),
         Index("ix_ad_transactions_campaign", "campaign_id", "created_at"),
+        {"schema": "tmi_ads"},
     )
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    advertiser_id: Mapped[int] = mapped_column(BigId, ForeignKey("advertisers.id"))
+    advertiser_id: Mapped[int] = mapped_column(BigId, ForeignKey("tmi_ads.advertisers.id"))
     # virtual_credit(+), click_charge(-), click_reversal(+)
     type: Mapped[str] = mapped_column(String(20))
     amount: Mapped[int] = mapped_column(BigInteger)
     balance_after: Mapped[int] = mapped_column(BigInteger)
-    campaign_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
-    creative_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("ad_creatives.id"))
+    campaign_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("tmi_ads.ad_campaigns.id"))
+    creative_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("tmi_ads.ad_creatives.id"))
     impression_id: Mapped[str | None] = mapped_column(CHAR(36), unique=True)
     reverses_id: Mapped[int | None] = mapped_column(
-        BigId, ForeignKey("ad_transactions.id"), unique=True
+        BigId, ForeignKey("tmi_ads.ad_transactions.id"), unique=True
     )
     idempotency_key: Mapped[str | None] = mapped_column(String(64))
     reason: Mapped[str | None] = mapped_column(String(500))
@@ -184,6 +204,7 @@ class AdPolicy(Base):
     """클릭 단가와 심사 기준. 바꿀 때는 새 행을 더하고 적용 시각이 지난 최신 행을 쓴다."""
 
     __tablename__ = "ad_policies"
+    __table_args__ = {"schema": "tmi_ads"}
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     cpc_amount: Mapped[int] = mapped_column(Integer)
@@ -191,3 +212,7 @@ class AdPolicy(Base):
     effective_from: Mapped[datetime] = mapped_column(UtcDateTime, unique=True)
     created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+# 태그 이름만 읽는다. 해시태그 표의 모델은 SNS가 관리한다.
+HASHTAGS = table("hashtags", column("id"), column("display_name"))
