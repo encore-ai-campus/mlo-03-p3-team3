@@ -3,6 +3,7 @@ defineOptions({name:"ConsoleContent"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
+import {display} from "../numbers"
 import {ref} from 'vue'
 import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
 import ContentInterest from '../../../components/admin/ContentInterest.vue'
@@ -28,7 +29,7 @@ const types={text:'텍스트',image:'이미지',video:'영상'}
         <thead><tr><th>유형</th><th class="number">작성</th><th class="number">삭제</th><th class="number">댓글</th><th class="number">좋아요</th><th class="number">열람</th></tr></thead>
         <tbody><tr v-for="row in data.types" :key="row.content_type">
           <td>{{ types[row.content_type]||row.content_type }}</td>
-          <td v-for="key in ['posts','deleted','comments','likes','views']" :key="key" class="number">{{ row[key] }}</td>
+          <td v-for="key in ['posts','deleted','comments','likes','views']" :key="key" class="number">{{ display(row[key]) }}</td>
         </tr></tbody>
       </table></div>
       <small>상단의 좋아요와 팔로우는 기간에 생성되어 현재 남아 있는 수입니다. 유형별 표에는 분석 이벤트의 발생 수를 표시합니다.</small>

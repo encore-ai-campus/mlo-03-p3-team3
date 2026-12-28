@@ -68,12 +68,12 @@ li { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 130px 210px
 .served { text-align: right; }
 .served strong { font-size: 16px; }
 .served span { margin-left: 3px; font-size: 13px; }
-.served .spend { display: block; }
+.served .spend { display: block; margin-left: 0; }
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .actions { justify-content: flex-end; }
 .why { grid-column: 2 / -1; }
 .why a { margin-left: 6px; color: var(--blue-dark); font-weight: 700; }
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .served { grid-column: 2; text-align: left; }
   .actions { grid-column: 2 / -1; justify-content: flex-start; }

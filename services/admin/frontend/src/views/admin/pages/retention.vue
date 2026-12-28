@@ -41,6 +41,7 @@ const steps=['가입','첫 열람','첫 팔로우 또는 글','첫 반응']
   </section>
 </template>
 <style scoped>
+.step b {text-align:right}
 .step {display:grid;grid-template-columns:120px minmax(20px,1fr) 55px 90px;align-items:center;gap:8px}
 progress {width:100%;accent-color:var(--accent)}
 @media(max-width:560px){.step{grid-template-columns:112px minmax(20px,1fr) 46px}.step small{grid-column:2/4}}

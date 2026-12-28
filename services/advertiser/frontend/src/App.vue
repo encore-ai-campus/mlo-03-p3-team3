@@ -131,7 +131,7 @@ nav [aria-current] { background: var(--soft); font-weight: 700; }
 .account button { min-height: 32px; flex: none; color: var(--muted); font-size: 13px; }
 .account button:hover { color: black; }
 .content { padding: 36px 48px 64px; }
-.content > * { max-width: 1010px; }
+.content > * { max-width: 1010px; margin-inline: auto; }
 @media (max-width: 860px) {
   .shell { display: block; }
   aside { position: static; height: auto; padding: 14px 16px 0; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }

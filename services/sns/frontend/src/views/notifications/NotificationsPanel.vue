@@ -130,5 +130,5 @@ section { border-bottom: 1px solid #efefef; padding-bottom: 8px; }
 .wait { padding: 10px 24px; }
 .dot { width: 44px; height: 44px; }
 .bar { flex: 1; height: 14px; }
-.settings { padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
+.settings { margin-top: auto; padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
 </style>

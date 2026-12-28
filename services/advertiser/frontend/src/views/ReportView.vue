@@ -92,10 +92,12 @@ const waiting = computed(() => items.value?.some(item => !item.results))
 .dates { display: flex; align-items: center; gap: 8px; }
 .dates input { min-height: 44px; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
 .loading { height: 260px; }
-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
 .stale { opacity: .5; }
-thead th { padding: 10px 8px; color: var(--muted); font-size: 13px; font-weight: 500; text-align: right; border-bottom: 1px solid var(--line); }
-thead th:first-child { text-align: left; }
+thead th { padding: 10px 8px; word-break: keep-all; color: var(--muted); font-size: 13px; font-weight: 500; text-align: right; border-bottom: 1px solid var(--line); }
+thead th:first-child { width: 30%; padding-left: 0; text-align: left; }
+thead th:nth-child(3) { width: 13%; }
+thead th:last-child, td:last-child { padding-right: 0; }
 tbody th { padding: 12px 8px 12px 0; text-align: left; font-weight: 400; }
 tbody tr { border-bottom: 1px solid var(--soft); }
 td { padding: 12px 8px; text-align: right; font-size: 15px; }

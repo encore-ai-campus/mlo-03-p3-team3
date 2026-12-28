@@ -172,7 +172,7 @@ async function leave() {
       </nav>
       <button class="logout danger" type="button" @click="emit('logout')">로그아웃</button>
     </template>
-    <div v-else class="stack pane">
+    <div v-else class="stack">
       <p v-if="loading" class="muted" role="status">불러오는 중…</p>
       <template v-else-if="loadError">
         <p role="alert">{{ loadError }}</p>
@@ -238,7 +238,6 @@ async function leave() {
 .settings-menu a:last-child { border-radius: 0 0 15px 15px; }
 .settings-menu span { color: var(--muted); font-size: 22px; line-height: 1; }
 .back-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--blue); font-weight: 700; }
-.pane { max-width: 520px; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
 .photo-card .photo { --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
