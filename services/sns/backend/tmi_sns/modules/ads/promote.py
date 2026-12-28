@@ -71,7 +71,7 @@ def _rows(db: Session, advertiser_id: int, post_id: int | None = None) -> list:
 def _present(campaign: AdCampaign, creative: AdCreative, image_key: str | None) -> Promotion:
     return Promotion(
         id=campaign.id,
-        post_id=creative.landing_post_id,
+        post_id=creative.landing_post_id if creative.landing_type == "post" else None,
         headline=creative.headline,
         body=creative.body,
         image_url=storage.url_for(storage.image_preview_key(image_key)) if image_key else None,

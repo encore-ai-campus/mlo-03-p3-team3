@@ -1,0 +1,118 @@
+"""관리자 통계 화면의 시간별 이용 집계 (transforms/usage_hourly.py). Spark 없이 저장만 본다."""
+
+import re
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, event, text
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
+import usage_hourly as usage  # noqa: E402
+
+HOUR = datetime(2026, 12, 28, 3)
+NOW = HOUR + timedelta(minutes=30)
+INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
+KEYS = {
+    "activity_hourly": "bucket_start, metric, dimension",
+    "search_hourly": "bucket_start, keyword_id",
+    "aggregation_freshness": "pipeline",
+}
+
+
+def columns(table: str) -> list[str]:
+    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
+    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
+
+
+def counted(kind: str, people: int, **changes) -> dict:
+    row = {"kind": kind, "item": 0, "total": people, "people": people, "empty": 0}
+    return row | {"bucket": HOUR, "last_at": HOUR + timedelta(minutes=20)} | changes
+
+
+@pytest.fixture
+def db(tmp_path):
+    engine = create_engine("sqlite://")
+    path = (tmp_path / "analytics.db").as_posix()
+
+    @event.listens_for(engine, "connect")
+    def attach(connection, _record):
+        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_admin")
+
+    with engine.begin() as connection:
+        for table, key in KEYS.items():
+            names = ", ".join(columns(table))
+            connection.execute(
+                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({key}))")
+            )
+    yield engine
+    engine.dispose()
+
+
+def rows(engine, table: str) -> list[dict]:
+    with engine.connect() as connection:
+        found = connection.execute(text(f"SELECT * FROM tmi_admin.{table}")).mappings()
+        return [dict(row) for row in found]
+
+
+def test_statements_fill_every_column_of_the_installed_tables():
+    statements = (usage.SAVE_ACTIVITY, usage.SAVE_SEARCH, usage.SAVE_FRESHNESS)
+    for table, statement in zip(KEYS, statements, strict=True):
+        named = re.search(rf"tmi_admin\.{table} \((.*?)\)", statement.text)[1].split(", ")
+        assert named == columns(table)
+
+
+def test_the_same_hour_is_replaced_not_added(db):
+    usage.save(db, [counted("active_users", 3), counted("sessions", 4)], NOW)
+    usage.save(db, [counted("active_users", 5)], NOW)
+    saved = {row["metric"]: row["value"] for row in rows(db, "activity_hourly")}
+    assert saved == {"active_users": 5, "sessions": 4}
+
+
+def test_daily_members_are_written_at_the_hour_of_the_last_event(db):
+    usage.save(db, [counted("dau", 7, bucket=None)], NOW)
+    later = HOUR + timedelta(hours=2, minutes=1)
+    usage.save(db, [counted("dau", 9, bucket=None, last_at=later)], NOW)
+    saved = {row["bucket_start"][11:13]: row["value"] for row in rows(db, "activity_hourly")}
+    assert saved == {"03": 7, "05": 9}
+
+
+def test_searches_are_kept_per_keyword_and_the_latest_time_is_returned(db):
+    late = HOUR + timedelta(minutes=29)
+    first = counted("search", 2, item=11, total=6, empty=1)
+    second = counted("search", 1, item=12, last_at=late)
+    assert usage.save(db, [first, second], NOW) == late
+    saved = {row["keyword_id"]: row for row in rows(db, "search_hourly")}
+    assert set(saved) == {11, 12}
+    assert (saved[11]["searches"], saved[11]["unique_searchers"], saved[11]["zero_results"]) == (
+        6,
+        2,
+        1,
+    )
+    assert not rows(db, "activity_hourly")
+    assert usage.save(db, [], NOW) is None
+
+
+def test_quiet_hours_are_not_reported_as_late(db):
+    old = NOW - timedelta(hours=5)
+    usage.beat(db, old, False, NOW)
+    assert rows(db, "aggregation_freshness")[0]["lag_seconds"] == 0
+    usage.beat(db, old, True, NOW)
+    saved = rows(db, "aggregation_freshness")
+    assert [row["lag_seconds"] for row in saved] == [5 * 3600]
+
+
+def test_behind_is_read_from_the_kafka_progress():
+    def progress(left):
+        return {"sources": [{"metrics": {"maxOffsetsBehindLatest": left}}]}
+
+    assert usage.is_behind(progress("12"))
+    assert not usage.is_behind(progress("0"))
+    assert not usage.is_behind(None)
+
+
+def test_uses_its_own_kafka_group():
+    options = usage.kafka_options({"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092"}, usage.GROUP)
+    assert options["kafka.group.id"] == "tmi-spark-usage"

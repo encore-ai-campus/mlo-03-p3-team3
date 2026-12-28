@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, audienceText, changed, changeText, chart, clickRate, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, wonText } from '../../src/campaign'
+import { actionsFor, addTags, audienceText, changed, changeText, chart, clickRate, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -87,6 +87,22 @@ it('누구에게 보이는지 말로 적는다', () => {
   expect(audienceText({ interest_ids: [] }, names)).toBe('모든 회원')
   expect(audienceText({ interest_ids: ['pets', 'old'] }, names)).toBe('반려동물, old에 관심 있는 회원')
   expect(audienceText({ interest_ids: [], tags: ['카페'] }, names)).toBe('#카페에 관심 있는 회원')
+  expect(audienceText({ interest_ids: ['pets'], tags: ['카페', '빵'] }, names)).toBe('반려동물, #카페, #빵에 관심 있는 회원')
+})
+
+it('적은 글을 태그로 나누고 같은 태그는 한 번만 넣는다', () => {
+  expect(addTags(['카페'], '#원두 카페, Cat cat', 20)).toEqual(['카페', '원두', 'Cat'])
+  expect(addTags(['카페'], ' # ', 20)).toEqual(['카페'])
+  expect(addTags(['카페'], '원두 라떼', 2)).toEqual(['카페', '원두'])
+})
+
+it('고른 대상만 보내고, 아무것도 고르지 않으면 막는다', () => {
+  const form = { interest_ids: ['pets'], tags: ['카페'] }
+  const sent = audience => targetingOf({ ...form, audience })
+  expect(sent('all')).toEqual({ interest_ids: [], tags: [], placements: ['FEED'] })
+  expect(sent('tag')).toEqual({ interest_ids: [], tags: ['카페'], placements: ['FEED'] })
+  expect(sent('interest')).toEqual({ interest_ids: ['pets'], tags: [], placements: ['FEED'] })
+  expect(() => targetingOf({ audience: 'tag', interest_ids: [], tags: [] })).toThrow('태그를 하나 이상')
 })
 
 it('빠진 금액은 0원과 구분한다', () => {

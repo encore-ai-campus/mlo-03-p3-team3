@@ -104,15 +104,17 @@ def save(engine: Engine, counted: Iterable[dict], now: datetime) -> int:
 # ---- Spark ----
 
 
-def kafka_options(env: dict[str, str]) -> dict[str, str]:
+def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
     """다른 파이프라인과 같은 환경 변수를 Spark의 Kafka 옵션으로 바꾼다."""
     options = {
         "kafka.bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
-        "kafka.group.id": GROUP,  # 권한을 이 그룹 하나에만 주기 위해 정한다.
+        "kafka.group.id": group,  # 작업마다 정해 둔 그룹에만 권한을 준다.
         "subscribe": TOPIC,
         # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
         "startingOffsets": "earliest",
         "failOnDataLoss": "false",
+        # 처음 켜거나 오래 멈췄다 켜면 밀린 기록이 많다. 나눠 읽어야 2GB VM에서 메모리가 넘치지 않는다.
+        "maxOffsetsPerTrigger": "10000",
     }
     protocol = env.get("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT")
     options["kafka.security.protocol"] = protocol
@@ -208,7 +210,7 @@ def main() -> None:
     ready = False
     while not query.awaitTermination(5):  # 작업이 실패하면 여기서 예외가 난다.
         if not ready and query.status["message"].startswith("Waiting"):
-            # Kafka를 한 번 끝까지 읽었다. 설치 스크립트(install_spark.sh)가 이 줄을 기다린다.
+            # 첫 묶음을 읽고 저장까지 했다. 밀린 기록은 1분마다 이어서 읽는다. 설치 스크립트(install_spark.sh)가 이 줄을 기다린다.
             ready = True
             print("ready", flush=True)
 

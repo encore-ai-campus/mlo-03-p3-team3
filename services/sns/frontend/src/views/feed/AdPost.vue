@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { ads, safety, REPORT_REASONS } from '../../api/user'
+import { ads, posts, safety, REPORT_REASONS } from '../../api/user'
 import { useAdExposure, useCover } from '../../composables/exposure'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
@@ -18,6 +18,10 @@ const landing = computed(() => creative.value.landing)
 const link = computed(() => adLink(landing.value))
 const image = computed(() => ({ title: creative.value.headline, images: creative.value.image_url ? [creative.value.image_url] : [] }))
 
+// 좋아요·댓글·저장을 하는 글. 서버가 준비하지 못했으면 없다.
+const post = ref(props.ad.post && { ...props.ad.post })
+const postError = ref('')
+
 const card = ref(null)
 const menu = ref('')
 const menuBox = ref(null)
@@ -30,6 +34,29 @@ const { end, click } = useAdExposure(card, () => ({
 }))
 useCover(() => menu.value)
 
+async function like() {
+  const on = !post.value.liked_by_me
+  const show = liked => {
+    post.value.liked_by_me = liked
+    post.value.like_count += liked ? 1 : -1
+  }
+  await change(() => posts.like(post.value.id, on), () => show(on), () => show(!on))
+}
+async function bookmark() {
+  const on = !post.value.bookmarked_by_me
+  await change(() => posts.bookmark(post.value.id, on), () => { post.value.bookmarked_by_me = on }, () => { post.value.bookmarked_by_me = !on })
+}
+// 먼저 바꿔 보여 주고, 저장하지 못하면 되돌린다.
+async function change(send, show, undo) {
+  postError.value = ''
+  show()
+  try {
+    await send()
+  } catch (err) {
+    undo()
+    postError.value = err.message
+  }
+}
 async function attempt(action) {
   if (busy.value) return
   busy.value = true
@@ -89,10 +116,20 @@ watch(menu, (now, before) => {
       <a :href="link.href" :target="link.target" :rel="link.rel" tabindex="-1" aria-hidden="true" @click="click"><PostMedia :post="image" thumbnail /></a>
       <a class="visit" :href="link.href" :target="link.target" :rel="link.rel" @click="click">{{ link.label }}<span aria-hidden="true">›</span></a>
     </div>
+    <div v-if="post" class="actions">
+      <div class="row">
+        <button aria-label="좋아요" :aria-pressed="post.liked_by_me" @click="like"><UserIcon name="heart" /></button>
+        <a :href="'#/post/' + post.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
+        <button aria-label="저장" :aria-pressed="post.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
+      </div>
+      <b>좋아요 {{ post.like_count }}개</b>
+    </div>
     <div class="copy">
       <strong>{{ creative.headline }}</strong>
       <p>{{ creative.body }}</p>
     </div>
+    <a v-if="post" class="muted" :href="'#/post/' + post.id">{{ post.comment_count ? `댓글 ${post.comment_count}개 모두 보기` : '댓글 달기' }}</a>
+    <p v-if="postError" role="alert">{{ postError }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.stop.prevent="menu = ''">
       <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '광고 옵션', why: menu === '이 광고가 보이는 이유' }" role="dialog" aria-modal="true" :aria-label="menu">
         <template v-if="menu === '광고 옵션'">
@@ -136,6 +173,10 @@ article { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px;
 .visual > a { display: block; }
 .visual .visit { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; background: #0757db; color: white; font-weight: 700; }
 .visit span { font-size: 22px; line-height: 1; }
+.actions .row { gap: 4px; }
+.actions button:last-child { margin-left: auto; }
+.actions button:first-child[aria-pressed=true] { color: var(--like); }
+.actions [aria-pressed=true] svg { fill: currentColor; }
 .copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog { text-align: center; }
 .dialog:focus { outline: none; }
