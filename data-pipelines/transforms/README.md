@@ -8,6 +8,7 @@ MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 D
 | [ad_performance.py](ad_performance.py) | 광고 성과 `ad_hourly` 등 | 광고를 켤 때 함께 켭니다 |
 | [members_daily.py](members_daily.py) | DAU·WAU·MAU, 재방문율. Spark로 계산합니다: [안내](MEMBERS_DAILY.md) | 매일 새벽 4시 30분, 클러스터 |
 | [content_hourly.py](content_hourly.py) | 시간별·유형별 글, 댓글, 좋아요, 열람. Spark로 계산합니다: [안내](CONTENT_HOURLY.md) | 매시 10분, 클러스터 |
+| [trend_daily.py](trend_daily.py) | 태그와 검색어의 하루 트렌드. Spark로 계산합니다: [안내](TREND_DAILY.md) | 매일 새벽 4시 50분, 클러스터 |
 
 항상 켜 두는 Spark 작업은 따로 있습니다: [관심 급증 글](POST_SURGE.md), [시간별 이용 집계](USAGE_HOURLY.md)
 

@@ -78,7 +78,7 @@ journalctl -u tmi-spark@post_surge -n 20
 | VM | 항상 켜 두는 작업 | 정해진 시각의 배치 |
 | --- | --- | --- |
 | `spark-01` | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 없음 |
-| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분 |
+| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분 |
 
 | 파일 | 하는 일 |
 | --- | --- |
