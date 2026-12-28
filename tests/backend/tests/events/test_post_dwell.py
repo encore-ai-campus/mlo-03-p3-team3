@@ -1,7 +1,8 @@
 """게시물별 하루 체류 시간 집계 (#256, data-pipelines/transforms/post_dwell.py)."""
 
 import sys
-from datetime import date
+from argparse import ArgumentParser
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, event, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
+import daily  # noqa: E402
 import post_dwell as dwell  # noqa: E402
 
 DAY = date(2026, 12, 22)
@@ -202,3 +204,23 @@ def test_simulated_data_never_reaches_a_remote_db(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", args)
     with pytest.raises(SystemExit, match="이 PC의 DB"):
         dwell.main()
+
+
+@pytest.mark.parametrize(
+    ("now", "day"),
+    [
+        (datetime(2026, 12, 23, 14, 59), date(2026, 12, 22)),  # 한국 23일 23:59
+        (datetime(2026, 12, 23, 15, 0), date(2026, 12, 23)),  # 한국 24일 0:00
+        (datetime(2026, 12, 23, 19, 0), date(2026, 12, 23)),  # 타이머가 도는 24일 새벽 4시
+    ],
+)
+def test_date_defaults_to_yesterday_in_korea(monkeypatch, tmp_path, now, day):
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", "sqlite://")
+    monkeypatch.setattr(daily, "utcnow", lambda: now)
+    source = ["post_dwell.py", "--file", str(tmp_path / "x")]
+    monkeypatch.setattr(sys, "argv", source)
+    assert daily.start(ArgumentParser(), dwell.KINDS)[0].date == day
+    today = str(day + timedelta(days=1))
+    monkeypatch.setattr(sys, "argv", [*source, "--date", today])
+    with pytest.raises(SystemExit, match="끝나지 않은 날"):
+        daily.start(ArgumentParser(), dwell.KINDS)

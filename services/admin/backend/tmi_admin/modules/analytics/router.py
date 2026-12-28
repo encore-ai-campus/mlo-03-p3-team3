@@ -12,6 +12,7 @@ from tmi_admin.modules.analytics import (
     keywords,
     members,
     retention,
+    surge,
 )
 from tmi_admin.modules.analytics.repository import freshness
 from tmi_admin.modules.analytics.service import overview, trend
@@ -58,6 +59,11 @@ def console_content(db: Db, user: Analyst, window: Window) -> dict:
 @router.get("/content/interest")
 def console_interest(db: Db, user: Analyst, window: Window) -> dict:
     return interest.report(db, window, user.role)
+
+
+@router.get("/content/surge")
+def console_surge(db: Db, user: Analyst) -> dict:
+    return surge.report(db)
 
 
 @router.get("/keywords")

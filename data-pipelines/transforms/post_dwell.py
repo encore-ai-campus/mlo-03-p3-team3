@@ -4,7 +4,8 @@
   python data-pipelines/transforms/post_dwell.py --date 2026-12-22 --file day.jsonl
 
 - 행동 이벤트로 tmi_analytics.post_dwell_daily의 그날 행을 모두 바꾼다. 여러 번 돌려도 같다.
-- 하루는 한국 시간 0시부터 24시까지다. 끝나지 않은 날은 계산하지 않는다.
+- 하루는 한국 시간 0시부터 24시까지다. 끝나지 않은 날은 계산하지 않는다. --date가 없으면 어제다.
+- 서버에서는 tmi-daily@post_dwell.timer가 매일 새벽에 실행한다(README.md).
 - 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL로 받는다. tmi.posts 읽기와 tmi_analytics 쓰기
   권한이 필요하다.
 - 입력은 MongoDB의 user_activities나, 한 줄에 메시지 하나인 파일이다. MongoDB 주소는 환경 변수

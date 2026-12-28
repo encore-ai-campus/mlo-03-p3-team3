@@ -6,6 +6,7 @@ import MetricCards from "../../../components/admin/MetricCards.vue"
 import {ref} from 'vue'
 import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
 import ContentInterest from '../../../components/admin/ContentInterest.vue'
+import ContentSurge from '../../../components/admin/ContentSurge.vue'
 const {data,busy,error,reload}=useReport("content")
 const comments=ref(true)
 const interest=ref('high')
@@ -32,6 +33,7 @@ const types={text:'텍스트',image:'이미지',video:'영상'}
       </table></div>
       <small>상단의 좋아요와 팔로우는 기간에 생성되어 현재 남아 있는 수입니다. 유형별 표에는 분석 이벤트의 발생 수를 표시합니다.</small>
     </article>
+    <ContentSurge />
     <ContentInterest v-model="interest" />
   </section>
 </template>
