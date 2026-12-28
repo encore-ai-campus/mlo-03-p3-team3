@@ -22,7 +22,9 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 ## 서비스 구조
 
-![TMI 시스템 아키텍처와 서비스별 데이터 흐름](docs/system-architecture.png)
+![브라우저에서 HAProxy, Nginx, FastAPI를 거쳐 DB에 저장하고, Kafka를 통해 검색과 MongoDB, Spark로 보내는 구조](docs/system-architecture.png)
+
+실선은 운영 중이고, 점선은 준비를 마치고 켜기 전입니다. Spark를 켜기 전까지 관리자 화면의 일부 통계는 비어 있습니다. [Spark 작업 목록](data-pipelines/transforms/README.md) · [켜는 방법](infra/spark/README.md)
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 
@@ -36,21 +38,6 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
 [신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 24개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 28개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
-
-### 데이터가 흐르는 길
-
-```mermaid
-flowchart LR
-    A["SNS · 관리자"] --> O["MariaDB Outbox"] --> K[["Kafka"]]
-    W["화면의 행동 기록"] --> K
-    K --> E["Logstash → Elasticsearch<br/>검색"]
-    K --> M["MongoDB<br/>댓글 · 채팅 · 행동"]
-    K -.-> S["Spark<br/>집계 · 탐지"]
-    S -.-> H["HDFS<br/>원본 · 분석 표"]
-    S -.-> D["tmi_admin<br/>관리자 통계"]
-```
-
-실선은 운영 중이고, 점선은 개발을 마치고 켜기 전입니다. 켜기 전까지 관리자 화면의 해당 통계는 비어 있습니다. [작업 목록](data-pipelines/transforms/README.md) · [켜는 방법](infra/spark/README.md)
 
 ## 로컬에서 실행하기
 
