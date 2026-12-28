@@ -53,11 +53,24 @@
 | DQ-S01, S02 | 글, 댓글이 DB와 어긋난 비율. 번호로 견줍니다 | 1% | 경고 |
 | DQ-S03 | 가입이 DB와 어긋난 수 | 0건 | 경고 |
 | DQ-T01 | 하루의 마지막 이벤트가 자정보다 앞선 시간 | 1시간 | 경고 |
+| DQ-C05 | 토픽마다 받은 수가 최근 7일의 가운데 값과 몇 배 다른지. 늘어도 줄어도 잡습니다 | 3배 | 경고 |
+| DQ-V03 | 정해지지 않은 코드 값(화면 이름, 상태, 신고 이유 등) | 0건 | 경고 |
+| DQ-V04, V05 | 이어서 본 시간이 전체보다 긴 노출, 본 구간이 길이보다 긴 동영상 | 0건 | 경고 |
+| DQ-R02 | DB에 없는 글이나 원댓글에 단 댓글 | 0개 | 경고 |
+| DQ-R03, R04, R05 | DB에 없는 광고, 회원, 검색어 번호 | 0개 | 경고 |
+| DQ-S04 | 마지막 이벤트와 DB의 상태가 다른 글 | 0개 | 경고 |
+| DQ-S07 | 내보낸 기록이 없는 광고 노출과 클릭의 비율 | 1% | 경고 |
+| DQ-T02, T03 | 받은 시각보다 늦거나 하루 넘게 앞선 이벤트 | 0건 | 경고 |
+| DQ-T04 | 만들기 전에 지운 것으로 적힌 글과 댓글 | 0개 | 경고 |
 
-기준은 실제 데이터로 재기 전의 값입니다. 운영에서 일주일쯤 본 뒤 고칩니다. DB에 직접 넣은 글은 이벤트가 없어 DQ-S01에 잡힙니다.
+- 기준은 실제 데이터로 재기 전의 값입니다. 운영에서 일주일쯤 본 뒤 고칩니다.
+- 참조(`R`), `V03`~`V05`, `S04`, `S07`, `T02`, `T03`에 걸린 행은 빼거나 고치지 않고 `/clean/value_issues`에 표, 열, 값을 남깁니다.
+- DQ-C05는 견줄 날이 3일보다 적거나 하루에 100건도 오지 않는 토픽은 보지 않습니다.
+- DB 권한이 없어 재지 못한 검사는 `status`가 `error`이고, 분석 표는 그대로 만듭니다.
+- DB에 직접 넣은 글은 이벤트가 없어 DQ-S01에 잡힙니다. 광고의 반응을 모으는 글(`status = 'ad'`)은 원래 이벤트가 없어 뺍니다.
 
 ```sql
-SELECT partition_dt, check_id, observed, expected FROM tmi_admin.dq_check_runs WHERE status = 'fail' ORDER BY partition_dt DESC;
+SELECT partition_dt, check_id, observed, expected FROM tmi_admin.dq_check_runs WHERE status <> 'pass' ORDER BY partition_dt DESC;
 ```
 
 ## 켜기
@@ -68,9 +81,12 @@ SELECT partition_dt, check_id, observed, expected FROM tmi_admin.dq_check_runs W
 2. 다른 Spark 작업과 같은 DB 계정에 권한을 더합니다.
 
    ```sql
-   GRANT SELECT (id, created_at) ON tmi.posts TO 'tmi_spark'@'<VM IP>';
-   GRANT SELECT (id, created_at) ON tmi.comments TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT (id, status, created_at, updated_at, deleted_at) ON tmi.posts TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT (id, created_at, deleted_at) ON tmi.comments TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT (id, role, created_at) ON tmi.users TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT (id) ON tmi.search_keywords TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT (id) ON tmi_ads.ad_creatives TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT (id) ON tmi_ads.ad_campaigns TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.dq_checks TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.dq_check_runs TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.activity_hourly TO 'tmi_spark'@'<VM IP>';
