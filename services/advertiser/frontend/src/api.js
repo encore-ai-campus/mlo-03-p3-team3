@@ -48,6 +48,9 @@ export const transactions = params => request('advertiser/billing/transactions' 
 export const profile = () => request('advertiser/profile')
 export const editProfile = body => send('PATCH', 'advertiser/profile', body)
 
+export const changePassword = (current, next) =>
+  send('PATCH', 'me/password', { current_password: current, new_password: next })
+
 export function login(email, password) {
   return request('auth/login', {
     method: 'POST',

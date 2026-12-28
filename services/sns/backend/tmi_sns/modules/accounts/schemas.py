@@ -81,7 +81,7 @@ class MeResponse(BaseModel):
     role: str
     status: str
     account_type: AccountType
-    # 관리자가 등록한 활성 광고주. 광고 메뉴를 보여 줄지 정한다.
+    # 관리자가 등록한 활성 광고주인지
     is_advertiser: bool = False
     personalized_ads: bool
     suspended_until: UtcTimestamp | None

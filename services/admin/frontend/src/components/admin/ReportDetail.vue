@@ -77,7 +77,7 @@ onMounted(() => {
   <p v-else-if="!report.incident_id">{{ label(report.reason_code) }} · 검토를 시작하면 담당자로 배정됩니다.</p>
   <button v-if="incident?.status === 'open' || (!report.incident_id && !incident)"
     class="primary" :disabled="busy" @click="review">내가 검토 시작</button>
-  <button v-if="error" @click="emit('refresh','목록을 다시 확인해 주세요.')">목록 갱신</button>
+  <button v-if="error" @click="emit('refresh','목록을 다시 불러왔습니다.')">목록 갱신</button>
 </template>
 
 <style scoped>

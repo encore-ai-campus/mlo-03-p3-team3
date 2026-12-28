@@ -1,18 +1,22 @@
 """광고 등록·심사·집행 (AD01·AD02, #234). 노출은 ads/serving.py가 맡는다."""
 
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import case, delete, func, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tmi_admin.common.outbox import write_event
 from tmi_admin.core.errors import AppError, not_found
+from tmi_admin.core.security import hash_password
 from tmi_admin.db.base import utcnow
-from tmi_admin.modules.accounts.models import User
+from tmi_admin.modules.accounts.models import Profile, User
 from tmi_admin.modules.admin.actions.service import audit, conflict
 from tmi_admin.modules.admin.detection.service import rule_value
 from tmi_admin.modules.admin.service import page, timestamp
 from tmi_admin.modules.ads.admin.schemas import (
+    AdvertiserAccount,
     AdvertiserCreate,
     AdvertiserEdit,
     CampaignCreate,
@@ -291,17 +295,46 @@ def create_advertiser(db: Session, user: User, payload: AdvertiserCreate) -> dic
     taken = AppError(409, "ALREADY_ADVERTISER", "이미 광고주로 등록된 회원입니다.")
     if db.scalar(select(Advertiser.id).where(Advertiser.profile_user_id == owner.id)):
         raise taken
-    row = Advertiser(
-        name=payload.name, profile_user_id=owner.id, status="active", created_by=user.id
-    )
-    db.add(row)
     try:
-        db.flush()
-        db.add(AdAccount(advertiser_id=row.id, balance=0))
-        return _save(db, user, "ad.create", "advertiser", row, {}, "")
+        return _register(db, user, owner, payload.name)
     except IntegrityError:
         db.rollback()
         raise taken from None
+
+
+def _register(db: Session, user: User, owner: User, name: str) -> dict:
+    row = Advertiser(name=name, profile_user_id=owner.id, status="active", created_by=user.id)
+    db.add(row)
+    db.flush()
+    db.add(AdAccount(advertiser_id=row.id, balance=0))
+    return _save(db, user, "ad.create", "advertiser", row, {}, "")
+
+
+def _taken(db: Session, payload: AdvertiserAccount) -> AppError | None:
+    if db.scalar(select(User.id).where(User.email == payload.email)) is not None:
+        return AppError(409, "EMAIL_TAKEN", "이미 가입된 이메일입니다.")
+    if db.scalar(select(User.id).where(User.handle == payload.handle)) is not None:
+        return AppError(409, "HANDLE_TAKEN", "이미 사용 중인 아이디입니다.")
+    return None
+
+
+def open_advertiser_account(db: Session, user: User, payload: AdvertiserAccount) -> dict:
+    """회원과 광고주를 한 트랜잭션에 만든다. 약관은 본인이 동의하는 것이라 기록하지 않는다."""
+    if error := _taken(db, payload):
+        raise error
+    password = secrets.token_urlsafe(12)
+    owner = User(email=payload.email, password_hash=hash_password(password), handle=payload.handle)
+    owner.profile = Profile(nickname=payload.name)
+    db.add(owner)
+    try:
+        db.flush()
+        write_event(db, "account.created", "user", owner.id, {"user_id": owner.id})
+        made = _register(db, user, owner, payload.name)
+    except IntegrityError:
+        # 확인한 뒤 같은 이메일이나 아이디로 먼저 가입한 경우
+        db.rollback()
+        raise _taken(db, payload) or conflict() from None
+    return made | {"temporary_password": password}
 
 
 def edit_advertiser(db: Session, user: User, advertiser_id: int, payload: AdvertiserEdit) -> dict:

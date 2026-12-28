@@ -7,6 +7,7 @@ from tmi_advertiser.modules.accounts import service
 from tmi_advertiser.modules.accounts.schemas import (
     LoginRequest,
     MeResponse,
+    PasswordChangeRequest,
 )
 
 auth_router = APIRouter(prefix="/api", tags=["accounts"])
@@ -65,3 +66,11 @@ def logout(request: Request, db: Db) -> Response:
 @auth_router.get("/auth/me", response_model=MeResponse)
 def me(user: CurrentUser, db: Db) -> MeResponse:
     return service.me_response(db, user)
+
+
+@auth_router.patch("/me/password", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def change_password(payload: PasswordChangeRequest, user: CurrentUser, db: Db) -> Response:
+    service.change_password(db, user, payload.current_password, payload.new_password)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_session_cookie(response)
+    return response

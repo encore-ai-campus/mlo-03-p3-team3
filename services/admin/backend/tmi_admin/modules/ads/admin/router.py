@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 
 from tmi_admin.common.deps import Db
 from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
@@ -10,6 +10,7 @@ from tmi_admin.modules.admin.access import OPERATIONS, staff_only
 from tmi_admin.modules.ads.admin import billing, report, service
 from tmi_admin.modules.ads.admin.schemas import (
     Adjustment,
+    AdvertiserAccount,
     AdvertiserCreate,
     AdvertiserEdit,
     CampaignCreate,
@@ -122,6 +123,15 @@ def list_advertisers(
 @router.post("/advertisers", status_code=201)
 def create_advertiser(payload: AdvertiserCreate, user: AdManager, db: Db) -> dict:
     return service.create_advertiser(db, user, payload)
+
+
+@router.post("/advertisers/accounts", status_code=201)
+def open_advertiser_account(
+    payload: AdvertiserAccount, user: AdAdmin, db: Db, response: Response
+) -> dict:
+    """임시 비밀번호는 이 응답에서 한 번만 준다."""
+    response.headers["Cache-Control"] = "no-store"
+    return service.open_advertiser_account(db, user, payload)
 
 
 @router.get("/advertisers/{advertiser_id}")

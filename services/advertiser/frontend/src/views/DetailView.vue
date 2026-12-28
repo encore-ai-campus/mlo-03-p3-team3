@@ -9,12 +9,11 @@ import EditDialog from '../components/EditDialog.vue'
 import ServedChart from '../components/ServedChart.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
-const emit = defineEmits(['changed', 'expired'])
+const emit = defineEmits(['changed', 'expired', 'notify'])
 const data = ref(null)
 const groups = ref([])
 const options = ref({ interests: [], cpc_amount: 0 })
 const error = ref('')
-const notice = ref('')
 const failure = ref('')
 const busy = ref(false)
 const form = ref(null)
@@ -31,14 +30,13 @@ async function load() {
 }
 load()
 // 바꾼 뒤에는 심사 상태까지 달라질 수 있어 모두 다시 읽는다.
-async function refresh(message) {
+async function refresh(title, text) {
   failure.value = ''
-  notice.value = message
+  emit('notify', title, text)
   await load()
   if (data.value) emit('changed', data.value)
 }
 function failed(message) {
-  notice.value = ''
   failure.value = message
 }
 const promoted = computed(() => groups.value.some(group => group.creatives.some(row => row.landing_type === 'post')))
@@ -54,13 +52,13 @@ async function save() {
   if (end) body.ends_at = dayEnd(end)
   if (!Object.keys(body).length) return
   await editCampaign(props.id, body)
-  await refresh('저장했어요.')
+  await refresh('저장했어요')
 }
 async function submit() {
   busy.value = true
   try {
     await changeState(props.id, 'submit')
-    await refresh('심사를 요청했어요. 심사하는 동안에는 고칠 수 없어요.')
+    await refresh('심사를 요청했어요', '심사하는 동안에는 고칠 수 없어요.')
   } catch (err) {
     if (err.status === 401) emit('expired')
     else failed(err.message)
@@ -89,10 +87,9 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
           <h1>{{ data.name }}</h1>
           <p class="meta"><span class="st" :class="STATES[data.state].tone">{{ STATES[data.state].label }}</span><span class="sub num">{{ periodText(data) }}</span></p>
         </div>
-        <AdActions :item="data" @changed="(item, message) => refresh(message)" @failed="failed" @expired="emit('expired')" />
+        <AdActions :item="data" @changed="(item, title, text) => refresh(title, text)" @failed="failed" @expired="emit('expired')" />
       </header>
       <p v-if="failure" class="alert" role="alert">{{ failure }}</p>
-      <p class="notice" role="status">{{ notice }}</p>
       <p v-if="data.review_note" class="why"><strong>{{ data.state === 'suspended' ? '중단된 이유' : '승인되지 않은 이유' }}</strong> {{ data.review_note }}</p>
       <div v-if="needsSubmit(data, groups)" class="ask">
         <p>{{ data.state === 'rejected' ? '내용을 고친 뒤 심사를 다시 요청하세요.' : '심사를 받아야 광고가 나가요.' }}</p>

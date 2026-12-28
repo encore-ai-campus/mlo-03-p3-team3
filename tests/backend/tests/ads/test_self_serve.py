@@ -644,3 +644,21 @@ def test_review_period_does_not_eat_promotion_days(
         row = db.get(AdCampaign, campaign)
         assert row.ends_at - row.starts_at == timedelta(days=7)
         assert row.ends_at > utcnow() + timedelta(days=6)
+
+
+def test_password_changed_on_the_ad_site_works_on_sns(site, brand, new_client):  # noqa: F811
+    path = "/api/me/password"
+    body = {"current_password": PASSWORD, "new_password": "brand-new-pass"}
+    wrong = site.patch(path, json=body | {"current_password": "wrong-pass"})
+    assert (wrong.status_code, wrong.json()["code"]) == (422, "INVALID_PASSWORD")
+    assert site.patch(path, json=body | {"new_password": "short"}).status_code == 422
+    assert brand.get("/api/auth/me").status_code == 200
+
+    assert site.patch(path, json=body).status_code == 204
+    # 지금 쓰는 기기와 SNS까지 모두 로그아웃된다.
+    assert site.get("/api/auth/me").status_code == 401
+    assert brand.get("/api/auth/me").status_code == 401
+    assert site.patch(path, json=body).status_code == 401
+    login = {"email": "brand1@example.com", "password": "brand-new-pass"}
+    ok(new_client().post("/api/auth/login", json=login))
+    ok(site.post("/api/auth/login", json=login))

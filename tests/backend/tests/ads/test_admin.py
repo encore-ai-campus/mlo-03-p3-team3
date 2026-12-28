@@ -420,3 +420,40 @@ def test_every_change_is_audited(manager, operator, advertiser, campaign, group,
     [budget] = ok(manager.get(f"{BASE}/audit?target_type=ad_campaign&action=ad.update"))["items"]
     assert budget["before_state"]["bid_amount"] == 1000
     assert budget["after_state"]["bid_amount"] == 2000
+
+
+ACCOUNT = {"email": "Cafe@Example.com", "handle": "new_cafe", "name": "새 카페"}
+
+
+def test_admin_opens_an_advertiser_account_that_can_log_in(manager, new_client, engine):
+    path = f"{BASE}/advertisers/accounts"
+    assert manager.post(path, json=ACCOUNT).status_code == 403
+    set_user(engine, "tester1", role="admin")
+    made = ok(manager.post(path, json=ACCOUNT), 201)
+    assert (made["handle"], made["name"], made["balance"]) == ("new_cafe", "새 카페", 0)
+    assert len(made["temporary_password"]) >= 12
+
+    login = {"email": "cafe@example.com", "password": made["temporary_password"]}
+    member = new_client()
+    ok(member.post("/api/auth/login", json=login))
+    me = ok(member.get("/api/auth/me"))
+    assert (me["nickname"], me["role"], me["is_advertiser"]) == ("새 카페", "member", True)
+
+    # 비밀번호와 이메일은 감사 기록이나 이벤트에 남기지 않는다.
+    with engine.connect() as db:
+        for table in ("admin_audit_logs", "event_outbox"):
+            rows = str(db.exec_driver_sql(f"SELECT * FROM {table}").all())
+            assert made["temporary_password"] not in rows and "cafe@example.com" not in rows
+
+
+def test_account_conflicts_leave_nothing_behind(manager, brand, engine):
+    set_user(engine, "tester1", role="admin")
+    path = f"{BASE}/advertisers/accounts"
+    taken = manager.post(path, json=ACCOUNT | {"handle": "brand1"})
+    assert (taken.status_code, taken.json()["code"]) == (409, "HANDLE_TAKEN")
+    ok(manager.post(path, json=ACCOUNT), 201)
+    again = manager.post(path, json=ACCOUNT | {"handle": "other_cafe"})
+    assert (again.status_code, again.json()["code"]) == (409, "EMAIL_TAKEN")
+    assert len(ok(manager.get(f"{BASE}/advertisers"))["items"]) == 1
+    for wrong in ({"email": "x"}, {"handle": "한글"}, {"name": " "}, {"name": "가" * 31}):
+        assert manager.post(path, json=ACCOUNT | wrong).status_code == 422

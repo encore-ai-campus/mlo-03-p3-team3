@@ -26,7 +26,7 @@ async function register() {
 </script>
 <template>
   <article class="panel stack">
-    <div><h2>광고주 등록</h2><p class="muted">등록한 회원에게만 SNS의 광고 메뉴와 광고주 사이트가 열립니다.</p></div>
+    <div><h2>광고주 등록</h2><p class="muted">등록한 회원만 광고주 사이트에서 광고를 만들 수 있습니다.</p></div>
     <form class="tools" @submit.prevent="register">
       <input v-model="handle" aria-label="회원 아이디" placeholder="회원 아이디" maxlength="21" required>
       <input v-model.trim="name" aria-label="광고주 이름" placeholder="광고주 이름" maxlength="100" required>

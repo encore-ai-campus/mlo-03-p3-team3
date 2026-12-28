@@ -1,11 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { countText, periodText, snsUrl, STATES, wonText } from '../campaign'
+import { countText, periodText, STATES, wonText } from '../campaign'
 import AdActions from '../components/AdActions.vue'
 import AdThumb from '../components/AdThumb.vue'
 
 const props = defineProps({ items: { type: Array, required: true }, state: { type: String, default: '' } })
-const emit = defineEmits(['changed', 'expired'])
+const emit = defineEmits(['changed', 'expired', 'notify'])
 const GROUPS = {
   '': { label: '전체', has: () => true },
   active: { label: '진행 중', has: state => ['ready', 'active', 'exhausted', 'paused', 'suspended'].includes(state) },
@@ -18,15 +18,13 @@ const tab = computed(() => GROUPS[props.state] ? props.state
 const shown = computed(() => props.items.filter(item => GROUPS[tab.value].has(item.state)))
 const count = key => props.items.filter(item => GROUPS[key].has(item.state)).length
 const error = ref('')
-const notice = ref('')
 
-function changed(item, message) {
+function changed(item, title, text) {
   error.value = ''
-  notice.value = `${item.name}: ${message}`
+  emit('notify', title, text ? `${item.name}: ${text}` : item.name)
   emit('changed', item)
 }
 function failed(message) {
-  notice.value = ''
   error.value = message
 }
 </script>
@@ -37,7 +35,6 @@ function failed(message) {
       <a v-for="(group, key) in GROUPS" :key="key" :href="'#/ads' + (key && '/' + key)" :aria-current="tab === key ? 'page' : null">{{ group.label }} <span class="num">{{ count(key) }}</span></a>
     </nav>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
-    <p class="notice" role="status">{{ notice }}</p>
     <ul v-if="shown.length">
       <li v-for="item in shown" :key="item.id">
         <AdThumb :src="item.image_url || ''" :name="item.name" />
@@ -51,8 +48,8 @@ function failed(message) {
     </ul>
     <div v-else class="empty">
       <h2>{{ items.length ? '여기에 해당하는 광고가 없어요' : '아직 낸 광고가 없어요' }}</h2>
-      <p class="sub">사진과 문구를 넣어 새로 만들거나, tmi에 올린 게시물을 광고로 낼 수 있어요.</p>
-      <div class="choices"><a class="btn pri" href="#/ads/new">새 광고 만들기</a><a class="btn" :href="snsUrl() + '/#/ads/new'">게시물 홍보하기</a></div>
+      <p class="sub">사진과 문구를 넣어 만들면, 승인된 뒤 다른 사람의 피드에 나가요.</p>
+      <div class="choices"><a class="btn pri" href="#/ads/new">새 광고 만들기</a></div>
     </div>
   </section>
 </template>

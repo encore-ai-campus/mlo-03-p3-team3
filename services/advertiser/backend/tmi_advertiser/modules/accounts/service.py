@@ -7,6 +7,7 @@ from tmi_advertiser.core.config import settings
 from tmi_advertiser.core.errors import AppError
 from tmi_advertiser.core.security import (
     burn_password_check,
+    hash_password,
     new_session_token,
     token_hash,
     verify_password,
@@ -57,6 +58,23 @@ def logout(db: Session, token: str | None) -> None:
     db.execute(
         update(UserSession)
         .where(UserSession.token_hash == token_hash(token), UserSession.revoked_at.is_(None))
+        .values(revoked_at=utcnow())
+    )
+    db.commit()
+
+
+def change_password(db: Session, user: User, current_password: str, new_password: str) -> None:
+    """SNS와 같은 계정이라 SNS 비밀번호도 바뀐다. 지금 쓰는 기기를 포함해 모두 로그아웃한다."""
+    if not verify_password(current_password, user.password_hash):
+        raise AppError(422, "INVALID_PASSWORD", "현재 비밀번호가 올바르지 않습니다.")
+
+    user.password_hash = hash_password(new_password)
+    db.execute(
+        update(UserSession)
+        .where(
+            UserSession.user_id == user.id,
+            UserSession.revoked_at.is_(None),
+        )
         .values(revoked_at=utcnow())
     )
     db.commit()

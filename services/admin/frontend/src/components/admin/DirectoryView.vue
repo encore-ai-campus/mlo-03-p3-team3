@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, inject, nextTick } from 'vue'
 import { useResource } from '../../api/admin/resource'
 import { api } from '../../api/admin/session'
 import { label, tone, when } from '../../views/admin/format'
@@ -19,7 +19,7 @@ const status = ref('')
 const history = ref([])
 const selected = ref(null)
 const detailError = ref('')
-const notice = ref('')
+const notify = inject('notify', () => {})
 const detail = ref(null)
 const loading = ref(false)
 function clear() {
@@ -40,7 +40,6 @@ function search() {
   clear()
   applied.value = query.value.trim()
   history.value = []
-  notice.value = ''
 }
 function display(field,value) {
   if (field.endsWith('_at')) return when(value)
@@ -53,7 +52,6 @@ async function open(row) {
   const current = ++revision
   detailError.value = ''
   selected.value = null
-  notice.value = ''
   loading.value=true
   detail.value?.focus()
   if (window.innerWidth<=1050) detail.value?.scrollIntoView({block:'start'})
@@ -65,7 +63,7 @@ async function open(row) {
   } finally { if (current === revision) loading.value=false }
 }
 async function changed(message) {
-  notice.value = message
+  notify(message)
   clear()
   history.value = []
   await nextTick()
@@ -83,7 +81,6 @@ async function changed(message) {
       <button v-if="placeholder" class="primary" type="submit">검색</button>
       <button type="button" @click="reload">새로고침</button>
     </form>
-    <div v-if="notice" role="status" class="panel">{{ notice }}</div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <div class="split">
     <div v-if="data" class="panel stack">

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import { api } from '../../../api/admin/session'
 import MetricCards from '../../../components/admin/MetricCards.vue'
@@ -15,7 +15,7 @@ const total = useResource(() => 'admin/ads/billing/summary')
 const list = useResource(() => 'admin/ads/billing/transactions?' + new URLSearchParams({ page: page.value, size: SIZE, ...(type.value && { type: type.value }) }))
 const picked = ref(null)
 const panel = ref(null)
-const notice = ref('')
+const notify = inject('notify', () => {})
 let key = ''
 const cards = computed(() => {
   const data = total.data.value
@@ -28,7 +28,6 @@ const cards = computed(() => {
 })
 async function pick(row) {
   picked.value = row
-  notice.value = ''
   // 다시 눌러도 한 번만 취소되도록 거래를 고를 때 키를 정한다.
   key = crypto.randomUUID()
   await nextTick()
@@ -40,7 +39,7 @@ const reverse = (_, reason) => api('admin/ads/billing/adjustments', {
 })
 function done(message) {
   picked.value = null
-  notice.value = message
+  notify(message)
   total.reload()
   list.reload()
 }
@@ -54,7 +53,6 @@ function done(message) {
       <select v-model="type" aria-label="거래 종류" @change="page = 1"><option value="">모든 거래</option><option v-for="(name, id) in MONEY" :key="id" :value="id">{{ name }}</option></select>
       <button @click="total.reload(); list.reload()">새로고침</button>
     </div>
-    <p v-if="notice" class="panel" role="status">{{ notice }}</p>
     <article v-if="picked" ref="panel" class="panel stack" tabindex="-1" aria-label="과금 취소">
       <div class="line"><h2>과금 취소</h2><button @click="picked = null">닫기</button></div>
       <p>{{ picked.advertiser_name }}, {{ when(picked.created_at) }}에 과금한 {{ won(-picked.amount) }}을 잔액과 캠페인 예산에 돌려줍니다.</p>

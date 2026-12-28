@@ -1,18 +1,19 @@
 <script setup>
-import {ref,watch} from 'vue'
+import {inject,ref,watch} from 'vue'
 import {useResource} from '../../api/admin/resource'
 import {label,when} from '../../views/admin/format'
 import ReportDetail from './ReportDetail.vue'
 import RequestStatus from './RequestStatus.vue'
 const props=defineProps({source:String})
-const status=ref(''),severity=ref(''),assignee=ref(''),item=ref(null),cursor=ref(''),notice=ref('')
+const status=ref(''),severity=ref(''),assignee=ref(''),item=ref(null),cursor=ref('')
+const notify=inject('notify',()=>{})
 watch([status,severity,assignee],()=>{cursor.value=''; item.value=null})
 const {data,error,busy,reload}=useResource(()=>{
   const params=new URLSearchParams({source:props.source})
   for(const [key,value] of Object.entries({status,severity,assignee,cursor}))if(value.value)params.set(key,value.value)
   return 'admin/incidents?'+params
 })
-function changed(message){notice.value=message;item.value=null;reload()}
+function changed(message){notify(message);item.value=null;reload()}
 </script>
 <template>
   <section class="stack">
@@ -28,7 +29,6 @@ function changed(message){notice.value=message;item.value=null;reload()}
       </select>
       <button @click="changed('')">새로고침</button>
     </div>
-    <p v-if="notice" role="status">{{ notice }}</p>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <div class="split">
       <article v-if="data" class="panel stack">

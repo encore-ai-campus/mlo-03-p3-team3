@@ -51,5 +51,4 @@ button { border: 0; padding: 0; background: transparent; cursor: pointer; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .choice { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
 .choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); flex: none; }
-.notice:not(:empty) { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #eaf1ff; }
 .why { padding: 12px 14px; border-radius: 8px; background: #fdf1f1; }

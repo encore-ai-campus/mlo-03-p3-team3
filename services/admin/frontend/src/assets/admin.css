@@ -78,3 +78,10 @@ body:has(.ops) {margin:0}
 .ops .alerts summary::-webkit-details-marker {display:none}
 .ops .alerts article {position:absolute;right:0;top:calc(100% + 9px);z-index:3;box-shadow:0 12px 32px #11182714;width:245px}
 @media(max-width:720px){.ops .alerts article {right:auto;left:0}.ops .alerts {position:static}.ops header {position:relative}}
+
+/* 화면 위에 잠깐 떴다 사라지는 완료 알림 */
+.ops .toast {position:fixed;z-index:6;inset:calc(16px + env(safe-area-inset-top)) 16px auto;display:flex;justify-content:center;pointer-events:none}
+.ops .toast p {display:flex;align-items:center;gap:10px;max-width:460px;padding:12px 18px 12px 14px;border-radius:12px;background:#1c2025;color:white;font-weight:700;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 12px 32px #11182738;animation:toast .25s cubic-bezier(.23,1,.32,1)}
+.ops .toast svg {flex:none;color:#7fd8b8}
+@keyframes toast {from {opacity:0;transform:translateY(-16px)}}
+@media(prefers-reduced-motion:reduce){.ops .toast p {animation:none}}
