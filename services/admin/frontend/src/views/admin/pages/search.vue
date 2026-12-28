@@ -27,11 +27,11 @@ const selected=computed(()=>items.value.find(x=>x.word===chosen.value)||items.va
           :class="{primary:tab===t}" @click="tab=t">{{ t }}</button></div></div>
       <p v-if="!items.length" class="muted">{{ data.available?'표시 조건을 충족한 키워드가 없습니다.':'아직 집계된 공개 검색어가 없습니다.' }}</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th>검색어</th><th>비교 → 현재</th><th>증가율</th><th>무결과율</th><th>클릭</th></tr></thead>
+        <thead><tr><th>검색어</th><th class="number">비교 → 현재</th><th class="number">증가율</th><th class="number">무결과율</th><th class="number">클릭</th></tr></thead>
         <tbody><tr v-for="row in items" :key="row.word">
           <td><button :class="{primary:chosen===row.word}" @click="chosen=row.word">{{ row.word }}</button></td>
-          <td>{{ row.before??'—' }} → {{ row.volume }}</td><td>{{ row.before===0?'신규':row.growth==null?'—':row.growth+'%' }}</td>
-          <td>{{ row.zero_rate }}%</td><td>{{ row.clicks }}</td>
+          <td class="number">{{ row.before??'—' }} → {{ row.volume }}</td><td class="number">{{ row.before===0?'신규':row.growth==null?'—':row.growth+'%' }}</td>
+          <td class="number">{{ row.zero_rate }}%</td><td class="number">{{ row.clicks }}</td>
         </tr></tbody>
       </table></div>
       <small>승인된 검색어 중 한 시간에 고유 검색자가 5명 이상인 항목만 표시합니다.</small>

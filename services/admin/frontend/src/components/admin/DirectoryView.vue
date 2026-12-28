@@ -89,12 +89,12 @@ async function changed(message) {
     <div v-if="data" class="panel stack">
       <p v-if="!data.items.length" class="muted">조건에 맞는 결과가 없습니다.</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th v-for="name in columns" :key="name">{{ name }}</th><th>상세</th></tr></thead>
+        <thead><tr><th v-for="(name,field) in columns" :key="field" :class="{number:field==='served'}">{{ name }}</th><th class="act">상세</th></tr></thead>
         <tbody><tr v-for="row in data.items" :key="row.id" :class="{picked:row.id===selected?.id}">
-          <td v-for="(name,field) in columns" :key="field" :data-title="name">
+          <td v-for="(name,field) in columns" :key="field" :data-title="name" :class="{number:field==='served'}">
             <span :class="['status','review_status','delivery_status'].includes(field) ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
           </td>
-          <td><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
+          <td class="act"><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
         </tr></tbody>
       </table></div>
       <div class="line"><small>{{ history.length+1 }} 페이지</small><div class="tools">
@@ -126,7 +126,7 @@ input {flex:1;min-width:150px}
   tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 0}
   tr + tr {border-top:1px solid var(--line)}
   tr:first-child {padding-top:0}
-  .ops td {display:block;max-width:none;padding:0;border:0}
+  .ops td {display:block;width:auto;height:auto;max-width:none;padding:0;border:0;text-align:left}
   td::before {content:attr(data-title);display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
   td:last-child {justify-self:end;align-self:center}
   td:last-child::before {display:none}

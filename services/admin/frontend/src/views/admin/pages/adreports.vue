@@ -45,5 +45,4 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
   </section>
 </template>
 <style scoped>
-.ops .number { text-align: right; }
 </style>

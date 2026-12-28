@@ -64,12 +64,12 @@ function done(message) {
     <article v-if="list.data.value" class="panel stack">
       <p v-if="!list.data.value.items.length" class="muted">거래가 없습니다.</p>
       <div v-else class="scroll" tabindex="0" role="region" aria-label="거래 내역 표"><table>
-        <thead><tr><th>시각</th><th>광고주</th><th>종류</th><th class="number">금액</th><th class="number">잔액</th><th>사유</th><th></th></tr></thead>
+        <thead><tr><th class="when">시각</th><th class="who">광고주</th><th class="kind">종류</th><th class="why">사유</th><th class="number">금액</th><th class="number">잔액</th><th class="act">처리</th></tr></thead>
         <tbody><tr v-for="row in list.data.value.items" :key="row.transaction_id">
-          <td>{{ when(row.created_at) }}</td><td>{{ row.advertiser_name }}</td><td>{{ MONEY[row.type] }}</td>
-          <td class="number">{{ won(row.amount) }}</td><td class="number">{{ won(row.balance_after) }}</td>
-          <td>{{ row.reason ?? (row.campaign_id ? '캠페인 #' + row.campaign_id : '—') }}</td>
-          <td><small v-if="row.is_reversed">취소됨</small><button v-else-if="row.type === 'CLICK_CHARGE'" :aria-label="`거래 ${row.transaction_id} 취소`" @click="pick(row)">취소</button></td>
+          <td class="when">{{ when(row.created_at) }}</td><td class="who">{{ row.advertiser_name }}</td><td class="kind">{{ MONEY[row.type] }}</td>
+          <td class="why">{{ row.reason ?? (row.campaign_id ? '캠페인 #' + row.campaign_id : '—') }}</td>
+          <td class="number amount" :class="{ plus: row.amount > 0 }">{{ row.amount > 0 ? '+' : '' }}{{ won(row.amount) }}</td><td class="number left">{{ won(row.balance_after) }}</td>
+          <td class="act"><small v-if="row.is_reversed">취소됨</small><button v-else-if="row.type === 'CLICK_CHARGE'" :aria-label="`거래 ${row.transaction_id} 취소`" @click="pick(row)">취소</button></td>
         </tr></tbody>
       </table></div>
       <div v-if="list.data.value.total > SIZE" class="line"><small>{{ page }} 페이지, 전체 {{ list.data.value.total }}건</small><div class="tools">
@@ -79,5 +79,25 @@ function done(message) {
   </section>
 </template>
 <style scoped>
-.ops .number { text-align: right; white-space: nowrap; }
+.when { width: 15%; }
+.who { width: 18%; }
+.kind { width: 14%; }
+.why { width: 24%; min-width: 160px; white-space: normal; overflow-wrap: anywhere; }
+.amount { font-weight: 700; }
+.plus { color: #13745c; }
+@media (max-width: 660px) {
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  table, tbody { display: block; }
+  tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  tr:last-child { border-bottom: 0; }
+  .ops td { display: block; width: auto; height: auto; min-width: 0; padding: 0; border: 0; }
+  .kind { order: 1; font-weight: 700; }
+  .amount { order: 2; }
+  .who { order: 3; }
+  .left { order: 4; color: var(--muted); font-size: 13px; }
+  .left::before { content: '잔액 '; }
+  .why { order: 5; }
+  .act { order: 6; }
+  .when { order: 7; color: var(--muted); font-size: 13px; }
+}
 </style>
