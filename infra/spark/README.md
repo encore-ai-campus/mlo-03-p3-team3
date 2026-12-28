@@ -1,11 +1,11 @@
 # Spark VM 준비와 배포
 
-항상 켜 두는 Spark 작업을 돌리는 VM입니다. **지금은 한 대로 시작하고, 같은 크기의 VM을 더해 클러스터로 늘릴 수 있게 자리를 잡아 둡니다.** 지금 도는 작업은 [관심 급증 게시물 찾기](../../data-pipelines/transforms/POST_SURGE.md) 하나입니다.
+항상 켜 두는 Spark 작업을 돌리는 VM입니다. Docker 없이 VM에 Spark를 설치하고 systemd 서비스로 켭니다. **지금은 한 대로 시작하고, 같은 크기의 VM을 더해 클러스터로 늘릴 수 있게 자리를 잡아 둡니다.** 지금 도는 작업은 [관심 급증 게시물 찾기](../../data-pipelines/transforms/POST_SURGE.md) 하나입니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
-| [prepare_vm.sh](prepare_vm.sh) | 새 VM에 이름, Docker, 접속 정보 폴더를 준비합니다 |
-| [Dockerfile](Dockerfile), [compose.yaml](compose.yaml) | Spark 실행 환경과 작업 목록 |
+| [prepare_vm.sh](prepare_vm.sh) | 새 VM에 이름, Java 17, Spark 3.5.8, 접속 정보 폴더를 준비합니다 |
+| [tmi-spark@.service](../systemd/tmi-spark@.service) | 작업을 항상 켜 두는 systemd 서비스. 작업마다 하나씩 켭니다 |
 | [install_spark.sh](../jenkins/install_spark.sh) | 새 코드를 설치하고, 실패하면 이전 코드로 되돌립니다 |
 
 ## VM 크기
@@ -17,7 +17,7 @@
 | `spark-01` | 4 | 6GB | 40GB | 작업 실행. 늘린 뒤에는 관리 역할도 함께 | 지금 |
 | `spark-02`, `spark-03` | 4 | 6GB | 40GB | 계산만 나눠 맡음 | 필요할 때 |
 
-- 작업 하나가 CPU 2개와 메모리 2GB까지 씁니다. 시험에서는 메모리를 약 630MB 썼습니다.
+- 작업 하나가 CPU 2개와 메모리 2GB까지 씁니다. 시험에서는 메모리를 약 700MB 썼습니다.
 - IP는 이어진 번호 세 개를 처음부터 정해 둡니다. 나중에 Kafka와 MariaDB의 허용 주소를 한 번에 정리할 수 있습니다.
 - VM이 있는 PC는 항상 켜 두고 절전을 끕니다. 멈춘 동안의 기록은 Kafka 보존 기간(7일) 안이면 다시 켰을 때 이어서 읽습니다.
 
@@ -33,7 +33,7 @@
    sudo lvextend -l +100%FREE -r /dev/ubuntu-vg/ubuntu-lv
    ```
 
-4. 준비 스크립트를 VM으로 보내 실행합니다. 다시 실행해도 접속 정보는 바뀌지 않습니다.
+4. 준비 스크립트를 VM으로 보내 실행합니다. Spark를 내려받는 데 10분쯤 걸릴 수 있습니다. 다시 실행해도 접속 정보는 바뀌지 않습니다.
 
    ```bash
    sudo bash prepare_vm.sh spark-01
@@ -44,29 +44,32 @@
 
 ## 배포
 
-FastAPI의 blue/green과 관계없으므로 따로 배포합니다. Jenkins가 아래 두 폴더를 묶어 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
+FastAPI의 blue/green과 관계없으므로 따로 배포합니다. Jenkins가 서비스 파일과 작업 코드가 있는 두 폴더를 묶어 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
 
 ```bash
-git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/spark data-pipelines/transforms
+git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/systemd data-pipelines/transforms
 ```
 
 ```text
+/opt/spark                        Spark. prepare_vm.sh가 설치
+/opt/tmi-spark/.venv              작업이 쓰는 Python 패키지
 /opt/tmi-spark/releases/<커밋>/   배포할 때마다 생기는 코드
 /opt/tmi-spark/current            지금 쓰는 코드
 /etc/tmi-spark/                   접속 정보. 배포해도 그대로
-Docker 볼륨 tmi-spark_checkpoint  읽은 위치와 세던 값. 배포해도 그대로
+/var/lib/tmi-spark/               읽은 위치와 세던 값. 배포해도 그대로
 ```
 
-- 새 이미지를 다 만든 뒤에 바꿔 켭니다. 이미지를 만들다 실패하면 돌고 있는 작업은 그대로입니다.
+- 새 코드를 불러와 본 뒤에 바꿔 켭니다. 여기서 실패하면 돌고 있는 작업은 그대로입니다.
+- Spark나 Python 패키지의 버전을 바꿀 때는 `prepare_vm.sh`를 고쳐 VM에서 다시 실행한 뒤 배포합니다.
 - 새 코드가 Kafka를 끝까지 읽고 `ready`를 남겨야 성공입니다. DB나 Kafka에 닿지 못하거나 꺼지면 이전 코드로 되돌립니다.
 - **세는 방식을 바꾸면 `post_surge.py`의 `CHECKPOINT` 번호를 올립니다.** 올리지 않으면 작업이 꺼지거나, 꺼지지 않고 이전 방식으로 세던 값과 섞입니다. 번호를 올리면 Kafka에 남은 기록부터 다시 셉니다.
-- 작업을 더할 때는 `data-pipelines/transforms`에 코드를, `compose.yaml`에 서비스를 추가합니다. 새 작업도 준비가 끝나면 `ready`를 출력해야 하고, 다른 작업과 같은 체크포인트 폴더를 쓰지 않습니다.
+- 작업을 더할 때는 `data-pipelines/transforms`에 코드를 넣고 `install_spark.sh`의 `jobs`에 파일 이름을 추가합니다. 새 작업도 준비가 끝나면 `ready`를 출력해야 하고, 다른 작업과 같은 체크포인트 폴더를 쓰지 않습니다.
 
-상태는 VM에서 확인합니다.
+상태는 VM에서 확인합니다. Spark 화면은 VM 안에서만 열리므로 `ssh -L 4040:127.0.0.1:4040 <계정>@<VM IP>`로 접속한 뒤 `http://localhost:4040`에서 봅니다.
 
 ```bash
-sudo docker ps
-sudo docker logs --tail 20 tmi-spark-post-surge-1
+systemctl status tmi-spark@post_surge
+journalctl -u tmi-spark@post_surge -n 20
 ```
 
 ## 클러스터로 늘릴 때
@@ -75,8 +78,9 @@ sudo docker logs --tail 20 tmi-spark-post-surge-1
 
 | 바꿀 것 | 내용 |
 | --- | --- |
-| 계산할 곳 | `spark.env`에 `MASTER=spark://spark-01:7077`. 지금은 이미지의 기본값 `local[2]` |
-| 컨테이너 | 같은 이미지로 master와 worker 서비스를 추가하고, VM끼리 통신하도록 host 네트워크 사용 |
+| 계산할 곳 | `spark.env`에 `MASTER=spark://spark-01:7077`. 지금은 서비스 파일의 기본값 `local[2]` |
+| 통신 | `spark.env`에 `SPARK_LOCAL_IP=<VM IP>`. 지금은 VM 안에서만 통신 |
+| Spark | `spark-01`에서 `/opt/spark/sbin/start-master.sh`, 나머지에서 `start-worker.sh`를 켜는 서비스 추가 |
 | 체크포인트 | 모든 VM이 함께 쓰는 저장소(NFS나 HDFS)로 이동. 세던 값을 worker가 직접 저장하기 때문 |
 | 파일 | 모든 VM의 같은 위치에 Kafka CA 파일 |
 
