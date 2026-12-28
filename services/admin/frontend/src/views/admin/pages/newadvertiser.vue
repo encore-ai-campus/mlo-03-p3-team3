@@ -48,7 +48,7 @@ async function copy() {
         <dt>아이디</dt><dd>@{{ made.handle }}</dd>
         <dt>임시 비밀번호</dt><dd><code>{{ made.password }}</code></dd>
       </dl>
-      <p class="notice warn">임시 비밀번호는 지금만 볼 수 있습니다. 광고주에게 전달하고, 로그인한 뒤 SNS 설정에서 바꾸도록 안내하세요.</p>
+      <p class="notice warn">임시 비밀번호는 지금만 볼 수 있습니다. 광고주에게 전달하고, 로그인한 뒤 광고주 사이트의 내 정보에서 바꾸도록 안내하세요.</p>
       <div class="actions">
         <button class="primary" @click="copy">로그인 정보 복사</button>
         <button @click="made = null">하나 더 만들기</button>

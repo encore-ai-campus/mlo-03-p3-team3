@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { editProfile, profile } from '../api'
 import { changed } from '../campaign'
+import PasswordForm from '../components/PasswordForm.vue'
 
 const emit = defineEmits(['changed', 'expired'])
 const data = ref(null)
@@ -50,10 +51,11 @@ load()
       <label class="field"><span>회사 이름</span><input v-model.trim="form.company_name" required maxlength="100" autocomplete="organization"></label>
       <label class="field"><span>담당자 이름</span><input v-model.trim="form.contact_name" maxlength="50" autocomplete="name"></label>
       <label class="field"><span>담당자 전화번호</span><input v-model.trim="form.contact_phone" type="tel" maxlength="20" pattern="[0-9+\(\) \-]*" title="숫자와 +, -, 괄호만 쓸 수 있어요" autocomplete="tel"></label>
-      <label class="field"><span>로그인 이메일</span><input :value="data.email" disabled><small>이메일과 비밀번호는 tmi에서 바꿀 수 있어요.</small></label>
+      <label class="field"><span>로그인 이메일</span><input :value="data.email" disabled><small>이메일은 바꿀 수 없어요.</small></label>
       <p class="notice" role="status">{{ notice }}</p>
       <button class="btn pri" :disabled="busy">{{ busy ? '저장하는 중…' : '저장' }}</button>
     </form>
+    <PasswordForm v-if="data" :email="data.email" @expired="emit('expired')" />
   </section>
 </template>
 <style scoped>
