@@ -104,11 +104,11 @@ def save(engine: Engine, counted: Iterable[dict], now: datetime) -> int:
 # ---- Spark ----
 
 
-def kafka_options(env: dict[str, str]) -> dict[str, str]:
+def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
     """다른 파이프라인과 같은 환경 변수를 Spark의 Kafka 옵션으로 바꾼다."""
     options = {
         "kafka.bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
-        "kafka.group.id": GROUP,  # 권한을 이 그룹 하나에만 주기 위해 정한다.
+        "kafka.group.id": group,  # 작업마다 정해 둔 그룹에만 권한을 준다.
         "subscribe": TOPIC,
         # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
         "startingOffsets": "earliest",

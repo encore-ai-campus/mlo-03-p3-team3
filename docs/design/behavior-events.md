@@ -275,7 +275,7 @@ composables/exposure.js   게시물 카드의 useExposure(), 가리는 창의 us
 - 노출이 50번보다 적은 글은 값을 보여 주지 않습니다(제안). 몇 명만 본 글의 값은 믿기 어렵습니다.
 
 **집계** (#256, [`post_dwell.py`](../../data-pipelines/transforms/post_dwell.py))
-- 한국 시간 하루마다 글별로 계산해 `tmi_analytics.post_dwell_daily`에 넣습니다. 그날 행을 통째로 바꾸므로 다시 돌려도 결과가 같습니다.
+- 한국 시간 하루마다 글별로 계산해 `tmi_admin.post_dwell_daily`에 넣습니다. 그날 행을 통째로 바꾸므로 다시 돌려도 결과가 같습니다.
 - 서버에서는 [systemd 타이머](../../data-pipelines/transforms/README.md)가 매일 새벽 4시에 전날 것을 계산합니다.
 - **피드에서 본 것과 상세에서 본 것을 따로 셉니다.** 관심 등급, 건너뜀, 대표 체류 시간은 피드 노출만 씁니다. 섞으면 상세를 연 글의 노출이 두 배가 됩니다.
 - 동영상 시청 비율도 재생이 50번보다 적으면 비워 둡니다.
