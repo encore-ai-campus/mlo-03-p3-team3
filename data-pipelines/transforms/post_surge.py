@@ -10,6 +10,7 @@ import math
 import os
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
@@ -130,7 +131,8 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
         )
     if env.get("KAFKA_CA_FILE"):
         options["kafka.ssl.truststore.type"] = "PEM"
-        options["kafka.ssl.truststore.location"] = env["KAFKA_CA_FILE"]
+        # 경로가 아니라 내용을 넘긴다. 클러스터에서는 이 파일이 없는 워커도 Kafka에 접속한다.
+        options["kafka.ssl.truststore.certificates"] = Path(env["KAFKA_CA_FILE"]).read_text("ascii")
     return options
 
 
