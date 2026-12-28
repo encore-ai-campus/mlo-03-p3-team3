@@ -30,9 +30,11 @@ flowchart LR
 
 채팅의 실시간 전달은 지금처럼 WebSocket이 맡습니다. Kafka는 저장된 메시지를 MongoDB로 옮기는 데 씁니다.
 
-## 2. 지금 상태와 바꿀 것
+## 2. 처음 상태와 바꾼 것
 
-| 지금 (develop 기준) | 바꿀 것 |
+2026-12-23에 정한 일이고 2026-12-28 기준으로 모두 개발했습니다.
+
+| 처음 | 바꾼 것 |
 |---|---|
 | `event_outbox`에 쌓기만 하고 보내는 프로그램이 없음 | 발행기 개발 |
 | `post.created` 등에 글 번호만 있고 **제목·본문이 없음** | 내용을 담도록 확장(`schema_version` 2) |
@@ -82,9 +84,10 @@ flowchart LR
 | `tmi.comments.changed.v1` | **`post_id`** | 6 | 7일 | MongoDB(`tmi-mongo-comments`) |
 | `tmi.chat.changed.v1` | `room_id` | 6 | **3일** | MongoDB(`tmi-mongo-chat`) |
 | `tmi.activity.recorded.v1` | `user_id`(비회원은 키 없음) | 6 | 7일 | MongoDB(`tmi-mongo-activity`) |
-| `tmi.ops.recorded.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아직 없음 |
+| `tmi.ops.recorded.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아래 Spark 작업 |
 | `tmi.dlq.quarantined.v1` | 원래 키 | 1 | 14일 | 사람이 확인 |
 
+- **Spark 작업**도 토픽을 읽습니다. 개발은 끝났고 운영에서 켜기 전입니다. 작업마다 그룹이 다릅니다: `tmi-spark-surge`, `tmi-spark-usage`, `tmi-spark-members`(행동), `tmi-spark-content`(글·댓글·행동), `tmi-spark-trend`(글·행동), `tmi-spark-lake`, `tmi-spark-abuse`(글·댓글·행동·운영). [작업 목록](../../data-pipelines/transforms/README.md)
 - **받는 곳마다 consumer group을 따로 씁니다.** 한쪽이 멈추거나 처음부터 다시 읽어도 다른 쪽에 영향이 없습니다.
 - 토픽 자동 생성은 끄고 스크립트로 만듭니다. 이름을 잘못 쓰면 바로 오류가 나야 합니다.
 - 형식을 호환되지 않게 바꿀 때는 새 토픽(`.v2`)을 만들어 옮깁니다.

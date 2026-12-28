@@ -1,19 +1,20 @@
-# 하루 단위 집계
+# 집계와 탐지 작업
 
-MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 DB(`tmi_admin`)에 넣습니다. 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
+결과는 분석 DB(`tmi_admin`)에 넣고, 데이터 레이크만 HDFS에도 저장합니다. 체류 시간과 광고의 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
 
-| 파일 | 결과 | 자동 실행 |
+| 작업 | 결과 | 실행 |
 | --- | --- | --- |
-| [post_dwell.py](post_dwell.py) | 게시물별 체류 시간 `post_dwell_daily` | 매일 새벽 4시 |
-| [ad_performance.py](ad_performance.py) | 광고 성과 `ad_hourly` 등 | 광고를 켤 때 함께 켭니다 |
-| [members_daily.py](members_daily.py) | DAU·WAU·MAU, 재방문율. Spark로 계산합니다: [안내](MEMBERS_DAILY.md) | 매일 새벽 4시 30분, 클러스터 |
-| [content_hourly.py](content_hourly.py) | 시간별·유형별 글, 댓글, 좋아요, 열람. Spark로 계산합니다: [안내](CONTENT_HOURLY.md) | 매시 10분, 클러스터 |
-| [trend_daily.py](trend_daily.py) | 태그와 검색어의 하루 트렌드. Spark로 계산합니다: [안내](TREND_DAILY.md) | 매일 새벽 4시 50분, 클러스터 |
-| [lake_daily.py](lake_daily.py) | 이벤트 원본의 HDFS 저장, 품질 검사, 분석 표. Spark로 계산합니다: [안내](LAKE_DAILY.md) | 매일 새벽 5시 20분, 클러스터 |
+| [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
+| [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
+| [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
+| [유형별 게시글과 반응](CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | Spark, 매시 10분 |
+| [이용자와 재방문율](MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | Spark, 04:30 |
+| [태그와 검색어 트렌드](TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그 | Spark, 04:50 |
+| [데이터 레이크](LAKE_DAILY.md) | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | Spark, 05:20 |
+| [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
+| [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |
 
-항상 켜 두는 Spark 작업은 따로 있습니다: [관심 급증 글](POST_SURGE.md), [시간별 이용 집계](USAGE_HOURLY.md), [도배와 반복 활동](ABUSE_WATCH.md)
-
-지난 날짜를 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
+Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작업은 아래 순서로 켭니다. 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
 
 ## 서버에서 켜기
 

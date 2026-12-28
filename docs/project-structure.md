@@ -41,16 +41,19 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 contracts/events/           # [데이터·통계] 이벤트 JSON 스키마(공통 필드 v1부터)
 data-pipelines/
 ├── ingestion/              # Outbox 발행기, 수집기 → Kafka
-├── transforms/             # Spark Structured Streaming 집계
-├── detection/              # 이상 행동 규칙(N01~N08)과 정책 설정
-├── reconciliation/         # SQL 기준값과 스트리밍 결과 대조
-└── workflows/              # 재처리·보정 작업
+├── transforms/             # Spark 스트리밍·배치, 도배 탐지, HDFS 저장과 품질 검사, 하루 단위 집계
+├── detection/              # 비어 있음. 도배 탐지는 transforms/abuse_watch.py
+├── reconciliation/         # 비어 있음. DB와의 대조는 transforms/lake_daily.py의 품질 검사
+└── workflows/              # 재처리와 원인 찾기 안내
 infra/
 ├── local/                  # 로컬 개발 환경
 ├── haproxy/                # [안전·운영] HAProxy 설정 사본
 ├── nginx/                  # Nginx 설정 사본
 ├── jenkins/                # Jenkins Job·파이프라인 정의 사본, 배포 절차
 ├── systemd/                # sns-fastapi 등 서비스 유닛
+├── kafka/                  # Kafka 토픽·권한 스크립트
+├── elasticsearch/          # 검색 색인 설정과 전환 방법
+├── logstash/               # Kafka → Elasticsearch 색인 파이프라인
 ├── spark/                  # Spark VM 준비와 실행 환경
 └── monitoring/             # Prometheus·Loki·Alloy 설정, Grafana 대시보드 JSON·경보 규칙
 ```
