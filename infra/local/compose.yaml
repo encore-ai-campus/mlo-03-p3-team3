@@ -84,7 +84,6 @@ services:
     <<: *frontend
     environment:
       TMI_BACKEND_URL: http://backend:8000
-      VITE_ADS_URL: "http://localhost:${ADVERTISER_FRONTEND_PORT:-15175}"
     volumes:
       - ../../services/sns/frontend:/app:ro
       - sns_node_modules:/app/node_modules

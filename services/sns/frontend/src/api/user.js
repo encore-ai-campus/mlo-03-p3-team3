@@ -130,10 +130,8 @@ export const media = {
   remove: id => api('media/' + id, { method: 'DELETE' }),
 }
 
-// 광고주로 등록된 회원만 쓴다. 집행과 성과는 광고주 사이트가 맡는다.
+// 피드에 나온 광고를 숨기거나 이유를 본다. 광고 만들기와 관리는 광고주 사이트가 맡는다.
 export const ads = {
-  mine: () => api('ads/campaigns'),
-  promote: body => api('ads/campaigns', { method: 'POST', body }),
   hide: (id, on) => api(`ads/${id}/hide`, { method: on ? 'PUT' : 'DELETE' }),
   why: token => api('ads/why' + query({ token })),
 }
