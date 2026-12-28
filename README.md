@@ -22,17 +22,7 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 ## 서비스 구조
 
-```mermaid
-flowchart TD
-    B["브라우저"] -->|HTTPS · WSS| H["HAProxy"]
-    H -->|화면과 정적 파일| N["Nginx · Vue 3"]
-    H -->|API와 채팅 연결| F["FastAPI · Uvicorn"]
-    N -->|게시물·프로필 사진| S[("사진 저장소 · NFS")]
-    F -->|사진 저장| S
-    F -->|업무 데이터와 이벤트 기록| D[("MariaDB · tmi")]
-    F -->|집계 조회| A[("MariaDB · tmi_analytics")]
-    F -.->|선택 · 게시물 검색| E[("Elasticsearch")]
-```
+![TMI 시스템 아키텍처와 서비스별 데이터 흐름](docs/system-architecture.png)
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 
