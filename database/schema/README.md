@@ -26,7 +26,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 | DB | 테이블 | 컬럼 | PK가 있는 테이블 | 외래 키 |
 | --- | ---: | ---: | ---: | ---: |
 | `tmi` | 42 | 321 | 42 | 67 |
-| `tmi_analytics` | 18 | 138 | 18 | 0 |
+| `tmi_analytics` | 19 | 147 | 19 | 0 |
 
 `matches_production`이 1이면 운영 기준 버전과 일치한다. 분석 DB는 외래 키 조회 결과에 표시되지 않는다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.
 
