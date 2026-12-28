@@ -4,7 +4,6 @@ import { login } from '../api'
 import { snsUrl } from '../campaign'
 import cafe from '../assets/cafe.svg'
 
-defineProps({ notice: { type: String, default: '' } })
 const emit = defineEmits(['entered'])
 const email = ref('')
 const password = ref('')
@@ -37,7 +36,6 @@ async function submit() {
       <form @submit.prevent="submit">
         <h1>내 게시물을 더 많은 사람의 피드로</h1>
         <p class="sub">tmi에서 쓰던 계정으로 로그인하세요.</p>
-        <p v-if="notice && !error" class="notice changed" role="status">{{ notice }}</p>
         <div v-if="error" ref="alert" class="alert" role="alert" tabindex="-1">{{ error }}</div>
         <label for="email">이메일</label>
         <input id="email" v-model.trim="email" type="email" autocomplete="username" maxlength="255" required>
@@ -73,7 +71,6 @@ h1 + .sub { margin: 10px 0 24px; font-size: 15px; }
 label { margin: 14px 0 6px; font-weight: 700; font-size: 13px; }
 input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 16px; }
 input:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-.notice.changed { margin-top: 0; }
 .password { position: relative; }
 .password input { padding-right: 72px; }
 .password button { position: absolute; inset: 0 0 0 auto; padding: 0 14px; font-weight: 700; font-size: 13px; }

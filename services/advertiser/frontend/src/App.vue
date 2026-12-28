@@ -18,7 +18,8 @@ const MENU = {
 }
 const account = ref(null)
 const needsLogin = ref(false)
-const notice = ref('')
+const notice = ref(false)
+let noticeTimer
 const error = ref(null)
 const reason = ref('')
 const route = ref(location.hash)
@@ -33,7 +34,7 @@ async function load() {
   try {
     account.value = await campaigns()
     needsLogin.value = false
-    notice.value = ''
+    notice.value = false
   } catch (err) {
     if (err.status === 401) expire()
     else {
@@ -50,8 +51,10 @@ function expire() {
   needsLogin.value = true
 }
 function passwordChanged() {
-  notice.value = '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인하세요.'
   expire()
+  notice.value = true
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = false }, 6000)
 }
 async function signOut() {
   try {
@@ -72,14 +75,20 @@ onMounted(() => {
   window.addEventListener('hashchange', navigate)
   load()
 })
-onUnmounted(() => window.removeEventListener('hashchange', navigate))
+onUnmounted(() => {
+  window.removeEventListener('hashchange', navigate)
+  clearTimeout(noticeTimer)
+})
 watchEffect(() => {
   document.title = (needsLogin.value ? '로그인' : MENU[page.value]?.[0] ?? '내 정보') + ' · tmi 광고'
 })
 </script>
 
 <template>
-  <LoginView v-if="needsLogin" :notice="notice" @entered="load" />
+  <div class="toast" role="status">
+    <div v-if="notice"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><p><b>비밀번호를 바꿨어요</b>새 비밀번호로 로그인해 주세요.</p></div>
+  </div>
+  <LoginView v-if="needsLogin" @entered="load" />
   <section v-else-if="error" class="stop">
     <div class="logo">tmi<i>.</i></div>
     <template v-if="error.status === 403">
@@ -119,6 +128,14 @@ watchEffect(() => {
 </template>
 
 <style scoped>
+/* 로그인 화면 위에 잠깐 떴다 사라지는 알림 */
+.toast { position: fixed; z-index: 6; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: center; pointer-events: none; }
+.toast > div { display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 16px; border-radius: 14px; background: #202623; color: white; box-shadow: 0 8px 28px rgb(0 0 0 / .22); word-break: keep-all; animation: drop .25s cubic-bezier(.23, 1, .32, 1); }
+.toast svg { flex: none; color: #9ce1be; }
+.toast p { font-size: 13px; line-height: 1.5; }
+.toast b { display: block; font-size: 15px; }
+@keyframes drop { from { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) { .toast > div { animation: none; } }
 .stop { max-width: 440px; margin: 18dvh auto 0; padding: 0 24px; display: grid; gap: 12px; }
 .stop .logo { margin-bottom: 12px; }
 .stop div:last-child { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }

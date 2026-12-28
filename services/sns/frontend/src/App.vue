@@ -21,9 +21,10 @@ const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알
 // 광고 메뉴는 관리자가 등록한 광고주에게만 보인다.
 const menu = computed(() => Object.fromEntries(Object.entries(nav).filter(([id]) => id !== 'ads' || session.user?.is_advertiser)))
 const route = ref(location.hash)
-const notice = ref('')
+const notice = ref(false)
 const postDeleted = ref(0)
 let postNoticeTimer
+let noticeTimer
 const page = computed(() => route.value.split('/')[1] || 'home')
 const param = computed(() => {
   try { return decodeURIComponent(route.value.split('/')[2] || '') }
@@ -46,6 +47,7 @@ onUnmounted(() => {
   window.removeEventListener('hashchange', navigate)
   clearInterval(timer)
   clearTimeout(postNoticeTimer)
+  clearTimeout(noticeTimer)
 })
 watchEffect(() => {
   const heading = session.user ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
@@ -54,7 +56,7 @@ watchEffect(() => {
 loadSession()
 
 async function enter() {
-  notice.value = ''
+  notice.value = false
   await loadSession()
   location.hash = '/home'
 }
@@ -66,11 +68,13 @@ async function logout() {
 }
 // 서버가 모든 기기의 로그인을 끊었다. 화면도 로그인으로 돌려보낸다.
 async function passwordChanged() {
-  notice.value = '비밀번호를 바꿨어요. 새 비밀번호로 다시 로그인해 주세요.'
   await logout()
+  notice.value = true
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = false }, 6000)
 }
 function registered() {
-  notice.value = ''
+  notice.value = false
   enter()
 }
 
@@ -82,10 +86,11 @@ function showPostDeleted() {
 </script>
 
 <template>
+  <div class="toast" role="status">
+    <div v-if="notice"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><p><b>비밀번호를 바꿨어요</b>새 비밀번호로 로그인해 주세요.</p></div>
+  </div>
   <p v-if="!session.ready" class="center muted" role="status">불러오는 중…</p>
-  <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered">
-    <span v-if="notice && page === 'login'" role="status">{{ notice }}</span>
-  </AuthView>
+  <AuthView v-else-if="!session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered" />
   <div v-else class="shell" :class="{ alerting, messaging: page === 'messages', setting: page === 'settings' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
@@ -117,6 +122,14 @@ function showPostDeleted() {
 </template>
 
 <style scoped>
+/* 로그인 화면 위에 잠깐 떴다 사라지는 알림 */
+.toast { position: fixed; z-index: 6; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: center; pointer-events: none; }
+.toast > div { display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 16px; border-radius: 14px; background: #202623; color: white; box-shadow: 0 8px 28px rgb(0 0 0 / .22); word-break: keep-all; animation: drop .25s cubic-bezier(.23, 1, .32, 1); }
+.toast svg { flex: none; color: #9ce1be; }
+.toast p { font-size: 13px; line-height: 1.5; }
+.toast b { display: block; font-size: 15px; }
+@keyframes drop { from { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) { .toast > div { animation: none; } }
 .post-notice {
   position: fixed;
   z-index: 6;
