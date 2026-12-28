@@ -32,15 +32,16 @@ const steps=['가입','첫 열람','첫 팔로우 또는 글','첫 반응']
       <small>선택 기간에 걸친 한국 시간 기준 가입일입니다. 관찰 중인 값은 확정 후 표시됩니다.</small>
       <p v-if="!data.cohorts.length" class="muted">아직 집계된 가입일이 없습니다.</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th>가입일</th><th>가입자</th><th v-for="n in days" :key="n">D{{ n }}</th></tr></thead>
-        <tbody><tr v-for="row in data.cohorts" :key="row.date"><td>{{ row.date }}</td><td>{{ display(row.size) }}</td>
-          <td v-for="n in days" :key="n" :style="{backgroundColor:'rgba(44,109,246,'+((row.days[n]?.rate||0)/280)+')'}">
+        <thead><tr><th>가입일</th><th class="number">가입자</th><th v-for="n in days" :key="n" class="number">D{{ n }}</th></tr></thead>
+        <tbody><tr v-for="row in data.cohorts" :key="row.date"><td>{{ row.date }}</td><td class="number">{{ display(row.size) }}</td>
+          <td v-for="n in days" :key="n" class="number" :style="{backgroundColor:'rgba(44,109,246,'+((row.days[n]?.rate||0)/280)+')'}">
             {{ row.days[n]?.rate!=null ? row.days[n].rate+'%' : row.days[n]?.final===false?'관찰 중':'—' }}
           </td></tr></tbody></table></div>
     </article>
   </section>
 </template>
 <style scoped>
+.step b {text-align:right}
 .step {display:grid;grid-template-columns:120px minmax(20px,1fr) 55px 90px;align-items:center;gap:8px}
 progress {width:100%;accent-color:var(--accent)}
 @media(max-width:560px){.step{grid-template-columns:112px minmax(20px,1fr) 46px}.step small{grid-column:2/4}}

@@ -1,0 +1,35 @@
+// 심사 상태에서 고를 수 있는 결정. 서버의 REVIEW_STEPS와 같다.
+const APPROVE = ['approved', '승인']
+const REJECT = ['rejected', '반려']
+const STEPS = {
+  pending: [APPROVE, REJECT],
+  approved: [['suspended', '노출 중단']],
+  suspended: [APPROVE, REJECT],
+}
+export const decisions = status => STEPS[status] ?? []
+
+export const REVIEW = { draft: '작성 중', pending: '대기', approved: '승인', rejected: '반려', suspended: '노출 중단' }
+// 캠페인의 심사 상태는 응답에서 대문자, 필터에서 소문자다.
+export const CAMPAIGN = {
+  ...REVIEW, DRAFT: '작성 중', PENDING: '대기', APPROVED: '승인', REJECTED: '반려',
+  NOT_STARTED: '시작 전', ACTIVE: '진행 중', PAUSED: '멈춤', SUSPENDED: '강제 중단', EXHAUSTED: '예산 소진', ENDED: '끝남',
+}
+export const MONEY = { VIRTUAL_CREDIT: '크레딧 지급', CLICK_CHARGE: '클릭 과금', CLICK_REVERSAL: '과금 취소' }
+export const won = value => value == null ? '—' : value.toLocaleString('ko-KR') + '원'
+export const targetText = targets => targets.length
+  ? targets.map(row => row.type === 'tag' ? '#' + row.name : row.name ?? row.type).join(', ') + '에 관심 있는 회원' : '모든 회원'
+
+const PAUSE = ['pause', '잠시 멈춤']
+const RESUME = ['resume', '다시 시작']
+const END = ['end', '끝내기']
+// 강제 중단은 광고주가 다시 켤 수 없다.
+export const stopSteps = item => item.delivery_status === 'ENDED' ? []
+  : [item.suspended_at ? ['restore', '중단 해제'] : ['suspend', '강제 중단']]
+export const campaignSteps = status => ({ draft: [END], active: [PAUSE, END], paused: [RESUME, END] })[status] ?? []
+
+const DAY = 86400000
+// 성과는 하루가 끝난 뒤 집계한다. 한국 시간 어제까지 days일을 고른다.
+export function reportRange(days, now = Date.now()) {
+  const today = Math.floor((now + 9 * 3600000) / DAY) * DAY - 9 * 3600000
+  return { from: new Date(today - days * DAY).toISOString(), to: new Date(today).toISOString() }
+}

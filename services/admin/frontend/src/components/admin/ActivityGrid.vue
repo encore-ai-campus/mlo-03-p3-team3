@@ -17,5 +17,5 @@ const max=computed(()=>Math.max(1,...props.rows.flat().filter(n=>n!=null)))
 </template>
 <style scoped>
 .heat {border-collapse:separate;border-spacing:3px;font-size:11px}
-.heat :is(th,td) {min-width:28px;border:0;border-radius:4px;text-align:center;padding:7px 3px;background:#f1f3f6}
+.heat :is(th,td) {min-width:28px;border:0;border-radius:4px;text-align:center;height:auto;padding:7px 3px;background:#f1f3f6}
 </style>

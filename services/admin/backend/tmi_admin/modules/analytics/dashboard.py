@@ -17,7 +17,7 @@ def report(db, w, role):
         data.update(users=base["metrics"]["users"], **counts, series=series(db, w, Post.created_at))
         rows = analytics(
             db,
-            """SELECT SUM(searches) AS volume FROM tmi_analytics.search_hourly
+            """SELECT SUM(searches) AS volume FROM tmi_admin.search_hourly
             WHERE bucket_start>=:start AND bucket_start<:end""",
             start=w.start,
             end=w.end,
@@ -25,7 +25,7 @@ def report(db, w, role):
         data["searches"] = rows[0]["volume"] if rows else None
         latest = analytics(
             db,
-            """SELECT value FROM tmi_analytics.activity_hourly
+            """SELECT value FROM tmi_admin.activity_hourly
             WHERE metric='dau' AND dimension='all' AND bucket_start>=:start AND bucket_start<:end
             ORDER BY bucket_start DESC LIMIT 1""",
             start=w.start,

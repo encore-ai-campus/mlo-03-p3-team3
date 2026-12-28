@@ -31,6 +31,11 @@ class LoginRequest(BaseModel):
     password: Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    new_password: Annotated[str, StringConstraints(min_length=8, max_length=64)]
+
+
 class MeResponse(BaseModel):
     handle: str
     nickname: str

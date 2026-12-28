@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
-from tests.helpers import signed_up
+from tests.helpers import ONE_DB, signed_up
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError
@@ -306,6 +306,7 @@ def test_record_does_not_hold_second_connection(tmp_path, monkeypatch):
     """
     pool = create_engine(
         f"sqlite:///{tmp_path / 'pool.db'}",
+        execution_options=ONE_DB,
         poolclass=QueuePool,
         pool_size=1,
         max_overflow=0,

@@ -10,7 +10,7 @@ def report(db, w, role):
         """SELECT content_type,SUM(posts_created) AS posts,
         SUM(posts_deleted) AS deleted,SUM(comments_created) AS comments,
         SUM(likes_added) AS likes,SUM(views) AS views
-        FROM tmi_analytics.content_hourly WHERE bucket_start>=:start AND bucket_start<:end
+        FROM tmi_admin.content_hourly WHERE bucket_start>=:start AND bucket_start<:end
         GROUP BY content_type""",
         start=w.start,
         end=w.end,

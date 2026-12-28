@@ -1,7 +1,17 @@
 from datetime import UTC, datetime
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
+
+from tmi_admin.modules.accounts.schemas import Email
 
 # DB의 INT 범위
 Points = Annotated[int, Field(ge=1, le=2_000_000_000)]
@@ -46,9 +56,22 @@ class AdvertiserCreate(Body):
     handle: Annotated[str, Field(pattern=r"^[a-z0-9_]{3,20}$")]
 
 
+class AdvertiserAccount(Body):
+    """새 SNS 계정과 광고주를 함께 만든다. 이름은 닉네임으로도 쓴다."""
+
+    email: Email
+    handle: Annotated[str, Field(pattern=r"^[a-z0-9_]{3,20}$")]
+    name: Annotated[str, Field(min_length=1, max_length=30)]
+
+
 class AdvertiserEdit(Edit):
     name: Name | None = None
-    status: Literal["active", "suspended"] | None = None
+
+
+class Reason(Body):
+    """광고주에게 그대로 보이는 사유. 감사 기록에도 남는다."""
+
+    reason: Annotated[str, Field(min_length=1, max_length=300)]
 
 
 Objective = Literal["awareness", "traffic", "engagement"]
@@ -133,14 +156,42 @@ class CreativeEdit(Edit):
     landing_post_id: Id | None = None
 
 
-class Review(Body):
-    decision: Literal["approved", "rejected", "suspended"]
-    # 심사자가 본 소재의 버전. 그 뒤에 내용이 바뀌었으면 처리하지 않는다.
-    version: Annotated[int, Field(ge=1)]
-    note: str = Field(default="", max_length=300)
+def _lower(value: object) -> object:
+    """API는 대문자, DB는 소문자 상태를 쓴다."""
+    return value.lower() if isinstance(value, str) else value
+
+
+class CampaignReview(Body):
+    decision: Annotated[Literal["approved", "rejected"], BeforeValidator(_lower)]
+    reason: str = Field(default="", max_length=300)
 
     @model_validator(mode="after")
-    def note_for_refusal(self) -> Self:
-        if self.decision != "approved" and not self.note:
+    def reason_for_refusal(self) -> Self:
+        if self.decision != "approved" and not self.reason:
             raise ValueError("반려하거나 중단하는 이유를 적어 주세요.")
         return self
+
+
+class Review(CampaignReview):
+    decision: Annotated[Literal["approved", "rejected", "suspended"], BeforeValidator(_lower)]
+    # 심사자가 본 소재의 버전. 그 뒤에 내용이 바뀌었으면 처리하지 않는다.
+    review_version: Annotated[int, Field(ge=1)]
+
+
+class Credit(Body):
+    type: Literal["VIRTUAL_CREDIT"]
+    advertiser_id: Id
+    amount: Annotated[int, Field(ge=1, le=1_000_000_000)]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class Reversal(Body):
+    """금액은 받지 않고 원거래에서 가져온다."""
+
+    type: Literal["CLICK_REVERSAL"]
+    advertiser_id: Id
+    original_transaction_id: Id
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+Adjustment = Annotated[Credit | Reversal, Field(discriminator="type")]

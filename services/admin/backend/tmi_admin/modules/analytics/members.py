@@ -23,7 +23,7 @@ def report(db, w, role):
     states = dict(db.execute(select(User.status, func.count()).group_by(User.status)).all())
     rows = analytics(
         db,
-        """SELECT metric,value,bucket_start FROM tmi_analytics.activity_hourly
+        """SELECT metric,value,bucket_start FROM tmi_admin.activity_hourly
         WHERE dimension='all' AND bucket_start>=:start AND bucket_start<:end
         ORDER BY bucket_start""",
         start=w.start,

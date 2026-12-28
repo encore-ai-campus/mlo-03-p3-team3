@@ -1,5 +1,5 @@
 <script setup>
-import {computed,ref,watch} from 'vue'
+import {computed,inject,ref,watch} from 'vue'
 import {useResource} from '../../../api/admin/resource'
 import {api} from '../../../api/admin/session'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
@@ -12,6 +12,7 @@ const versions=computed(()=>(data.value?.items||[]).filter(p=>p.rule_code===code
 const form=ref({})
 const sending=ref(false)
 const message=ref('')
+const notify=inject('notify',()=>{})
 const failure=ref('')
 const account=computed(()=>code.value.startsWith('N'))
 function fill(p){
@@ -33,7 +34,7 @@ async function run(scan){
     }else{
       const body={...form.value,terms:form.value.terms.split('\n').map(t=>t.trim()).filter(Boolean)}
       const row=await api('admin/policies',{method:'POST',body})
-      message.value=row.rule_code+' v'+row.version+' 저장 완료'
+      notify(row.rule_code+' v'+row.version+' 저장을 완료했습니다.')
       await reload()
     }
   } catch(e){failure.value=e.message}
@@ -58,12 +59,12 @@ async function run(scan){
         <h2>{{ rules[code] }} · 버전 이력</h2>
         <p v-if="!versions.length" class="muted">등록된 버전이 없습니다. 변경 사유를 입력해 첫 버전을 저장하세요.</p>
         <div v-else class="scroll"><table>
-          <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th>설정</th></tr></thead>
+          <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th class="act">설정</th></tr></thead>
           <tbody><tr v-for="p in versions" :key="p.id">
             <td>v{{ p.version }} <span v-if="p.active" class="tag ok">사용 중</span><br><small>{{ when(p.created_at) }}</small></td>
             <td>{{ label(p.target) }}</td><td>{{ p.window_seconds }}초 · {{ p.threshold }}회</td>
             <td>{{ label(p.severity) }}</td>
-            <td><button :disabled="sending" @click="fill(p)">불러오기</button></td>
+            <td class="act"><button :disabled="sending" @click="fill(p)">불러오기</button></td>
           </tr></tbody>
         </table></div>
         <small>복원하려면 이전 설정을 불러온 뒤 활성 여부와 사유를 지정해 새 버전으로 저장하세요.</small>

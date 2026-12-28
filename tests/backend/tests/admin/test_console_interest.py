@@ -26,13 +26,13 @@ def store(staff_client, engine, tmp_path, monkeypatch):
 
     def attach(connection, _record) -> None:
         connection.execute(f"ATTACH '{engine.url.database}' AS tmi")
-        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_analytics")
+        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_admin")
 
     set_user(engine, "tester1", role="analyst")
     event.listen(engine, "connect", attach)
     engine.dispose()
     with engine.begin() as db:
-        db.execute(text(f"CREATE TABLE tmi_analytics.post_dwell_daily ({', '.join(COLUMNS)})"))
+        db.execute(text(f"CREATE TABLE tmi_admin.post_dwell_daily ({', '.join(COLUMNS)})"))
     monkeypatch.setattr(
         interest,
         "analytics",
@@ -74,7 +74,7 @@ def add(store):
                 names = ",".join(row)
                 values = ",".join(f":{name}" for name in row)
                 db.execute(
-                    text(f"INSERT INTO tmi_analytics.post_dwell_daily ({names}) VALUES ({values})"),
+                    text(f"INSERT INTO tmi_admin.post_dwell_daily ({names}) VALUES ({values})"),
                     row,
                 )
         return post_id

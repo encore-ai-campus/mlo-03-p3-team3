@@ -24,7 +24,8 @@ JOB = "ad_performance"
 MIN_SAMPLES = 50
 KEYS = {"campaign": "g.campaign_id", "group": "g.id", "creative": "c.id"}
 JOIN = (
-    "JOIN tmi.ad_creatives c ON c.id = t.creative_id JOIN tmi.ad_groups g ON g.id = c.ad_group_id "
+    "JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
+    "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id "
 )
 SUMS = ("served", "viewable", "clicks", "invalid_clicks", "spend")
 CSV_COLUMNS = (
@@ -106,9 +107,9 @@ def _measure(
         return rows.setdefault(found["id"], blank)
 
     sums = ", ".join(f"SUM(t.{name}) AS {name}" for name in SUMS)
-    for found in read(sums, "tmi_analytics.ad_hourly", hourly, f"GROUP BY {key}"):
+    for found in read(sums, "tmi_admin.ad_hourly", hourly, f"GROUP BY {key}"):
         row_of(found).update({name: int(found[name]) for name in SUMS})
-    exposure = "tmi_analytics.ad_exposure_daily"
+    exposure = "tmi_admin.ad_exposure_daily"
     for found in read("t.nth, t.exposed, t.viewable, t.dwell_hist", exposure, daily):
         row = row_of(found)
         times_seen = Counter({int(k): v for k, v in json.loads(found["dwell_hist"]).items()})
@@ -121,14 +122,14 @@ def _measure(
         nth["viewable"] += found["viewable"]
         nth["times"].update(times_seen)
     people = "COUNT(DISTINCT t.user_id) AS reach, SUM(t.viewable) AS views"
-    for found in read(people, "tmi_analytics.ad_reach_daily", daily, f"GROUP BY {key}"):
+    for found in read(people, "tmi_admin.ad_reach_daily", daily, f"GROUP BY {key}"):
         row_of(found).update(reach=found["reach"], member_views=int(found["views"]))
     if level == "campaign":
         # 광고를 멈출지 정하는 금액. CPM은 내보낸 횟수로 계산해 리포트의 지출보다 크거나 같다.
         # CPC는 누를 때 뺀 금액이다(serving.charge_click).
         budget = analytics(
             db,
-            "SELECT campaign_id AS id, SUM(spend) AS spend FROM tmi.ad_daily_delivery "
+            "SELECT campaign_id AS id, SUM(spend) AS spend FROM tmi_ads.ad_daily_delivery "
             "WHERE delivery_date BETWEEN :first AND :last GROUP BY campaign_id",
             first=times["first"],
             last=times["last"],
@@ -143,10 +144,10 @@ def _names(db: Session, level: Level, ids: list[int]) -> dict[int, str]:
     if not ids:
         return {}
     sql = {
-        "campaign": "SELECT id, name FROM tmi.ad_campaigns",
-        "group": "SELECT g.id, p.name FROM tmi.ad_groups g "
-        "JOIN tmi.ad_campaigns p ON p.id = g.campaign_id",
-        "creative": "SELECT id, headline AS name FROM tmi.ad_creatives",
+        "campaign": "SELECT id, name FROM tmi_ads.ad_campaigns",
+        "group": "SELECT g.id, p.name FROM tmi_ads.ad_groups g "
+        "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id",
+        "creative": "SELECT id, headline AS name FROM tmi_ads.ad_creatives",
     }[level]
     return {row["id"]: row["name"] for row in analytics(db, sql) if row["id"] in ids}
 
@@ -196,7 +197,7 @@ def _missing_days(db: Session, first: date, last: date) -> tuple[list[str], str 
     """집계하지 않은 날과 마지막 집계 시각. 빠진 날이 있으면 숫자가 실제보다 작다."""
     done = analytics(
         db,
-        "SELECT partition_dt AS day, MAX(ended_at) AS ended_at FROM tmi_analytics.pipeline_runs "
+        "SELECT partition_dt AS day, MAX(ended_at) AS ended_at FROM tmi_admin.pipeline_runs "
         "WHERE job = :job AND status = 'success' AND partition_dt BETWEEN :first AND :last "
         "GROUP BY partition_dt",
         job=JOB,

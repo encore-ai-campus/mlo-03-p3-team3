@@ -35,7 +35,7 @@ def report(db, w, role):
     rows = analytics(
         db,
         """SELECT cohort_date,day_n,cohort_size,retained,is_final
-        FROM tmi_analytics.retention_cohort WHERE cohort_date BETWEEN :first AND :last
+        FROM tmi_admin.retention_cohort WHERE cohort_date BETWEEN :first AND :last
         ORDER BY cohort_date DESC,day_n""",
         first=(w.start + KST).date(),
         last=(w.end + KST - timedelta(microseconds=1)).date(),
@@ -43,7 +43,7 @@ def report(db, w, role):
     snapshots = analytics(
         db,
         """SELECT bucket_start,metric,value,is_provisional
-        FROM tmi_analytics.activity_hourly WHERE dimension='all' AND bucket_start>=:start
+        FROM tmi_admin.activity_hourly WHERE dimension='all' AND bucket_start>=:start
         AND bucket_start<:end AND metric IN
         ('funnel_signup','funnel_view','funnel_create','funnel_react')
         ORDER BY bucket_start DESC""",
