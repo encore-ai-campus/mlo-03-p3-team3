@@ -63,9 +63,9 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 
 1. 현재 활성 슬롯을 확인합니다. 최신 [GitHub Release](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) 설명의 ‘배포 슬롯’과 Jenkins·HAProxy 상태를 대조합니다. 처음 배포라면 팀이 정한 슬롯을 씁니다.
 2. 배포 대상(`deploy: backend`·`frontend`), **비활성 슬롯**(`deploy: blue` 또는 `deploy: green`), 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
-3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다.
+3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다. 서버에 배포하는 PR은 README 첫머리의 **기준 버전**도 이번 버전과 같아야 합니다. 배포 PR을 올리기 전에 `develop`에서 버전, 날짜, 바뀐 내용을 고칩니다. 문서만 반영하는 릴리스는 고치지 않아도 됩니다.
 4. 팀 리뷰와 명시적 머지 요청 후 병합합니다. Jenkins가 대상·슬롯 라벨대로 대기 슬롯에 배포하고 헬스 체크 후 트래픽을 전환합니다.
-5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯을 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
+5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯과 README가 바뀌었는지를 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
 6. 문제가 생기면 이전 슬롯으로 되돌립니다. 되돌린 사실과 활성 슬롯을 릴리스 설명에 남깁니다.
 
 버전은 [SemVer](https://semver.org/lang/ko/)를 따르며 1.0 전까지는 `v0.x.y`입니다.

@@ -3,13 +3,13 @@
 - Kafka의 행동 토픽에서 피드 노출(post.exposed)을 읽어, 5분 구간을 1분마다 글별로 센다.
 - 직전 1시간의 5분당 평균보다 크게 늘어난 글을 tmi_admin.post_surge_5m에 표시한다.
 - 같은 구간을 다시 계산하면 행을 바꾼다. 멈췄다 켜져도 체크포인트부터 이어서 읽는다.
-- 실행 방법과 기준은 POST_SURGE.md에 있다. Spark 이미지에 맞춰 Python 3.10에서도 돌아야 한다.
+- 실행 방법과 기준은 POST_SURGE.md에 있다.
 """
 
 import math
 import os
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
@@ -193,7 +193,7 @@ def main() -> None:
             row.asDict() | {"window_end": datetime.fromisoformat(row["window_end"])}
             for row in batch.collect()
         ]
-        surges = save(engine, rows, datetime.now(timezone.utc).replace(tzinfo=None))  # noqa: UP017
+        surges = save(engine, rows, datetime.now(UTC).replace(tzinfo=None))
         print(f"batch {number}: windows {len(rows)}, surges {surges}", flush=True)
 
     messages = spark.readStream.format("kafka").options(**kafka_options(os.environ)).load()
