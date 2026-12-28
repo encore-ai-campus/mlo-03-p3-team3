@@ -18,6 +18,7 @@ from tmi_advertiser.db.base import utcnow
 from tmi_advertiser.modules.ads.access import (
     CurrentAdvertiser,
     blocked,
+    linked_post,
     own_campaign,
 )
 from tmi_advertiser.modules.ads.billing import SPEND, Page, Size, kst_start, spent
@@ -336,14 +337,14 @@ def _fill(found: dict[date, int], first: date, days: int) -> list[DailyServed]:
 def campaign(campaign_id: int, advertiser: CurrentAdvertiser, db: Db) -> CampaignDetail:
     """광고 내용과 대상, 최근 30일 성과."""
     row = own_campaign(db, advertiser, campaign_id)
-    group, creative, post_title = db.execute(
-        select(AdGroup, AdCreative, Post.title)
+    group, creative, post_id, post_title = db.execute(
+        select(AdGroup, AdCreative, Post.id, Post.title)
         .outerjoin(AdCreative, AdCreative.ad_group_id == AdGroup.id)
-        .outerjoin(Post, Post.id == AdCreative.landing_post_id)
+        .outerjoin(Post, linked_post())
         .where(AdGroup.campaign_id == row.id)
         .order_by(AdGroup.id, AdCreative.id)
         .limit(1)
-    ).one_or_none() or (None, None, None)
+    ).one_or_none() or (None, None, None, None)
     tags = (
         db.scalars(
             select(HASHTAGS.c.display_name)
@@ -362,7 +363,7 @@ def campaign(campaign_id: int, advertiser: CurrentAdvertiser, db: Db) -> Campaig
         **present(db, advertiser, [row])[0].model_dump(),
         headline=creative and creative.headline,
         body=creative and creative.body,
-        post_id=creative and creative.landing_post_id,
+        post_id=post_id,
         post_title=post_title,
         placement=group and group.placement,
         tags=list(tags),

@@ -10,6 +10,7 @@ from tmi_advertiser.common.deps import ActiveUser, Db
 from tmi_advertiser.core.errors import AppError, forbidden, not_found
 from tmi_advertiser.db.base import utcnow
 from tmi_advertiser.modules.ads.models import AdCampaign, AdCreative, AdGroup, Advertiser
+from tmi_advertiser.modules.posts.models import Post
 
 
 def registered_advertiser(user: ActiveUser, db: Db) -> Advertiser:
@@ -98,6 +99,11 @@ def reopen(row: AdCampaign) -> None:
 def is_promotion(row: AdCampaign, landing_type: str | None, owner_id: int) -> bool:
     """SNS에서 낸 게시물 광고. 날짜가 아니라 며칠 동안 홍보할지를 고른다."""
     return landing_type == "post" and row.created_by == owner_id
+
+
+def linked_post():
+    """광고를 누르면 여는 글. 다른 광고의 landing_post_id는 반응을 모으는 광고용 글이라 뺀다."""
+    return (Post.id == AdCreative.landing_post_id) & (AdCreative.landing_type == "post")
 
 
 def expired(row: AdCampaign) -> bool:

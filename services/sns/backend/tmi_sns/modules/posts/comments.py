@@ -77,7 +77,7 @@ def create_comment(
     db: Session, post_id: int, user: User, content: str, reply_to_id: int | None = None
 ) -> Comment:
     post = lock_post(db, post_id, user)
-    if post.status != "active":
+    if not post.takes_reactions:
         raise invalid_state("숨김 처리된 글에는 댓글을 달 수 없습니다.")
 
     target = root = None

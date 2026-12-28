@@ -241,7 +241,8 @@ def creative_data(db: Session, row: AdCreative) -> dict:
         "media_id": row.media_id,
         "image_url": storage.url_for(asset.storage_key) if asset else None,
         "landing_type": row.landing_type,
-        "landing_post_id": row.landing_post_id,
+        # 게시글로 연결하지 않은 광고의 값은 반응을 모으는 광고용 글이라 보여 주지 않는다.
+        "landing_post_id": row.landing_post_id if row.landing_type == "post" else None,
         "landing_url": row.landing_url,
         "enabled": row.enabled,
         "review_status": row.review_status,
@@ -564,11 +565,13 @@ def _advertiser_user_id(db: Session, group: AdGroup) -> int:
 
 
 def _check_landing(db: Session, row: AdCreative, owner_id: int) -> None:
+    post = db.get(Post, row.landing_post_id) if row.landing_post_id else None
     if row.landing_type == "profile":
-        if row.landing_post_id is not None:
+        if row.landing_post_id is not None and (
+            post is None or post.status != "ad" or post.author_id != owner_id
+        ):
             raise invalid("프로필로 연결하는 광고에는 게시물을 지정하지 않습니다.")
         return
-    post = db.get(Post, row.landing_post_id) if row.landing_post_id else None
     if post is None or post.status != "active" or post.author_id != owner_id:
         raise invalid("광고주가 쓴 공개 게시물만 연결할 수 있습니다.")
 
@@ -608,7 +611,7 @@ def edit_creative(db: Session, user: User, creative_id: int, payload: CreativeEd
     before = creative_data(db, row)
     old_media = row.media_id
     changes = payload.changes()
-    if changes.get("landing_type") == "profile":
+    if changes.get("landing_type") == "profile" and row.landing_type == "post":
         changes.setdefault("landing_post_id", None)
     for name, value in changes.items():
         setattr(row, name, value)
@@ -635,7 +638,7 @@ def _review_item(db: Session, row: AdCreative) -> dict:
     group = db.get(AdGroup, row.ad_group_id)
     campaign = db.get(AdCampaign, group.campaign_id)
     advertiser = advertiser_data(db, db.get(Advertiser, campaign.advertiser_id))
-    post = db.get(Post, row.landing_post_id) if row.landing_post_id else None
+    post = db.get(Post, row.landing_post_id) if row.landing_type == "post" else None
     return creative_data(db, row) | {
         "advertiser_name": advertiser["name"],
         "advertiser_handle": advertiser["handle"],
