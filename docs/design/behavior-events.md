@@ -282,7 +282,7 @@ composables/exposure.js   게시물 카드의 useExposure(), 가리는 창의 us
 - 시뮬레이터 이벤트(`session_id`가 `feed0257`로 시작)는 빼고 계산합니다.
 - MongoDB의 `user_activities`에서 그날의 이벤트를 읽습니다(`--mongo`). 파일로도 계산할 수 있습니다(`--file`). 광고 집계(9.2)도 같습니다.
 - MongoDB의 원본은 30일 뒤 지워집니다. 시작한 지 30일이 지난 날은 줄어든 숫자로 덮어쓰지 않도록 계산을 거절합니다.
-- `content_hourly.views`는 채우지 않습니다. 이 표의 다른 칸을 채우는 작업이 없어, 열람 수만 넣으면 관리자 화면에 글과 좋아요가 0개로 보입니다. 열람 수는 `detail_views`에 있습니다.
+- 유형별 열람 수(`content_hourly.views`)는 [시간별 Spark 배치](../../data-pipelines/transforms/CONTENT_HOURLY.md)가 채웁니다. 글별 열람 수는 `detail_views`에 있습니다.
 
 ### 9.2 광고
 
