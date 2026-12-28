@@ -97,14 +97,15 @@ def events_of(
 def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
     """실행을 pipeline_runs에 남긴다. 안에서 run["rows"]에 쓴 행 수를 넣는다."""
     run = {"rows": 0}
+    again = os.environ.get("IS_BACKFILL") == "1"  # run_batch.sh가 날짜를 받으면 넣는다.
     with engine.begin() as db:
         run_id = db.execute(
             text(
                 "INSERT INTO tmi_admin.pipeline_runs "
                 "(job, partition_dt, is_backfill, status, rows_written, started_at) "
-                "VALUES (:job, :day, 0, 'running', 0, :now)"
+                "VALUES (:job, :day, :again, 'running', 0, :now)"
             ),
-            {"job": job, "day": day, "now": utcnow()},
+            {"job": job, "day": day, "again": again, "now": utcnow()},
         ).lastrowid
     status = "failed"
     try:

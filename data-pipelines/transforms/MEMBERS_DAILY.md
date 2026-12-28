@@ -38,7 +38,7 @@ VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 
 
 ## 확인과 다시 계산
 
-실행 기록은 `tmi_admin.pipeline_runs`에 `members_daily`로 남습니다. 여러 번 실행해도 결과가 같습니다. 날짜를 정해 실행하는 명령은 [Spark 안내](../../infra/spark/README.md#준비)에 있습니다.
+실행 기록은 `tmi_admin.pipeline_runs`에 `members_daily`로 남습니다. 여러 번 실행해도 결과가 같습니다. 날짜를 정해 실행하는 명령은 [Spark 안내](../workflows/README.md)에 있습니다.
 
 - **빠진 날은 6일 안에 채웁니다.** 그 안에는 Kafka에서 다시 뽑고, 그 뒤에는 남겨 둔 폴더로만 계산합니다. 폴더도 없으면 거절합니다.
 - 빠진 날을 채웠으면 그 뒤의 날짜도 차례로 다시 실행해야 WAU와 MAU에 들어갑니다.

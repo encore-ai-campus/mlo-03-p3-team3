@@ -79,6 +79,13 @@ if [ "$name" = gateway ]; then
         lake -mkdir -p "$shared"
         lake -put -f /opt/spark/jars/*.jar "$shared/"
     fi
+    # 원본에는 글과 댓글의 본문이 있어 작업 계정만 읽는다. 맨 위 폴더는 HDFS 관리 계정(hadoop)만 만들 수 있다.
+    if ! lake -ls /raw >/dev/null 2>&1; then
+        admin() { env HADOOP_USER_NAME=hadoop HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs "$@"; }
+        admin -mkdir -p /raw
+        admin -chmod 700 /raw
+        admin -chown tmi-spark /raw
+    fi
 fi
 
 if [ ! -e "$settings/spark.env" ]; then

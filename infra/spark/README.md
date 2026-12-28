@@ -78,7 +78,7 @@ journalctl -u tmi-spark@post_surge -n 20
 | VM | 항상 켜 두는 작업 | 정해진 시각의 배치 |
 | --- | --- | --- |
 | `spark-01` | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 없음 |
-| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분 |
+| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분 |
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -105,7 +105,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 ### 실행 간격
 
-처음 정한 값입니다. 운영에서 걸리는 시간을 본 뒤 조정합니다. 한 번에 30초 안팎이 걸려 서로 겹치지 않습니다.
+처음 정한 값입니다. 운영에서 걸리는 시간을 본 뒤 조정합니다. 대부분 한 번에 30초 안팎이 걸립니다.
 
 | 작업 | 간격 | 이유 |
 | --- | --- | --- |
@@ -113,13 +113,8 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | `content_hourly` | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
 | `members_daily` | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
 | `trend_daily` | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
+| `lake_daily` | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
 
 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 
-지난 날짜를 다시 계산할 때는 아래처럼 실행합니다.
-
-```bash
-sudo systemd-run --pipe --wait -p User=tmi-spark -p EnvironmentFile=/etc/tmi-spark/spark.env \
-  -p WorkingDirectory=/opt/tmi-spark/current \
-  bash data-pipelines/transforms/run_batch.sh members_daily --date 2026-12-27
-```
+지난 날짜를 다시 계산하는 방법은 [재처리 안내](../../data-pipelines/workflows/README.md)에 있습니다.

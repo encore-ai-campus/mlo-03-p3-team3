@@ -877,6 +877,8 @@ erDiagram
 |---|---|---|---|
 | raw | `raw.events`, `raw.cdc_<table>` | `dt`(수신일, KST), `event_type` | Kafka 메시지 원본. CDC는 DE03(P1) |
 | clean | `clean.events` | `dt`(발생일 `occurred_at`, KST) | `event_id` 중복 제거, 스키마 검증, 개인정보 필드 제거 |
+| clean | `clean.post_exposures` 등 주제별 표 12개 | `dt` | `clean.events`의 payload를 표로 편 것. 본문은 글자 수만. 목록은 [lake.py](../../data-pipelines/transforms/lake.py) |
+| clean | `clean.excluded_rows`, `clean.value_issues` | `dt` | 제외한 행의 위치와 이유, DB에 없는 글 |
 | clean | `clean.posts_text` | `dt` | 공개 글의 형태소 분석 결과(TR01). 숨김·삭제 글은 다음 배치에서 빠짐 |
 | mart | `mart.user_daily`, `mart.post_daily`, `mart.session` | `dt` | BA02 분석 마트 |
 | mart | `mart.ad_events`, `mart.ad_attribution` | `dt` | 광고 노출·클릭·전환 귀속(AD05) |
