@@ -100,7 +100,7 @@ export function dayText(value) {
   const [, month, day] = value.split('-')
   return `${Number(month)}월 ${Number(day)}일`
 }
-export const dateText = value => new Date(value).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+export const dateText = value => new Date(value).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
 
 export function snsUrl(host = location.hostname, configured = import.meta.env.VITE_SNS_URL) {
   return configured || 'https://' + host.replace(/^ads\./, 'www.')
