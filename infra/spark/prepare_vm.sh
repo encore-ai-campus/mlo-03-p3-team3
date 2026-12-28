@@ -20,9 +20,9 @@ if [[ ! $name =~ ^spark-[0-9]{2}$ ]]; then echo "Use a name like spark-01" >&2; 
 cpus=$(nproc)
 memory=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
 disk=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-# 6GB를 주면 5,900MB쯤으로 보인다. 작업 하나에 CPU 2개와 2GB를 쓴다.
-if [ "$cpus" -lt 2 ] || [ "$memory" -lt 3500 ] || [ "$disk" -lt 10 ]; then
-    echo "Too small: CPU $cpus, memory ${memory}MB, free disk ${disk}GB (needs 2, 3500MB, 10GB)" >&2
+# 2GB를 주면 1,950MB쯤으로 보인다. 작업 하나에 CPU 1개와 1.5GB를 쓴다.
+if [ "$cpus" -lt 1 ] || [ "$memory" -lt 1800 ] || [ "$disk" -lt 10 ]; then
+    echo "Too small: CPU $cpus, memory ${memory}MB, free disk ${disk}GB (needs 1, 1800MB, 10GB)" >&2
     exit 1
 fi
 

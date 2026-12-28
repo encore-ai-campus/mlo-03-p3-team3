@@ -14,7 +14,7 @@ settings=/etc/tmi-spark
 unit=tmi-spark@.service
 # data-pipelines/transforms의 파일 이름. 작업을 더하면 여기에 적는다.
 jobs=(post_surge)
-# 처음 켜거나 체크포인트 번호를 올리면 Kafka에 남은 7일치를 읽은 뒤에 준비가 끝난다.
+# 첫 묶음을 읽어 저장하면 준비가 끝난다. Spark가 켜지는 시간까지 넉넉히 기다린다.
 ready_seconds=${READY_SECONDS:-900}
 # RestartSec(10초)보다 길게 봐야 꺼졌다가 다시 켜지는 것을 잡는다.
 watch_seconds=15
