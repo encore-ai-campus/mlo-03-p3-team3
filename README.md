@@ -37,17 +37,37 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 
 [신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 24개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 28개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
 
-**구현 범위** · 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch)이 있습니다. 새 글을 Elasticsearch에 자동으로 반영하는 기능은 아직 없습니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
+**구현 범위** · 글이 바뀌면 Kafka와 [Logstash](infra/logstash/README.md)를 거쳐 Elasticsearch 검색에 반영합니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
 
-**운영 중인 데이터 수집** · 게시물 체류 시간과 동영상 시청([행동 이벤트](docs/design/behavior-events.md)), 글·댓글·채팅의 변경을 [Kafka로 보내고](data-pipelines/ingestion/kafka/README.md), 댓글·채팅·행동 기록을 [MongoDB에 쌓습니다](data-pipelines/ingestion/mongodb/README.md). 게시글 적재는 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행합니다.
+### 데이터가 흐르는 길
 
-**만들었지만 운영에서 아직 쓰지 않는 기능**
+```mermaid
+flowchart LR
+    A["SNS · 관리자"] --> O["MariaDB Outbox"] --> K[["Kafka"]]
+    W["화면의 행동 기록"] --> K
+    K --> E["Logstash → Elasticsearch<br/>검색"]
+    K --> M["MongoDB<br/>댓글 · 채팅 · 행동"]
+    K -. "켜기 전" .-> S["Spark 스트리밍 · 배치"]
+    S -.-> H["HDFS<br/>원본 · 정리본 · 분석 표"]
+    S -.-> D["집계 DB tmi_admin<br/>관리자 통계 · 검토 대기열"]
+```
 
-| 기능 | 지금 상태 | 켜는 조건 |
+**운영 중** · 글·댓글·채팅의 변경과 화면의 [행동 기록](docs/design/behavior-events.md)을 [Kafka로 보내고](data-pipelines/ingestion/kafka/README.md), 댓글·채팅·행동을 [MongoDB에 쌓습니다](data-pipelines/ingestion/mongodb/README.md). 게시글의 변경 이력 적재는 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행합니다.
+
+**개발은 끝났고 운영에서 켜기 전** · 아래 작업은 `develop`에 있습니다. 켜려면 배포와 함께 Kafka 읽기 계정, DB 권한이 필요합니다. 켜기 전에는 관리자 화면의 해당 칸이 비어 있습니다. 설치와 실행 시각은 [Spark 안내](infra/spark/README.md)에 있습니다.
+
+| 작업 | 하는 일 | 주기 |
 | --- | --- | --- |
-| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API, [매일 새벽 실행 설정](data-pipelines/transforms/README.md) 완료 | 서버에 매일 실행 설치 |
-| [관심 급증 게시글 찾기](data-pipelines/transforms/POST_SURGE.md) | 5분 단위로 세는 Spark 작업과 관리자 목록 완료. 작업을 켜기 전에는 목록이 비어 있음 | Kafka 읽기 계정, Spark 작업 켜기 |
-| [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출·성과 리포트 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
+| [시간별 이용 집계](data-pipelines/transforms/USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | 항상(1분) |
+| [관심 급증 글](data-pipelines/transforms/POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | 항상(1분) |
+| [도배와 반복 활동](data-pipelines/transforms/ABUSE_WATCH.md) | 댓글·글 도배 등을 찾아 검토 대기열에 올림. 자동 제재는 없음 | 항상(1분) |
+| [유형별 게시글과 반응](data-pipelines/transforms/CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | 매시 |
+| [주간·월간 이용자와 재방문율](data-pipelines/transforms/MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | 매일 새벽 |
+| [태그와 검색어 트렌드](data-pipelines/transforms/TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그. 보여 주는 화면은 아직 없음 | 매일 새벽 |
+| [데이터 레이크와 분석 표](data-pipelines/transforms/LAKE_DAILY.md) | 이벤트 원본 보관, 품질 검사, 회원·글·이용별 표, 가입 후 전환 | 매일 새벽 |
+| [체류 시간·광고 성과](data-pipelines/transforms/README.md) | 게시물별 관심도, 광고 노출·클릭·피로도 | 매일 새벽 |
+
+값이 비었거나 DB와 다르면 [재처리와 원인 찾기](data-pipelines/workflows/README.md)를 봅니다.
 
 ## 로컬에서 실행하기
 
@@ -112,4 +132,5 @@ docker compose ps
 | 기획과 결정 | [TMI 기획서 v0.6](docs/planning/tmi-service-spec.md) · [추가 요구사항](docs/planning/job-market-requirements.md) · [기획 검토와 CI 선택](docs/planning/tmi-spec-review.md) · [회의록](meetings) |
 | 개발 구조 | [폴더 구조](docs/project-structure.md) · [서비스 분담](docs/team/service-roles.md) · [백엔드 기능 분할](docs/design/sns-backend-features.md) |
 | API 설계 | [공통 규칙](docs/design/api-spec.md) · [사용자](docs/design/api-spec-user.md) · [관리자](docs/design/api-spec-admin.md) · [게시물 라우터](services/sns/backend/tmi_sns/modules/posts/router.py) |
+| 데이터 | [Kafka 이벤트 명세](docs/design/kafka-event-spec.md) · [행동 이벤트](docs/design/behavior-events.md) · [Spark 작업](data-pipelines/transforms/README.md) · [Spark 실행 환경](infra/spark/README.md) · [재처리 안내](data-pipelines/workflows/README.md) |
 | 협업 | [개발 가이드](docs/development-guide.md) · [팀 규칙](docs/team/guideline.md) · [작업 지침](AGENTS.md) · [팀 공용 스킬](docs/team-skills.md) |

@@ -101,7 +101,7 @@
 
 ### 전환·리텐션
 
-`GET /api/admin/retention`에 관제 공통 기간 조건을 전달한다. 가입 후 기간 내 첫 글 작성 전환은 업무 DB에서 집계한다. KST 가입일별 D1·D7·D30은 retention_cohort의 확정값만 표시한다. activity_hourly의 dimension=all인 마지막 동일 구간의 funnel_signup, funnel_view, funnel_create, funnel_react 고유 인원만 함께 표시한다. GET /api/admin/stats/{metric}/export는 관리자·분석가에게만 joins, posts, comments, retention, traffic, search 집계 CSV를 제공한다. 검색어 원문과 사용자 정보는 제외한다.
+`GET /api/admin/retention`에 관제 공통 기간 조건을 전달한다. 가입 후 기간 내 첫 글 작성 전환은 업무 DB에서 집계한다. KST 가입일별 D1·D7·D30은 retention_cohort의 확정값만 표시한다. activity_hourly의 dimension=all인 마지막 동일 구간의 funnel_signup, funnel_view, funnel_create, funnel_react 고유 인원만 함께 표시한다. 이 값과 재방문율은 [Spark 배치](../data-pipelines/transforms/README.md)가 채운다. GET /api/admin/stats/{metric}/export는 관리자·분석가에게만 joins, posts, comments, retention, traffic, search 집계 CSV를 제공한다. 검색어 원문과 사용자 정보는 제외한다.
 
 ## 관제 화면 통합 확인
 
