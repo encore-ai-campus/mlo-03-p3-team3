@@ -40,9 +40,16 @@ flowchart LR
 
 켜지면 `ready`가 한 번 나오고, 새 기록이 있을 때 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
 
-서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 `checkpoint` 볼륨에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
+서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 VM의 `/var/lib/tmi-spark`에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
 
-개발 PC에서 켜 볼 때는 `infra/spark/.env`에 접속 정보와 `KAFKA_CA_PATH`를 적고, 그 폴더에서 `docker compose up --build`를 실행합니다. `.env`는 커밋하지 않습니다.
+개발 PC(WSL이나 Linux)에서 켜 볼 때는 Java 17을 설치하고 저장소의 최상위 폴더에서 실행합니다. 접속 정보는 환경 변수로 넘기고 커밋하지 않습니다.
+
+```bash
+python3 -m venv .venv-spark && . .venv-spark/bin/activate
+pip install pyspark==3.5.8 sqlalchemy==2.0.59 pymysql==1.2.4
+export KAFKA_BOOTSTRAP_SERVERS=... ANALYTICS_DATABASE_URL=... CHECKPOINT_DIR=/tmp/tmi-spark
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8 data-pipelines/transforms/post_surge.py
+```
 
 ## 결과 보기
 

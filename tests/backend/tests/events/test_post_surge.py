@@ -118,13 +118,17 @@ def test_kafka_login_is_escaped_and_uses_one_group():
     assert not [name for name in plain if "sasl" in name or "ssl" in name]
 
 
-def test_image_and_installer_find_what_they_need():
-    """이미지가 복사하는 파일이 있고, 설치 스크립트가 기다리는 말을 작업이 출력한다."""
-    docker = (ROOT / "infra/spark/Dockerfile").read_text(encoding="utf-8")
-    compose = (ROOT / "infra/spark/compose.yaml").read_text(encoding="utf-8")
-    assert "context: ../..\n" in compose
-    for source in re.findall(r"^COPY (\S+)", docker, re.M):
-        assert (ROOT / source).is_file()
+def test_service_and_installer_find_what_they_need():
+    """설치하는 작업의 파일이 있고, 설치 스크립트가 기다리는 말을 작업이 출력한다."""
+    install = (ROOT / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
+    unit = (ROOT / "infra/systemd/tmi-spark@.service").read_text(encoding="utf-8")
+    assert "data-pipelines/transforms/%i.py" in unit
+    jobs = re.search(r"^jobs=\((.+)\)$", install, re.M)[1].split()
+    assert jobs
+    for name in jobs:
+        assert (ROOT / f"data-pipelines/transforms/{name}.py").is_file()
     job = (ROOT / "data-pipelines/transforms/post_surge.py").read_text(encoding="utf-8")
-    assert "grep -cx ready" in (ROOT / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
+    for name in ("CHECKPOINT_DIR", "KAFKA_CA_FILE"):
+        assert name in job and f"{name}=" in unit
+    assert "grep -cx ready" in install
     assert 'print("ready", flush=True)' in job
