@@ -25,7 +25,7 @@ def middle_dwell(db, key, first, last, ids=None):
         SELECT {key} AS k,dwell_p50_ms AS ms,
         SUM(exposures) OVER (PARTITION BY {key} ORDER BY dwell_p50_ms) AS seen,
         SUM(exposures) OVER (PARTITION BY {key}) AS total
-        FROM tmi_analytics.post_dwell_daily
+        FROM tmi_admin.post_dwell_daily
         WHERE stat_date BETWEEN :first AND :last AND dwell_p50_ms IS NOT NULL {chosen}
         ) t WHERE seen*2>=total GROUP BY k""",
         first=first,
@@ -93,7 +93,7 @@ def report(db, w, role):
         """SELECT content_type,SUM(exposures) AS exposures,
         SUM(grade_interest+grade_high) AS interested,SUM(grade_skip) AS skipped,
         SUM(video_plays) AS plays,SUM(video_completed) AS completed
-        FROM tmi_analytics.post_dwell_daily WHERE stat_date BETWEEN :first AND :last
+        FROM tmi_admin.post_dwell_daily WHERE stat_date BETWEEN :first AND :last
         GROUP BY content_type ORDER BY content_type""",
         **days,
     )
@@ -103,7 +103,7 @@ def report(db, w, role):
         AND l.created_at>=:start AND l.created_at<:end) AS likes FROM (
         SELECT p.id,p.title,d.content_type,SUM(d.exposures) AS exposures,
         SUM(d.grade_interest+d.grade_high) AS interested,SUM(d.grade_skip) AS skipped
-        FROM tmi_analytics.post_dwell_daily d JOIN tmi.posts p ON p.id=d.post_id
+        FROM tmi_admin.post_dwell_daily d JOIN tmi.posts p ON p.id=d.post_id
         WHERE d.stat_date BETWEEN :first AND :last AND p.status='active'
         GROUP BY p.id,p.title,d.content_type HAVING SUM(d.exposures)>=:enough) t""",
         **days,

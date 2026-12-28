@@ -1,7 +1,7 @@
 """최근 5분 동안 관심이 급증한 게시물 찾기 (#261). Spark Structured Streaming으로 항상 켜 둔다.
 
 - Kafka의 행동 토픽에서 피드 노출(post.exposed)을 읽어, 5분 구간을 1분마다 글별로 센다.
-- 직전 1시간의 5분당 평균보다 크게 늘어난 글을 tmi_analytics.post_surge_5m에 표시한다.
+- 직전 1시간의 5분당 평균보다 크게 늘어난 글을 tmi_admin.post_surge_5m에 표시한다.
 - 같은 구간을 다시 계산하면 행을 바꾼다. 멈췄다 켜져도 체크포인트부터 이어서 읽는다.
 - 실행 방법과 기준은 POST_SURGE.md에 있다. Spark 이미지에 맞춰 Python 3.10에서도 돌아야 한다.
 """
@@ -44,15 +44,15 @@ COLUMNS = (
 )
 # REPLACE는 같은 구간의 행을 통째로 바꾼다.
 SAVE = text(
-    f"REPLACE INTO tmi_analytics.post_surge_5m ({', '.join(COLUMNS)}) "
+    f"REPLACE INTO tmi_admin.post_surge_5m ({', '.join(COLUMNS)}) "
     f"VALUES ({', '.join(':' + name for name in COLUMNS)})"
 )
 PAST = text(
-    "SELECT window_end, post_id, interested FROM tmi_analytics.post_surge_5m "
+    "SELECT window_end, post_id, interested FROM tmi_admin.post_surge_5m "
     "WHERE window_end >= :first AND window_end < :last AND post_id IN :ids"
 ).bindparams(bindparam("ids", expanding=True))
-CHECK = text("SELECT 1 FROM tmi_analytics.post_surge_5m LIMIT 1")
-EXPIRE = text("DELETE FROM tmi_analytics.post_surge_5m WHERE window_end < :before")
+CHECK = text("SELECT 1 FROM tmi_admin.post_surge_5m LIMIT 1")
+EXPIRE = text("DELETE FROM tmi_admin.post_surge_5m WHERE window_end < :before")
 
 
 # ---- 판단 ----

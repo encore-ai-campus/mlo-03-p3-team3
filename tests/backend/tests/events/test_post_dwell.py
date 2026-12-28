@@ -40,12 +40,12 @@ def watched(post_id: int, covered: int, duration: int = 10_000) -> dict:
 
 @pytest.fixture
 def db(tmp_path):
-    """tmi와 tmi_analytics를 따로 둔 SQLite. 표의 열은 실제 SQL 파일에서 가져온다."""
+    """tmi와 tmi_admin을 따로 둔 SQLite. 표의 열은 실제 SQL 파일에서 가져온다."""
     engine = create_engine(f"sqlite:///{tmp_path / 'main.db'}")
 
     @event.listens_for(engine, "connect")
     def attach(connection, _record) -> None:
-        for name in ("tmi", "tmi_analytics"):
+        for name in ("tmi", "tmi_admin"):
             connection.execute(f"ATTACH '{tmp_path / name}.db' AS {name}")
         connection.create_function("CHAR_LENGTH", 1, len)
 
@@ -59,13 +59,13 @@ def db(tmp_path):
         connection.execute(text("CREATE TABLE tmi.posts (id INTEGER PRIMARY KEY, title, content)"))
         connection.execute(
             text(
-                f"CREATE TABLE tmi_analytics.post_dwell_daily ({', '.join(columns)}, "
+                f"CREATE TABLE tmi_admin.post_dwell_daily ({', '.join(columns)}, "
                 "PRIMARY KEY (stat_date, post_id))"
             )
         )
         connection.execute(
             text(
-                "CREATE TABLE tmi_analytics.pipeline_runs (id INTEGER PRIMARY KEY, job, "
+                "CREATE TABLE tmi_admin.pipeline_runs (id INTEGER PRIMARY KEY, job, "
                 "partition_dt, is_backfill, status, rows_written, started_at, ended_at)"
             )
         )
@@ -78,7 +78,7 @@ def db(tmp_path):
 
 def saved(engine, table: str = "post_dwell_daily") -> list[dict]:
     with engine.connect() as connection:
-        rows = connection.execute(text(f"SELECT * FROM tmi_analytics.{table} ORDER BY 1, 2"))
+        rows = connection.execute(text(f"SELECT * FROM tmi_admin.{table} ORDER BY 1, 2"))
         return [dict(row._mapping) for row in rows]
 
 

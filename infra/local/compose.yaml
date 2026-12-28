@@ -49,7 +49,7 @@ services:
         - >-
           healthcheck.sh --connect --innodb_initialized &&
           MYSQL_PWD="$$MARIADB_PASSWORD" mariadb -h 127.0.0.1 -u sns_user
-          -e 'SELECT 1 FROM tmi_ads.ad_policies LIMIT 1; SELECT 1 FROM tmi_admin.data_assets LIMIT 1; SELECT 1 FROM tmi_analytics.activity_hourly LIMIT 1'
+          -e 'SELECT 1 FROM tmi_ads.ad_policies LIMIT 1; SELECT 1 FROM tmi_admin.activity_hourly LIMIT 1'
       interval: 3s
       timeout: 5s
       retries: 30

@@ -214,7 +214,7 @@ def _results(
         if getattr(scope, name) is not None
     )
     mine = (
-        "FROM tmi_analytics.{table} t JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
+        "FROM tmi_admin.{table} t JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
         "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id "
         "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id "
         f"WHERE p.advertiser_id = :advertiser {only}AND "

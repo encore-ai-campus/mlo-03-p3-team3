@@ -34,7 +34,7 @@ KAFKA_SECURITY_PROTOCOL=SASL_SSL
 KAFKA_SASL_MECHANISM=PLAIN
 KAFKA_USERNAME=
 KAFKA_PASSWORD=''
-ANALYTICS_DATABASE_URL='mysql+pymysql://tmi_spark:<비밀번호>@<MariaDB 주소>:3306/tmi_analytics?charset=utf8mb4'
+ANALYTICS_DATABASE_URL='mysql+pymysql://tmi_spark:<비밀번호>@<MariaDB 주소>:3306/tmi_admin?charset=utf8mb4'
 ENV
 fi
 echo "$name ready: CPU $cpus, memory ${memory}MB, free disk ${disk}GB, $(docker --version)"

@@ -100,7 +100,7 @@ def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
     with engine.begin() as db:
         run_id = db.execute(
             text(
-                "INSERT INTO tmi_analytics.pipeline_runs "
+                "INSERT INTO tmi_admin.pipeline_runs "
                 "(job, partition_dt, is_backfill, status, rows_written, started_at) "
                 "VALUES (:job, :day, 0, 'running', 0, :now)"
             ),
@@ -115,7 +115,7 @@ def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
         with engine.begin() as db:
             db.execute(
                 text(
-                    "UPDATE tmi_analytics.pipeline_runs SET status = :status, "
+                    "UPDATE tmi_admin.pipeline_runs SET status = :status, "
                     "rows_written = :rows, ended_at = :now WHERE id = :id"
                 ),
                 {"status": status, "rows": rows, "now": utcnow(), "id": run_id},
@@ -124,7 +124,7 @@ def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
 
 def insert(db: Connection, table: str, columns: tuple[str, ...], rows: list[dict]) -> None:
     statement = text(
-        f"INSERT INTO tmi_analytics.{table} ({', '.join(columns)}) "
+        f"INSERT INTO tmi_admin.{table} ({', '.join(columns)}) "
         f"VALUES ({', '.join(':' + name for name in columns)})"
     )
     for first in range(0, len(rows), 1000):

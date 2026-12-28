@@ -14,8 +14,9 @@ TABLES = {
         "search_keywords",
     },
     "tmi_ads": {"advertisers", "ad_campaigns", "ad_creatives"},
-    "tmi_admin": {"admin_audit_logs", "moderation_incidents"},
-    "tmi_analytics": {
+    "tmi_admin": {
+        "admin_audit_logs",
+        "moderation_incidents",
         "activity_hourly",
         "search_hourly",
         "content_hourly",

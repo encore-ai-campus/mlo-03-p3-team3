@@ -33,13 +33,13 @@ def db(tmp_path):
 
     @event.listens_for(engine, "connect")
     def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_analytics")
+        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_admin")
 
     with engine.begin() as connection:
         columns = ", ".join(surge.COLUMNS)
         connection.execute(
             text(
-                f"CREATE TABLE tmi_analytics.post_surge_5m ({columns}, "
+                f"CREATE TABLE tmi_admin.post_surge_5m ({columns}, "
                 "PRIMARY KEY (window_end, post_id))"
             )
         )
@@ -49,7 +49,7 @@ def db(tmp_path):
 
 def found(engine) -> dict:
     with engine.connect() as connection:
-        rows = connection.execute(text("SELECT * FROM tmi_analytics.post_surge_5m")).mappings()
+        rows = connection.execute(text("SELECT * FROM tmi_admin.post_surge_5m")).mappings()
         return {(surge.as_time(r["window_end"]), r["post_id"]): dict(r) for r in rows}
 
 

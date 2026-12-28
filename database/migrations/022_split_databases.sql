@@ -1,5 +1,6 @@
--- 광고와 운영자 표를 tmi_ads, tmi_admin으로 옮긴다(#221). 021을 먼저 적용한다.
--- 표를 옮기는 즉시 이전 코드는 광고·관제 표를 찾지 못한다. 서비스를 멈춘 상태에서 실행하고
+-- 데이터베이스를 tmi, tmi_ads, tmi_admin 3개로 만든다(#221). 021을 먼저 적용한다.
+-- 광고 표는 tmi_ads로, 운영자 표와 tmi_analytics의 통계 표는 tmi_admin으로 옮긴다.
+-- 표를 옮기는 즉시 이전 코드와 Spark 작업은 옮긴 표를 찾지 못한다. 서비스를 멈춘 상태에서 실행하고
 -- 이 구조를 쓰는 백엔드로 바꾼 뒤 다시 연다. 권한은 표를 따라 옮겨지지 않으므로 앱 계정에 다시 준다.
 CREATE DATABASE IF NOT EXISTS `tmi_ads` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE IF NOT EXISTS `tmi_admin` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -26,7 +27,26 @@ RENAME TABLE
     `tmi`.`experiment_variants` TO `tmi_admin`.`experiment_variants`,
     `tmi`.`experiment_metrics` TO `tmi_admin`.`experiment_metrics`,
     `tmi`.`metric_definitions` TO `tmi_admin`.`metric_definitions`,
-    `tmi`.`data_assets` TO `tmi_admin`.`data_assets`;
+    `tmi`.`data_assets` TO `tmi_admin`.`data_assets`,
+    `tmi_analytics`.`activity_hourly` TO `tmi_admin`.`activity_hourly`,
+    `tmi_analytics`.`search_hourly` TO `tmi_admin`.`search_hourly`,
+    `tmi_analytics`.`content_hourly` TO `tmi_admin`.`content_hourly`,
+    `tmi_analytics`.`post_dwell_daily` TO `tmi_admin`.`post_dwell_daily`,
+    `tmi_analytics`.`post_surge_5m` TO `tmi_admin`.`post_surge_5m`,
+    `tmi_analytics`.`retention_cohort` TO `tmi_admin`.`retention_cohort`,
+    `tmi_analytics`.`incident_summary` TO `tmi_admin`.`incident_summary`,
+    `tmi_analytics`.`aggregation_freshness` TO `tmi_admin`.`aggregation_freshness`,
+    `tmi_analytics`.`trend_keywords_hourly` TO `tmi_admin`.`trend_keywords_hourly`,
+    `tmi_analytics`.`trend_topics` TO `tmi_admin`.`trend_topics`,
+    `tmi_analytics`.`trend_cooccurrence_daily` TO `tmi_admin`.`trend_cooccurrence_daily`,
+    `tmi_analytics`.`ad_hourly` TO `tmi_admin`.`ad_hourly`,
+    `tmi_analytics`.`ad_exposure_daily` TO `tmi_admin`.`ad_exposure_daily`,
+    `tmi_analytics`.`ad_reach_daily` TO `tmi_admin`.`ad_reach_daily`,
+    `tmi_analytics`.`experiment_results` TO `tmi_admin`.`experiment_results`,
+    `tmi_analytics`.`dq_checks` TO `tmi_admin`.`dq_checks`,
+    `tmi_analytics`.`dq_check_runs` TO `tmi_admin`.`dq_check_runs`,
+    `tmi_analytics`.`pipeline_runs` TO `tmi_admin`.`pipeline_runs`,
+    `tmi_analytics`.`external_trend_daily` TO `tmi_admin`.`external_trend_daily`;
 
 -- 데이터 목록의 이름도 새 위치로 맞춘다.
 UPDATE `tmi_admin`.`data_assets` SET `asset_key` = CASE `asset_key`
@@ -55,3 +75,16 @@ UPDATE `tmi_admin`.`data_assets` SET `asset_key` = CASE `asset_key`
     WHEN 'tmi.data_assets' THEN 'tmi_admin.data_assets'
     ELSE `asset_key` END
 WHERE `asset_key` LIKE 'tmi.%';
+
+UPDATE `tmi_admin`.`data_assets`
+SET `asset_key` = REPLACE(`asset_key`, 'tmi_analytics.', 'tmi_admin.')
+WHERE `asset_key` LIKE 'tmi\_analytics.%';
+
+-- 옛 이름은 표가 하나도 남지 않았을 때만 없앤다.
+DELIMITER //
+BEGIN NOT ATOMIC
+    IF NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'tmi_analytics') THEN
+        DROP DATABASE IF EXISTS `tmi_analytics`;
+    END IF;
+END//
+DELIMITER ;

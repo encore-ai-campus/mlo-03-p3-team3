@@ -56,7 +56,7 @@ class TrendTag(BaseModel):
 class TrendTagsResponse(BaseModel):
     items: list[TrendTag]
     computed_at: UtcTimestamp
-    # 집계 테이블(tmi_analytics) 준비 전에는 업무 DB에서 바로 계산한 잠정값이다.
+    # 집계 테이블(tmi_admin) 준비 전에는 업무 DB에서 바로 계산한 잠정값이다.
     is_provisional: bool = True
 
 
