@@ -3,17 +3,22 @@
 참고한 원본, 쓰는 이유, 바꾼 값은 docs/design/recommendation-reference.md에 있다.
 """
 
+import logging
 import math
 import random
 import time
+from bisect import bisect_left, bisect_right
 from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from threading import Lock
 from typing import NamedTuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import bindparam, func, or_, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from tmi_sns.core.config import settings
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
@@ -22,6 +27,8 @@ from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import ranked_page
 from tmi_sns.modules.social.models import Follow
 from tmi_sns.modules.social.service import blocked_user_ids
+
+logger = logging.getLogger(__name__)
 
 # 20자리: 인기(P) 8, 팔로우(F) 6, 발굴(D) 6
 SLOTS = "PFDPFDPPFDPFDPPFDPFD"
@@ -37,6 +44,9 @@ DISCOVERY_DRAWS = 400
 HALF_LIFE_HOURS = 72
 AUTHOR_DECAY = 0.5
 AUTHOR_FLOOR = 0.25
+# 적게 본 글의 체류 시간은 믿기 어려워 점수에 쓰지 않는다. 50번은 하루 집계와 같은 기준이다.
+DWELL_EXPOSURES = 50
+DWELL_VIEWERS = 20
 
 
 class Candidate(NamedTuple):
@@ -88,6 +98,64 @@ class PopularCache:
 popular_cache = PopularCache()
 
 
+# 하루 중앙값은 노출 수만큼 무게를 두어 평균한다. 회원 수는 날마다 겹치므로 더하지 않는다.
+_DWELL = text(
+    """SELECT post_id, SUM(grade_skip) / (1.0 * SUM(exposures)) AS skipped,
+    SUM(normalized_p50 * exposures)
+        / SUM(CASE WHEN normalized_p50 IS NOT NULL THEN exposures END) AS dwell
+    FROM tmi_analytics.post_dwell_daily
+    WHERE post_id IN :ids AND stat_date >= :since
+    GROUP BY post_id
+    HAVING SUM(exposures) >= :exposures AND MAX(viewers) >= :viewers"""
+).bindparams(bindparam("ids", expanding=True))
+
+
+def _places(values: Iterable[float]) -> dict[float, float]:
+    """값마다 전체에서 몇 번째인지를 -1(가장 낮음)~1(가장 높음)로 바꾼다. 가운데와 같은 값은 0."""
+    ordered = sorted(values)
+    return {
+        value: (bisect_left(ordered, value) + bisect_right(ordered, value)) / len(ordered) - 1
+        for value in ordered
+    }
+
+
+def _dwell_multipliers(db: Session, ids: list[int]) -> dict[int, float]:
+    """체류 시간이 길고 덜 건너뛴 글은 올리고 반대는 내린다. 값이 없는 글은 넣지 않는다.
+
+    값의 크기가 아니라 후보끼리의 순서만 쓴다. 튀는 값 하나가 점수를 크게 바꾸지 못한다.
+    집계를 읽지 못해도 추천은 반응 수만으로 계속 나와야 한다.
+    """
+    weight = settings.feed_dwell_percent / 100
+    if not weight or not ids:
+        return {}
+    try:
+        rows = db.execute(
+            _DWELL,
+            {
+                "ids": ids,
+                "since": (utcnow() - timedelta(days=POPULAR_DAYS)).date().isoformat(),
+                "exposures": DWELL_EXPOSURES,
+                "viewers": DWELL_VIEWERS,
+            },
+        ).all()
+    except SQLAlchemyError as error:
+        logger.warning("체류 시간 집계를 읽지 못해 반응 수만 씁니다: %s", type(error).__name__)
+        return {}
+    skipped = _places(row.skipped for row in rows)
+    dwell = _places(row.dwell for row in rows if row.dwell is not None)
+    # 동영상은 예상 소비 시간이 없어 건너뜀만 본다.
+    return {
+        row.post_id: 1
+        + weight
+        * (
+            -skipped[row.skipped]
+            if row.dwell is None
+            else (dwell[row.dwell] - skipped[row.skipped]) / 2
+        )
+        for row in rows
+    }
+
+
 def _load_popular(db: Session) -> list[Candidate]:
     rows = db.execute(
         select(*_COLUMNS)
@@ -99,8 +167,11 @@ def _load_popular(db: Session) -> list[Candidate]:
         .order_by((Post.like_count + 3 * Post.comment_count).desc(), Post.id.desc())
         .limit(POPULAR_SIZE)
     )
+    items = _candidates(rows)
+    dwell = _dwell_multipliers(db, [item.id for item in items])
+    items = [item._replace(score=item.score * dwell.get(item.id, 1)) for item in items]
     picked, per_author = [], Counter()
-    for item in sorted(_candidates(rows), key=lambda c: -c.score):
+    for item in sorted(items, key=lambda c: -c.score):
         if per_author[item.author_id] < POPULAR_PER_AUTHOR:
             per_author[item.author_id] += 1
             picked.append(item)
