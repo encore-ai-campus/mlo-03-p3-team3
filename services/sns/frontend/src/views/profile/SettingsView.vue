@@ -8,7 +8,7 @@ import SafetyView from '../safety/SafetyView.vue'
 import { findSettings, labelOf } from './settings'
 
 const props = defineProps({ section: { type: String, default: '' } })
-const emit = defineEmits(['logout', 'password-changed'])
+const emit = defineEmits(['logout', 'notify', 'password-changed'])
 const SAFETY = { blocked: '차단한 계정', actions: '내 조치', reports: '신고 내역' }
 const ALERT_TYPES = { comment: '댓글', mention: '언급', like: '좋아요', follow: '새 팔로워', invite: '그룹 대화 초대' }
 // 넓은 화면은 목록과 내용을 나란히, 좁은 화면은 하나씩 보여 준다.
@@ -34,7 +34,6 @@ const current = ref('')
 const password = ref('')
 const repeat = ref('')
 const alerts = ref(null)
-const notice = ref('')
 const error = ref('')
 const busy = ref(false)
 const profileLoaded = ref(false)
@@ -44,7 +43,7 @@ const retry = ref(0)
 
 watch(section, id => (id ? heading : listHeading).value?.focus(), { flush: 'post' })
 watch([section, retry], async ([id], _, onCleanup) => {
-  notice.value = error.value = loadError.value = ''
+  error.value = loadError.value = ''
   const loadProfile = id === 'profile' && !profileLoaded.value
   const loadAlerts = id === 'notifications' && !alerts.value
   loading.value = loadProfile || loadAlerts
@@ -71,14 +70,14 @@ watch([section, retry], async ([id], _, onCleanup) => {
   }
 }, { immediate: true })
 
-async function run(action, message) {
+async function run(action, message = '') {
   if (busy.value) return false
-  error.value = notice.value = ''
+  error.value = ''
   busy.value = true
   const currentSection = section.value
   try {
     await action()
-    if (section.value === currentSection) notice.value = message
+    if (message) emit('notify', message)
     return true
   } catch (err) {
     if (section.value === currentSection) error.value = err.message
@@ -116,7 +115,6 @@ function selectPhoto(event) {
   event.target.value = ''
   if (file.size > 5 * 1024 * 1024) {
     error.value = '프로필 사진은 5MB 이하로 선택해 주세요.'
-    notice.value = ''
     return
   }
   setPhoto(async () => {
@@ -128,11 +126,11 @@ function selectPhoto(event) {
       void media.remove(id).catch(() => {})
       throw err
     }
-  }, '프로필 사진을 바꿨어요.')
+  }, '프로필 사진을 바꿨어요')
 }
 function removePhoto() {
   photoMenu.value.close()
-  setPhoto(async () => applyProfile(await people.updateProfile({ avatar_media_id: null })), '프로필 사진을 삭제했어요.')
+  setPhoto(async () => applyProfile(await people.updateProfile({ avatar_media_id: null })), '프로필 사진을 삭제했어요')
 }
 
 function save() {
@@ -140,22 +138,22 @@ function save() {
     applyProfile(await people.updateProfile({ nickname: nickname.value.trim(), bio: bio.value.trim() }))
     nickname.value = saved.value.nickname
     bio.value = saved.value.bio
-  }, '프로필을 저장했어요.')
+  }, '프로필을 저장했어요')
 }
 async function updatePassword() {
   if (password.value !== repeat.value) {
     error.value = '새 비밀번호가 일치하지 않아요.'
     return
   }
-  if (await run(() => auth.changePassword(current.value, password.value), '')) emit('password-changed')
+  if (await run(() => auth.changePassword(current.value, password.value))) emit('password-changed')
 }
 function toggleAlert(type) {
   const enabled = !alerts.value[type]
-  run(async () => { alerts.value = await discovery.saveNotificationSettings({ [type]: enabled }) }, '알림 설정을 저장했어요.')
+  run(async () => { alerts.value = await discovery.saveNotificationSettings({ [type]: enabled }) }, '알림 설정을 저장했어요')
 }
 async function leave() {
   if (!window.confirm('계정을 탈퇴할까요? 탈퇴하면 로그인할 수 없고 프로필이 더 이상 보이지 않아요.')) return
-  if (await run(() => auth.withdraw(), '')) {
+  if (await run(() => auth.withdraw())) {
     session.user = null
     location.hash = '/login'
   }
@@ -236,7 +234,6 @@ async function leave() {
           <button class="danger" :disabled="busy" @click="leave">계정 탈퇴</button>
         </template>
         <p v-if="error" role="alert">{{ error }}</p>
-        <p v-if="notice" role="status">{{ notice }}</p>
       </div>
     </section>
   </div>
