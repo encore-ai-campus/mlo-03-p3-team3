@@ -37,8 +37,6 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 
 [신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 24개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 28개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
 
-**구현 범위** · 글이 바뀌면 Kafka와 [Logstash](infra/logstash/README.md)를 거쳐 Elasticsearch 검색에 반영합니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
-
 ### 데이터가 흐르는 길
 
 ```mermaid
@@ -47,27 +45,12 @@ flowchart LR
     W["화면의 행동 기록"] --> K
     K --> E["Logstash → Elasticsearch<br/>검색"]
     K --> M["MongoDB<br/>댓글 · 채팅 · 행동"]
-    K -. "켜기 전" .-> S["Spark 스트리밍 · 배치"]
-    S -.-> H["HDFS<br/>원본 · 정리본 · 분석 표"]
-    S -.-> D["집계 DB tmi_admin<br/>관리자 통계 · 검토 대기열"]
+    K -.-> S["Spark<br/>집계 · 탐지"]
+    S -.-> H["HDFS<br/>원본 · 분석 표"]
+    S -.-> D["tmi_admin<br/>관리자 통계"]
 ```
 
-**운영 중** · 글·댓글·채팅의 변경과 화면의 [행동 기록](docs/design/behavior-events.md)을 [Kafka로 보내고](data-pipelines/ingestion/kafka/README.md), 댓글·채팅·행동을 [MongoDB에 쌓습니다](data-pipelines/ingestion/mongodb/README.md). 게시글의 변경 이력 적재는 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행합니다.
-
-**개발은 끝났고 운영에서 켜기 전** · 아래 작업은 `develop`에 있습니다. 켜려면 배포와 함께 Kafka 읽기 계정, DB 권한이 필요합니다. 켜기 전에는 관리자 화면의 해당 칸이 비어 있습니다. 설치와 실행 시각은 [Spark 안내](infra/spark/README.md)에 있습니다.
-
-| 작업 | 하는 일 | 주기 |
-| --- | --- | --- |
-| [시간별 이용 집계](data-pipelines/transforms/USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | 항상(1분) |
-| [관심 급증 글](data-pipelines/transforms/POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | 항상(1분) |
-| [도배와 반복 활동](data-pipelines/transforms/ABUSE_WATCH.md) | 댓글·글 도배 등을 찾아 검토 대기열에 올림. 자동 제재는 없음 | 항상(1분) |
-| [유형별 게시글과 반응](data-pipelines/transforms/CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | 매시 |
-| [주간·월간 이용자와 재방문율](data-pipelines/transforms/MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | 매일 새벽 |
-| [태그와 검색어 트렌드](data-pipelines/transforms/TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그. 보여 주는 화면은 아직 없음 | 매일 새벽 |
-| [데이터 레이크와 분석 표](data-pipelines/transforms/LAKE_DAILY.md) | 이벤트 원본 보관, 품질 검사, 회원·글·이용별 표, 가입 후 전환 | 매일 새벽 |
-| [체류 시간·광고 성과](data-pipelines/transforms/README.md) | 게시물별 관심도, 광고 노출·클릭·피로도 | 매일 새벽 |
-
-값이 비었거나 DB와 다르면 [재처리와 원인 찾기](data-pipelines/workflows/README.md)를 봅니다.
+실선은 운영 중이고, 점선은 개발을 마치고 켜기 전입니다. 켜기 전까지 관리자 화면의 해당 통계는 비어 있습니다. [작업 목록](data-pipelines/transforms/README.md) · [켜는 방법](infra/spark/README.md)
 
 ## 로컬에서 실행하기
 
