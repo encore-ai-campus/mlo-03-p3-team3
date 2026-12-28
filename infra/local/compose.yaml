@@ -57,6 +57,13 @@ services:
   backend:
     <<: *backend
     build: ../../services/sns/backend
+    # 서명 키가 없으면 광고가 나가지 않는다. 로컬에서는 켤 때마다 새로 만들어 파일에 남기지 않는다.
+    command:
+      - sh
+      - -c
+      - >-
+        export IMPRESSION_SIGNING_KEY="$$(python -c 'import secrets; print(secrets.token_hex(32))')" &&
+        exec python -m uvicorn main:app --host 0.0.0.0 --reload
     volumes:
       - ../../services/sns/backend:/app:ro
       - media_data:/srv/tmi/media

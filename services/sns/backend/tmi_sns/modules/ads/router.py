@@ -14,6 +14,11 @@ def hide_ad(creative_id: int, user: CurrentUser, db: Db) -> None:
     serving.hide(db, user, creative_id)
 
 
+@router.delete("/{creative_id}/hide", status_code=status.HTTP_204_NO_CONTENT)
+def unhide_ad(creative_id: int, user: CurrentUser, db: Db) -> None:
+    serving.unhide(db, user, creative_id)
+
+
 @router.get("/why", response_model=AdReason)
 def why_ad(
     user: CurrentUser, db: Db, token: Annotated[str, Query(min_length=1, max_length=600)]

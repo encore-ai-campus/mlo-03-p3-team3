@@ -97,3 +97,16 @@ it('상대 시간을 짧게 보여 준다', async () => {
   expect(timeAgo(new Date(Date.now() - 5 * 60000).toISOString())).toBe('5분')
   expect(timeAgo(new Date(Date.now() - 3 * 3600000).toISOString())).toBe('3시간')
 })
+
+it('광고를 그리는 화면만 광고를 받고, 숨기기는 PUT, 되돌리기는 DELETE를 보낸다', async () => {
+  const { posts, ads } = await import('../../src/api/user')
+  await posts.feed('latest', undefined, false)
+  await posts.feed('latest', 'abc', true)
+  await ads.hide(3, true)
+  await ads.hide(3, false)
+  await ads.why('a.b')
+  expect(calls.map(call => [call.method, call.url]).slice(0, 5)).toEqual([
+    [calls[0].method, '/api/feed?tab=latest'], [calls[1].method, '/api/feed?tab=latest&cursor=abc&ads=true'],
+    ['PUT', '/api/ads/3/hide'], ['DELETE', '/api/ads/3/hide'], [calls[4].method, '/api/ads/why?token=a.b'],
+  ])
+})

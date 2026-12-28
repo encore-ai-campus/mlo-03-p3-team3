@@ -312,6 +312,15 @@ def test_hide_is_idempotent_and_only_for_me(auth_client, other_client, client, m
     assert auth_client.put("/api/ads/999/hide").status_code == 404
 
 
+def test_unhide_shows_the_ad_again_only_for_me(auth_client, other_client, client, make_ad):
+    path = f"/api/ads/{make_ad()}/hide"
+    for api in (auth_client, other_client):
+        api.put(path)
+    assert client.delete(path).status_code == 401
+    assert [auth_client.delete(path).status_code for _ in range(2)] == [204, 204]
+    assert len(ads(auth_client)) == 1 and ads(other_client) == []
+
+
 def test_why_accepts_only_own_valid_token(auth_client, other_client, client, make_ad, monkeypatch):
     make_ad()
     good = ads(auth_client)[0]["impression_token"]

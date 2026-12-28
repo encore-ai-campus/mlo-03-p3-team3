@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from threading import Lock
 from typing import NamedTuple
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 
@@ -548,6 +548,16 @@ def hide(db: Session, user: User, creative_id: int) -> None:
     log_event(
         "ad.hidden", "ad_creative", creative_id, {"user_id": user_id, "creative_id": creative_id}
     )
+
+
+def unhide(db: Session, user: User, creative_id: int) -> None:
+    """숨김을 되돌린다. 숨기지 않은 광고여도 결과는 같다."""
+    db.execute(
+        delete(AdHiddenCreative).where(
+            AdHiddenCreative.user_id == user.id, AdHiddenCreative.creative_id == creative_id
+        )
+    )
+    db.commit()
 
 
 def why(db: Session, user: User, raw_token: str) -> AdReason:

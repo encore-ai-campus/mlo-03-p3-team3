@@ -64,3 +64,18 @@ it('차단하면 보관한 목록을 모두 버린다', () => {
   list.forgetFeeds()
   expect(list.recall('home', 'a')).toBeNull()
 })
+
+it('광고를 서버가 정한 칸 바로 앞 글 뒤에 놓고, 그 글이 이미 있으면 뺀다', () => {
+  const page = { items: [1, 2, 3, 4, 5].map(id => ({ id })), ads: [{ slot_index: 5, creative: { id: 9 } }] }
+  expect(list.placeAds([], page)).toEqual([{ slot_index: 5, creative: { id: 9 }, after: 4 }])
+  expect(list.placeAds([{ id: 4 }], page)).toEqual([])
+  expect(list.placeAds([], { items: [{ id: 1 }] })).toEqual([])
+})
+
+it('광고를 누르면 게시물·프로필·외부 주소로 연결하고 외부 주소만 새 탭으로 연다', () => {
+  expect(list.adLink({ type: 'post', handle: 'cafe', post_id: 7 })).toEqual({ href: '#/post/7', label: '게시물 보기' })
+  expect(list.adLink({ type: 'profile', handle: 'cafe' })).toEqual({ href: '#/profile/cafe', label: '프로필 보기' })
+  expect(list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a' })).toEqual({
+    href: 'https://cafe.example/a', label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer',
+  })
+})
