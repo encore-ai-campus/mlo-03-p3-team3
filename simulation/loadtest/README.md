@@ -1,7 +1,7 @@
 # 검색 부하 테스트
 
 팀 통합 검색 `/api/search`의 성능을 재고, 검색 엔진(MariaDB·Elasticsearch)이나 버전을 바꾼 결과를 같은 조건으로 비교한다. 페르소나 성장 시나리오로 용량도 추정한다.
-요구사항과 첫 측정 결과: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+요구사항과 첫 측정 결과: [검색 성능 요구사항과 측정 기록](../../docs/design/search-performance-requirements.md)
 
 | 파일 | 하는 일 |
 |---|---|
