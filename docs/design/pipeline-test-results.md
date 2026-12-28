@@ -15,7 +15,7 @@ Spark 작업과 HDFS 이중화를 시험한 기록입니다. 요약은 위키의
 | 이용자와 재방문율 | 회원 1,500명, 약 1만 건 | 4일의 DAU·WAU·MAU·재방문 모두 같음 | 약 23초 | [#345](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/345), [#352](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/352) |
 | 유형별 게시글과 반응 | 약 2만 2천 건 | 시간·유형별 432칸 모두 같음 | 약 30초 | [#355](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/355) |
 | 태그와 검색어 트렌드 | 글 3,500개, 검색 약 1만 4천 건 | 단어 74개와 태그 49쌍 모두 같음 | 약 27초 | [#356](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/356) |
-| 데이터 레이크 | 4일, 약 3,000건 | 원본·정리본·분석 표 모두 같음 | - | [#358](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/358) |
+| 데이터 레이크 | 4일, 약 3,000건 | 원본·정리본·분석 표 모두 같음. 일부러 넣은 문제도 품질 검사가 모두 찾음 | 약 1분 | [#358](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/358), [#365](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/365) |
 
 작업마다 두 번 온 기록, 늦게 온 기록, 깨진 기록, 자정이나 시간의 경계에 걸친 기록 가운데 해당하는 것을 섞었습니다.
 
