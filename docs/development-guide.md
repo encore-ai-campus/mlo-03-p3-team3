@@ -62,7 +62,7 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 `develop → main` 배포 PR은 아래 순서를 따릅니다.
 
 1. 현재 활성 슬롯을 확인합니다. 최신 [GitHub Release](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) 설명의 ‘배포 슬롯’과 Jenkins·HAProxy 상태를 대조합니다. 처음 배포라면 팀이 정한 슬롯을 씁니다.
-   - **화면과 API는 같은 색을 씁니다.** 슬롯 라벨은 하나뿐이라, 색이 다른 채 둘을 함께 배포하면 한쪽은 사용 중인 서버에 배포됩니다. SNS·관리자·광고주의 화면과 API를 모두 확인합니다.
+   - **화면과 API는 같은 색을 씁니다.** 슬롯 라벨은 하나뿐이라, 색이 다른 채 두 배포 대상을 함께 붙이면 어느 슬롯을 골라도 한쪽은 대기 중이 아닙니다. 이때 Jenkins는 두 배포를 모두 시작하지 않고, 병합만 된 상태로 남습니다. SNS·관리자·광고주의 화면과 API를 모두 확인합니다.
    - 색이 다르면 라벨을 붙이기 전에 HAProxy에서 한쪽을 전환해 맞춥니다. 전환할 서버가 현재 버전이고 헬스 체크가 정상인지 먼저 확인합니다. 예전 버전이면 현재 버전을 그 서버에 먼저 배포합니다. 그대로 전환하면 서비스가 예전 코드로 돌아갑니다.
 2. 배포 대상(`deploy: backend`·`frontend`), **비활성 슬롯**(`deploy: blue` 또는 `deploy: green`), 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
 3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다.
@@ -79,7 +79,7 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 | `release: minor` | `v0.3.1 → v0.4.0` | 기능 추가, 하위 호환되는 API 추가 |
 | `release: patch` | `v0.3.1 → v0.3.2` | 버그 수정, 설정·문서 변경 |
 
-> Jenkins Job이 `deploy: blue`·`deploy: green` 라벨을 읽도록 바뀌기 전까지 슬롯 라벨은 기록용입니다. Job 설정 변경은 인프라 담당이 Jenkins에서 진행합니다.
+> Jenkins Job은 병합된 PR의 `deploy: blue`·`deploy: green` 라벨을 읽고 HAProxy 상태와 비교합니다. 고른 슬롯이 대기 중이 아니면 배포하지 않습니다. Job 설정 변경은 인프라 담당이 Jenkins에서 진행합니다.
 
 ### GitHub 이슈 작성 양식
 
