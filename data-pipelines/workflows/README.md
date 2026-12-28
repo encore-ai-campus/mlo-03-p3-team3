@@ -34,7 +34,7 @@ DB에서 결과 쪽으로 한 단계씩 내려가며 처음 달라지는 곳을 
 | ---: | --- | --- |
 | 1 | 실행했는지: `SELECT * FROM tmi_admin.pipeline_runs WHERE job = '...' ORDER BY id DESC LIMIT 5` | 실패했으면 `journalctl -u tmi-spark-batch@<작업>` |
 | 2 | DB에서 그날 만든 수. 한국 시간 하루는 UTC 전날 15시부터입니다 | 기준이 되는 값입니다 |
-| 3 | 품질 검사 `DQ-S01`~`S03` | 이벤트가 덜 왔습니다. `event_outbox`에 보내지 않은 행과 발행기를 봅니다 |
+| 3 | 품질 검사 `DQ-S01`~`S04` | 이벤트가 덜 왔습니다. `event_outbox`에 보내지 않은 행과 발행기를 봅니다 |
 | 4 | `raw`의 행 수와 `DQ-C02` | Kafka에서 덜 읽었습니다. 다시 실행합니다 |
 | 5 | `clean/excluded_rows`의 이유 | 형식이 바뀌었으면 [lake.py](../transforms/lake.py)를 `contracts/events`에 맞춥니다 |
 | 6 | `mart`의 값 | 여기까지 같으면 화면이나 API의 계산을 봅니다 |

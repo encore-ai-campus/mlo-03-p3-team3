@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
 import lake  # noqa: E402
 import lake_daily as job  # noqa: E402
 import mart  # noqa: E402
+import quality  # noqa: E402
 
 DAY = date(2026, 12, 27)
 INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
@@ -48,7 +49,10 @@ def db(tmp_path):
             connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
 
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tmi.posts (id INTEGER, created_at)"))
+        connection.execute(
+            text("CREATE TABLE tmi.posts (id INTEGER, created_at, status, updated_at, deleted_at)")
+        )
+        connection.execute(text("CREATE TABLE tmi.comments (id INTEGER, created_at, deleted_at)"))
         connection.execute(
             text(
                 f"CREATE TABLE tmi_admin.dq_checks ({columns('dq_checks')}, PRIMARY KEY(check_id))"
@@ -163,11 +167,106 @@ def test_posts_are_looked_up_by_number_and_korean_day(db):
     with db.begin() as connection:
         for number, created in rows:
             connection.execute(
-                text("INSERT INTO tmi.posts VALUES (:id, :at)"), {"id": number, "at": created}
+                text("INSERT INTO tmi.posts (id, created_at, status) VALUES (:id, :at, 'active')"),
+                {"id": number, "at": created},
             )
+        # 광고의 반응을 모으는 글은 이벤트를 남기지 않는다.
+        connection.execute(
+            text("INSERT INTO tmi.posts (id, created_at, status) VALUES (4, :at, 'ad')"), {"at": at}
+        )
     assert job.created_in_db(db, "posts", start, end) == {2}
-    assert job.missing_in_db(db, "posts", [3, 1, *range(10, 2500)]) == set(range(10, 2500))
-    assert job.missing_in_db(db, "posts", []) == set()
+    assert job.missing_in_db(db, "tmi.posts", [3, 1, *range(10, 2500)]) == set(range(10, 2500))
+    assert job.missing_in_db(db, "tmi.posts", []) == set()
+
+
+def test_every_rule_that_is_measured_is_described():
+    measured = {rule for rule, *_ in quality.MARKS + quality.REFERENCES}
+    described = (ROOT / "data-pipelines/transforms/LAKE_DAILY.md").read_text(encoding="utf-8")
+    assert measured < job.CHECKS.keys()
+    for name in job.CHECKS:
+        assert name in described or name.replace("DQ-", "") in described, name
+
+
+def test_rules_look_only_at_columns_of_the_clean_tables():
+    def known(table):
+        columns_ = lake.EVENTS if table == "events" else lake.TABLES[table][1]
+        return {re.split(r"\.| AS ", column)[-1] for column in columns_}
+
+    for rule, table, column, condition in quality.MARKS:
+        used = set(re.findall(r"[a-z_]{4,}", re.sub(r"'[^']*'", "", condition)))
+        assert {column, "event_id"} | used <= known(table), rule
+    for rule, _, table, column in quality.REFERENCES:
+        assert column in known(table), rule
+    people = {(table, column) for rule, _, table, column in quality.REFERENCES if rule == "DQ-R04"}
+    assert {("post_exposures", "user_id"), ("relations", "target_user_id")} < people
+    assert ("post_changes", "author_id") in people
+
+
+def test_known_codes_are_the_ones_in_the_contracts():
+    """화면이나 서버가 새 값을 보내기 시작하면 여기서 먼저 안다."""
+    names = {"scope": "search_scope", "type": "action_type"}
+    allowed: dict[str, set[str]] = {}
+    for table in quality.CODES.values():
+        for column, values in table.items():
+            allowed.setdefault(column, set()).update(values)
+    sent: dict[str, set[str]] = {}
+    for path in (ROOT / "contracts/events").glob("*.json"):
+        contract = json.loads(path.read_text(encoding="utf-8"))
+        for found in [contract, *contract.get("$defs", {}).values()]:
+            for name, value in found.get("properties", {}).items():
+                for option in [value, *value.get("anyOf", [])]:
+                    if "$ref" in option:
+                        option = contract["$defs"][option["$ref"].split("/")[-1]]
+                    sent.setdefault(names.get(name, name), set()).update(option.get("enum", ()))
+    for column, values in sent.items():
+        if values and column in allowed:
+            assert values <= allowed[column], column
+    assert sent["surface"] == allowed["surface"] and sent["exit_reason"] == allowed["exit_reason"]
+
+
+def test_a_day_much_bigger_or_smaller_than_the_week_is_found():
+    def sizes(today, usual=1000, days=7):
+        past = {(DAY - timedelta(days=back), "a"): usual for back in range(1, days + 1)}
+        return past | ({(DAY, "a"): today} if today else {})
+
+    assert quality.volume(sizes(1000), DAY) == 1
+    assert quality.volume(sizes(4000), DAY) == 4 and quality.volume(sizes(250), DAY) == 4
+    assert quality.volume(sizes(0), DAY) == 1000  # 그 토픽만 끊겼다.
+    # 견줄 날이 적거나 원래 적게 오는 토픽은 판단하지 않는다.
+    assert quality.volume(sizes(9000, days=2), DAY) is None
+    assert quality.volume(sizes(9000, usual=20), DAY) is None
+    # 많이 오는 토픽이 그대로여도 다른 토픽이 끊긴 것을 찾는다.
+    both = sizes(1000) | {(day, "b"): 200 for day, _ in sizes(1000) if day != DAY}
+    assert quality.volume(both, DAY) == 200
+
+
+def test_a_post_changed_after_the_last_event_is_not_compared(db):
+    end = job.bounds(DAY)[1]
+    before, after = (end + timedelta(hours=hours) for hours in (-2, 2))
+    rows = [(1, "active", before), (2, "hidden", before), (3, "deleted", after), (4, "ad", before)]
+    with db.begin() as connection:
+        for number, status, at in rows:
+            connection.execute(
+                text("INSERT INTO tmi.posts (id, status, updated_at) VALUES (:id, :status, :at)"),
+                {"id": number, "status": status, "at": at.replace(tzinfo=None)},
+            )
+    last = {1: "active", 2: "active", 3: "active", 99: "active"}
+    assert quality.changed_status(db, last, end) == {2: "active"}
+    assert quality.changed_status(db, {}, end) == {}
+
+
+def test_a_check_that_cannot_be_measured_does_not_stop_the_marts(db):
+    def broken():
+        with db.connect() as connection:
+            return connection.scalar(text("SELECT id FROM tmi.not_there"))
+
+    assert quality.tried("DQ-R03", broken) is None
+    assert job.save_checks(db, DAY, {"DQ-C03": 5, "DQ-R03": None}) == []
+    with db.connect() as connection:
+        saved = connection.execute(
+            text("SELECT check_id, status, observed FROM tmi_admin.dq_check_runs ORDER BY check_id")
+        ).all()
+    assert [tuple(row) for row in saved] == [("DQ-C03", "pass", 5), ("DQ-R03", "error", None)]
 
 
 def test_days_whose_original_is_gone_are_not_made_again():

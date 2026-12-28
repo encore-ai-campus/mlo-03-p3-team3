@@ -15,6 +15,7 @@ from functools import reduce
 from typing import NamedTuple
 
 import mart
+import quality
 from daily import SIMULATED, bounds, no_events, recorded, show, utcnow, yesterday
 from lake import (
     CLEAN,
@@ -31,6 +32,7 @@ from lake import (
 )
 from members_daily import readable
 from post_surge import kafka_options
+from quality import missing_in_db
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -50,7 +52,8 @@ class Check(NamedTuple):
     affects: str
 
 
-# 품질 규칙 초안(docs/data)의 P0이다. DQ-C04는 저장하며 빠진 행을 찾으려고 더했다.
+# 번호는 품질 규칙 초안(docs/data)을 따른다. 저장하며 빠진 행을 찾는 DQ-C04와
+# 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -67,7 +70,26 @@ CHECKS = {
     "DQ-S02": Check("clean.comment_changes", "row_count_diff", 0.01, "warning", "comments"),
     "DQ-S03": Check("clean.account_events", "row_count_diff", 0, "warning", "signups,retention"),
     "DQ-T01": Check("clean.events", "freshness", 3600, "warning", "views,sessions"),
+    "DQ-C05": Check("raw.events", "row_count_diff", 3, "warning", "views,sessions"),
+    "DQ-V03": Check("clean", "schema", 0, "warning", "views,sessions"),
+    "DQ-V04": Check("clean.post_exposures", "schema", 0, "warning", "views"),
+    "DQ-V05": Check("clean.video_watches", "schema", 0, "warning", "views"),
+    "DQ-R02": Check("clean.comment_changes", "reference", 0, "warning", "comments"),
+    "DQ-R03": Check("clean.ad_events", "reference", 0, "warning", "ads"),
+    "DQ-R04": Check("clean", "reference", 0, "warning", "sessions,retention"),
+    "DQ-R05": Check("clean.searches", "reference", 0, "warning", "searches"),
+    "DQ-S04": Check("clean.post_changes", "consistency", 0, "warning", "posts_created"),
+    "DQ-S07": Check("clean.ad_events", "consistency", 0.01, "warning", "ads"),
+    "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
+    "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
+    "DQ-T04": Check("tmi.posts", "freshness", 0, "warning", "posts_created,comments"),
 }
+
+
+def status_of(check_id: str, observed: float | None) -> str:
+    if observed is None:  # 재지 못했다.
+        return "error"
+    return "pass" if passed(check_id, observed) else "fail"
 
 
 def passed(check_id: str, observed: float) -> bool:
@@ -77,7 +99,7 @@ def passed(check_id: str, observed: float) -> bool:
     return observed <= check.threshold
 
 
-def save_checks(engine: Engine, day: date, observed: dict[str, float]) -> list[str]:
+def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) -> list[str]:
     """규칙과 날짜마다 한 행만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
     now = utcnow()
     rules = [{"id": name, **CHECKS[name]._asdict()} for name in observed]
@@ -85,7 +107,7 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float]) -> list[s
         {
             "id": name,
             "day": day,
-            "status": "pass" if passed(name, value) else "fail",
+            "status": status_of(name, value),
             "observed": value,
             "expected": CHECKS[name].threshold,
             "now": now,
@@ -131,23 +153,13 @@ def with_raw(days: Iterable[date], last: date) -> list[date]:
 
 
 def created_in_db(engine: Engine, table: str, start: datetime, end: datetime) -> set[int]:
+    """그 사이에 만든 번호. 광고의 반응을 모으는 글(ad)은 이벤트를 남기지 않아 뺀다."""
     start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
     query = f"SELECT id FROM tmi.{table} WHERE created_at >= :start AND created_at < :end"
+    if table == "posts":
+        query += " AND status <> 'ad'"
     with engine.connect() as db:
         return set(db.scalars(text(query), {"start": start, "end": end}))
-
-
-def missing_in_db(engine: Engine, table: str, ids: Iterable[int]) -> set[int]:
-    """DB에 없는 번호."""
-    wanted = sorted(set(ids))
-    query = text(f"SELECT id FROM tmi.{table} WHERE id IN :ids").bindparams(
-        bindparam("ids", expanding=True)
-    )
-    found: set[int] = set()
-    with engine.connect() as db:
-        for first in range(0, len(wanted), 1000):
-            found |= set(db.scalars(query, {"ids": wanted[first : first + 1000]}))
-    return set(wanted) - found
 
 
 # ---- Spark ----
@@ -288,7 +300,9 @@ def differ(engine: Engine, table: str, day: date, events, open_end: bool) -> tup
     return len(lost) + len(extra), len(made)
 
 
-def measure(lake: Lake, engine: Engine, rows, day: date) -> tuple[dict[str, float], set[int]]:
+def measure(
+    spark, lake: Lake, engine: Engine, rows, day: date
+) -> tuple[dict[str, float | None], set[int]]:
     """그날의 품질 값과, 이벤트에는 있지만 DB에 없는 글 번호."""
     from pyspark.sql import functions as F
 
@@ -341,7 +355,7 @@ def measure(lake: Lake, engine: Engine, rows, day: date) -> tuple[dict[str, floa
         .count()
     )
     used = {row.post_id: row["count"] for row in posts.collect()}
-    absent = missing_in_db(engine, "posts", used)
+    absent = missing_in_db(engine, "tmi.posts", used)
 
     start, stop = (at.strftime("%Y-%m-%d %H:%M:%S") for at in bounds(day))
     sources = {
@@ -362,6 +376,15 @@ def measure(lake: Lake, engine: Engine, rows, day: date) -> tuple[dict[str, floa
         today = f"{at} >= TIMESTAMP'{start}' AND {at} < TIMESTAMP'{stop}' AS today"
         wrong, made = differ(engine, table, day, events.selectExpr(f"{key} AS id", today), open_end)
         compared[name] = wrong if name == "DQ-S03" else wrong / max(made, 1)
+    more = quality.check(spark, lake, engine, day, bounds(day), absent)
+    for name in ("DQ-T02", "DQ-T03"):  # 너무 이르거나 늦어 이미 뺀 것도 센다.
+        more[name] += out.get(name, 0)
+    sizes = {
+        (row.raw_dt, row.topic): row["count"]
+        for row in rows.groupBy("raw_dt", "topic").count().collect()
+    }
+    if (times := quality.volume(sizes, day)) is not None:
+        more["DQ-C05"] = times
     return {
         "DQ-U01": out.get("DQ-U01", 0) / total,
         "DQ-U02": out.get("DQ-U02", 0),
@@ -376,14 +399,8 @@ def measure(lake: Lake, engine: Engine, rows, day: date) -> tuple[dict[str, floa
         "DQ-R01": sum(used[post] for post in absent) / max(sum(used.values()), 1),
         **compared,
         "DQ-T01": seen.quiet if seen.quiet is not None else 86400,
+        **more,
     }, absent
-
-
-def note_absent(lake: Lake, spark, day: date, absent: set[int]) -> None:
-    rows = [("post_exposures", str(post), "post_id", "DQ-R01", str(post)) for post in absent]
-    columns = "table_name STRING, row_key STRING, column_name STRING, rule_id STRING"
-    frame = spark.createDataFrame(rows, columns + ", source_value STRING")
-    lake.write(frame, f"{CLEAN}/value_issues", day)
 
 
 def targets(rows, new: list[date], day: date) -> list[date]:
@@ -410,8 +427,7 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date
     for past in days:
         if not lake.has(RAW, past):
             continue
-        observed, absent = measure(lake, engine, rows, past)
-        note_absent(lake, spark, past, absent)
+        observed, absent = measure(spark, lake, engine, rows, past)
         if failed := save_checks(engine, past, observed):
             broken[past] = failed
             continue
