@@ -1,6 +1,8 @@
 """광고 등록·심사·집행 (AD01·AD02, #234). 노출은 ads/serving.py가 맡는다."""
 
-from sqlalchemy import delete, func, select
+from datetime import timedelta
+
+from sqlalchemy import case, delete, func, literal, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from tmi_admin.modules.ads.admin.schemas import (
     AdvertiserEdit,
     CampaignCreate,
     CampaignEdit,
+    CampaignReview,
     CreativeCreate,
     CreativeEdit,
     GroupCreate,
@@ -23,12 +26,16 @@ from tmi_admin.modules.ads.admin.schemas import (
     Target,
 )
 from tmi_admin.modules.ads.models import (
+    WAITING_CAMPAIGN,
     WAITING_REVIEW,
+    AdAccount,
     AdCampaign,
     AdCreative,
     AdDailyDelivery,
     AdGroup,
     AdGroupTarget,
+    AdInterest,
+    AdPolicy,
     Advertiser,
 )
 from tmi_admin.modules.media import storage
@@ -44,6 +51,7 @@ REVIEW_STEPS = {
     "suspended": ("approved", "rejected"),
     "rejected": (),
 }
+KST = timedelta(hours=9)
 
 
 def invalid(detail: str) -> AppError:
@@ -75,9 +83,17 @@ def advertiser_data(db: Session, row: Advertiser) -> dict:
         "name": row.name,
         "handle": db.scalar(select(User.handle).where(User.id == row.profile_user_id)),
         "status": row.status,
+        "suspend_reason": row.suspend_reason,
+        "contact_name": row.contact_name,
+        "contact_phone": row.contact_phone,
+        "balance": _balance(db, row.id),
         "created_at": timestamp(row.created_at),
         "updated_at": timestamp(row.updated_at),
     }
+
+
+def _balance(db: Session, advertiser_id: int) -> int:
+    return db.scalar(select(AdAccount.balance).where(AdAccount.advertiser_id == advertiser_id)) or 0
 
 
 def _state(row: AdCampaign) -> str:
@@ -85,17 +101,41 @@ def _state(row: AdCampaign) -> str:
     return "ended" if row.status in ("active", "paused") and row.ends_at <= utcnow() else row.status
 
 
-def _spent(db: Session, campaign_id: int) -> tuple[int, int]:
-    served, spend = db.execute(
-        select(func.sum(AdDailyDelivery.served), func.sum(AdDailyDelivery.spend)).where(
-            AdDailyDelivery.campaign_id == campaign_id
-        )
+def _spent(db: Session, campaign_id: int) -> tuple[int, int, int]:
+    """내보낸 횟수, 쓴 금액, 오늘(한국 시간) 쓴 금액."""
+    today = (utcnow() + KST).date()
+    day = case((AdDailyDelivery.delivery_date == today, AdDailyDelivery.spend), else_=0)
+    row = db.execute(
+        select(
+            func.sum(AdDailyDelivery.served), func.sum(AdDailyDelivery.spend), func.sum(day)
+        ).where(AdDailyDelivery.campaign_id == campaign_id)
     ).one()
-    return int(served or 0), int(spend or 0)
+    return tuple(int(value or 0) for value in row)
+
+
+def delivery_status(db: Session, row: AdCampaign) -> str:
+    """지금 나가고 있는지. 시간과 잔액에 따라 바뀌어 저장하지 않는다."""
+    now = utcnow()
+    if row.status == "ended" or (row.review_status == "approved" and row.ends_at <= now):
+        return "ENDED"
+    advertiser = db.get(Advertiser, row.advertiser_id)
+    if row.suspended_at is not None or advertiser.status != "active":
+        return "SUSPENDED"
+    if row.status == "paused":
+        return "PAUSED"
+    if row.review_status != "approved" or row.starts_at > now:
+        return "NOT_STARTED"
+    _, total, day = _spent(db, row.id)
+    left = min(row.total_budget - total, row.daily_budget - day)
+    if row.bid_type == "cpc":
+        exhausted = min(left, _balance(db, row.advertiser_id)) < row.bid_amount
+    else:
+        exhausted = left <= 0
+    return "EXHAUSTED" if exhausted else "ACTIVE"
 
 
 def campaign_data(db: Session, row: AdCampaign) -> dict:
-    served, spend = _spent(db, row.id)
+    served, spend, _ = _spent(db, row.id)
     return {
         "id": row.id,
         "advertiser_id": row.advertiser_id,
@@ -108,6 +148,13 @@ def campaign_data(db: Session, row: AdCampaign) -> dict:
         "starts_at": timestamp(row.starts_at),
         "ends_at": timestamp(row.ends_at),
         "status": _state(row),
+        "review_status": row.review_status.upper(),
+        "delivery_status": delivery_status(db, row),
+        "submitted_at": timestamp(row.submitted_at),
+        "reviewed_at": timestamp(row.reviewed_at),
+        "review_note": row.review_note,
+        "suspended_at": timestamp(row.suspended_at),
+        "suspend_reason": row.suspend_reason,
         "served": served,
         "spend": spend,
         "created_at": timestamp(row.created_at),
@@ -129,15 +176,28 @@ def group_data(db: Session, row: AdGroup) -> dict:
         if tag_ids
         else {}
     )
+    codes = [t.target_value for t in targets if t.target_type == "segment"]
+    interests = (
+        dict(
+            db.execute(
+                select(AdInterest.code, AdInterest.name).where(AdInterest.code.in_(codes))
+            ).all()
+        )
+        if codes
+        else {}
+    )
     return {
         "id": row.id,
         "campaign_id": row.campaign_id,
+        "name": row.name,
         "placement": row.placement,
         "frequency_cap_daily": row.frequency_cap_daily,
         "use_interest": row.use_interest,
         "targets": [
             {"type": "tag", "name": names.get(t.target_ref)}
             if t.target_type == "tag"
+            else {"type": "interest", "id": t.target_value, "name": interests.get(t.target_value)}
+            if t.target_type == "segment"
             else {"type": t.target_type, "keyword_id": t.target_ref}
             for t in targets
         ],
@@ -171,12 +231,15 @@ def creative_data(db: Session, row: AdCreative) -> dict:
     return {
         "id": row.id,
         "ad_group_id": row.ad_group_id,
+        "name": row.name,
         "headline": row.headline,
         "body": row.body,
         "media_id": row.media_id,
         "image_url": storage.url_for(asset.storage_key) if asset else None,
         "landing_type": row.landing_type,
         "landing_post_id": row.landing_post_id,
+        "landing_url": row.landing_url,
+        "enabled": row.enabled,
         "review_status": row.review_status,
         "review_note": row.review_note,
         "reviewed_at": timestamp(row.reviewed_at),
@@ -198,8 +261,17 @@ PRESENT = {
 # ---- 광고주 ----
 
 
-def list_advertisers(db: Session, limit: int, cursor: str | None, status: str | None) -> dict:
+def list_advertisers(
+    db: Session, limit: int, cursor: str | None, status: str | None, q: str | None = None
+) -> dict:
     stmt = select(Advertiser)
+    if q:
+        stmt = stmt.join(User, User.id == Advertiser.profile_user_id).where(
+            or_(
+                Advertiser.name.contains(q, autoescape=True),
+                User.handle.contains(q.removeprefix("@"), autoescape=True),
+            )
+        )
     if status:
         stmt = stmt.where(Advertiser.status == status)
     return page(db, stmt, Advertiser, limit, cursor, lambda row: advertiser_data(db, row))
@@ -224,6 +296,8 @@ def create_advertiser(db: Session, user: User, payload: AdvertiserCreate) -> dic
     )
     db.add(row)
     try:
+        db.flush()
+        db.add(AdAccount(advertiser_id=row.id, balance=0))
         return _save(db, user, "ad.create", "advertiser", row, {}, "")
     except IntegrityError:
         db.rollback()
@@ -236,6 +310,25 @@ def edit_advertiser(db: Session, user: User, advertiser_id: int, payload: Advert
     for name, value in payload.changes().items():
         setattr(row, name, value)
     return _save(db, user, "ad.update", "advertiser", row, before, payload.reason)
+
+
+def suspend_advertiser(
+    db: Session, user: User, advertiser_id: int, reason: str, *, stop: bool
+) -> dict:
+    """정지하면 모든 광고가 멈춘다. 캠페인의 상태는 그대로 두어 해제하면 이어서 나간다."""
+    row = _locked(db, Advertiser, advertiser_id)
+    if row.status != ("active" if stop else "suspended"):
+        raise conflict()
+    before = advertiser_data(db, row)
+    row.status = "suspended" if stop else "active"
+    row.suspend_reason = reason if stop else None
+    action = "ad.suspend" if stop else "ad.restore"
+    _save(db, user, action, "advertiser", row, before, reason)
+    return {
+        "advertiser_id": row.id,
+        "status": "SUSPENDED" if stop else "APPROVED",
+        "suspend_reason": row.suspend_reason,
+    }
 
 
 # ---- 캠페인 ----
@@ -251,9 +344,16 @@ def _owned(db: Session, row: AdCampaign) -> dict:
 
 
 def list_campaigns(
-    db: Session, limit: int, cursor: str | None, advertiser_id: int | None, status: str | None
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    advertiser_id: int | None,
+    status: str | None,
+    review_status: str | None = None,
 ) -> dict:
     stmt = select(AdCampaign)
+    if review_status:
+        stmt = stmt.where(AdCampaign.review_status == review_status)
     if advertiser_id:
         stmt = stmt.where(AdCampaign.advertiser_id == advertiser_id)
     if status:
@@ -341,9 +441,15 @@ def change_state(db: Session, user: User, campaign_id: int, step: str, reason: s
     ):
         raise AppError(409, "NO_APPROVED_CREATIVE", "승인된 소재가 없어 집행할 수 없습니다.")
     if step == "submit":
+        # 광고주가 직접 만든 캠페인은 심사 화면에서만 승인한다.
+        if row.created_by == db.get(Advertiser, row.advertiser_id).profile_user_id:
+            raise conflict()
         _check_campaign(row)
     before = campaign_data(db, row)
     row.status = after
+    if step == "submit":
+        # 운영팀이 등록한 캠페인은 소재 승인이 곧 심사다.
+        row.review_status = "approved"
     return _save(db, user, f"ad.{step}", "ad_campaign", row, before, reason)
 
 
@@ -502,9 +608,17 @@ def _review_item(db: Session, row: AdCreative) -> dict:
         "advertiser_handle": advertiser["handle"],
         "post_title": post.title if post else None,
         "post_status": post.status if post else None,
-        "days": max(1, (campaign.ends_at - campaign.starts_at).days),
+        # 끝나는 날은 23:59에 닫혀서 하루를 올림한다.
+        "days": max(1, -((campaign.starts_at - campaign.ends_at) // timedelta(days=1))),
         "use_interest": group.use_interest,
     }
+
+
+def get_creative(db: Session, creative_id: int) -> dict:
+    row = db.get(AdCreative, creative_id)
+    if row is None:
+        raise not_found()
+    return _review_item(db, row)
 
 
 def list_creatives(db: Session, limit: int, cursor: str | None, review_status: str | None) -> dict:
@@ -517,10 +631,175 @@ def list_creatives(db: Session, limit: int, cursor: str | None, review_status: s
 
 
 def review(db: Session, user: User, creative_id: int, payload: Review) -> dict:
+    found = db.get(AdCreative, creative_id)
+    if found is None:
+        raise not_found()
+    # 광고주의 수정과 같은 순서(캠페인 → 소재)로 잠가 서로 기다리지 않게 한다.
+    _locked(db, AdCampaign, db.get(AdGroup, found.ad_group_id).campaign_id)
     row = _locked(db, AdCreative, creative_id)
-    if row.version != payload.version or payload.decision not in REVIEW_STEPS[row.review_status]:
+    if row.version != payload.review_version:
+        raise AppError(
+            409, "VERSION_MISMATCH", "심사하는 동안 내용이 바뀌었습니다. 다시 확인해 주세요."
+        )
+    if payload.decision not in REVIEW_STEPS.get(row.review_status, ()):
         raise conflict()
     before = creative_data(db, row)
-    row.review_status, row.review_note = payload.decision, payload.note or None
+    row.review_status, row.review_note = payload.decision, payload.reason or None
     row.reviewed_by, row.reviewed_at = user.id, utcnow()
-    return _save(db, user, "ad.review", "ad_creative", row, before, payload.note)
+    if payload.decision == "rejected":
+        _return_campaign(db, user, row)
+    return _save(db, user, "ad.review", "ad_creative", row, before, payload.reason)
+
+
+def _return_campaign(db: Session, user: User, creative: AdCreative) -> None:
+    """심사할 소재가 하나도 남지 않은 캠페인도 돌려보낸다.
+
+    심사 중에는 광고주가 고칠 수 없어, 그대로 두면 아무도 손댈 수 없는 광고가 된다.
+    """
+    db.flush()
+    campaign = _locked(db, AdCampaign, db.get(AdGroup, creative.ad_group_id).campaign_id)
+    if campaign.review_status != "pending" or db.scalar(_usable(campaign.id, "pending")):
+        return
+    before = campaign_data(db, campaign)
+    campaign.review_status, campaign.review_note = "rejected", creative.review_note
+    campaign.reviewed_by, campaign.reviewed_at = user.id, utcnow()
+    db.flush()
+    after = campaign_data(db, campaign)
+    audit(db, user, "ad.review", "ad_campaign", campaign.id, before, after, creative.review_note)
+
+
+def _usable(campaign_id: int, *more: str):
+    """승인됐고(또는 심사 중이고) 광고주가 켜 둔 소재 하나."""
+    return (
+        select(AdCreative)
+        .join(AdGroup, AdGroup.id == AdCreative.ad_group_id)
+        .where(
+            AdGroup.campaign_id == campaign_id,
+            AdGroup.status == "active",
+            AdCreative.enabled.is_(True),
+            AdCreative.review_status.in_(("approved", *more)),
+        )
+        .order_by(AdCreative.id)
+        .limit(1)
+    )
+
+
+# ---- 캠페인 심사와 강제 중단 ----
+
+
+def current_policy(db: Session) -> AdPolicy:
+    row = db.scalar(
+        select(AdPolicy)
+        .where(AdPolicy.effective_from <= utcnow())
+        .order_by(AdPolicy.effective_from.desc())
+        .limit(1)
+    )
+    if row is None:
+        raise AppError(503, "AD_POLICY_MISSING", "클릭 단가가 아직 정해지지 않았습니다.")
+    return row
+
+
+def policy_data(db: Session) -> dict:
+    row = current_policy(db)
+    return {
+        "policy_id": row.id,
+        "cpc_amount": row.cpc_amount,
+        "review_guide": row.review_guide,
+        "effective_from": timestamp(row.effective_from),
+    }
+
+
+def review_campaign(db: Session, user: User, campaign_id: int, payload: CampaignReview) -> dict:
+    row = _open_campaign(db, campaign_id)
+    if row.review_status != "pending":
+        raise conflict()
+    before = campaign_data(db, row)
+    now = utcnow()
+    if payload.decision == "approved":
+        creative = db.scalar(_usable(row.id))
+        if creative is None:
+            raise AppError(409, "NO_APPROVED_CREATIVE", "소재를 먼저 승인해 주세요.")
+        owner_id = db.get(Advertiser, row.advertiser_id).profile_user_id
+        if creative.landing_type == "post" and row.created_by == owner_id:
+            # SNS에서 낸 광고는 며칠 동안 홍보할지만 고른다. 심사를 기다린 시간은 뺀다.
+            row.starts_at, row.ends_at = now, now + (row.ends_at - row.starts_at)
+        elif row.ends_at <= now:
+            raise AppError(409, "INVALID_STATE", "집행 기간이 지나 승인할 수 없습니다.")
+        row.status, row.bid_type = "active", "cpc"
+        # 정책이 바뀌어도 승인된 캠페인의 단가는 그대로다.
+        row.bid_amount = current_policy(db).cpc_amount
+    row.review_status, row.review_note = payload.decision, payload.reason or None
+    row.reviewed_by, row.reviewed_at = user.id, now
+    return _save(db, user, "ad.review", "ad_campaign", row, before, payload.reason)
+
+
+def suspend_campaign(db: Session, user: User, campaign_id: int, reason: str, *, stop: bool) -> dict:
+    """강제 중단. 광고주가 멈추고 다시 켜는 것과 따로 관리해 광고주가 풀 수 없다."""
+    row = _open_campaign(db, campaign_id)
+    if (row.suspended_at is None) != stop:
+        raise conflict()
+    before = campaign_data(db, row)
+    row.suspended_at = utcnow() if stop else None
+    row.suspended_by = user.id if stop else None
+    row.suspend_reason = reason if stop else None
+    action = "ad.suspend" if stop else "ad.restore"
+    return _save(db, user, action, "ad_campaign", row, before, reason)
+
+
+def list_groups(db: Session, campaign_id: int) -> dict:
+    return {
+        "items": [
+            {key: value for key, value in group.items() if key != "creatives"}
+            for group in get_campaign(db, campaign_id)["groups"]
+        ]
+    }
+
+
+def review_queue(db: Session, kind: str | None, page: int, size: int) -> dict:
+    """심사를 기다리는 캠페인과 소재. 먼저 낸 것부터 보여 준다."""
+    parts = {
+        "CAMPAIGN": select(
+            literal("CAMPAIGN").label("type"),
+            AdCampaign.id.label("id"),
+            AdCampaign.name.label("name"),
+            AdCampaign.id.label("campaign_id"),
+            Advertiser.id.label("advertiser_id"),
+            Advertiser.name.label("advertiser_name"),
+            func.coalesce(AdCampaign.submitted_at, AdCampaign.created_at).label("submitted_at"),
+        )
+        .join(Advertiser, Advertiser.id == AdCampaign.advertiser_id)
+        .where(WAITING_CAMPAIGN),
+        "CREATIVE": select(
+            literal("CREATIVE"),
+            AdCreative.id,
+            func.coalesce(AdCreative.name, AdCreative.headline),
+            AdCampaign.id,
+            Advertiser.id,
+            Advertiser.name,
+            func.coalesce(AdCampaign.submitted_at, AdCreative.created_at),
+        )
+        .join(AdGroup, AdGroup.id == AdCreative.ad_group_id)
+        .join(AdCampaign, AdCampaign.id == AdGroup.campaign_id)
+        .join(Advertiser, Advertiser.id == AdCampaign.advertiser_id)
+        .where(WAITING_REVIEW),
+    }
+    waiting = union_all(*(part for key, part in parts.items() if kind in (None, key))).subquery()
+    columns = waiting.c
+    names = ("type", "id", "name", "campaign_id", "advertiser_id", "advertiser_name")
+    total = db.scalar(select(func.count()).select_from(waiting))
+    rows = db.execute(
+        select(waiting)
+        # 소재를 먼저 승인해야 캠페인을 승인할 수 있다.
+        .order_by(list(columns)[6], list(columns)[0].desc(), list(columns)[1])
+        .offset((page - 1) * size)
+        .limit(size)
+    ).all()
+    return {
+        "items": [
+            dict(zip(names, row, strict=False)) | {"submitted_at": timestamp(row[6])}
+            for row in rows
+        ],
+        "page": page,
+        "size": size,
+        "total": total,
+    }

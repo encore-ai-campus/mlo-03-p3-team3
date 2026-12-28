@@ -16,6 +16,7 @@ from tmi_admin.db.base import utcnow
 from tmi_admin.db.session import engine
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.ads.models import (
+    AdAccount,
     AdCampaign,
     AdCreative,
     AdDailyDelivery,
@@ -37,6 +38,7 @@ def prepare(db: Session, handle: str) -> int:
         )
         db.add(advertiser)
         db.flush()
+        db.add(AdAccount(advertiser_id=advertiser.id, balance=0))
     pending = db.scalars(
         select(AdCreative)
         .join(AdGroup, AdGroup.id == AdCreative.ad_group_id)
@@ -46,6 +48,10 @@ def prepare(db: Session, handle: str) -> int:
     for creative in pending:
         creative.review_status = "approved"
         creative.reviewed_at = utcnow()
+        campaign = db.get(AdCampaign, db.get(AdGroup, creative.ad_group_id).campaign_id)
+        if campaign.status == "draft":
+            campaign.status, campaign.review_status = "active", "approved"
+            campaign.reviewed_at = utcnow()
     db.commit()
     return len(pending)
 

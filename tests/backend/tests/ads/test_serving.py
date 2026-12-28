@@ -13,6 +13,7 @@ from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.ads import serving, token
 from tmi_sns.modules.ads.models import (
+    AdAccount,
     AdCampaign,
     AdCreative,
     AdDailyDelivery,
@@ -67,13 +68,21 @@ def make_ad(engine, brand):
             "bid_amount": 1000,
             "landing_type": "profile",
             "landing_post_id": None,
+            "balance": 1_000_000,
         } | values
         with Session(engine) as db:
             owner = db.scalar(select(User.id).where(User.handle == "brand1"))
             advertiser = db.scalar(select(Advertiser).where(Advertiser.profile_user_id == owner))
             if advertiser is None:
-                advertiser = Advertiser(name="브랜드", profile_user_id=owner, created_by=owner)
+                advertiser = Advertiser(
+                    name="브랜드",
+                    profile_user_id=owner,
+                    created_by=owner,
+                    status=given["advertiser_status"],
+                )
                 db.add(advertiser)
+                db.flush()
+                db.add(AdAccount(advertiser_id=advertiser.id, balance=given["balance"]))
             advertiser.status = given["advertiser_status"]
             db.flush()
             campaign = AdCampaign(
@@ -87,6 +96,7 @@ def make_ad(engine, brand):
                 starts_at=given["starts_at"],
                 ends_at=given["ends_at"],
                 status=given["campaign_status"],
+                review_status="approved",
                 created_by=owner,
             )
             db.add(campaign)
@@ -147,7 +157,7 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
         "headline": "겨울 공모전",
         "body": "참여해 보세요",
         "image_url": None,
-        "landing": {"type": "profile", "handle": "brand1", "post_id": None},
+        "landing": {"type": "profile", "handle": "brand1", "post_id": None, "url": None},
     }
     [delivery] = rows(engine, AdDailyDelivery)
     assert (delivery.served, delivery.spend) == (1, 1)
@@ -280,6 +290,7 @@ def test_post_landing_must_be_visible_and_owned(client, brand, other_client, mak
         "type": "post",
         "handle": "brand1",
         "post_id": mine,
+        "url": None,
     }
     with Session(engine) as db:
         db.get(Post, mine).status = "hidden"

@@ -8,7 +8,7 @@ it('광고주 서버의 같은 출처 API에서 캠페인을 가져온다', asyn
   const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body })
   vi.stubGlobal('fetch', fetch)
   await expect(campaigns()).resolves.toEqual(body)
-  expect(fetch).toHaveBeenCalledWith('/api/advertiser/campaigns', undefined)
+  expect(fetch).toHaveBeenCalledWith('/api/advertiser/campaigns?size=100', undefined)
 })
 
 it('접근 권한 오류를 빈 캠페인 목록과 구분한다', async () => {

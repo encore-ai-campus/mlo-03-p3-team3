@@ -8,13 +8,19 @@ from sqlalchemy.orm import Session
 from tmi_sns.core.errors import AppError, forbidden
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
-from tmi_sns.modules.ads.models import AdCampaign, AdCreative, AdGroup, AdGroupTarget, Advertiser
+from tmi_sns.modules.ads.models import (
+    AdCampaign,
+    AdCreative,
+    AdGroup,
+    AdGroupTarget,
+    AdPolicy,
+    Advertiser,
+)
 from tmi_sns.modules.ads.schemas import Promotion, PromotionCreate, PromotionList
 from tmi_sns.modules.media import storage
 from tmi_sns.modules.posts.models import MediaAsset, Post, PostHashtag
 
-# 결제가 없어 광고주에게 금액을 묻지 않는다. 노출 서버가 쓰는 가상 포인트만 같은 값으로 넣는다.
-BID_AMOUNT = 1000
+# SNS에서는 금액을 묻지 않고 하루 예산을 같은 값으로 넣는다. 금액은 광고주 사이트에서 고친다.
 DAILY_BUDGET = 10_000
 
 
@@ -34,9 +40,13 @@ def _state(campaign: AdCampaign, creative: AdCreative) -> str:
         campaign.status in ("active", "paused") and campaign.ends_at <= utcnow()
     ):
         return "ended"
-    if creative.review_status in ("rejected", "suspended"):
+    if (
+        campaign.suspended_at is not None
+        or campaign.review_status == "rejected"
+        or creative.review_status in ("rejected", "suspended")
+    ):
         return "rejected"
-    if creative.review_status == "pending":
+    if campaign.review_status == "pending" or creative.review_status == "pending":
         return "in_review"
     return "ready" if campaign.status == "draft" else campaign.status
 
@@ -66,7 +76,7 @@ def _present(campaign: AdCampaign, creative: AdCreative, image_key: str | None) 
         body=creative.body,
         image_url=storage.url_for(storage.image_preview_key(image_key)) if image_key else None,
         state=_state(campaign, creative),
-        review_note=creative.review_note,
+        review_note=campaign.suspend_reason or creative.review_note or campaign.review_note,
         days=max(1, (campaign.ends_at - campaign.starts_at).days),
         created_at=campaign.created_at,
     )
@@ -108,17 +118,27 @@ def create(db: Session, user: User, payload: PromotionCreate) -> Promotion:
         raise _invalid("태그가 없는 게시물은 관심 있는 사람을 고를 수 없습니다.")
 
     now = utcnow()
+    price = db.scalar(
+        select(AdPolicy.cpc_amount)
+        .where(AdPolicy.effective_from <= now)
+        .order_by(AdPolicy.effective_from.desc())
+        .limit(1)
+    )
+    if price is None:
+        raise AppError(503, "AD_POLICY_MISSING", "아직 광고를 낼 수 없습니다.")
     campaign = AdCampaign(
         advertiser_id=advertiser.id,
         name=payload.headline,
         objective="traffic",
-        bid_type="cpm",
-        bid_amount=BID_AMOUNT,
+        bid_type="cpc",
+        bid_amount=price,
         daily_budget=DAILY_BUDGET,
         total_budget=DAILY_BUDGET * payload.days,
         starts_at=now,
         ends_at=now + timedelta(days=payload.days),
         status="draft",
+        review_status="pending",
+        submitted_at=now,
         created_by=user.id,
     )
     db.add(campaign)

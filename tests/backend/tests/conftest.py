@@ -7,6 +7,7 @@
 """
 
 from collections.abc import Callable, Iterator
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +33,7 @@ from tmi_sns.core.config import settings
 from tmi_sns.db.base import Base
 from tmi_sns.db.session import get_db
 from tmi_sns.main import app
+from tmi_sns.modules.ads.models import AdPolicy
 from tmi_sns.modules.events import service as events_service
 from tmi_sns.modules.events.models import EventOutbox
 from tmi_sns.modules.feed.recommend import popular_cache
@@ -51,6 +53,12 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
 
     Base.metadata.create_all(test_engine)
     AdminBase.metadata.create_all(test_engine)
+    # 스키마 SQL이 처음 넣는 클릭 단가
+    with Session(test_engine) as session:
+        session.add(
+            AdPolicy(cpc_amount=100, review_guide="심사 기준", effective_from=datetime(2026, 1, 1))
+        )
+        session.commit()
 
     def get_test_db():
         with Session(test_engine) as session:

@@ -95,7 +95,7 @@ function finish() {
 
   <section v-else-if="sent" class="center empty done">
     <h1>검토를 시작했어요</h1>
-    <p>운영자가 승인하면 광고 관리에서 시작할 수 있어요.</p>
+    <p>운영자가 승인하면 바로 나가요.</p>
     <button class="primary" @click="finish">낸 광고 보기</button>
   </section>
 

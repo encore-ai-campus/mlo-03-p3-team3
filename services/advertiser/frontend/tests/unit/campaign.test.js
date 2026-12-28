@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
-import { actionsFor, changeText, chart, clickRate, daysLeft, lastDays, nextDay, snsUrl, STATES } from '../../src/campaign'
+import { actionsFor, audienceText, changed, changeText, chart, clickRate, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
-  expect(steps('ready')).toEqual(['start', 'end'])
+  expect(steps('ready')).toEqual(['pause', 'end'])
   expect(steps('active')).toEqual(['pause', 'end'])
+  expect(steps('exhausted')).toEqual(['pause', 'end'])
   expect(steps('paused')).toEqual(['resume', 'end'])
   expect(steps('in_review')).toEqual(['end'])
   expect(steps('ended')).toEqual([])
@@ -50,4 +51,46 @@ it('조회 기간은 한국 시간 오늘을 포함한다', () => {
   // 한국 시간 1월 1일 0시 30분
   expect(lastDays(7, Date.parse('2026-12-31T15:30:00Z'))).toEqual({ from: '2026-12-26', until: '2027-01-01' })
   expect(nextDay('2026-12-31')).toBe('2027-01-01')
+})
+
+it('고른 날짜는 한국 시간 그날의 처음과 끝이다', () => {
+  expect(new Date(dayStart('2026-12-28')).toISOString()).toBe('2026-12-27T15:00:00.000Z')
+  expect(kstDay(dayEnd('2026-12-31'))).toBe('2026-12-31')
+  expect(kstDay('2026-12-31T15:00:00Z')).toBe('2027-01-01')
+})
+
+it('승인 전에는 기간의 길이를, 승인 뒤에는 날짜를 보여 준다', () => {
+  const item = { state: 'in_review', starts_at: dayStart('2026-12-28'), ends_at: dayEnd('2027-01-03') }
+  expect(periodText(item)).toBe('기간 7일')
+  expect(periodText({ ...item, state: 'ready' })).toBe('12월 28일부터 1월 3일까지')
+})
+
+it('바뀐 항목만 보낸다', () => {
+  const before = { name: '가', ids: ['a'], media_id: 3 }
+  expect(changed({ name: '가', ids: ['a'], media_id: 3 }, before)).toEqual({})
+  expect(changed({ name: '나', ids: ['a', 'b'], media_id: null }, before)).toEqual({ name: '나', ids: ['a', 'b'], media_id: null })
+})
+
+it('심사를 받지 않은 내용이 있을 때만 심사 요청을 권한다', () => {
+  const groups = status => [{ enabled: true, creatives: [{ enabled: true, review_status: status }] }]
+  const item = { state: 'active', review_status: 'APPROVED' }
+  expect(needsSubmit(item, groups('APPROVED'))).toBe(false)
+  expect(needsSubmit(item, groups('DRAFT'))).toBe(true)
+  expect(needsSubmit(item, [{ ...groups('DRAFT')[0], enabled: false }])).toBe(false)
+  expect(needsSubmit({ state: 'preparing', review_status: 'DRAFT' }, groups('APPROVED'))).toBe(true)
+  expect(needsSubmit({ state: 'in_review', review_status: 'PENDING' }, groups('PENDING'))).toBe(false)
+  expect(needsSubmit({ state: 'ended', review_status: 'DRAFT' }, groups('DRAFT'))).toBe(false)
+})
+
+it('누구에게 보이는지 말로 적는다', () => {
+  const names = { pets: '반려동물' }
+  expect(audienceText({ interest_ids: [] }, names)).toBe('모든 회원')
+  expect(audienceText({ interest_ids: ['pets', 'old'] }, names)).toBe('반려동물, old에 관심 있는 회원')
+  expect(audienceText({ interest_ids: [], tags: ['카페'] }, names)).toBe('#카페에 관심 있는 회원')
+})
+
+it('빠진 금액은 0원과 구분한다', () => {
+  expect(wonText(-1200)).toBe('-1,200원')
+  expect(wonText(0)).toBe('0원')
+  expect(wonText(null)).toBe('-')
 })

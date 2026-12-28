@@ -6,7 +6,7 @@ GRANT SELECT ON `tmi\_analytics`.* TO 'sns_user'@'%';
 DELIMITER //
 BEGIN NOT ATOMIC
     FOR t IN (SELECT TABLE_NAME AS tbl FROM information_schema.TABLES
-              WHERE TABLE_SCHEMA = 'tmi' AND TABLE_NAME <> 'admin_audit_logs')
+              WHERE TABLE_SCHEMA = 'tmi' AND TABLE_NAME NOT IN ('admin_audit_logs', 'ad_transactions'))
     DO
         EXECUTE IMMEDIATE CONCAT('GRANT UPDATE, DELETE ON tmi.`', t.tbl, '` TO ''sns_user''@''%''');
     END FOR;

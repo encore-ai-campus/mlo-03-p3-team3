@@ -1,23 +1,30 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
-import { campaigns, logout } from './api'
-import { snsUrl } from './campaign'
+import { campaigns, logout, profile } from './api'
 import AdsView from './views/AdsView.vue'
+import BillingView from './views/BillingView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DetailView from './views/DetailView.vue'
 import LoginView from './views/LoginView.vue'
+import NewAdView from './views/NewAdView.vue'
+import ProfileView from './views/ProfileView.vue'
 import ReportView from './views/ReportView.vue'
 
 const MENU = {
   dashboard: ['대시보드', 'M4 5h7v6H4zM13 5h7v3h-7zM13 11h7v8h-7zM4 14h7v5H4z'],
   ads: ['광고', 'M4 10v4l11 5V5z M15 9a4 4 0 0 1 0 6 M7 15l1 5h3l-1-3.7'],
   reports: ['성과', 'M4 4v16h16M8 16v-4M12 16V8M16 16v-6'],
+  billing: ['광고비', 'M3 7h18v12H3zM3 11h18M7 15h4'],
 }
 const account = ref(null)
 const needsLogin = ref(false)
 const error = ref(null)
+const reason = ref('')
 const route = ref(location.hash)
-const page = computed(() => MENU[route.value.split('/')[1]] ? route.value.split('/')[1] : 'dashboard')
+const page = computed(() => {
+  const name = route.value.split('/')[1]
+  return MENU[name] || name === 'profile' ? name : 'dashboard'
+})
 const state = computed(() => route.value.split('/')[2] || '')
 
 async function load() {
@@ -30,6 +37,7 @@ async function load() {
     else {
       // 광고주가 아닌 계정이면 로그인 화면 대신 이유를 보여 준다.
       needsLogin.value = false
+      reason.value = err.code === 'ADVERTISER_SUSPENDED' ? await profile().then(row => row.suspend_reason, () => '') : ''
       error.value = err
     }
   }
@@ -60,7 +68,7 @@ onMounted(() => {
 })
 onUnmounted(() => window.removeEventListener('hashchange', navigate))
 watchEffect(() => {
-  document.title = (needsLogin.value ? '로그인' : MENU[page.value][0]) + ' · tmi 광고'
+  document.title = (needsLogin.value ? '로그인' : MENU[page.value]?.[0] ?? '내 정보') + ' · tmi 광고'
 })
 </script>
 
@@ -70,6 +78,7 @@ watchEffect(() => {
     <div class="logo">tmi<i>.</i></div>
     <template v-if="error.status === 403">
       <h1>{{ error.code === 'ADVERTISER_SUSPENDED' ? '정지된 광고주 계정이에요' : '광고를 쓸 수 없는 계정이에요' }}</h1>
+      <p v-if="reason" class="why"><strong>정지된 이유</strong> {{ reason }}</p>
       <p v-if="error.code === 'ADVERTISER_SUSPENDED'" class="sub">모든 광고가 멈췄어요. 다시 쓰려면 운영팀에 문의하세요.</p>
       <p v-else class="sub">관리자가 광고주로 등록하면 바로 쓸 수 있어요. 운영팀에 등록을 요청하거나 다른 계정으로 로그인하세요.</p>
     </template>
@@ -88,12 +97,15 @@ watchEffect(() => {
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="path" /></svg>{{ label }}
         </a>
       </nav>
-      <a class="btn pri" :href="snsUrl() + '/#/ads/new'">게시물 홍보하기</a>
-      <div class="account"><strong>{{ account.advertiser }}</strong><button @click="signOut">로그아웃</button></div>
+      <a class="btn pri" href="#/ads/new">새 광고 만들기</a>
+      <div class="account"><a href="#/profile" :aria-current="page === 'profile' ? 'page' : null"><strong>{{ account.advertiser }}</strong><span>내 정보</span></a><button @click="signOut">로그아웃</button></div>
     </aside>
     <div class="content">
       <DashboardView v-if="page === 'dashboard'" :items="account.items" @expired="expire" />
       <ReportView v-else-if="page === 'reports'" @expired="expire" />
+      <BillingView v-else-if="page === 'billing'" @expired="expire" />
+      <ProfileView v-else-if="page === 'profile'" @changed="account.advertiser = $event" @expired="expire" />
+      <NewAdView v-else-if="state === 'new'" @created="load" @expired="expire" />
       <DetailView v-else-if="/^\d+$/.test(state)" :id="state" :key="state" @changed="replace" @expired="expire" />
       <AdsView v-else :items="account.items" :state="state" @changed="replace" @expired="expire" />
     </div>
@@ -113,6 +125,9 @@ nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding
 nav a:hover { background: #f5f5f5; }
 nav [aria-current] { background: var(--soft); font-weight: 700; }
 .account { margin-top: auto; padding: 14px 12px 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.account a { min-width: 0; }
+.account a:hover strong { text-decoration: underline; }
+.account a span { display: block; color: var(--muted); font-size: 13px; }
 .account button { min-height: 32px; flex: none; color: var(--muted); font-size: 13px; }
 .account button:hover { color: black; }
 .content { padding: 36px 48px 64px; }
@@ -121,7 +136,9 @@ nav [aria-current] { background: var(--soft); font-weight: 700; }
   .shell { display: block; }
   aside { position: static; height: auto; padding: 14px 16px 0; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
   aside .logo { padding: 0; }
-  nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, 1fr); }
+  nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, 1fr); }
+  nav svg { display: none; }
+  .account a { display: flex; gap: 8px; }
   nav a { justify-content: center; border-radius: 0; border-bottom: 2px solid transparent; }
   nav [aria-current] { background: none; border-color: black; }
   aside > .btn { grid-row: 1; grid-column: 2; }

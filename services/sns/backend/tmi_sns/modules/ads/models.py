@@ -2,7 +2,20 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, SmallInteger, String
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tmi_sns.db.base import Base, BigId, TimestampMixin, TinyInt, UtcDateTime, utcnow
@@ -13,9 +26,13 @@ class Advertiser(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    contact_name: Mapped[str | None] = mapped_column(String(50))
+    contact_phone: Mapped[str | None] = mapped_column(String(20))
     # 광고주의 SNS 계정. 이 계정과 차단 관계인 회원에게는 광고를 내보내지 않는다.
     profile_user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), unique=True)
     status: Mapped[str] = mapped_column(String(20), index=True)
+    # 광고주에게 보이는 정지 사유
+    suspend_reason: Mapped[str | None] = mapped_column(String(300))
     created_by: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))
 
 
@@ -35,6 +52,16 @@ class AdCampaign(TimestampMixin, Base):
     starts_at: Mapped[datetime] = mapped_column(UtcDateTime)
     ends_at: Mapped[datetime] = mapped_column(UtcDateTime)
     status: Mapped[str] = mapped_column(String(20))
+    # draft/pending/approved/rejected
+    review_status: Mapped[str] = mapped_column(String(20), default="draft")
+    submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    reviewed_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    review_note: Mapped[str | None] = mapped_column(String(300))
+    # 운영팀이 강제로 멈춘 시각. 값이 있으면 광고주가 다시 켤 수 없다.
+    suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    suspended_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    suspend_reason: Mapped[str | None] = mapped_column(String(300))
     created_by: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"))
 
 
@@ -47,6 +74,7 @@ class AdGroup(Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     campaign_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
+    name: Mapped[str | None] = mapped_column(String(100))
     placement: Mapped[str] = mapped_column(String(20))
     frequency_cap_daily: Mapped[int] = mapped_column(TinyInt, default=3)
     use_interest: Mapped[bool] = mapped_column(Boolean)
@@ -71,11 +99,16 @@ class AdCreative(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(BigId, primary_key=True)
     ad_group_id: Mapped[int] = mapped_column(BigId, ForeignKey("ad_groups.id"))
+    name: Mapped[str | None] = mapped_column(String(100))
     headline: Mapped[str] = mapped_column(String(40))
     body: Mapped[str] = mapped_column(String(200))
     media_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("media_assets.id"))
     landing_type: Mapped[str] = mapped_column(String(20))
     landing_post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("posts.id"))
+    # landing_type이 url일 때만. https만 받는다.
+    landing_url: Mapped[str | None] = mapped_column(String(500))
+    # 광고주가 켜고 끄는 값
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     review_status: Mapped[str] = mapped_column(String(20), default="pending")
     reviewed_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
     review_note: Mapped[str | None] = mapped_column(String(300))
@@ -125,3 +158,79 @@ class AdClick(Base):
     user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
     charged: Mapped[int] = mapped_column(Integer)
     clicked_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AdInterest(Base):
+    """광고주가 고르는 관심사. 민감정보 관심사는 넣지 않는다."""
+
+    __tablename__ = "ad_interests"
+
+    code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class AdInterestHashtag(Base):
+    __tablename__ = "ad_interest_hashtags"
+
+    interest_code: Mapped[str] = mapped_column(
+        String(40), ForeignKey("ad_interests.code"), primary_key=True
+    )
+    hashtag_id: Mapped[int] = mapped_column(
+        BigId, ForeignKey("hashtags.id"), primary_key=True, index=True
+    )
+
+
+class AdAccount(Base):
+    """광고주의 가상 잔액. 원장 합계와 같아야 한다."""
+
+    __tablename__ = "ad_accounts"
+    __table_args__ = (CheckConstraint("balance >= 0"),)
+
+    advertiser_id: Mapped[int] = mapped_column(
+        BigId, ForeignKey("advertisers.id"), primary_key=True, autoincrement=False
+    )
+    balance: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+
+class AdTransaction(Base):
+    """가상 광고비 원장. 추가만 한다."""
+
+    __tablename__ = "ad_transactions"
+    __table_args__ = (
+        UniqueConstraint("advertiser_id", "idempotency_key"),
+        Index("ix_ad_transactions_advertiser", "advertiser_id", "created_at"),
+        Index("ix_ad_transactions_campaign", "campaign_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    advertiser_id: Mapped[int] = mapped_column(BigId, ForeignKey("advertisers.id"))
+    # virtual_credit(+), click_charge(-), click_reversal(+)
+    type: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    balance_after: Mapped[int] = mapped_column(BigInteger)
+    campaign_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("ad_campaigns.id"))
+    creative_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("ad_creatives.id"))
+    impression_id: Mapped[str | None] = mapped_column(CHAR(36), unique=True)
+    reverses_id: Mapped[int | None] = mapped_column(
+        BigId, ForeignKey("ad_transactions.id"), unique=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class AdPolicy(Base):
+    """클릭 단가와 심사 기준. 바꿀 때는 새 행을 더하고 적용 시각이 지난 최신 행을 쓴다."""
+
+    __tablename__ = "ad_policies"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    cpc_amount: Mapped[int] = mapped_column(Integer)
+    review_guide: Mapped[str] = mapped_column(Text)
+    effective_from: Mapped[datetime] = mapped_column(UtcDateTime, unique=True)
+    created_by: Mapped[int | None] = mapped_column(BigId, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

@@ -1,38 +1,72 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { campaign } from '../api'
-import { clickRate, countText, dateText, periodText, snsUrl, STATES } from '../campaign'
+import { campaign, changeState, editCampaign, groupsWithCreatives, targetingOptions } from '../api'
+import { canEdit, changed as changes, clickRate, countText, dateText, dayEnd, dayStart, kstDay, needsSubmit, periodText, STATES, wonText } from '../campaign'
 import AdActions from '../components/AdActions.vue'
-import AdThumb from '../components/AdThumb.vue'
+import AdGroups from '../components/AdGroups.vue'
+import CampaignForm from '../components/CampaignForm.vue'
+import EditDialog from '../components/EditDialog.vue'
 import ServedChart from '../components/ServedChart.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 const emit = defineEmits(['changed', 'expired'])
-const PLACES = { feed: '홈 피드', search: '검색 결과', tag: '태그 화면' }
 const data = ref(null)
+const groups = ref([])
+const options = ref({ interests: [], cpc_amount: 0 })
 const error = ref('')
 const notice = ref('')
 const failure = ref('')
+const busy = ref(false)
+const form = ref(null)
+let before = null
 
 async function load() {
   error.value = ''
   try {
-    data.value = await campaign(props.id)
+    [data.value, groups.value, options.value] = await Promise.all([campaign(props.id), groupsWithCreatives(props.id), targetingOptions()])
   } catch (err) {
     if (err.status === 401) emit('expired')
     else error.value = err.status === 404 ? '광고를 찾을 수 없어요.' : err.message
   }
 }
 load()
-function changed(item, message) {
+// 바꾼 뒤에는 심사 상태까지 달라질 수 있어 모두 다시 읽는다.
+async function refresh(message) {
   failure.value = ''
   notice.value = message
-  data.value = { ...data.value, ...item }
-  emit('changed', item)
+  await load()
+  if (data.value) emit('changed', data.value)
 }
 function failed(message) {
   notice.value = ''
   failure.value = message
+}
+const promoted = computed(() => groups.value.some(group => group.creatives.some(row => row.landing_type === 'post')))
+const editable = computed(() => canEdit(data.value))
+function open() {
+  const { name, starts_at, ends_at, daily_budget, total_budget } = data.value
+  before = { name, start: kstDay(starts_at), end: kstDay(ends_at), daily_budget, total_budget }
+  form.value = { ...before }
+}
+async function save() {
+  const { start, end, ...body } = changes(form.value, before)
+  if (start) body.starts_at = dayStart(start)
+  if (end) body.ends_at = dayEnd(end)
+  if (!Object.keys(body).length) return
+  await editCampaign(props.id, body)
+  await refresh('저장했어요.')
+}
+async function submit() {
+  busy.value = true
+  try {
+    await changeState(props.id, 'submit')
+    await refresh('심사를 요청했어요. 심사하는 동안에는 고칠 수 없어요.')
+  } catch (err) {
+    if (err.status === 401) emit('expired')
+    else failed(err.message)
+  } finally {
+    busy.value = false
+  }
 }
 const numbers = computed(() => [
   ['화면에서 본 횟수', countText(data.value.results?.viewable)],
@@ -55,14 +89,16 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
           <h1>{{ data.name }}</h1>
           <p class="meta"><span class="st" :class="STATES[data.state].tone">{{ STATES[data.state].label }}</span><span class="sub num">{{ periodText(data) }}</span></p>
         </div>
-        <AdActions :item="data" @changed="changed" @failed="failed" @expired="emit('expired')" />
+        <AdActions :item="data" @changed="(item, message) => refresh(message)" @failed="failed" @expired="emit('expired')" />
       </header>
       <p v-if="failure" class="alert" role="alert">{{ failure }}</p>
       <p class="notice" role="status">{{ notice }}</p>
-      <p v-if="data.review_note" class="why">
-        <strong>{{ data.state === 'suspended' ? '중단된 이유' : '승인되지 않은 이유' }}</strong> {{ data.review_note }}
-        <a v-if="data.state === 'rejected'" :href="snsUrl() + '/#/ads'">고쳐서 다시 내기</a>
-      </p>
+      <p v-if="data.review_note" class="why"><strong>{{ data.state === 'suspended' ? '중단된 이유' : '승인되지 않은 이유' }}</strong> {{ data.review_note }}</p>
+      <div v-if="needsSubmit(data, groups)" class="ask">
+        <p>{{ data.state === 'rejected' ? '내용을 고친 뒤 심사를 다시 요청하세요.' : '심사를 받아야 광고가 나가요.' }}</p>
+        <button class="btn pri" :disabled="busy" @click="submit">심사 요청</button>
+      </div>
+      <p v-if="data.state === 'exhausted'" class="why">예산이나 잔액이 클릭 한 번 값보다 적어 멈췄어요. 예산을 늘리거나 <a href="#/billing">남은 잔액</a>을 확인하세요.</p>
       <div class="columns">
         <div>
           <h2>최근 30일</h2>
@@ -73,20 +109,22 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
           <p v-if="!data.results" class="sub">본 횟수와 클릭은 집계가 끝나면 채워져요.</p>
         </div>
         <div>
-          <h2>광고 내용</h2>
-          <figure class="preview">
-            <AdThumb :src="data.image_url || ''" :name="data.name" />
-            <figcaption><strong>{{ data.headline }}</strong><p>{{ data.body }}</p></figcaption>
-          </figure>
-          <dl class="facts">
-            <div><dt>누르면</dt><dd>{{ data.post_id ? data.post_title : '내 프로필' }}</dd></div>
-            <div><dt>보이는 곳</dt><dd>{{ PLACES[data.placement] ?? '-' }}</dd></div>
-            <div><dt>대상</dt><dd>{{ data.tags.length ? data.tags.map(tag => '#' + tag).join(' ') + '에 관심 있는 사람' : '모든 사람' }}</dd></div>
-            <div><dt>낸 날</dt><dd>{{ dateText(data.submitted_at) }}</dd></div>
+          <h2>기간과 예산</h2>
+          <dl class="facts num">
+            <div><dt>기간</dt><dd>{{ promoted && !data.reviewed_at ? '승인된 때부터 ' + periodText(data).replace('기간 ', '') : dateText(data.starts_at) + '부터 ' + dateText(data.ends_at) + '까지' }}</dd></div>
+            <div><dt>하루 예산</dt><dd>{{ wonText(data.daily_budget) }}</dd></div>
+            <div><dt>총예산</dt><dd>{{ wonText(data.total_budget) }}</dd></div>
+            <div><dt>쓴 광고비</dt><dd>{{ wonText(data.spend) }}</dd></div>
+            <div v-if="data.submitted_at"><dt>심사 요청</dt><dd>{{ dateText(data.submitted_at) }}</dd></div>
             <div v-if="data.reviewed_at"><dt>심사한 날</dt><dd>{{ dateText(data.reviewed_at) }}</dd></div>
           </dl>
+          <button v-if="editable" class="btn" @click="open">기간과 예산 고치기</button>
         </div>
       </div>
+      <AdGroups :campaign-id="data.id" :groups="groups" :interests="options.interests" :editable="editable" @changed="refresh" @failed="failed" @expired="emit('expired')" />
+      <EditDialog v-if="form" title="기간과 예산 고치기" note="저장하면 심사를 다시 받아야 나가요." :save="save" @close="form = null" @expired="emit('expired')">
+        <CampaignForm v-model="form" :dates="!promoted" :price="options.cpc_amount" />
+      </EditDialog>
     </template>
   </section>
 </template>
@@ -97,22 +135,17 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
 header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .alert { margin-top: 16px; }
-.notice:not(:empty) { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #eaf1ff; }
-.why { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #fdf1f1; }
-.why a { margin-left: 6px; color: var(--blue-dark); font-weight: 700; }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 56px; margin-top: 36px; }
+.why, .ask { margin-top: 16px; }
+.ask { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 14px; border-radius: 8px; background: #eaf1ff; }
+.columns { display: grid; margin-bottom: 48px; grid-template-columns: minmax(0, 1fr) 320px; gap: 56px; margin-top: 36px; }
 .total { margin-top: 12px; font-weight: 700; }
 .total strong { font-size: 40px; line-height: 1.1; letter-spacing: -1.5px; }
 .numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 28px 0 10px; padding-top: 20px; border-top: 1px solid var(--soft); }
 .numbers dt { color: var(--muted); font-size: 13px; }
 .numbers dd { font-size: 22px; font-weight: 700; }
-.preview { margin: 14px 0 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.preview .thumb { --size: 100%; border-radius: 0; font-size: 20px; }
-figcaption { padding: 14px 16px; }
-figcaption p { white-space: pre-line; }
-.facts { display: grid; gap: 10px; margin-top: 20px; }
-.facts div { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+.facts { display: grid; gap: 10px; margin: 14px 0 20px; }
+.facts div { display: grid; grid-template-columns: 92px minmax(0, 1fr); }
 .facts dt { color: var(--muted); }
-@media (max-width: 960px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 36px; } .preview { max-width: 360px; } }
+@media (max-width: 960px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 36px; } }
 @media (max-width: 480px) { .numbers { grid-template-columns: repeat(2, 1fr); } }
 </style>

@@ -118,7 +118,7 @@ services:
     build: ../../services/advertiser/backend
     volumes:
       - ../../services/advertiser/backend:/app:ro
-      - media_data:/srv/tmi/media:ro
+      - media_data:/srv/tmi/media
     environment:
       <<: *backend-env
       SESSION_COOKIE_NAME: tmi_advertiser_session

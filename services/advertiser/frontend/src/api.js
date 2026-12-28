@@ -12,25 +12,41 @@ async function request(path, options) {
   return data
 }
 
-export function campaigns() {
-  return request('advertiser/campaigns')
+const send = (method, path, body) => request(path, {
+  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+})
+const query = params => '?' + new URLSearchParams(Object.entries(params).filter(([, value]) => value))
+
+export const campaigns = () => request('advertiser/campaigns?size=100')
+export const campaign = id => request('advertiser/campaigns/' + id)
+export const createCampaign = body => send('POST', 'advertiser/campaigns', body)
+export const editCampaign = (id, body) => send('PATCH', 'advertiser/campaigns/' + id, body)
+// step: submit, pause, resume, end
+export const changeState = (id, step) => request(`advertiser/campaigns/${id}/${step}`, { method: 'POST' })
+
+export const targetingOptions = () => request('advertiser/targeting/options')
+export const createGroup = (campaignId, body) => send('POST', `advertiser/campaigns/${campaignId}/groups`, body)
+export const editGroup = (id, body) => send('PATCH', 'advertiser/ad-groups/' + id, body)
+export const createCreative = (groupId, body) => send('POST', `advertiser/ad-groups/${groupId}/creatives`, body)
+export const editCreative = (id, body) => send('PATCH', 'advertiser/ad-creatives/' + id, body)
+export async function groupsWithCreatives(campaignId) {
+  const { items } = await request(`advertiser/campaigns/${campaignId}/groups`)
+  return Promise.all(items.map(async group => ({
+    ...group, creatives: (await request(`advertiser/ad-groups/${group.group_id}/creatives`)).items,
+  })))
+}
+export function uploadImage(file) {
+  const body = new FormData()
+  body.append('file', file)
+  return request('advertiser/media', { method: 'POST', body })
 }
 
-export function campaign(id) {
-  return request('advertiser/campaigns/' + id)
-}
-
-export function reports(from, to) {
-  return request('advertiser/reports?' + new URLSearchParams({ from, to }))
-}
-
-export function summary(days) {
-  return request('advertiser/summary?days=' + days)
-}
-
-export function changeState(id, step) {
-  return request(`advertiser/campaigns/${id}/${step}`, { method: 'POST' })
-}
+export const reports = params => request('advertiser/reports' + query(params))
+export const dashboard = days => request('advertiser/dashboard?days=' + days)
+export const billing = () => request('advertiser/billing/summary')
+export const transactions = params => request('advertiser/billing/transactions' + query(params))
+export const profile = () => request('advertiser/profile')
+export const editProfile = body => send('PATCH', 'advertiser/profile', body)
 
 export function login(email, password) {
   return request('auth/login', {

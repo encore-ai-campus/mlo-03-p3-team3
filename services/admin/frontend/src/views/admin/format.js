@@ -28,5 +28,5 @@ const labels = {
   admin:'관리자', member:'일반', operator:'운영자', analyst:'분석가', ad_manager:'광고관리자',
 }
 export const label = value => labels[value] ?? value
-export const tone = value => ['received','pending','open','suspended','hidden'].includes(value)
-  ? 'warn' : ['active','actioned','approved'].includes(value) ? 'ok' : ''
+export const tone = value => ['received','pending','open','suspended','hidden','exhausted'].includes(value?.toLowerCase())
+  ? 'warn' : ['active','actioned','approved'].includes(value?.toLowerCase()) ? 'ok' : ''

@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 from tests.ads.test_admin import BASE, advertiser, brand, manager, ok, operator  # noqa: F401
 from tests.helpers import PASSWORD, signed_up
 from tmi_sns.db.base import utcnow
-from tmi_sns.modules.ads.models import AdCampaign, AdCreative, AdDailyDelivery, AdGroupTarget
+from tmi_sns.modules.ads.models import (
+    AdAccount,
+    AdCampaign,
+    AdCreative,
+    AdDailyDelivery,
+    AdGroup,
+    AdGroupTarget,
+)
 from tmi_sns.modules.posts.models import MediaAsset
 
 ADS = "/api/ads/campaigns"
@@ -42,8 +49,12 @@ def site(brand, advertiser_client):  # noqa: F811
 def judge(operator, engine, decision: str, note: str = "") -> None:  # noqa: F811
     with Session(engine) as db:
         row = db.scalar(select(AdCreative).order_by(AdCreative.id.desc()))
-        body = {"decision": decision, "version": row.version, "note": note}
+        campaign = db.get(AdGroup, row.ad_group_id).campaign_id
+        body = {"decision": decision, "review_version": row.version, "reason": note}
         ok(operator.patch(f"{BASE}/ad-creatives/{row.id}/review", json=body))
+        if decision == "approved":
+            body = {"decision": decision, "reason": note}
+            ok(operator.patch(f"{BASE}/ad-campaigns/{campaign}/review", json=body))
 
 
 def state(client, path: str) -> str:
@@ -60,7 +71,7 @@ def test_only_registered_advertisers_see_ad_tools(new_client, brand, manager, po
 
 
 def test_suspended_advertiser_loses_ad_tools(brand, manager, advertiser, post_id):  # noqa: F811
-    ok(manager.patch(f"{BASE}/advertisers/{advertiser}", json={"status": "suspended"}))
+    ok(manager.post(f"{BASE}/advertisers/{advertiser}/suspend", json={"reason": "정책 위반"}))
     assert brand.get("/api/auth/me").json()["is_advertiser"] is False
     assert brand.post(ADS, json=promotion(post_id)).status_code == 403
 
@@ -118,21 +129,17 @@ def test_interest_audience_uses_tags_of_the_post(brand, post_id, engine):  # noq
 
 def test_advertiser_runs_an_approved_campaign(site, operator, campaign_id, engine):  # noqa: F811
     path = f"{SITE}/campaigns/{campaign_id}"
-    early = site.post(f"{path}/start")
-    assert (early.status_code, early.json()["code"]) == (409, "INVALID_STATE")
+    early = site.post(f"{path}/pause")
+    assert (early.status_code, early.json()["code"]) == (409, "INVALID_TRANSITION")
+    # 승인되면 따로 시작하지 않아도 나간다. 잔액이 없으면 예산 소진이다.
     judge(operator, engine, "approved")
-    # 심사가 늦어져도 약속한 기간만큼 집행한다.
+    assert state(site, f"{SITE}/campaigns") == "exhausted"
     with Session(engine) as db:
-        row = db.get(AdCampaign, campaign_id)
-        row.starts_at, row.ends_at = utcnow() - timedelta(days=9), utcnow() - timedelta(days=2)
+        db.scalar(select(AdAccount)).balance = 1000
         db.commit()
-    assert state(site, f"{SITE}/campaigns") == "ready"
-    for step, after in (("start", "active"), ("pause", "paused"), ("resume", "active")):
+    assert state(site, f"{SITE}/campaigns") == "active"
+    for step, after in (("pause", "paused"), ("resume", "active")):
         assert ok(site.post(f"{path}/{step}"))["state"] == after
-    with Session(engine) as db:
-        row = db.get(AdCampaign, campaign_id)
-        assert row.ends_at - row.starts_at == timedelta(days=7)
-        assert row.ends_at > utcnow()
     assert ok(site.post(f"{path}/end"))["state"] == "ended"
     assert site.post(f"{path}/resume").status_code == 409
 
@@ -152,7 +159,7 @@ def test_other_advertisers_campaign_is_not_found(  # noqa: F811
     assert ok(advertiser_client.get(f"{SITE}/campaigns"))["items"] == []
 
 
-def test_summary_fills_every_day_and_compares_periods(site, campaign_id, engine):
+def test_dashboard_fills_every_day_and_compares_periods(site, campaign_id, engine):
     today = (utcnow() + timedelta(hours=9)).date()
     with Session(engine) as db:
         for ago, hour, served in ((0, 1, 5), (0, 2, 7), (6, 0, 3), (7, 0, 10)):
@@ -163,12 +170,11 @@ def test_summary_fills_every_day_and_compares_periods(site, campaign_id, engine)
                 )
             )
         db.commit()
-    data = ok(site.get(f"{SITE}/summary?days=7"))
+    data = ok(site.get(f"{SITE}/dashboard?days=7"))
     assert [row["served"] for row in data["daily"]] == [3, 0, 0, 0, 0, 0, 12]
     assert (data["served"], data["previous_served"]) == (15, 10)
     # 집계 전이면 0이 아니라 없음으로 준다.
     assert data["results"] is None
-    assert "spend" not in str(data) and "budget" not in str(ok(site.get(f"{SITE}/campaigns")))
     assert ok(site.get(f"{SITE}/campaigns"))["items"][0]["served"] == 25
 
 
@@ -211,7 +217,7 @@ def test_local_tool_registers_and_reviews(new_client, engine):
     with Session(engine) as db:
         assert prepare(db, "shop1") == 1
         assert prepare(db, "shop1") == 0
-    assert state(member, ADS) == "ready"
+    assert state(member, ADS) == "active"
 
 
 def test_review_queue_shows_what_the_reviewer_needs(brand, operator, post_id, campaign_id, site):  # noqa: F811
@@ -219,11 +225,13 @@ def test_review_queue_shows_what_the_reviewer_needs(brand, operator, post_id, ca
     [item] = ok(operator.get(queue))["items"]
     assert (item["advertiser_name"], item["advertiser_handle"]) == ("브랜드", "brand1")
     assert (item["post_title"], item["days"], item["use_interest"]) == ("겨울 신메뉴", 7, False)
-    assert ok(operator.get(f"{BASE}/queue-counts"))["ads"] == 1
+    counts = ok(operator.get(f"{BASE}/queue-counts"))
+    assert (counts["ads"], counts["campaigns"]) == (1, 1)
     # 광고주가 먼저 끝낸 광고는 심사할 필요가 없다.
     ok(site.post(f"{SITE}/campaigns/{campaign_id}/end"))
     assert ok(operator.get(queue))["items"] == []
-    assert ok(operator.get(f"{BASE}/queue-counts"))["ads"] == 0
+    counts = ok(operator.get(f"{BASE}/queue-counts"))
+    assert (counts["ads"], counts["campaigns"]) == (0, 0)
 
 
 def test_campaign_detail_shows_content_and_audience(site, brand, post_id):  # noqa: F811
@@ -236,7 +244,6 @@ def test_campaign_detail_shows_content_and_audience(site, brand, post_id):  # no
     )
     assert (data["state"], data["placement"], data["tags"]) == ("in_review", "feed", ["카페"])
     assert (len(data["daily"]), data["results"]) == (30, None)
-    assert "budget" not in str(data) and "spend" not in str(data)
     assert site.get(f"{SITE}/campaigns/{campaign + 1}").status_code == 404
 
 
@@ -268,16 +275,15 @@ def test_forced_stop_cannot_be_undone_by_the_advertiser(  # noqa: F811
     engine,
 ):
     judge(operator, engine, "approved")
-    ok(site.post(f"{SITE}/campaigns/{campaign_id}/start"))
     judge(operator, engine, "suspended", "비정상 클릭 확인")
     row = ok(site.get(f"{SITE}/campaigns"))["items"][0]
     assert (row["state"], row["review_note"]) == ("suspended", "비정상 클릭 확인")
-    for step in ("start", "pause", "resume"):
+    for step in ("pause", "resume"):
         assert site.post(f"{SITE}/campaigns/{campaign_id}/{step}").status_code == 409
 
 
 def test_suspended_advertiser_is_told_why(site, manager, advertiser):  # noqa: F811
-    ok(manager.patch(f"{BASE}/advertisers/{advertiser}", json={"status": "suspended"}))
+    ok(manager.post(f"{BASE}/advertisers/{advertiser}/suspend", json={"reason": "정책 위반"}))
     refused = site.get(f"{SITE}/campaigns")
     assert (refused.status_code, refused.json()["code"]) == (403, "ADVERTISER_SUSPENDED")
 

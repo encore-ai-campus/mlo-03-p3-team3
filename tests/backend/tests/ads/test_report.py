@@ -104,6 +104,7 @@ def creatives(store, staff_client) -> list[int]:
                 starts_at=now,
                 ends_at=now + timedelta(days=9),
                 status="active",
+                review_status="approved",
                 created_by=owner,
             )
             db.add(campaign)

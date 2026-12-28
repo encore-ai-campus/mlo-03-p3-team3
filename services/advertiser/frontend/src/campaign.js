@@ -5,6 +5,7 @@ export const STATES = {
   rejected: { label: '승인되지 않음', tone: 'no' },
   ready: { label: '시작 전', tone: 'wait' },
   active: { label: '진행 중', tone: 'on' },
+  exhausted: { label: '예산 소진', tone: 'no' },
   paused: { label: '멈춤', tone: 'wait' },
   suspended: { label: '운영팀이 중단함', tone: 'no' },
   ended: { label: '끝남', tone: 'end' },
@@ -13,20 +14,46 @@ export const STATES = {
 const DAY = 86400000
 const END = ['end', '끝내기']
 const ACTIONS = {
-  ready: [['start', '광고 시작'], END],
+  ready: [['pause', '잠시 멈추기'], END],
   active: [['pause', '잠시 멈추기'], END],
+  exhausted: [['pause', '잠시 멈추기'], END],
   paused: [['resume', '다시 시작'], END],
   ended: [],
 }
 export const actionsFor = state => ACTIONS[state] ?? [END]
 
 export function periodText(item) {
-  if (item.state === 'ended') return `${dateText(item.starts_at)}부터 ${dateText(item.ends_at)}까지`
-  if (['active', 'paused', 'suspended'].includes(item.state)) return `${dateText(item.starts_at)}부터 ${dateText(item.ends_at)}까지, ${daysLeft(item.ends_at)}일 남음`
-  return `시작하면 ${Math.max(1, Math.round((new Date(item.ends_at) - new Date(item.starts_at)) / DAY))}일 동안`
+  // 승인 전에는 날짜가 바뀔 수 있어(게시물 홍보는 승인된 때부터 센다) 길이만 보여 준다.
+  if (['preparing', 'in_review', 'rejected'].includes(item.state)) return `기간 ${Math.max(1, Math.round((new Date(item.ends_at) - new Date(item.starts_at)) / DAY))}일`
+  const dates = `${dateText(item.starts_at)}부터 ${dateText(item.ends_at)}까지`
+  return ['ended', 'ready'].includes(item.state) ? dates : `${dates}, ${daysLeft(item.ends_at)}일 남음`
+}
+
+// 고른 날짜와 서버 시각을 오간다. 끝나는 날은 그날 밤까지다.
+export const dayStart = day => day + 'T00:00:00+09:00'
+export const dayEnd = day => day + 'T23:59:59+09:00'
+export const kstDay = value => new Date(new Date(value).getTime() + 9 * 3600000).toISOString().slice(0, 10)
+
+export function changed(form, before) {
+  return Object.fromEntries(Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])))
+}
+
+export const canEdit = item => !['in_review', 'suspended', 'ended'].includes(item.state) && item.review_status !== 'PENDING'
+
+export function needsSubmit(item, groups) {
+  if (!canEdit(item)) return false
+  if (item.review_status !== 'APPROVED') return true
+  return groups.some(group => group.enabled && group.creatives.some(row => row.enabled && row.review_status === 'DRAFT'))
+}
+
+export function audienceText(targeting, names) {
+  if (targeting.interest_ids.length) return targeting.interest_ids.map(id => names[id] ?? id).join(', ') + '에 관심 있는 회원'
+  if (targeting.tags?.length) return targeting.tags.map(tag => '#' + tag).join(' ') + '에 관심 있는 회원'
+  return '모든 회원'
 }
 
 export const countText = value => value == null ? '-' : value.toLocaleString('ko-KR')
+export const wonText = value => value == null ? '-' : Math.round(value).toLocaleString('ko-KR') + '원'
 
 // 화면에서 본 횟수 대비 클릭. 본 횟수가 없으면 0%가 아니라 알 수 없음이다.
 export function clickRate(results) {

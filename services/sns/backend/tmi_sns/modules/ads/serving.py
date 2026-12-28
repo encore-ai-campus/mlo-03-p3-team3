@@ -22,6 +22,7 @@ from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.ads import token
 from tmi_sns.modules.ads.models import (
+    AdAccount,
     AdCampaign,
     AdClick,
     AdCreative,
@@ -29,6 +30,9 @@ from tmi_sns.modules.ads.models import (
     AdGroup,
     AdGroupTarget,
     AdHiddenCreative,
+    AdInterest,
+    AdInterestHashtag,
+    AdTransaction,
     AdUserFrequency,
     Advertiser,
 )
@@ -58,6 +62,8 @@ class Candidate(NamedTuple):
     image_key: str | None
     landing_type: str
     landing_post_id: int | None
+    landing_url: str | None
+    advertiser_id: int
     advertiser_user_id: int
     handle: str
     campaign_id: int
@@ -93,6 +99,18 @@ class CandidateCache:
 candidate_cache = CandidateCache()
 
 
+def _interest_tags(db: Session) -> dict[str, list[int]]:
+    """광고주가 고르는 관심사마다 묶인 태그."""
+    found: dict[str, list[int]] = {}
+    for code, tag_id in db.execute(
+        select(AdInterestHashtag.interest_code, AdInterestHashtag.hashtag_id)
+        .join(AdInterest, AdInterest.code == AdInterestHashtag.interest_code)
+        .where(AdInterest.is_active.is_(True))
+    ):
+        found.setdefault(code, []).append(tag_id)
+    return found
+
+
 def _load_candidates(db: Session) -> list[Candidate]:
     now = utcnow()
     owner, landing, writer = aliased(User), aliased(Post), aliased(User)
@@ -114,6 +132,9 @@ def _load_candidates(db: Session) -> list[Candidate]:
         .outerjoin(writer, writer.id == landing.author_id)
         .where(
             AdCreative.review_status == "approved",
+            AdCreative.enabled.is_(True),
+            AdCampaign.review_status == "approved",
+            AdCampaign.suspended_at.is_(None),
             AdGroup.status == "active",
             AdGroup.placement == "feed",
             AdCampaign.status == "active",
@@ -123,6 +144,7 @@ def _load_candidates(db: Session) -> list[Candidate]:
             owner.status == "active",
             # 광고주 자신의 공개 글로만 연결한다.
             (AdCreative.landing_type == "profile")
+            | ((AdCreative.landing_type == "url") & AdCreative.landing_url.like("https://%"))
             | ((AdCreative.landing_type == "post") & (writer.id == owner.id)),
         )
     ).all()
@@ -132,18 +154,26 @@ def _load_candidates(db: Session) -> list[Candidate]:
     group_ids = {group.id for _, group, *_ in rows}
     for target in db.scalars(select(AdGroupTarget).where(AdGroupTarget.ad_group_id.in_(group_ids))):
         targets.setdefault(target.ad_group_id, []).append(target)
+    interests = _interest_tags(db)
 
     found = []
     for creative, group, campaign, owner_id, handle, image_key in rows:
         mine = targets.get(group.id, [])
         tags = None
         if group.use_interest:
-            tags = frozenset(t.target_ref for t in mine if t.target_type == "tag" and t.target_ref)
-        if (group.use_interest and not tags) or any(
-            t.target_type == "segment" or not group.use_interest for t in mine
-        ):
-            # 피드에는 검색어·태그 문맥이 없고 세그먼트는 아직 계산하지 않는다.
-            # 맞는 대상인지 알 수 없는 광고는 뺀다.
+            tags = frozenset(
+                tag
+                for t in mine
+                for tag in (
+                    interests.get(t.target_value, ())
+                    if t.target_type == "segment"
+                    else [t.target_ref]
+                    if t.target_type == "tag" and t.target_ref
+                    else ()
+                )
+            )
+        if (group.use_interest and not tags) or (mine and not group.use_interest):
+            # 피드에는 검색어·태그 문맥이 없다. 맞는 대상인지 알 수 없는 광고는 뺀다.
             continue
         found.append(
             Candidate(
@@ -153,6 +183,8 @@ def _load_candidates(db: Session) -> list[Candidate]:
                 image_key=image_key,
                 landing_type=creative.landing_type,
                 landing_post_id=creative.landing_post_id,
+                landing_url=creative.landing_url,
+                advertiser_id=campaign.advertiser_id,
                 advertiser_user_id=owner_id,
                 handle=handle,
                 campaign_id=campaign.id,
@@ -173,7 +205,15 @@ def _load_candidates(db: Session) -> list[Candidate]:
 
 
 def _within_budget(db: Session, items: list[Candidate], today: date, hour: int) -> list[Candidate]:
-    """총 예산과, 지금 시각까지 써도 되는 하루 예산을 모두 넘지 않은 광고만 남긴다."""
+    """총 예산과, 지금 시각까지 써도 되는 하루 예산을 모두 넘지 않은 광고만 남긴다.
+    클릭 광고는 예산과 잔액이 클릭 한 번 값보다 적으면 뺀다."""
+    balances = dict(
+        db.execute(
+            select(AdAccount.advertiser_id, AdAccount.balance).where(
+                AdAccount.advertiser_id.in_({c.advertiser_id for c in items if c.bid_type == "cpc"})
+            )
+        ).all()
+    )
     spent = {
         campaign_id: (total or 0, day or 0)
         for campaign_id, total, day in db.execute(
@@ -191,6 +231,10 @@ def _within_budget(db: Session, items: list[Candidate], today: date, hour: int) 
 
     def allowed(c: Candidate) -> bool:
         total, day = spent.get(c.campaign_id, (0, 0))
+        if c.bid_type == "cpc":
+            left = min(c.total_budget - total, c.daily_budget - day)
+            if min(left, balances.get(c.advertiser_id, 0)) < c.bid_amount:
+                return False
         return total < c.total_budget and day < c.daily_budget * (hour + 1) / 24
 
     return [c for c in items if allowed(c)]
@@ -344,6 +388,7 @@ def _view(c: Candidate) -> AdCreativeView:
             type=c.landing_type,
             handle=c.handle,
             post_id=c.landing_post_id if c.landing_type == "post" else None,
+            url=c.landing_url if c.landing_type == "url" else None,
         ),
     )
 
@@ -425,7 +470,12 @@ def _charge(db: Session, seen: token.Impression, now: datetime) -> None:
         .limit(1)
     )
     local = now + KST
-    amount = 0 if repeated else min(campaign.bid_amount, _left(db, campaign, local.date()))
+    # 잠그는 순서는 항상 캠페인 → 잔액이다. 관리자의 과금 취소도 같다.
+    account = db.get(
+        AdAccount, campaign.advertiser_id, with_for_update=True, populate_existing=True
+    )
+    balance = account.balance if account else 0
+    amount = 0 if repeated else min(campaign.bid_amount, balance, _left(db, campaign, local.date()))
     db.add(
         AdClick(
             impression_id=seen.id,
@@ -446,10 +496,25 @@ def _charge(db: Session, seen: token.Impression, now: datetime) -> None:
         )
         new = row(campaign_id=campaign.id, delivery_date=today, hour=hour, served=0, spend=amount)
         _upsert(db, bump, new)
+        account.balance = balance - amount
+        account.updated_at = now
+        db.add(
+            AdTransaction(
+                advertiser_id=campaign.advertiser_id,
+                type="click_charge",
+                amount=-amount,
+                balance_after=balance - amount,
+                campaign_id=campaign.id,
+                creative_id=seen.creative_id,
+                impression_id=seen.id,
+                created_at=now,
+            )
+        )
 
 
 def charge_click(db: Session, seen: token.Impression) -> None:
-    """CPC 광고의 클릭 비용을 예산에서 뺀다. 예산이 차면 다음 피드부터 광고가 나가지 않는다.
+    """CPC 광고의 클릭 비용을 예산과 가상 잔액에서 빼고 원장에 남긴다.
+    예산이나 잔액이 모자라면 다음 피드부터 광고가 나가지 않는다.
 
     광고는 부가 기능이라 실패해도 이벤트 수집을 막지 않는다. CPM 캠페인이면 읽기 한 번으로 끝난다.
     """

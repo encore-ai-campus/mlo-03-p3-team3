@@ -38,3 +38,18 @@ button { border: 0; padding: 0; background: transparent; cursor: pointer; }
 .skeleton { border-radius: 8px; background: var(--soft); animation: pulse 1.4s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* 입력 폼 */
+.form { display: grid; gap: 18px; }
+.field { display: grid; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.field > span:first-child, .field legend { font-weight: 700; font-size: 13px; padding: 0; }
+.field small { color: var(--muted); font-size: 13px; }
+.form input:not([type=radio], [type=checkbox], [type=file]), .form textarea, .form select, select.pick { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; font: inherit; font-size: 16px; }
+.form textarea { resize: vertical; min-height: 88px; }
+.form :is(input, textarea, select):focus-visible, select.pick:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.form input:disabled { background: #f5f5f5; color: var(--muted); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.choice { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); flex: none; }
+.notice:not(:empty) { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #eaf1ff; }
+.why { padding: 12px 14px; border-radius: 8px; background: #fdf1f1; }

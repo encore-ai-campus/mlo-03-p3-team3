@@ -29,7 +29,9 @@ def test_counts_are_scoped_and_changed_target_is_protected(staff_client, other_c
     assert staff_client.post("/api/admin/policies", json=body).status_code == 201
     assert staff_client.post("/api/admin/detection/scans").json()["created"] == 1
     set_user(engine, "tester1", role="operator")
-    assert staff_client.get(url).json() == dict(posts=1, reports=0, appeals=0, anomaly=0, ads=0)
+    assert staff_client.get(url).json() == dict(
+        posts=1, reports=0, appeals=0, anomaly=0, ads=0, campaigns=0
+    )
     ident = staff_client.get("/api/admin/incidents").json()["items"][0]["id"]
     path = f"/api/admin/incidents/{ident}"
     assert (

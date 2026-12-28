@@ -5,7 +5,7 @@ import { actionsFor } from '../campaign'
 
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['changed', 'failed', 'expired'])
-const DONE = { start: '광고를 시작했어요.', pause: '광고를 멈췄어요. 끝나는 날은 그대로예요.', resume: '광고를 다시 시작했어요.', end: '광고를 끝냈어요.' }
+const DONE = { pause: '광고를 멈췄어요. 끝나는 날은 그대로예요.', resume: '광고를 다시 시작했어요.', end: '광고를 끝냈어요.' }
 const busy = ref(false)
 const dialog = ref(null)
 
@@ -27,7 +27,7 @@ function confirmEnd() {
 </script>
 <template>
   <div class="row">
-    <button v-for="[step, label] in actionsFor(item.state)" :key="step" class="btn" :class="{ pri: step === 'start', bad: step === 'end' }" :disabled="busy" @click="step === 'end' ? dialog.showModal() : run(step)">{{ label }}</button>
+    <button v-for="[step, label] in actionsFor(item.state)" :key="step" class="btn" :class="{ bad: step === 'end' }" :disabled="busy" @click="step === 'end' ? dialog.showModal() : run(step)">{{ label }}</button>
     <dialog ref="dialog" :aria-label="item.name + ' 끝내기'">
       <h2>이 광고를 끝낼까요?</h2>
       <p class="sub">끝낸 광고는 다시 시작할 수 없어요. 잠깐 쉬려면 멈추기를 쓰세요.</p>

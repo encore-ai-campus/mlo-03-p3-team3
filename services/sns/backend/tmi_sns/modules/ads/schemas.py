@@ -7,9 +7,11 @@ from tmi_sns.modules.posts.schemas import PostPage
 
 
 class AdLanding(BaseModel):
-    type: Literal["profile", "post"]
+    type: Literal["profile", "post", "url"]
     handle: str
     post_id: int | None = None
+    # type이 url일 때 여는 외부 주소(https)
+    url: str | None = None
 
 
 class AdCreativeView(BaseModel):

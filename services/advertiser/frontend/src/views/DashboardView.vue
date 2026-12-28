@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { summary } from '../api'
-import { changeText, dayText, daysLeft, snsUrl } from '../campaign'
+import { dashboard } from '../api'
+import { changeText, dayText, daysLeft, wonText } from '../campaign'
 import AdThumb from '../components/AdThumb.vue'
 import ServedChart from '../components/ServedChart.vue'
 
@@ -18,7 +18,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await summary(days.value)
+    const result = await dashboard(days.value)
     if (request === latest) data.value = result
   } catch (err) {
     if (err.status === 401) emit('expired')
@@ -33,8 +33,9 @@ const count = state => props.items.filter(item => item.state === state).length
 const todos = computed(() => [
   { key: 'rejected', title: n => `광고 ${n}개가 승인되지 않았어요`, text: '이유를 확인하고 문구를 고쳐 다시 내세요.', action: '이유 보기' },
   { key: 'suspended', title: n => `광고 ${n}개를 운영팀이 중단했어요`, text: '중단한 이유를 확인하세요.', action: '이유 보기' },
-  { key: 'ready', title: n => `광고 ${n}개를 시작할 수 있어요`, text: '승인됐어요. 시작한 때부터 기간을 세요.', action: '시작하기' },
-  { key: 'in_review', title: n => `광고 ${n}개를 검토하고 있어요`, text: '승인되면 여기에서 시작할 수 있어요.', action: '보기' },
+  { key: 'exhausted', title: n => `광고 ${n}개의 예산이나 잔액이 떨어졌어요`, text: '예산을 늘리거나 운영팀에 잔액을 요청하세요.', action: '보기' },
+  { key: 'preparing', title: n => `광고 ${n}개를 아직 심사에 내지 않았어요`, text: '심사를 요청해야 광고가 나가요.', action: '심사 요청' },
+  { key: 'in_review', title: n => `광고 ${n}개를 검토하고 있어요`, text: '승인되면 시작하는 날부터 바로 나가요.', action: '보기' },
 ].map(todo => ({ ...todo, count: count(todo.key) })).filter(todo => todo.count))
 const running = computed(() => props.items.filter(item => item.state === 'active').slice(0, 3))
 const results = computed(() => [
@@ -66,12 +67,14 @@ const results = computed(() => [
       </div>
       <div class="side">
         <dl>
+          <div><dt>쓴 광고비</dt><dd class="num">{{ wonText(data.spend) }}</dd></div>
+          <div><dt><a href="#/billing">남은 잔액</a></dt><dd class="num">{{ wonText(data.balance) }}</dd></div>
           <div v-for="[label, value] in results" :key="label">
             <dt>{{ label }}</dt>
             <dd class="num">{{ value === undefined ? '-' : value.toLocaleString('ko-KR') }}</dd>
           </div>
         </dl>
-        <p v-if="!data.results" class="sub">아직 모인 숫자가 없어요. 집계가 끝나면 채워져요.</p>
+        <p v-if="!data.results" class="sub">본 횟수와 클릭은 아직 모이지 않았어요. 집계가 끝나면 채워져요.</p>
       </div>
     </div>
 
@@ -102,8 +105,8 @@ const results = computed(() => [
       </section>
     </div>
     <div v-else class="first">
-      <div><h2>첫 광고를 만들어 보세요</h2><p class="sub">tmi에 올린 게시물을 골라 문구만 정하면 돼요.</p></div>
-      <a class="btn line" :href="snsUrl() + '/#/ads/new'">게시물 고르기</a>
+      <div><h2>첫 광고를 만들어 보세요</h2><p class="sub">사진과 문구, 예산을 정해 심사를 요청하면 돼요.</p></div>
+      <a class="btn line" href="#/ads/new">새 광고 만들기</a>
     </div>
   </section>
 </template>
@@ -125,6 +128,7 @@ dl > div { display: flex; justify-content: space-between; align-items: baseline;
 dd { font-size: 24px; font-weight: 700; }
 .side .sub { margin-top: 12px; font-size: 13px; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+dt a { text-decoration: underline; text-underline-offset: 3px; }
 .box { padding: 20px 12px 12px; }
 .box h2, .box .none { padding: 0 12px 8px; }
 .none { padding: 12px 0; color: var(--muted); }
