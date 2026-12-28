@@ -37,13 +37,13 @@ def at(value):
 def add(staff_client, engine, tmp_path, monkeypatch):
     def attach(connection, _record) -> None:
         connection.execute(f"ATTACH '{engine.url.database}' AS tmi")
-        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_analytics")
+        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_admin")
 
     set_user(engine, "tester1", role="analyst")
     event.listen(engine, "connect", attach)
     engine.dispose()
     with engine.begin() as db:
-        db.execute(text(f"CREATE TABLE tmi_analytics.post_surge_5m ({', '.join(COLUMNS)})"))
+        db.execute(text(f"CREATE TABLE tmi_admin.post_surge_5m ({', '.join(COLUMNS)})"))
     monkeypatch.setattr(surge, "analytics", read)
     monkeypatch.setattr(surge, "utcnow", lambda: NOW)
 
@@ -69,7 +69,7 @@ def add(staff_client, engine, tmp_path, monkeypatch):
                 }
                 db.execute(
                     text(
-                        f"INSERT INTO tmi_analytics.post_surge_5m ({','.join(row)}) "
+                        f"INSERT INTO tmi_admin.post_surge_5m ({','.join(row)}) "
                         f"VALUES ({','.join(':' + name for name in row)})"
                     ),
                     row,

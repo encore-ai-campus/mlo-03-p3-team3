@@ -6,6 +6,8 @@ import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import { REPORT_STATUS, TARGETS, actionTitle, appealView, formatDate } from './text'
 
+// 설정 화면은 탭 하나만 골라 제목과 탭 없이 보여 준다.
+const props = defineProps({ only: { type: String, default: '' } })
 const reasons = Object.fromEntries(REPORT_REASONS)
 const ICONS = { warn: 'warn', hide: 'hide', suspend: 'block', restore: 'restore', unsuspend: 'restore' }
 const TABS = {
@@ -13,7 +15,7 @@ const TABS = {
   '신고 내역': { fetch: safety.myReports, icon: 'flag', title: '신고한 내역이 없어요', text: '게시물의 ••• 메뉴에서 신고하면 처리 상태를 여기에서 볼 수 있어요.' },
   '차단한 계정': { fetch: people.blocks, icon: 'block', title: '차단한 계정이 없어요', text: '차단하면 서로의 글과 프로필이 보이지 않아요.' },
 }
-const tab = ref('내 조치')
+const tab = ref(props.only || '내 조치')
 const lists = reactive(Object.fromEntries(Object.keys(TABS).map(label => [label, { items: null, cursor: null }])))
 const list = computed(() => lists[tab.value])
 // 결정 사유는 조치 목록이 아니라 이의제기 목록에 들어 있어 조치 번호로 이어 붙인다.
@@ -91,9 +93,9 @@ async function unblock(handle) {
 load()
 </script>
 <template>
-  <section class="safety">
-    <h1>안전 센터</h1>
-    <div class="tabs">
+  <section class="safety" :class="{ only }">
+    <h1 v-if="!only">안전 센터</h1>
+    <div v-if="!only" class="tabs">
       <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="open(label)">{{ label }}</button>
     </div>
     <p v-if="error && !appealing" role="alert">{{ error }}</p>
@@ -173,6 +175,7 @@ load()
 </template>
 <style scoped>
 .safety { width: min(100%, 600px); margin: 24px auto; --size: 44px; }
+.safety.only { margin: 0; }
 .tabs { margin-top: 16px; }
 [role=alert] { margin-top: 16px; }
 ul { list-style: none; margin: 0; padding: 0; }

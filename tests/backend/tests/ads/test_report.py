@@ -47,7 +47,8 @@ def store(engine, tmp_path, monkeypatch):
 
     def attach(connection, _record) -> None:
         connection.execute(f"ATTACH '{engine.url.database}' AS tmi")
-        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_analytics")
+        connection.execute(f"ATTACH '{engine.url.database}' AS tmi_ads")
+        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_admin")
 
     event.listen(engine, "connect", attach)
     engine.dispose()
@@ -58,10 +59,10 @@ def store(engine, tmp_path, monkeypatch):
             ("ad_reach_daily", "migrations/018_ad_performance.sql", ads.REACH),
         ):
             assert tuple(sql_columns(path, table)) == columns
-            db.execute(text(f"CREATE TABLE tmi_analytics.{table} ({', '.join(columns)})"))
+            db.execute(text(f"CREATE TABLE tmi_admin.{table} ({', '.join(columns)})"))
         db.execute(
             text(
-                "CREATE TABLE tmi_analytics.pipeline_runs (id INTEGER PRIMARY KEY, job, "
+                "CREATE TABLE tmi_admin.pipeline_runs (id INTEGER PRIMARY KEY, job, "
                 "partition_dt, is_backfill, status, rows_written, started_at, ended_at)"
             )
         )
@@ -104,6 +105,7 @@ def creatives(store, staff_client) -> list[int]:
                 starts_at=now,
                 ends_at=now + timedelta(days=9),
                 status="active",
+                review_status="approved",
                 created_by=owner,
             )
             db.add(campaign)

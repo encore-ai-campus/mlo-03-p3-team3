@@ -81,6 +81,8 @@ class MeResponse(BaseModel):
     role: str
     status: str
     account_type: AccountType
+    # 관리자가 등록한 활성 광고주인지
+    is_advertiser: bool = False
     personalized_ads: bool
     suspended_until: UtcTimestamp | None
     created_at: UtcTimestamp

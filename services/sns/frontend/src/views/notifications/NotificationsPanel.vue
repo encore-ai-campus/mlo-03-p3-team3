@@ -109,7 +109,7 @@ loadFollowing()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     </div>
-    <a class="settings" href="#/settings">알림 설정</a>
+    <a class="settings" href="#/settings/notifications">알림 설정</a>
   </SidePanel>
 </template>
 
@@ -130,5 +130,5 @@ section { border-bottom: 1px solid #efefef; padding-bottom: 8px; }
 .wait { padding: 10px 24px; }
 .dot { width: 44px; height: 44px; }
 .bar { flex: 1; height: 14px; }
-.settings { padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
+.settings { margin-top: auto; padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
 </style>

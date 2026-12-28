@@ -7,6 +7,7 @@
 """
 
 from collections.abc import Callable, Iterator
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from tests.contracts import problems
-from tests.helpers import PASSWORD, signed_up
+from tests.helpers import ONE_DB, PASSWORD, signed_up
 from tmi_admin.common.ratelimit import limiter as admin_limiter
 from tmi_admin.core.config import settings as admin_settings
 from tmi_admin.db.base import Base as AdminBase
@@ -32,6 +33,7 @@ from tmi_sns.core.config import settings
 from tmi_sns.db.base import Base
 from tmi_sns.db.session import get_db
 from tmi_sns.main import app
+from tmi_sns.modules.ads.models import AdPolicy
 from tmi_sns.modules.events import service as events_service
 from tmi_sns.modules.events.models import EventOutbox
 from tmi_sns.modules.feed.recommend import popular_cache
@@ -42,7 +44,9 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
     # 메모리 DB는 연결 하나를 모든 스레드가 함께 써야 해서, 채팅처럼 요청이 겹치면 Python이 강제
     # 종료되기도 한다. 파일로 두면 운영처럼 요청마다 연결을 따로 쓴다.
     path = tmp_path_factory.mktemp("db") / "test.db"
-    test_engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 30})
+    test_engine = create_engine(
+        f"sqlite:///{path}", connect_args={"timeout": 30}, execution_options=ONE_DB
+    )
 
     @event.listens_for(test_engine, "connect")
     def fast(connection, _record) -> None:
@@ -51,6 +55,12 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
 
     Base.metadata.create_all(test_engine)
     AdminBase.metadata.create_all(test_engine)
+    # 스키마 SQL이 처음 넣는 클릭 단가
+    with Session(test_engine) as session:
+        session.add(
+            AdPolicy(cpc_amount=100, review_guide="심사 기준", effective_from=datetime(2026, 1, 1))
+        )
+        session.commit()
 
     def get_test_db():
         with Session(test_engine) as session:

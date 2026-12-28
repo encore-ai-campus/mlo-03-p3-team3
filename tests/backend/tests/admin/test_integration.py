@@ -126,7 +126,10 @@ def check_local_compose():
     inspector = inspect(engine)
     for metadata in (Base.metadata, SnsBase.metadata):
         for table in metadata.tables.values():
-            columns = {c["name"]: c["nullable"] for c in inspector.get_columns(table.name)}
+            columns = {
+                c["name"]: c["nullable"]
+                for c in inspector.get_columns(table.name, schema=table.schema)
+            }
             assert columns == {c.name: c.nullable for c in table.columns}, table.name
     password = getpass("로컬 관리자 비밀번호: ")
     with engine.connect() as connection:

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import QueuePool
 
-from tests.helpers import signed_up
+from tests.helpers import ONE_DB, signed_up
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
 from tmi_sns.db import session as db_session
@@ -24,6 +24,7 @@ def small_pool(tmp_path, monkeypatch):
     """운영의 get_db를 그대로 쓰되 연결 2개짜리 풀로 바꾼다."""
     pool = create_engine(
         f"sqlite:///{tmp_path / 'slot.db'}",
+        execution_options=ONE_DB,
         poolclass=QueuePool,
         pool_size=CONNECTIONS,
         max_overflow=0,

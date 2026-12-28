@@ -5,6 +5,20 @@ export function appendNew(list, items) {
   return [...list, ...items.filter(item => !seen.has(key(item)))]
 }
 
+// 광고마다 바로 앞에 올 글을 정한다. 그 글이 이미 위쪽 목록에 있으면 자리가 없으므로 뺀다.
+export function placeAds(list, page) {
+  const seen = new Set(list.map(item => item.id))
+  return (page.ads || []).flatMap(ad => {
+    const before = page.items[ad.slot_index - 2]
+    return before && !seen.has(before.id) ? [{ ...ad, after: before.id }] : []
+  })
+}
+
+export function adLink({ type, handle, post_id, url }) {
+  if (type === 'url') return { href: url, label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
+  return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
+}
+
 // 서버는 개수를 100건까지만 센다. 넘은 범위는 counts_capped에 들어 있고 "100+"로 보여 준다.
 export function countLabel(result, scope) {
   const counts = result?.counts || {}

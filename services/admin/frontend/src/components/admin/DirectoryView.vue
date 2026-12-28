@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, inject, nextTick } from 'vue'
 import { useResource } from '../../api/admin/resource'
 import { api } from '../../api/admin/session'
 import { label, tone, when } from '../../views/admin/format'
@@ -10,15 +10,16 @@ const props = defineProps({
   statuses:Array, placeholder:String, keyField:{type:String,default:'id'},
   queryField:{type:String,default:'q'},
   title:{type:String,required:true}, filter:{type:String,default:'status'},
-  inline:Boolean,
+  inline:Boolean, labels:{type:Object,default:()=>({})},
 })
+const named = value => props.labels[value] ?? label(value)
 const query = ref('')
 const applied = ref('')
 const status = ref('')
 const history = ref([])
 const selected = ref(null)
 const detailError = ref('')
-const notice = ref('')
+const notify = inject('notify', () => {})
 const detail = ref(null)
 const loading = ref(false)
 function clear() {
@@ -39,11 +40,11 @@ function search() {
   clear()
   applied.value = query.value.trim()
   history.value = []
-  notice.value = ''
 }
 function display(field,value) {
   if (field.endsWith('_at')) return when(value)
-  if (['status','role','action','reason_code','target_type'].includes(field)) return label(value)
+  if (['status','review_status','delivery_status','role','action','reason_code','target_type'].includes(field)) return named(value)
+  if (field === 'served') return value.toLocaleString('ko-KR')
   return value ?? '—'
 }
 let revision = 0
@@ -51,7 +52,6 @@ async function open(row) {
   const current = ++revision
   detailError.value = ''
   selected.value = null
-  notice.value = ''
   loading.value=true
   detail.value?.focus()
   if (window.innerWidth<=1050) detail.value?.scrollIntoView({block:'start'})
@@ -63,7 +63,7 @@ async function open(row) {
   } finally { if (current === revision) loading.value=false }
 }
 async function changed(message) {
-  notice.value = message
+  notify(message)
   clear()
   history.value = []
   await nextTick()
@@ -76,23 +76,22 @@ async function changed(message) {
       <input v-if="placeholder" v-model="query" :placeholder="placeholder" :aria-label="placeholder" maxlength="80" type="search">
       <select v-if="statuses" v-model="status" :aria-label="title+' 필터'" @change="search">
         <option value="">전체</option>
-        <option v-for="key in statuses" :key="key" :value="key">{{ label(key) }}</option>
+        <option v-for="key in statuses" :key="key" :value="key">{{ named(key) }}</option>
       </select>
       <button v-if="placeholder" class="primary" type="submit">검색</button>
       <button type="button" @click="reload">새로고침</button>
     </form>
-    <div v-if="notice" role="status" class="panel">{{ notice }}</div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <div class="split">
     <div v-if="data" class="panel stack">
       <p v-if="!data.items.length" class="muted">조건에 맞는 결과가 없습니다.</p>
       <div v-else class="scroll"><table>
-        <thead><tr><th v-for="name in columns" :key="name">{{ name }}</th><th>상세</th></tr></thead>
+        <thead><tr><th v-for="(name,field) in columns" :key="field" :class="{number:field==='served'}">{{ name }}</th><th class="act">상세</th></tr></thead>
         <tbody><tr v-for="row in data.items" :key="row.id" :class="{picked:row.id===selected?.id}">
-          <td v-for="(name,field) in columns" :key="field" :data-title="name">
-            <span :class="field==='status' ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
+          <td v-for="(name,field) in columns" :key="field" :data-title="name" :class="{number:field==='served'}">
+            <span :class="['status','review_status','delivery_status'].includes(field) ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
           </td>
-          <td><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
+          <td class="act"><button :aria-label="title+' '+row.id+' 상세'" @click="open(row)">보기</button></td>
         </tr></tbody>
       </table></div>
       <div class="line"><small>{{ history.length+1 }} 페이지</small><div class="tools">
@@ -124,7 +123,7 @@ input {flex:1;min-width:150px}
   tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 0}
   tr + tr {border-top:1px solid var(--line)}
   tr:first-child {padding-top:0}
-  .ops td {display:block;max-width:none;padding:0;border:0}
+  .ops td {display:block;width:auto;height:auto;max-width:none;padding:0;border:0;text-align:left}
   td::before {content:attr(data-title);display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
   td:last-child {justify-self:end;align-self:center}
   td:last-child::before {display:none}

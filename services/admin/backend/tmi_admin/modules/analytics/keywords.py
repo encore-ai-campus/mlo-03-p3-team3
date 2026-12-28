@@ -31,7 +31,7 @@ def report(db, w, role):
             db,
             """SELECT k.id,k.normalized AS word,SUM(s.searches) AS volume,
             MAX(s.unique_searchers) AS peak,SUM(s.zero_results) AS empty,SUM(s.clicks) AS clicks
-            FROM tmi_analytics.search_hourly s JOIN tmi.search_keywords k ON k.id=s.keyword_id
+            FROM tmi_admin.search_hourly s JOIN tmi.search_keywords k ON k.id=s.keyword_id
             WHERE k.review_status='approved' AND s.bucket_start>=:start AND s.bucket_start<:end
             GROUP BY k.id,k.normalized ORDER BY volume DESC,peak DESC,word ASC""",
             start=start,

@@ -38,6 +38,7 @@ class Settings:
     allowed_origins: list[str] = field(default_factory=list)
     media_root: str | None = None
     media_url_prefix: str = "/media/"
+    media_serve_local: bool = False
     post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
 
 
@@ -50,6 +51,7 @@ def load_settings() -> Settings:
         allowed_origins=_list("ALLOWED_ORIGINS"),
         media_root=getenv("MEDIA_ROOT") or None,
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
+        media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
         post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
     )
     if settings.session_ttl_days < 1:

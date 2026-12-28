@@ -29,7 +29,7 @@ const max = computed(() => Math.max(1, ...series.value.map(point => point.value)
         </div>
       </div>
       <details><summary>일자별 수치</summary>
-        <table><tbody><tr v-for="p in series" :key="p.day"><th>{{ p.day }}</th><td>{{ p.value }}</td></tr></tbody></table>
+        <table><tbody><tr v-for="p in series" :key="p.day"><th>{{ p.day }}</th><td class="number">{{ p.value }}</td></tr></tbody></table>
       </details>
     </template>
   </article>

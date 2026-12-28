@@ -45,8 +45,14 @@ body:has(.ops) {margin:0}
 .ops :focus-visible {outline:3px solid #689dff;outline-offset:2px}
 .ops .scroll {overflow:auto}
 .ops table {width:100%;border-collapse:collapse;white-space:nowrap}
-.ops td,.ops th {text-align:left;padding:13px 10px;border-bottom:1px solid #ebeff5}
+.ops td,.ops th {text-align:left;padding:8px 16px;border-bottom:1px solid #ebeff5}
+.ops td {height:48px}
 .ops th {background:#f7f8fa;font-size:13px;color:var(--muted);font-weight:500}
+.ops tbody tr:last-child > * {border-bottom:0}
+/* 숫자는 오른쪽, 버튼은 표의 오른쪽 끝에 맞춘다. */
+.ops :is(td,th).number {text-align:right}
+.ops :is(td,th).act {width:1%;text-align:right}
+.ops td button {padding:4px 12px;font-size:13px}
 .ops .tag {font-size:12px;padding:3px 8px;border-radius:6px;display:inline-block;color:#1c52bb;background:#eaf1ff}
 .ops .warn {color:#904305;background:#fff0da}
 .ops .ok {color:#13745c;background:#e2f7ee}
@@ -72,3 +78,10 @@ body:has(.ops) {margin:0}
 .ops .alerts summary::-webkit-details-marker {display:none}
 .ops .alerts article {position:absolute;right:0;top:calc(100% + 9px);z-index:3;box-shadow:0 12px 32px #11182714;width:245px}
 @media(max-width:720px){.ops .alerts article {right:auto;left:0}.ops .alerts {position:static}.ops header {position:relative}}
+
+/* 화면 위에 잠깐 떴다 사라지는 완료 알림 */
+.ops .toast {position:fixed;z-index:6;inset:calc(16px + env(safe-area-inset-top)) 16px auto;display:flex;justify-content:center;pointer-events:none}
+.ops .toast p {display:flex;align-items:center;gap:10px;max-width:460px;padding:12px 18px 12px 14px;border-radius:12px;background:#1c2025;color:white;font-weight:700;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 12px 32px #11182738;animation:toast .25s cubic-bezier(.23,1,.32,1)}
+.ops .toast svg {flex:none;color:#7fd8b8}
+@keyframes toast {from {opacity:0;transform:translateY(-16px)}}
+@media(prefers-reduced-motion:reduce){.ops .toast p {animation:none}}

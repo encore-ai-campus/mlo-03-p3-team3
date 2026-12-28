@@ -13,7 +13,7 @@ LISTED = 10
 
 def report(db):
     now = utcnow()
-    newest = analytics(db, "SELECT MAX(window_end) AS latest FROM tmi_analytics.post_surge_5m")
+    newest = analytics(db, "SELECT MAX(window_end) AS latest FROM tmi_admin.post_surge_5m")
     latest = newest[0]["latest"] if newest else None
     if latest is None:
         return {"state": "missing", "latest": None, "posts": []}
@@ -21,9 +21,9 @@ def report(db):
     rows = analytics(
         db,
         """SELECT p.id,p.title,s.window_end,s.viewers,s.interested,s.usual
-        FROM (SELECT post_id,MAX(window_end) AS window_end FROM tmi_analytics.post_surge_5m
+        FROM (SELECT post_id,MAX(window_end) AS window_end FROM tmi_admin.post_surge_5m
         WHERE is_surge=1 AND window_end>:since GROUP BY post_id) t
-        JOIN tmi_analytics.post_surge_5m s ON s.post_id=t.post_id AND s.window_end=t.window_end
+        JOIN tmi_admin.post_surge_5m s ON s.post_id=t.post_id AND s.window_end=t.window_end
         JOIN tmi.posts p ON p.id=s.post_id WHERE p.status='active'
         ORDER BY s.window_end DESC,s.interested/s.usual DESC,p.id LIMIT :listed""",
         since=now - RECENT,

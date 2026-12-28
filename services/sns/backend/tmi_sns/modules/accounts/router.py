@@ -83,12 +83,11 @@ def me(user: CurrentUser, db: Db) -> MeResponse:
 
 
 @router.patch("/me/password", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
-def change_password(
-    payload: PasswordChangeRequest, request: Request, user: CurrentUser, db: Db
-) -> None:
-    service.change_password(
-        db, user, payload.current_password, payload.new_password, request.state.session_id
-    )
+def change_password(payload: PasswordChangeRequest, user: CurrentUser, db: Db) -> Response:
+    service.change_password(db, user, payload.current_password, payload.new_password)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_session_cookie(response)
+    return response
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

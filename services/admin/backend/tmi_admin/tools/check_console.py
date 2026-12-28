@@ -11,11 +11,12 @@ TABLES = {
         "users",
         "posts",
         "reports",
-        "admin_audit_logs",
-        "moderation_incidents",
         "search_keywords",
     },
-    "tmi_analytics": {
+    "tmi_ads": {"advertisers", "ad_campaigns", "ad_creatives"},
+    "tmi_admin": {
+        "admin_audit_logs",
+        "moderation_incidents",
         "activity_hourly",
         "search_hourly",
         "content_hourly",

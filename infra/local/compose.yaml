@@ -47,7 +47,7 @@ services:
         - >-
           healthcheck.sh --connect --innodb_initialized &&
           MYSQL_PWD="$$MARIADB_PASSWORD" mariadb -h 127.0.0.1 -u sns_user
-          -e 'SELECT 1 FROM tmi.data_assets LIMIT 1; SELECT 1 FROM tmi_analytics.activity_hourly LIMIT 1'
+          -e 'SELECT 1 FROM tmi_ads.ad_policies LIMIT 1; SELECT 1 FROM tmi_admin.activity_hourly LIMIT 1'
       interval: 3s
       timeout: 5s
       retries: 30
@@ -55,6 +55,13 @@ services:
   backend:
     <<: *backend
     build: ../../services/sns/backend
+    # 서명 키가 없으면 광고가 나가지 않는다. 로컬에서는 켤 때마다 새로 만들어 파일에 남기지 않는다.
+    command:
+      - sh
+      - -c
+      - >-
+        export IMPRESSION_SIGNING_KEY="$$(python -c 'import secrets; print(secrets.token_hex(32))')" &&
+        exec python -m uvicorn main:app --host 0.0.0.0 --reload
     volumes:
       - ../../services/sns/backend:/app:ro
       - media_data:/srv/tmi/media
@@ -117,7 +124,7 @@ services:
     build: ../../services/advertiser/backend
     volumes:
       - ../../services/advertiser/backend:/app:ro
-      - media_data:/srv/tmi/media:ro
+      - media_data:/srv/tmi/media
     environment:
       <<: *backend-env
       SESSION_COOKIE_NAME: tmi_advertiser_session
@@ -129,6 +136,7 @@ services:
     <<: *frontend
     environment:
       TMI_BACKEND_URL: http://advertiser-backend:8000
+      VITE_SNS_URL: "http://localhost:${FRONTEND_PORT:-15173}"
     volumes:
       - ../../services/advertiser/frontend:/app:ro
       - advertiser_node_modules:/app/node_modules

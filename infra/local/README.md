@@ -49,7 +49,7 @@ Vue와 FastAPI 소스 수정은 자동 반영된다. 일부 프로젝트만 실�
 
 ## DB 초기화와 변경 사항
 
-처음 실행할 때 새 볼륨 `erd_v02_data`에 [install.sql](../../database/schema/install.sql)을 적용하고 [grants.sql](grants.sql)로 로컬 계정 권한을 설정한다. 업무 DB는 `tmi`, 분석 DB는 `tmi_analytics`다. 앱 계정은 분석 DB를 읽을 수 있고 감사 로그에는 조회와 추가만 가능하다.
+처음 실행할 때 새 볼륨 `erd_v02_data`에 [install.sql](../../database/schema/install.sql)을 한 번 적용하고 [grants.sql](grants.sql)로 로컬 계정 권한을 설정한다. SNS·공용 DB는 `tmi`, 광고 DB는 `tmi_ads`, 관제·집계 DB는 `tmi_admin`이다. 앱 계정은 집계 테이블을 읽을 수 있고 감사 로그와 광고비 원장에는 조회와 추가만 가능하다.
 
 이전 Compose 사용자는 같은 폴더에서 `docker compose up -d --build`를 실행한다. 이전 `db_data` 볼륨은 보존되며 새 DB는 빈 업무 데이터로 시작한다. 기존에 실행 중인 개인용 Compose와 포트가 겹치면 `.env`의 포트를 바꾼다.
 
@@ -57,10 +57,10 @@ DB에 접속해 `DB_PASSWORD`를 입력한 뒤 아래 명령으로 설치 결과
 
 ```sql
 SELECT TABLE_SCHEMA, COUNT(*) FROM information_schema.TABLES
-WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
+WHERE TABLE_SCHEMA IN ('tmi', 'tmi_ads', 'tmi_admin') GROUP BY TABLE_SCHEMA;
 ```
 
-업무 테이블 42개, 분석 테이블 18개가 나오면 정상이다. [상세 검증 방법](../../database/schema/README.md)도 참고한다.
+`tmi` 24개, `tmi_ads` 14개, `tmi_admin` 28개가 나오면 정상이다. [상세 검증 방법](../../database/schema/README.md)도 참고한다.
 
 기존 볼륨에는 설치 SQL이나 비밀번호 변경이 자동 반영되지 않는다. 이후 스키마 변경은 담당자가 적용 이력을 확인하고 누락된 마이그레이션만 별도 실행한다. 신규 설치본에 이미 포함된 SQL을 다시 실행하지 않는다.
 
@@ -68,4 +68,4 @@ WHERE TABLE_SCHEMA IN ('tmi', 'tmi_analytics') GROUP BY TABLE_SCHEMA;
 
 ### 관제 환경 확인
 
-시연 데이터 생성 후 `docker compose exec admin-backend python -m tmi_admin.tools.check_console`로 두 DB의 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.
+시연 데이터 생성 후 `docker compose exec admin-backend python -m tmi_admin.tools.check_console`로 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.
