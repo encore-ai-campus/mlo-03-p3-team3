@@ -73,7 +73,7 @@ Hive의 Parquet 표는 한 행만 고칠 수 없습니다. **값이 바뀐 날�
 | 표 | 다시 쓰는 날 | 이유 |
 | --- | --- | --- |
 | `mart.fact_safety_case` | 어제 조치나 이의제기가 있던 사건의 탐지일 | 처리가 며칠에 걸침 |
-| `mart.fact_ad_impression` | 최근 8일 | 전환을 클릭 뒤 7일까지 기다림 |
+| `mart.fact_ad_impression` | 최근 9일. 과금을 취소하면 그 클릭의 8일 전부터 | 전환을 클릭 뒤 7일까지 기다림. 자정을 넘긴 클릭 때문에 하루를 더함 |
 | `mart.fact_feed_impression`, `fact_search` | 어제와 그제 | 자정을 넘긴 반응과 클릭 |
 | `mart.fact_member_day` | 어제와 그제 | 늦게 온 활동 기록 |
 

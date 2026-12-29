@@ -190,7 +190,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | `search.refined` | FastAPI | `search.completed` 필드와 `change`, `sort` |
 | `post.exposed`, `post.viewed`, `video.watched` | `POST /api/events` | [사용자 행동 이벤트 명세](behavior-events.md) |
 | `search.result_clicked` | `POST /api/events` | `user_id`, `search_id`, `scope`, `sort`, `object_type`, `object_id`, `rank` |
-| `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement` |
+| `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement`. 2026-12-29부터 `ad.served`에 `slot_index`(광고 칸), `match_reason`(`interest`, `general`), `is_personalized`(맞춤형 광고를 켰는지)를 더함 |
 | `ad.viewed`, `ad.exposed`, `ad.clicked` | `POST /api/events` | 노출 토큰을 확인한 뒤 `impression_id`, `creative_id`, `campaign_id`, `user_id`를 채워 보냄. 형식은 `contracts/events/` |
 
 - 화면에서 보낸 행동 이벤트의 `event_id`는 화면이 만들고, `session_id`와 `received_at`이 더 있습니다.

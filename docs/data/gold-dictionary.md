@@ -10,7 +10,9 @@
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
 | [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 만들 것 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
-| [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 만들 것 |
+| [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
+| [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
+| [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 코드 있음, 배포 전 |
 | [`mart.fact_member_day`](#martfact_member_day) | 회원 한 명의 하루. 활동이 없어도 있음 | `dt`, `user_id` | 만들 것 |
 
 "만들 것"의 근거는 [요청서 5개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
@@ -31,7 +33,7 @@
 | --- | --- | --- |
 | 뜻 | DB에 없는 회원 번호로 만든 시험 기록 | DB에 있는 가상 회원의 기록 |
 | 처리 | 골드에 넣지 않음 | 넣고 표시함. 학습과 광고 리포트에서는 뺄 수 있음 |
-| 정하는 방법 | `session_id`와 회원 번호 | **정해야 함.** 서버가 만든 이벤트에는 `session_id`가 없어 가상 회원 목록이 필요 |
+| 정하는 방법 | `session_id`와 회원 번호 | 같은 회원이 화면에서 남긴 기록의 `session_id`가 `feed0257`로 시작하는지. 앞뒤 날에 화면 기록이 없으면 NULL. 광고 표가 이렇게 하며, 다른 팩트도 같게 할지 정해야 함 |
 
 ## 2. 지금 있는 골드 표
 
@@ -127,22 +129,53 @@
 
 ### `mart.fact_ad_impression`
 
-[요청서 4](../planning/data-requests/04-ad-performance.md) · 원천 `clean.ad_events`, `ad_ledger`, `ad_catalog`, `relations`, `reactions`
+[요청서 4](../planning/data-requests/04-ad-performance.md) · 원천 `clean.ad_events`, `ad_ledger`, `ad_catalog`, `relations`, `reactions` · [매일 최근 9일을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **내보낸 날**
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
 | `impression_id` | STRING | 광고 노출 번호 |
 | `creative_id`, `ad_group_id`, `campaign_id`, `advertiser_id` | BIGINT | 소재, 광고그룹, 캠페인, 광고주 |
+| `is_virtual` | BOOLEAN | 가상 회원인지. 앞뒤 날에 화면 기록이 하나도 없으면 알 수 없어 NULL |
 | `served_at` | TIMESTAMP | 서버가 내보낸 시각(UTC) |
-| `placement`, `surface`, `match_reason` | STRING | 지면, 본 화면, 뽑힌 이유(관심, 일반) |
-| `feed_position`, `user_day_nth` | INT | 피드 자리, 그 회원이 그날 이 소재를 몇 번째 본 것인지 |
-| `visible_ms` | INT | 보인 시간 |
+| `placement`, `slot_index` | STRING, INT | 지면, 그 쪽에서 몇 번째 글 뒤인지 |
+| `match_reason`, `is_personalized` | STRING, BOOLEAN | 뽑힌 이유(`interest`, `general`), 그때 맞춤형 광고를 켰는지. 기록하기 전이면 NULL |
+| `is_recovered` | BOOLEAN | 내보낸 기록을 잃어 거래 기록으로 되살린 행인지 |
+| `exposed_at`, `surface`, `feed_position` | TIMESTAMP, STRING, INT | 처음 화면에 나온 시각(UTC), 화면, 피드에서의 자리 |
+| `user_day_nth` | INT | 그 회원이 그날 이 소재를 몇 번째 본 것인지. 비회원은 이용 번호로 셈 |
+| `visible_ms` | BIGINT | 보인 시간. 다시 보면 더함 |
 | `is_exposed`, `is_viewable`, `is_hidden` | BOOLEAN | 화면에 나왔는지, 유효 노출인지, 숨겼는지 |
 | `is_clicked`, `is_valid_click` | BOOLEAN | 눌렀는지, 유효 클릭인지 |
-| `invalid_reason` | STRING | 무효로 본 이유 |
-| `charged_amount` | BIGINT | 과금한 금액(가상 원). `ad_transactions`가 기준 |
-| `is_converted`, `is_conversion_final` | BOOLEAN | 클릭 뒤 7일 안에 전환했는지, 7일이 지났는지 |
-| `conversion_type`, `converted_at` | STRING, TIMESTAMP | 팔로우인지 좋아요인지, 그 시각(UTC) |
+| `click_count`, `clicked_at` | BIGINT, TIMESTAMP | 누른 횟수, 처음 누른 시각(UTC) |
+| `invalid_reason` | STRING | 무효로 본 이유. `repeat` 30초 안에 다시 누름, `reversed` 과금 취소 |
+| `charged_amount` | BIGINT | 취소를 뺀 과금 금액(가상 원). `ad_transactions`가 기준. CPM 광고는 NULL |
+| `is_converted`, `is_conversion_final` | BOOLEAN | 클릭 뒤 7일 안에 전환했는지, 더 바뀌지 않는지 |
+| `conversion_type`, `converted_at` | STRING, TIMESTAMP | 처음 한 전환이 `follow`인지 `like`인지, 그 시각(UTC) |
+
+### `mart.ad_daily`
+
+`fact_ad_impression`을 소재의 하루로 묶은 표입니다. 겹치지 않아야 할 열은 `dt`, `creative_id`, `is_virtual`입니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `creative_id`, `campaign_id`, `advertiser_id` | BIGINT | 소재, 캠페인, 광고주 |
+| `is_virtual` | BOOLEAN | 가상 회원의 값인지. **리포트는 거짓인 행만 씀** |
+| `served`, `exposed`, `viewable` | BIGINT | 내보낸 수, 화면에 나온 수, 유효 노출 수 |
+| `clicks`, `invalid_clicks` | BIGINT | 유효 클릭 수, 무효 클릭 수 |
+| `conversions`, `is_conversion_final` | BIGINT, BOOLEAN | 전환한 클릭 수, 그날의 전환이 모두 확정됐는지 |
+| `reach` | BIGINT | 유효 노출을 받은 회원 수. 날짜끼리 더하지 않음 |
+| `hides` | BIGINT | 숨긴 수 |
+| `spend` | BIGINT | 과금 금액(가상 원). CPM 광고만 있으면 NULL |
+
+### `mart.ad_fatigue_daily`
+
+같은 회원이 거듭 볼 때의 변화입니다. 겹치지 않아야 할 열은 `dt`, `creative_id`, `is_virtual`, `nth`입니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `creative_id`, `is_virtual` | BIGINT, BOOLEAN | 소재, 가상 회원의 값인지 |
+| `nth` | INT | 그날 몇 번째 본 것인지. 5는 5번째 이상 |
+| `exposed`, `viewable` | BIGINT | 화면에 나온 수, 유효 노출 수 |
+| `median_visible_ms` | DOUBLE | 보인 시간의 중앙값 |
 
 ### `mart.fact_member_day`
 
@@ -197,6 +230,20 @@
 | `split` | STRING | `train` 학습, `valid` 조정, `test` 평가 |
 | `v` | STRING | 자료의 버전. 만든 날짜. 파티션 |
 
+### `ai.ad_click_training`의 특징
+
+`label`은 INT(1 유효 클릭, 0 누르지 않음)입니다. 공통 열 말고 `is_virtual`, `creative_id`, `dt`가 있고, 이 셋은 자료를 고르거나 나눌 때만 쓰고 특징으로 쓰지 않습니다. **지면과 시간을 뺀 특징은 맞춤형 광고를 켠 회원에게만 있고 나머지는 NULL입니다.**
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `f_placement`, `f_slot_index`, `f_feed_position` | STRING, INT, INT | 지면, 그 쪽의 광고 칸, 피드에서의 자리 |
+| `f_hour`, `f_weekday` | INT | 내보낸 시(한국 시간 0~23), 요일(월요일 0) |
+| `f_match_reason` | STRING | 뽑힌 이유 |
+| `f_user_day_nth` | BIGINT | 내보낼 때 그 회원이 그날 이 소재를 몇 번째 보는 것인지 |
+| `f_landing_type`, `f_link_type` | STRING | 연결 유형, 외부 링크일 때의 유형 |
+| `f_headline_length`, `f_body_length`, `f_has_image` | INT, INT, BOOLEAN | 제목과 본문의 글자 수, 사진이 있는지 |
+| `f_creative_prev_viewable`, `f_creative_prev_ctr` | BIGINT, DOUBLE | 전날까지 28일 동안 소재의 유효 노출 수와 클릭률. 노출이 없었으면 클릭률은 NULL |
+
 `moderation_labels`와 `post_documents`에는 개인정보를 가린 본문이 들어갑니다. 가려도 사람이 쓴 글이므로 읽을 수 있는 사람을 요청서에 적은 담당으로 제한합니다.
 
 ## 5. 실버 사전에 없는 관리용 표
@@ -205,4 +252,6 @@
 | --- | --- | --- |
 | `clean.excluded_rows` | `topic` STRING, `partition` INT, `offset` BIGINT, `rule_id` STRING, `kept_event_id` STRING | 실버에 넣지 않은 메시지의 위치와 이유. `dt`는 Kafka가 받은 날 |
 | `clean.value_issues` | `table_name`, `row_key`, `column_name`, `rule_id`, `source_value` 모두 STRING | 넣었지만 값이 이상한 칸 |
+| `clean.ad_ledger` | `transaction_id`, `creative_id`, `campaign_id`, `advertiser_id`, `charged_amount` BIGINT, `transaction_type`, `impression_id` STRING, `occurred_at` TIMESTAMP | 클릭 과금(+)이나 취소(-) 한 건. `dt`는 거래한 날 |
+| `clean.ad_catalog` | `creative_id`, `ad_group_id`, `campaign_id`, `advertiser_id`, `advertiser_user_id`, `landing_post_id` BIGINT, `creative_version`, `headline_length`, `body_length`, `frequency_cap_daily`, `bid_amount`, `daily_budget`, `total_budget` INT, `landing_type`, `link_type`, `image_key`, `placement`, `objective`, `bid_type`, `review_status`, `group_status`, `campaign_status`, `advertiser_status` STRING, `is_interest_targeted`, `is_enabled` BOOLEAN, `snapshot_at` TIMESTAMP | 그날의 소재 하나. `snapshot_at`은 복사한 시각이며 다음 날 새벽 |
 | `clean.member_days` | `user_id` BIGINT | 그날 활동한 회원 한 명. WAU와 MAU 계산에 씀 |
