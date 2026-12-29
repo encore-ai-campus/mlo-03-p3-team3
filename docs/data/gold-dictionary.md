@@ -82,7 +82,7 @@
 | `surface`, `device` | STRING | 본 화면, 기기 |
 | `feed_position`, `exposure_nth` | INT | 몇 번째 자리인지, 같은 이용에서 몇 번째 본 것인지 |
 | `candidate_source`, `ranker_version` | STRING | 뽑힌 이유(인기, 팔로우, 발굴), 추천 규칙의 버전 |
-| `visible_ms`, `primary_ms` | INT | 보인 시간, 화면에서 가장 크게 보인 시간 |
+| `visible_ms`, `primary_ms` | BIGINT | 보인 시간, 화면에서 가장 크게 보인 시간 |
 | `max_visible_ratio`, `video_covered_ratio` | DECIMAL(5,4) | 가장 많이 보인 비율, 동영상에서 본 비율. 0~1 |
 | `is_interested`, `is_skipped` | BOOLEAN | 5초 이상 봤는지, 0.5초보다 짧은지 |
 | `is_detail_opened`, `is_liked`, `is_bookmarked`, `is_commented`, `is_author_followed`, `is_not_interested` | BOOLEAN | 노출 뒤 30분 안에 한 행동 |
@@ -100,7 +100,7 @@
 | `refinement_count` | INT | 탭이나 정렬을 바꾼 수 |
 | `result_count`, `latency_ms` | INT | 결과 수, 걸린 시간 |
 | `is_zero_result` | BOOLEAN | 결과가 없었는지 |
-| `click_count`, `first_click_rank` | INT | 10분 안에 누른 수, 처음 누른 결과의 순위. 전체 탭에서는 종류마다 1부터 셈 |
+| `click_count`, `first_click_rank` | BIGINT, INT | 10분 안에 누른 수, 처음 누른 결과의 순위. 전체 탭에서는 종류마다 1부터 셈 |
 | `first_click_object_type` | STRING | 처음 누른 것의 종류(`post`, `user`, `tag`) |
 | `first_click_object_id` | BIGINT | 처음 누른 것의 번호 |
 | `first_click_ms` | BIGINT | 검색부터 첫 클릭까지 걸린 시간 |
