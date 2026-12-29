@@ -1,0 +1,104 @@
+"""Grafana 패널에 넣은 조회문 자체를 대상으로 실행 이력과 품질 필터를 확인한다."""
+
+import json
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[4]
+DASHBOARD = ROOT / "infra/monitoring/tmi-search-runs.json"
+DAY = "2026-12-27"
+
+
+def kst(value, source, target):
+    assert (source, target) == ("+00:00", "+09:00")
+    if value:
+        return str(datetime.fromisoformat(value) + timedelta(hours=9))
+
+
+@pytest.fixture
+def db():
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    connection.create_function("CONVERT_TZ", 3, kst)
+    connection.create_function("FIND_IN_SET", 2, lambda key, items: key in items.split(","))
+    connection.executescript("""
+        ATTACH DATABASE ':memory:' AS tmi_admin;
+        CREATE TABLE tmi_admin.pipeline_runs (
+            id INTEGER PRIMARY KEY, job, partition_dt, is_backfill, status,
+            rows_written, started_at, ended_at
+        );
+        INSERT INTO tmi_admin.pipeline_runs VALUES
+          (1,'usage_daily','2026-12-27',0,'failed',0,'2026-12-27 20:40','2026-12-27 20:41'),
+          (2,'usage_daily','2026-12-27',1,'success',0,'2026-12-28 17:30','2026-12-28 17:31'),
+          (3,'usage_daily','2026-12-28',0,'failed',0,'2026-12-28 20:40','2026-12-28 20:41'),
+          (4,'lake_daily','2026-12-27',0,'running',0,'2026-12-27 20:20',NULL),
+          (5,'members_daily','2026-12-27',0,'success',99,'2026-12-27 19:30','2026-12-27 19:31');
+        INSERT INTO tmi_admin.pipeline_runs VALUES
+          (6,'search_daily','2026-12-28',0,'success',15,'2026-12-28 22:20','2026-12-28 22:21');
+        CREATE TABLE tmi_admin.dq_checks (check_id, severity, affects_metrics);
+        CREATE TABLE tmi_admin.dq_check_runs (
+            check_id, partition_dt, status, observed, expected, run_at
+        );
+        INSERT INTO tmi_admin.dq_checks VALUES
+          ('DQ-S08','warning','views,searches'), ('DQ-S01','warning','posts_created');
+        INSERT INTO tmi_admin.dq_check_runs VALUES
+          ('DQ-S08','2026-12-27','fail',0.23,0.01,'2026-12-27 20:40'),
+          ('DQ-S08','2026-12-28','pass',0,0.01,'2026-12-28 20:40'),
+          ('DQ-S01','2026-12-27','fail',0.14,0.01,'2026-12-27 20:40');
+        PRAGMA query_only=ON;
+    """)
+    yield connection
+    connection.close()
+
+
+def query(db, panel_id, job=None, status=None, day=DAY):
+    dashboard = json.loads(DASHBOARD.read_text("utf-8"))
+    panel = next(p for p in dashboard["panels"] if p["id"] == panel_id)
+    sql = panel["targets"][0]["rawSql"]
+    sql = sql.replace("${day:sqlstring}", f"'{day}'")
+    for field, selected in (("job", job), ("status", status)):
+        variable = next(v for v in dashboard["templating"]["list"] if v["name"] == field)
+        options = [item.split(" : ")[-1] for item in variable["query"].split(",")]
+        if selected:
+            assert selected in options
+            options = [selected]
+        sql = sql.replace("${" + field + ":sqlstring}", ",".join(f"'{v}'" for v in options))
+    return db.execute(sql).fetchall()
+
+
+def test_target_day_includes_every_attempt_and_not_the_execution_day(db):
+    rows = query(db, 1, "usage_daily")
+    assert [row["실행 번호"] for row in rows] == [2, 1]
+    assert [row["구분"] for row in rows] == ["재처리", "정기"]
+    assert rows[0]["기록 건수"] == 0
+    assert rows[0]["시작 (KST)"] == "2026-12-29 02:30:00"
+    [failed] = query(db, 1, status="failed")
+    assert failed["실행 번호"] == 1 and failed["기록 건수"] is None
+    assert failed["최종 상태"] == "success"
+    assert failed["마지막 성공 (KST)"] == "2026-12-29 02:31:00"
+
+
+def test_missing_and_running_are_distinct_from_zero(db):
+    rows = query(db, 1)
+    assert {r["작업"] for r in rows} == {"lake_daily", "trend_daily", "usage_daily"}
+    [missing] = query(db, 1, status="missing")
+    assert missing["작업"] == "trend_daily" and missing["실행 번호"] is None
+    [running] = query(db, 1, status="running")
+    assert running["작업"] == "lake_daily" and running["종료 (KST)"] is None
+    assert running["기록 건수"] is None
+
+
+def test_optional_search_batch_starts_at_first_recorded_partition(db):
+    assert not query(db, 1, "search_daily")
+    [result] = query(db, 1, "search_daily", day="2026-12-28")
+    assert result["기록 건수"] == 15
+    [missing] = query(db, 1, "search_daily", day="2026-12-29")
+    assert missing["최종 상태"] == "missing"
+
+
+def test_search_checks_for_selected_partition_only(db):
+    [row] = query(db, 2)
+    assert row["검사"] == "DQ-S08" and row["결과"] == "fail"
