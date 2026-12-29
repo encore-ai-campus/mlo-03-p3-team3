@@ -120,6 +120,8 @@ class AdCreative(TimestampMixin, Base):
     landing_post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey("posts.id"))
     # landing_type이 url일 때만. https만 받는다.
     landing_url: Mapped[str | None] = mapped_column(String(500))
+    # landing_type이 url일 때 버튼 글자를 고르는 유형: site, shop, recruit, event
+    link_type: Mapped[str] = mapped_column(String(20), default="site")
     # 광고주가 켜고 끄는 값
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     review_status: Mapped[str] = mapped_column(String(20), default="pending")

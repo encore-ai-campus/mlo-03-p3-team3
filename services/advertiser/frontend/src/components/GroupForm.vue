@@ -21,10 +21,3 @@ const emit = defineEmits(['expired'])
     <p class="sub">광고는 홈 피드에 보여요.</p>
   </div>
 </template>
-<style scoped>
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.chips label { display: flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 20px; cursor: pointer; }
-.chips label:has(:checked) { border-color: var(--blue); background: #eaf1ff; color: var(--blue-dark); font-weight: 700; }
-.chips label:has(:focus-visible) { outline: 2px solid #262626; outline-offset: 2px; }
-.chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-</style>

@@ -36,6 +36,8 @@ export async function groupsWithCreatives(campaignId) {
     ...group, creatives: (await request(`advertiser/ad-groups/${group.group_id}/creatives`)).items,
   })))
 }
+// 그 사이트의 제목·설명·대표 사진. 찾지 못한 항목은 비어 있다.
+export const linkPreview = url => send('POST', 'advertiser/link-preview', { url })
 export function uploadImage(file) {
   const body = new FormData()
   body.append('file', file)

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, addTags, audienceText, changed, changeText, chart, clickRate, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
+import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clickRate, creativeForm, creativeOf, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -109,4 +109,16 @@ it('빠진 금액은 0원과 구분한다', () => {
   expect(wonText(-1200)).toBe('-1,200원')
   expect(wonText(0)).toBe('0원')
   expect(wonText(null)).toBe('-')
+})
+
+it('광고 유형에 맞는 연결만 보내고, 고칠 때는 바뀐 것만 보낸다', () => {
+  const row = { landing_type: 'url', link_type: 'site', landing_url: 'https://github.com/a', headline: '제목', body: '설명', media_id: 3 }
+  const before = creativeForm(row)
+  const edit = next => changed(creativeOf({ ...before, ...next }), creativeOf(before))
+  expect(creativeOf(before)).toEqual({ landing_type: 'url', link_type: 'site', landing_url: 'https://github.com/a', headline: '제목', body: '설명', media_id: 3 })
+  expect(edit({})).toEqual({})
+  expect(edit({ type: 'recruit' })).toEqual({ link_type: 'recruit' })
+  expect(edit({ type: 'profile' })).toEqual({ landing_type: 'profile' })
+  expect(adType({ landing_type: 'profile', link_type: 'site' }).button).toBe('프로필 보기')
+  expect(creativeForm().type).toBe('site')
 })

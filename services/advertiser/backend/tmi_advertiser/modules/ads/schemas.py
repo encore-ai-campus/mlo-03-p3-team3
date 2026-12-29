@@ -21,7 +21,7 @@ def _to_utc(value: datetime) -> datetime:
 UtcInput = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 
 
-def _https(value: str) -> str:
+def https(value: str) -> str:
     """접속해 보지는 않는다. 안전한 곳인지는 운영자가 심사한다."""
     try:
         parts = urlsplit(value)
@@ -41,7 +41,11 @@ def _https(value: str) -> str:
     return value
 
 
-Link = Annotated[str, Field(max_length=500), AfterValidator(_https)]
+Link = Annotated[str, Field(max_length=500), AfterValidator(https)]
+# 외부 링크 광고의 유형. SNS가 이 값으로 버튼 글자를 고른다.
+LinkType = Literal["site", "shop", "recruit", "event"]
+# 광고주가 고를 수 있는 연결. 게시물 광고는 SNS의 홍보하기에서만 만든다.
+LandingType = Literal["url", "profile"]
 
 
 class Body(BaseModel):
@@ -160,8 +164,18 @@ class CreativeCreate(Body):
     headline: Annotated[str, Field(min_length=1, max_length=40)]
     body: Annotated[str, Field(min_length=1, max_length=200)]
     media_id: Id | None = None
-    landing_url: Link
+    landing_type: LandingType = "url"
+    landing_url: Link | None = None
+    link_type: LinkType = "site"
     enabled: bool = True
+
+    @model_validator(mode="after")
+    def has_link(self) -> Self:
+        if self.landing_type == "url" and self.landing_url is None:
+            raise ValueError("누르면 열리는 주소를 넣어 주세요.")
+        if self.landing_type == "profile" and self.landing_url is not None:
+            raise ValueError("내 프로필로 연결하는 광고에는 주소를 넣지 않습니다.")
+        return self
 
 
 class CreativeEdit(Edit):
@@ -171,8 +185,16 @@ class CreativeEdit(Edit):
     headline: Annotated[str, Field(min_length=1, max_length=40)] | None = None
     body: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     media_id: Id | None = None
+    landing_type: LandingType | None = None
     landing_url: Link | None = None
+    link_type: LinkType | None = None
     enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def one_landing(self) -> Self:
+        if self.landing_type == "profile" and self.landing_url is not None:
+            raise ValueError("내 프로필로 연결하는 광고에는 주소를 넣지 않습니다.")
+        return self
 
 
 class Creative(BaseModel):
@@ -185,6 +207,7 @@ class Creative(BaseModel):
     image_url: str | None
     landing_type: Literal["url", "post", "profile"]
     landing_url: str | None
+    link_type: LinkType
     post_id: int | None
     post_title: str | None
     enabled: bool

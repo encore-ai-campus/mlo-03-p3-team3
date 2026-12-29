@@ -24,12 +24,12 @@ class MediaUploaded(BaseModel):
     height: int
 
 
-def upload(db: Session, owner: User, data: bytes) -> MediaUploaded:
+def upload(db: Session, owner: User, data: bytes, square: bool = False) -> MediaUploaded:
     base = storage.root()
     if not _CONVERT_SLOTS.acquire(timeout=_CONVERT_WAIT_SECONDS):
         raise AppError(503, "MEDIA_BUSY", "사진을 처리하는 중이에요. 잠시 후 다시 시도해 주세요.")
     try:
-        processed = images.process(data)
+        processed = images.process(data, square)
     finally:
         _CONVERT_SLOTS.release()
     key = storage.new_post_key(owner.id)

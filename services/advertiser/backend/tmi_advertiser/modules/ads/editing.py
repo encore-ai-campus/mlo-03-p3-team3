@@ -393,6 +393,7 @@ def _creatives(db: Session, condition) -> list[Creative]:
             image_url=image_url(key),
             landing_type=row.landing_type,
             landing_url=row.landing_url,
+            link_type=row.link_type,
             post_id=row.landing_post_id if row.landing_type == "post" else None,
             post_title=title,
             enabled=row.enabled,
@@ -442,9 +443,7 @@ def create_creative(
     campaign = editable_campaign(db, advertiser, row.campaign_id)
     if payload.media_id is not None:
         _attach(db, advertiser, payload.media_id)
-    creative = AdCreative(
-        **payload.model_dump(), ad_group_id=row.id, landing_type="url", review_status="draft"
-    )
+    creative = AdCreative(**payload.model_dump(), ad_group_id=row.id, review_status="draft")
     db.add(creative)
     if campaign.review_status == "rejected":
         reopen(campaign)
@@ -466,10 +465,23 @@ def edit_creative(
     campaign = editable_campaign(db, advertiser, group_row.campaign_id)
     # 심사자가 그사이 결정했을 수 있어 잠근 뒤 다시 읽는다.
     db.refresh(row, with_for_update=True)
-    changes = {
-        name: value for name, value in payload.changes().items() if getattr(row, name) != value
+    sent = payload.changes()
+    # 주소만 보내면 그 주소로 연결한다는 뜻이다. 프로필로 바꾸면 주소를 비운다.
+    if "landing_url" in sent:
+        sent["landing_type"] = "url"
+    elif sent.get("landing_type") == "profile":
+        sent["landing_url"] = None
+    elif sent.get("landing_type") == "url" and row.landing_url is None:
+        raise invalid("누르면 열리는 주소를 넣어 주세요.")
+    changes = {name: value for name, value in sent.items() if getattr(row, name) != value}
+    reviewed = changes.keys() & {
+        "headline",
+        "body",
+        "media_id",
+        "landing_type",
+        "landing_url",
+        "link_type",
     }
-    reviewed = changes.keys() & {"headline", "body", "media_id", "landing_url"}
     if reviewed and row.review_status == "pending":
         raise blocked("심사하는 동안에는 고칠 수 없습니다.")
     old_key = None
@@ -488,12 +500,10 @@ def edit_creative(
             and not storage.referenced(db, old.id, excluding_ad=row.id)
         ):
             old.status, old_key = "deleted", old.storage_key
+    if "landing_type" in changes and row.landing_type == "post":
+        row.landing_post_id = None
     for name, value in changes.items():
         setattr(row, name, value)
-    if "landing_url" in changes:
-        if row.landing_type == "post":
-            row.landing_post_id = None
-        row.landing_type = "url"
     if reviewed:
         row.review_status, row.version = "draft", row.version + 1
         row.reviewed_by = row.reviewed_at = row.review_note = None

@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { changeState, createCampaign, createCreative, createGroup, editCampaign, editCreative, editGroup, targetingOptions } from '../api'
-import { dayEnd, dayStart, lastDays, targetingOf } from '../campaign'
+import { buttonOf, creativeForm, creativeOf, dayEnd, dayStart, lastDays, targetingOf } from '../campaign'
 import AdPreview from '../components/AdPreview.vue'
 import CampaignForm from '../components/CampaignForm.vue'
 import CreativeForm from '../components/CreativeForm.vue'
@@ -11,7 +11,7 @@ const emit = defineEmits(['created', 'expired'])
 const options = ref(null)
 const campaign = ref({ name: '', start: lastDays(1).until, end: lastDays(1, Date.now() + 6 * 86400000).until, daily_budget: 10000, total_budget: 70000 })
 const group = ref({ name: '기본 그룹', audience: 'all', interest_ids: [], tags: [] })
-const creative = ref({ headline: '', body: '', landing_url: '', media_id: null, image_url: '' })
+const creative = ref(creativeForm())
 const busy = ref(false)
 const uploading = ref(false)
 const error = ref('')
@@ -43,8 +43,7 @@ async function save(event) {
     const target = { name: group.value.name, targeting: targetingOf(group.value) }
     if (made.group) await editGroup(made.group, target)
     else made.group = (await createGroup(made.campaign, target)).group_id
-    const { headline, body, landing_url, media_id } = creative.value
-    const copy = { name: headline, headline, body, landing_url, media_id }
+    const copy = { name: creative.value.headline, ...creativeOf(creative.value) }
     if (made.creative) await editCreative(made.creative, copy)
     else made.creative = (await createCreative(made.group, copy)).creative_id
     if (submit) await changeState(made.campaign, 'submit')
@@ -75,7 +74,7 @@ async function save(event) {
           <a class="btn line" href="#/ads">취소</a>
         </div>
       </div>
-      <aside><h2>미리 보기</h2><AdPreview :image="creative.image_url" :headline="creative.headline" :body="creative.body" /></aside>
+      <aside><h2>미리 보기</h2><AdPreview :image="creative.image_url" :headline="creative.headline" :body="creative.body" :button="buttonOf(creative.type)" /></aside>
     </form>
   </section>
 </template>

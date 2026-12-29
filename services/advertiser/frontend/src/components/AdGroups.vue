@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { createCreative, createGroup, editCreative, editGroup } from '../api'
-import { audienceText, changed, targetingOf } from '../campaign'
+import { adType, audienceText, changed, creativeForm, creativeOf, targetingOf } from '../campaign'
 import AdThumb from './AdThumb.vue'
 import CreativeForm from './CreativeForm.vue'
 import EditDialog from './EditDialog.vue'
@@ -24,7 +24,7 @@ function openGroup(group) {
   editing.value = { kind: 'group', row: group, before: JSON.parse(JSON.stringify(form.value)) }
 }
 function openCreative(group, row) {
-  form.value = { headline: row?.headline ?? '', body: row?.body ?? '', landing_url: row?.landing_url ?? '', media_id: row?.media_id ?? null, image_url: row?.image_url ?? '' }
+  form.value = creativeForm(row)
   editing.value = { kind: 'creative', group, row, before: { ...form.value } }
 }
 async function save() {
@@ -39,8 +39,7 @@ async function save() {
       if (Object.keys(body).length) await editGroup(row.group_id, body)
     }
   } else {
-    const copy = row ? changed(form.value, before) : { ...form.value }
-    delete copy.image_url
+    const copy = row ? changed(creativeOf(form.value), creativeOf(before)) : creativeOf(form.value)
     if (!row) await createCreative(group.group_id, { name: copy.headline, ...copy })
     else if (Object.keys(copy).length) await editCreative(row.creative_id, copy)
   }
@@ -74,7 +73,7 @@ async function toggle(edit, id, enabled) {
         <li v-for="row in group.creatives" :key="row.creative_id">
           <AdThumb :src="row.image_url || ''" :name="row.headline" />
           <div class="text">
-            <strong>{{ row.headline }}</strong><span v-if="!row.enabled" class="off">꺼짐</span>
+            <strong>{{ row.headline }}</strong><span v-if="row.landing_type !== 'post'" class="off">{{ adType(row).label }}</span><span v-if="!row.enabled" class="off">꺼짐</span>
             <p>{{ row.body }}</p>
             <p class="sub">누르면 <a v-if="row.landing_url" :href="row.landing_url" target="_blank" rel="noopener noreferrer">{{ row.landing_url }}</a><template v-else>{{ row.post_title ?? '내 프로필' }}</template></p>
             <p v-if="row.review_note && ['REJECTED', 'SUSPENDED'].includes(row.review_status)" class="why"><strong>이유</strong> {{ row.review_note }}</p>
@@ -96,7 +95,7 @@ async function toggle(edit, id, enabled) {
       :note="editing.kind === 'group' ? '대상을 바꾸면 심사를 다시 받아야 나가요.' : '내용을 바꾸면 심사를 다시 받아야 나가요.'"
       @close="editing = null" @expired="emit('expired')">
       <GroupForm v-if="editing.kind === 'group'" v-model="form" :interests="interests" @expired="emit('expired')" />
-      <CreativeForm v-else v-model="form" :post-title="editing.row?.landing_type === 'post' ? editing.row.post_title ?? '삭제된 글' : ''" :profile="editing.row?.landing_type === 'profile'" @expired="emit('expired')" @uploading="uploading = $event" />
+      <CreativeForm v-else v-model="form" :post-title="editing.row?.landing_type === 'post' ? editing.row.post_title ?? '삭제된 글' : ''" @expired="emit('expired')" @uploading="uploading = $event" />
     </EditDialog>
   </section>
 </template>

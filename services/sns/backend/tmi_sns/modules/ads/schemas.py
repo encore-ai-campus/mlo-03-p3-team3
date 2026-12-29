@@ -12,6 +12,8 @@ class AdLanding(BaseModel):
     post_id: int | None = None
     # type이 url일 때 여는 외부 주소(https)
     url: str | None = None
+    # type이 url일 때 버튼 글자를 고르는 유형
+    link_type: Literal["site", "shop", "recruit", "event"] | None = None
 
 
 class AdCreativeView(BaseModel):
