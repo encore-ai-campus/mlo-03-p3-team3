@@ -1,12 +1,11 @@
 import { nextTick, ref } from 'vue'
 
+// 불러오는 동안은 각 화면의 스켈레톤이 보여 주고, 여기서는 연결 실패만 알린다.
 export const pageStatus = ref('')
 let current
 let collecting
-let timer
 
 export function clearPageLoad() {
-  clearTimeout(timer)
   current = collecting = null
   pageStatus.value = ''
 }
@@ -14,20 +13,16 @@ export function clearPageLoad() {
 // 화면 전환 렌더링까지만 조회를 모아 주기적인 갱신은 제외한다.
 export function beginPageLoad() {
   clearPageLoad()
-  const page = { pending: 0 }
+  const page = {}
   current = collecting = page
   nextTick(() => {
     if (collecting === page) collecting = null
   })
-  timer = setTimeout(() => {
-    if (page.pending && !pageStatus.value) pageStatus.value = 'loading'
-  }, 300)
 }
 
 export async function trackPageRead(send) {
   const page = collecting
   if (!page) return send()
-  page.pending++
   try {
     return await send(AbortSignal.timeout(15000))
   } catch (error) {
@@ -35,8 +30,5 @@ export async function trackPageRead(send) {
       pageStatus.value = 'failed'
     }
     throw error
-  } finally {
-    page.pending--
-    if (page === current && !page.pending && pageStatus.value === 'loading') pageStatus.value = ''
   }
 }

@@ -20,6 +20,7 @@ const query = ref('')
 const tab = ref('messages')
 const modal = ref('')
 const rooms = ref([])
+const roomsLoaded = ref(false)
 const room = ref(null)
 const messages = ref([])
 const hasMore = ref(false)
@@ -244,6 +245,7 @@ async function respond(item, yes) {
 async function loadRooms() {
   try {
     rooms.value = (await chat.rooms()).items
+    roomsLoaded.value = true
     const listed = rooms.value.find(item => item.id === room.value?.id)
     if (listed) {
       room.value.can_delete = listed.can_delete
@@ -662,7 +664,10 @@ onUnmounted(() => {
             <span v-if="item.unread_count" class="count" :class="{ quiet: isMuted(item.id) }" :aria-label="'읽지 않은 메시지 ' + item.unread_count + '개'">{{ item.unread_count }}</span>
           </a>
         </template>
-        <p v-if="!filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
+        <div v-if="!roomsLoaded && !error" class="loading" role="status" aria-label="대화 목록을 불러오는 중">
+          <div v-for="n in 6" :key="n" class="row wait"><span class="skeleton round"></span><span class="grow"><i class="skeleton"></i><i class="skeleton"></i></span></div>
+        </div>
+        <p v-else-if="roomsLoaded && !filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
       </div>
     </aside>
     <div v-if="room" class="chat">
@@ -825,6 +830,10 @@ aside header { font-size: 19px; }
 .contacts, .messages { overflow-y: auto; flex: 1; padding: 0 10px; }
 .person { padding: 12px; border-radius: 14px; --size: 50px; }
 .person[aria-current], .person:hover { background: #efefef; }
+.wait { padding: 12px; }
+.wait .round { flex: none; width: 50px; height: 50px; }
+.wait i { width: 40%; height: 12px; }
+.wait i + i { width: 70%; margin-top: 8px; }
 .person p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .identity { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; --size: 88px; text-align: center; }
 .messages { padding: 20px; min-height: 0; }

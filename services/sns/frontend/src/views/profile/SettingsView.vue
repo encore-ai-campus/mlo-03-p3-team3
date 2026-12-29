@@ -183,7 +183,13 @@ async function leave() {
       <h1 ref="heading" tabindex="-1">{{ labelOf(section) }}</h1>
       <SafetyView v-if="SAFETY[section]" :key="section" :only="SAFETY[section]" />
       <div v-else class="stack">
-        <p v-if="loading" class="muted" role="status">불러오는 중…</p>
+        <div v-if="loading" class="stack loading" role="status" aria-label="설정을 불러오는 중">
+          <template v-if="section === 'profile'"><span class="skeleton photo-wait"></span><span class="skeleton hint-wait"></span><span class="skeleton field-wait"></span><span class="skeleton bio-wait"></span></template>
+          <template v-else>
+            <span class="skeleton guide-wait"></span>
+            <div class="card"><div v-for="(_, type) in ALERT_TYPES" :key="type" class="row"><span class="grow"><i class="skeleton label-wait"></i></span><span class="skeleton switch-wait"></span></div></div>
+          </template>
+        </div>
         <template v-else-if="loadError">
           <p role="alert">{{ loadError }}</p>
           <button class="secondary retry" type="button" @click="retry++">다시 시도</button>
@@ -282,6 +288,13 @@ h1:focus { outline: none; }
 .card .row { min-height: 60px; padding: 8px 20px; font-size: 15px; cursor: pointer; }
 .card .row + .row { border-top: 1px solid #efefef; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
+.photo-wait { height: 88px; border-radius: 20px; }
+.hint-wait { width: 50%; height: 19px; margin-top: -8px; }
+.guide-wait { width: 60%; height: 21px; }
+.field-wait { height: 66px; border-radius: 12px; }
+.bio-wait { height: 138px; border-radius: 12px; }
+.label-wait { width: 45%; height: 14px; }
+.switch-wait { flex: none; width: 44px; height: 26px; border-radius: 13px; }
 .photo-card .photo { display: flex; --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
 .who { display: grid; line-height: 1.35; }

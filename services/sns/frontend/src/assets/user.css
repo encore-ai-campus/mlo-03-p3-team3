@@ -122,4 +122,3 @@ input.switch:disabled { cursor: default; }
   border: 1px solid var(--line); border-radius: 24px; background: white; color: #14171a;
   box-shadow: 0 4px 16px #0002; font-size: 14px; font-weight: 600; white-space: nowrap;
 }
-.page-status .spinner { width: 18px; height: 18px; border-top-color: var(--blue); }
