@@ -69,6 +69,8 @@ it('광고를 서버가 정한 칸 바로 앞 글 뒤에 놓고, 그 글이 이�
   const page = { items: [1, 2, 3, 4, 5].map(id => ({ id })), ads: [{ slot_index: 5, creative: { id: 9 } }] }
   expect(list.placeAds([], page)).toEqual([{ slot_index: 5, creative: { id: 9 }, after: 4 }])
   expect(list.placeAds([{ id: 4 }], page)).toEqual([])
+  const long = { items: Array.from({ length: 20 }, (_, n) => ({ id: n + 1 })), ads: [{ slot_index: 5 }, { slot_index: 15 }] }
+  expect(list.placeAds([], long).map(ad => ad.after)).toEqual([4, 14])
   expect(list.placeAds([], { items: [{ id: 1 }] })).toEqual([])
 })
 
