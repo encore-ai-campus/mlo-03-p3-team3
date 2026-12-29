@@ -10,7 +10,7 @@
 
 ## 1. 협조 배경
 
-검색 횟수와 결과가 없던 횟수는 세고 있지만, **회원이 원하는 글을 찾았는지는 모릅니다.** 결과를 눌렀다는 기록이 없어 `search_hourly.clicks`는 늘 0입니다.
+검색 횟수와 결과가 없던 횟수는 세고 있지만, **회원이 원하는 글을 찾았는지는 모릅니다.** 결과를 눌렀다는 기록은 코드만 준비됐고, 집계(`search_hourly.clicks`)는 아직 늘 0입니다.
 
 검색은 글자가 겹쳐야 찾습니다. "자취 요리"로 찾으면 "혼밥 레시피" 글은 나오지 않습니다. 회원이 많이 찾는데 글이 없는 주제도 운영자가 알 방법이 없습니다.
 
@@ -31,7 +31,8 @@
 | 검색 번호, 검색어 번호, 범위, 결과 수, 걸린 시간(`search.completed`) | 있음 |
 | 태그와 검색어의 하루 증가율(`trend_keywords_hourly`) | 작업은 있음. 읽는 화면이 없음 |
 | 주제 표(`trend_topics`)와 회원용 주제 API | 있음. **채우는 작업과 심사 화면이 없음** |
-| 결과를 누른 기록 | **없음** |
+| 탭과 정렬 변경, 결과를 누른 기록(`search.refined`, `search.result_clicked`) | 코드는 develop에 있음. **운영 배포와 집계가 남음** |
+| 회원에게 보여 준 결과 목록 | **없음.** 결과 수만 있어 누르지 않은 글을 알 수 없음 |
 | 글 본문을 정리한 표 | **없음.** Silver에는 글자 수만 있고, 본문은 Bronze에 30일만 있음 |
 
 ## 4. 데이터 요구사항
@@ -50,10 +51,11 @@
 
 | 번호 | 기능 | 만들 것 | 맡을 영역 |
 | --- | --- | --- | --- |
-| SRC-F1 | 결과 클릭 기록 | 새 이벤트 `search.result_clicked`: `search_id`, 대상 종류와 번호, 순위. **검색어 원문은 넣지 않음** | 탐색·소통 |
+| SRC-F1 | 결과 클릭 기록 | 이벤트 `search.result_clicked`: `search_id`, 대상 종류와 번호, 순위. **검색어 원문은 넣지 않음**. 코드는 완료, 배포가 남음 | 탐색·소통 |
 | SRC-F2 | 찾는데 없는 주제 화면 | 검색 수, 글 수, 증가율, 무결과율 목록. 승인과 보류 버튼 | 안전·운영 |
 | SRC-F3 | 요즘 찾는 주제 | 글쓰기 화면에 승인한 주제만 최대 5개 표시 | 콘텐츠 |
 | SRC-F4 | 결과가 없을 때 | 바꿔 찾은 검색어를 "이 말로 찾아보세요"로 제안 | 탐색·소통 |
+| SRC-F5 | 결과 목록 기록 | 새 이벤트 `search.served`: `search_id`, 보여 준 글의 번호와 순위. **한 페이지에 이벤트 하나** | 탐색·소통, 데이터·통계 |
 
 SRC-F2는 비어 있는 `trend_topics`의 `search_to_post_ratio`와 `review_status`를 씁니다. 새 표를 만들지 않습니다.
 
@@ -61,7 +63,7 @@ SRC-F2는 비어 있는 `trend_topics`의 `search_to_post_ratio`와 `review_stat
 
 ```mermaid
 flowchart LR
-    B["Bronze · HDFS /raw<br/>search.completed<br/>search.result_clicked<br/>글 이벤트 원본"] --> S["Silver · HDFS /clean<br/>searches, search_clicks<br/>post_texts"]
+    B["Bronze · HDFS /raw<br/>search.* 이벤트<br/>글 이벤트 원본"] --> S["Silver · HDFS /clean<br/>searches, search_clicks<br/>search_results, post_bodies"]
     S --> G["Gold · HDFS /mart<br/>fact_search<br/>keyword_gap_daily"]
     G --> A1["AI-ready · HDFS /ai<br/>search_relevance"]
     S --> A2["AI-ready · HDFS /ai<br/>post_documents"]
@@ -72,18 +74,18 @@ flowchart LR
 
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
-| Bronze | HDFS `/raw` | `search.result_clicked` 저장 | `search.completed`, 글 이벤트 |
-| Silver | HDFS `/clean` | `search_clicks`, `post_texts`(개인정보를 가린 본문) | `searches`, `post_change_tags` |
+| Bronze | HDFS `/raw` | `search.served` 저장 | `search.completed`, `search.refined`, `search.result_clicked`, 글 이벤트 |
+| Silver | HDFS `/clean` | `search_results`(보여 준 글마다 한 행), `post_bodies`(개인정보를 가린 본문) | `searches`, `search_refinements`, `search_clicks`, `post_change_tags` |
 | Gold | HDFS `/mart` | `fact_search`, `keyword_gap_daily` | `trend_keywords_hourly`(DB) |
 | AI-ready | HDFS `/ai` | `search_relevance`, `post_documents` | 없음 |
 | 사진, 영상 | MinIO `tmi-media` | 없음 | 글에 붙은 사진 원본. 위치는 [요청서 1](01-feed-personalization.md)의 `post_media`를 씀 |
 | 모델(추후) | MinIO `tmi-models/search_relevance/` | 추후 학습한 모델을 버전별로 저장 | 없음 |
 
-표는 HDFS, 사진은 MinIO에 둡니다. 나누는 이유는 [요청서 1](01-feed-personalization.md#6-저장-위치와-ai가-쓸-데이터)에 있습니다. 가린 본문(`post_texts`)은 `/clean`에서도 폴더 권한을 따로 두어, 이 작업과 [요청서 3](03-safety-review.md)의 작업 계정만 읽습니다.
+표는 HDFS, 사진은 MinIO에 둡니다. 나누는 이유는 [요청서 1](01-feed-personalization.md#6-저장-위치와-ai가-쓸-데이터)에 있습니다. 가린 본문(`post_bodies`)은 `/clean`에서도 폴더 권한을 따로 두어, 이 작업과 [요청서 3](03-safety-review.md)의 작업 계정만 읽습니다.
 
-**`search_relevance`** · 검색어와 글 한 쌍의 정답입니다. 누르고 15초 이상 봤으면 2, 누르기만 했으면 1, 앞 순위인데 건너뛰었으면 0입니다. 앞에 있어서 눌린 효과를 구분하도록 순위를 함께 남깁니다.
+**`search_relevance`** · 검색어와 글 한 쌍의 정답입니다. 누르고 15초 이상 봤으면 2, 누르기만 했으면 1, 누른 글보다 앞 순위인데 건너뛰었으면 0입니다. **0은 SRC-F5의 결과 목록이 있어야 만들 수 있습니다.** 앞에 있어서 눌린 효과를 구분하도록 순위를 함께 남깁니다.
 
-**`post_documents`** · 뜻으로 찾는 검색과 AI 답변의 근거로 쓸 문서입니다. 이번에는 정리한 글까지만 만들고, 임베딩(글의 뜻을 숫자로 바꾼 값)은 추후에 계산합니다.
+**`post_documents`** · 뜻으로 찾는 검색과 AI 답변의 근거로 쓸 문서입니다. Bronze에는 본문이 30일만 있으므로 처음 한 번은 DB의 공개 글로 채웁니다. 이번에는 정리한 글까지만 만들고, 임베딩(글의 뜻을 숫자로 바꾼 값)은 추후에 계산합니다.
 
 | 조건 | 이유 |
 | --- | --- |
@@ -98,7 +100,7 @@ flowchart LR
 
 **`fact_search`** · 한 행은 첫 페이지를 받은 검색 한 번 · 날짜별 폴더 · 365일 보관
 
-- **담는 것:** 검색 범위와 결과 수, 누른 결과의 순위, 본 시간과 반응, 바꿔 찾은 검색어, 관찰이 끝났는지.
+- **담는 것:** 검색 범위와 결과 수, 탭과 정렬을 바꾼 수, 누른 결과의 종류와 순위, 본 시간과 반응, 바꿔 찾은 검색어, 관찰이 끝났는지.
 - 열 이름과 타입은 [데이터 사전](../../data/gold-dictionary.md#martfact_search)에 있습니다.
 - 함께 쓰는 차원: 회원, 검색어, 글, 날짜.
 - **통합 가능성:** 낮습니다. 한 행의 뜻이 다른 표와 다릅니다. 다만 검색 결과 화면의 노출을 재기 시작하면 그 노출은 [요청서 1](01-feed-personalization.md)의 표에 `surface = search`로 넣습니다.
@@ -110,9 +112,11 @@ flowchart LR
 
 | 먼저 풀려야 할 것 | 이유 |
 | --- | --- |
-| 게시글 이벤트 발행([전환 절차](../../handoff/debezium-outbox-cutover.md)) | 코드는 합쳐졌고 운영 전환이 남음. 새 글이 검색과 문서에 들어오지 않음 |
+| 검색 행동 기록 배포([#408](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/408)) | 코드는 develop에 있고 아직 운영에 배포하지 않음. [배포 순서와 서명 키](../../design/behavior-events.md#33-검색-행동)를 지켜야 클릭이 쌓임 |
 
-- [ ] 가린 본문(`post_texts`)의 보관 기간. Silver의 180일을 그대로 쓸지
+새 글과 수정, 삭제 이벤트는 운영 전환이 끝나 Kafka로 옵니다([12월 29일 전환 기록](../../handoff/debezium-outbox-cutover.md#14-실행-기록-2026-12-29)).
+
+- [ ] 가린 본문(`post_bodies`)의 보관 기간. Silver의 180일을 그대로 쓸지
 - [ ] 외부 검색 트렌드와 비교할지. 네이버 값은 [저장이 허용되는지 확인](../../../data-pipelines/ingestion/trends/README.md#지킬-것)한 뒤에만 가능
 
 ## 9. 추후 단계: MLOps

@@ -71,7 +71,7 @@ flowchart LR
 
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
-| Bronze | HDFS `/raw` | `feed.served`, `post.not_interested` 저장 | 토픽 4개 저장 |
+| Bronze | HDFS `/raw` | `feed.served`, `post.not_interested` 저장. 글 사진과 영상 표의 하루 사본(글 이벤트에는 사진 정보가 없음) | 토픽 4개 저장 |
 | Silver | HDFS `/clean` | `feed_served`(글마다 한 행으로 펼침), `post_feedback`, `post_media`(유형, 개수, 영상 길이, 파일 위치) | `post_exposures`, `reactions`, `post_change_tags` |
 | Gold | HDFS `/mart` | `fact_feed_impression`, `user_interest_daily` | `user_daily`, `post_daily` |
 | AI-ready | HDFS `/ai` | `feed_ranking`: 노출 한 건의 특징과 정답 | 없음 |
@@ -110,7 +110,8 @@ flowchart LR
 | 먼저 풀려야 할 것 | 이유 |
 | --- | --- |
 | 사진의 [MinIO 전환](../../minio-media.md) | 코드는 준비됐고 기본값은 아직 기존 파일 저장소. 파일 위치(`storage_key`)는 전환해도 바뀌지 않아 표는 먼저 만들 수 있음 |
-| 게시글 이벤트 발행([전환 절차](../../handoff/debezium-outbox-cutover.md)) | 코드는 합쳐졌고 운영 전환이 남음. 지금은 새 글이 Kafka에 오지 않아 글의 태그와 유형을 붙일 수 없음 |
+
+새 글과 수정, 삭제 이벤트는 운영 전환이 끝나 Kafka로 옵니다([12월 29일 전환 기록](../../handoff/debezium-outbox-cutover.md#14-실행-기록-2026-12-29)).
 
 - [ ] 반응을 노출에 붙이는 시간 30분이 알맞은지
 - [ ] 표도 MinIO로 옮길지. 옮기면 `tmi-bronze`, `tmi-silver`, `tmi-gold`, `tmi-ai` 버킷으로 나눔. 지금 MinIO는 서버 한 대라 고장에 대비한 백업이 먼저 필요하고, HDFS는 워커 3대에 나눠 저장함

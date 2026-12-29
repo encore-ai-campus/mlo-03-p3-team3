@@ -62,7 +62,7 @@
 
 ```mermaid
 flowchart LR
-    B1["Bronze · HDFS /raw<br/>신고, 조치 이벤트"] --> S["Silver · HDFS /clean<br/>safety_events<br/>safety_cases_db, post_texts"]
+    B1["Bronze · HDFS /raw<br/>신고, 조치 이벤트"] --> S["Silver · HDFS /clean<br/>safety_events<br/>safety_cases_db, post_bodies"]
     B2["Bronze · HDFS /raw<br/>사건, 조치, 이의제기 표의<br/>하루 사본"] --> S
     S --> G["Gold · HDFS /mart<br/>fact_safety_case"]
     E["Silver · HDFS /clean<br/>post_exposures"] --> G
@@ -74,7 +74,7 @@ flowchart LR
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
 | Bronze | HDFS `/raw` | 사건, 신고, 조치, 이의제기 표의 하루 사본, `auth.login_failed` | 신고와 조치 이벤트 |
-| Silver | HDFS `/clean` | `safety_cases_db`, `comment_texts` | `safety_events`, `post_exposures` |
+| Silver | HDFS `/clean` | `safety_cases_db`, `comment_bodies` | `safety_events`, `post_exposures` |
 | Gold | HDFS `/mart` | `fact_safety_case` | 없음 |
 | AI-ready | HDFS `/ai` | `moderation_labels`: 글과 댓글의 내용과 판정 | 없음 |
 | 사진, 영상 | MinIO `tmi-media` | 없음 | 신고된 글의 사진 원본. 위치는 [요청서 1](01-feed-personalization.md)의 `post_media`를 씀 |
@@ -85,7 +85,7 @@ flowchart LR
 **자료의 조건**
 
 - 이벤트에는 사건 번호가 없어 DB 표의 하루 사본이 필요합니다.
-- 글 본문은 [요청서 2](02-search-content-gap.md)의 `post_texts`를 함께 쓰고, 댓글만 같은 방법으로 더합니다.
+- 글 본문은 [요청서 2](02-search-content-gap.md)의 `post_bodies`를 함께 쓰고, 댓글만 같은 방법으로 더합니다.
 - **판정할 때 본 버전의 내용을 씁니다.** 작성자가 나중에 고친 글에 옛 판정을 붙이면 정답이 틀립니다.
 - **정답은 사람의 최종 판정입니다.** 신고만 받은 글은 유해하다고 보지 않습니다. 이의제기로 뒤집힌 것은 뒤집힌 결과를 씁니다.
 - 같은 작성자의 글은 학습과 평가 가운데 한쪽에만 넣습니다. 말투를 외워 맞히는 것을 막습니다.
@@ -109,8 +109,9 @@ flowchart LR
 
 | 먼저 풀려야 할 것 | 이유 |
 | --- | --- |
-| 신고와 조치 이벤트 발행([전환 절차](../../handoff/debezium-outbox-cutover.md)) | 코드는 합쳐졌고 운영 전환이 남음. 지금은 Kafka에 오지 않음. 그동안은 DB 사본으로만 계산 가능 |
 | Spark 계정의 읽기 권한 | 사건, 조치, 이의제기 표를 읽을 수 있어야 함 |
+
+신고와 조치 이벤트는 운영 전환이 끝나 Kafka로 옵니다([12월 29일 전환 기록](../../handoff/debezium-outbox-cutover.md#14-실행-기록-2026-12-29)). 사건 번호가 없으므로 DB 사본은 그대로 필요합니다.
 
 - [ ] 피해 점수에서 본 회원 수, 신고 수, 심각도의 비중
 - [ ] 신고된 사진을 접근이 제한된 별도 버킷에 일정 기간 보관할지. 보관하면 안 되는 내용의 처리 기준을 먼저 정해야 함

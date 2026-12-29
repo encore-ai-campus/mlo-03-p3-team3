@@ -5,7 +5,7 @@ HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게
 | 이미 있는 기준 | 이 문서에서 다루지 않는 것 |
 | --- | --- |
 | [표준화 규칙](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/standardization.md) S01~S12 (초안 브랜치) | 열 이름, 시각, 코드값 |
-| [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 이벤트 표 13개는 지금 코드와 열이 모두 같음 |
+| [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 15개 가운데 13개는 지금 코드와 열이 모두 같고, 새로 생긴 `search_refinements`, `search_clicks`는 아직 없음 |
 | [골드와 AI-ready 데이터 사전](gold-dictionary.md) | 골드와 학습 자료 열의 뜻 |
 | [Hive로 표 목록 관리하기](hive.md) | 버전, 설치 계획, 시험할 것 |
 | [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md) | 저장 순서, 보존 기간, 품질 검사 |
@@ -33,7 +33,7 @@ flowchart LR
 
 ## 2. Hive가 맡는 범위
 
-**처음에는 Metastore만 켜고, 조회와 계산은 지금처럼 Spark가 합니다.** Hive의 조회 서버(HiveServer2)까지 켜면 계산 자리를 Spark 작업과 나눠 써야 하는데, 항상 켜 두는 작업과 배치가 이미 7,680MB 가운데 4,992MB를 씁니다.
+**처음에는 Metastore만 켜고, 조회와 계산은 지금처럼 Spark가 합니다.** Hive의 조회 서버(HiveServer2)까지 켜면 계산 자리를 Spark 작업과 나눠 써야 하는데, 항상 켜 두는 작업 3개가 7,680MB 가운데 3,840MB를, 배치까지 돌면 4,992MB를 씁니다.
 
 | | 지금 | Hive를 붙인 뒤 |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ TBLPROPERTIES ('external.table.purge' = 'false');
 | M2 | 위치에 서버 이름이나 IP를 적지 않음 | 마스터가 바뀌어도 그대로 읽음 |
 | M3 | 표와 모든 열에 `COMMENT`. 데이터 사전의 "뜻"과 같은 글 | `DESCRIBE`만으로 뜻을 앎 |
 | M4 | 날짜 파티션은 `dt DATE`. `raw.events`만 `dt`, `event_type` 두 단계 | 지금 폴더 구조와 같음 |
-| M5 | 열과 타입은 `lake.py`에서 만들어 냄. 손으로 따로 적지 않음 | 코드와 표가 어긋나지 않음 |
+| M5 | 열과 타입은 `lake.py`와 `mart.py`에서 만들어 냄. 손으로 따로 적지 않음 | 코드와 표가 어긋나지 않음 |
 | M6 | `raw.events`의 `partition`과 `offset`은 백틱으로 감쌈 | Hive에서 특별하게 쓰는 단어 |
 | M7 | Metastore와 조회하는 쪽의 시간대를 모두 UTC로 | 값이 UTC라서 한국 시간으로 읽으면 9시간 틀림 |
 
@@ -100,7 +100,8 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 때 | 할 일 |
 | --- | --- |
 | 하루치 저장이 끝남 | `_SUCCESS`를 확인한 뒤 `ALTER TABLE … ADD IF NOT EXISTS PARTITION (dt='…')` |
-| 같은 날을 다시 계산 | 폴더가 같으므로 새로 등록하지 않음 |
+| `raw.events`에 하루치를 저장 | 폴더가 두 단계라 `dt`만으로는 등록되지 않음. 그날 생긴 `event_type`마다 `PARTITION (dt='…', event_type='…')`으로 등록 |
+| 같은 날을 다시 계산 | 폴더가 같으므로 새로 등록하지 않음. 켜져 있던 조회 창에서는 `REFRESH TABLE`을 해야 새 파일이 보임 |
 | 보존 기간이 지남 | 파티션을 먼저 지우고 폴더를 지움. 반대로 하면 없는 폴더를 읽음 |
 | 과거 날짜를 한꺼번에 등록 | 처음 한 번만 `MSCK REPAIR TABLE …` |
 | 등록에 실패 | 데이터는 그대로 두고 작업을 실패로 남김. 다시 실행하면 등록됨 |
@@ -133,7 +134,7 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 순서 | 할 일 | 끝난 기준 |
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
-| 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 13개와 골드 3개의 열이 코드와 같음 |
+| 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 15개와 골드 3개의 열이 코드와 같음 |
 | 3 | 시험 환경에서 Metastore와 Spark 연결 | [시험할 것](hive.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |
@@ -147,6 +148,6 @@ Hive Metastore를 쓰는 것은 정했습니다. 켤 서버와 표 정보를 둘
 | --- | --- | --- |
 | Q1 | `clean.member_days`의 보존 | 회원 번호만 있는 표인데 **지우는 코드가 없어 계속 쌓임.** 다른 실버처럼 180일 |
 | Q2 | `data_assets.layer`의 값 | 설명에 `ai`를 더함 |
-| Q3 | `data_assets`의 개인정보 등급 | 지금은 대부분 `identifiable`이고 검토한 날짜가 비어 있음. 맡은 서비스가 다시 확인 |
-| Q4 | ERD의 광고 표 | [ERD 10.2](../design/erd.md#102-데이터-레이크-테이블-hdfs-parquet)의 `mart.ad_events`, `mart.ad_attribution`은 아직 만들지 않은 설계. `fact_ad_impression` 하나로 바꿀지 승인 필요 |
+| Q3 | `data_assets`의 개인정보 등급 | 지금은 대부분 `identifiable`이고 검토한 날짜가 비어 있음. 맡은 서비스가 다시 확인. ERD는 `identifiable` 자료를 `clean`에 두지 못하게 하므로, 가린 본문(`post_bodies`, `comment_bodies`)을 `pseudonymous`로 볼 수 있는지도 정함 |
+| Q4 | ERD와 다른 표 | [ERD 10.2](../design/erd.md#102-데이터-레이크-테이블-hdfs-parquet)의 `mart.ad_events`, `mart.ad_attribution`은 아직 만들지 않은 설계. `fact_ad_impression` 하나로 바꿀지 승인 필요. ERD의 `clean.posts_text`는 낱말로 나눈 결과라 본문을 둔 `post_bodies`와 다른 표 |
 | Q5 | 단계별 MinIO 버킷으로 옮길지 | [요청서 1](../planning/data-requests/01-feed-personalization.md#8-확인-방법과-정할-것)에서 정함. 옮기면 Hive의 위치만 바뀌고 표 이름은 그대로 |

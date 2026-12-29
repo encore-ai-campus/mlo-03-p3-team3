@@ -61,7 +61,7 @@ GRW-F4는 [요청서 1](01-feed-personalization.md)의 새 추천과 [요청서 
 
 ```mermaid
 flowchart LR
-    B["Bronze · HDFS /raw<br/>전체 이벤트<br/>회원 표의 하루 사본"] --> S["Silver · HDFS /clean<br/>기존 표 13개<br/>notification_events<br/>experiment_exposures"]
+    B["Bronze · HDFS /raw<br/>전체 이벤트<br/>회원 표의 하루 사본"] --> S["Silver · HDFS /clean<br/>기존 표 15개<br/>notification_events<br/>experiment_exposures"]
     S --> G["Gold · HDFS /mart<br/>fact_member_day<br/>experiment_daily"]
     G --> A["AI-ready · HDFS /ai<br/>churn_training"]
     A -.-> M["추후 · MinIO tmi-models<br/>학습한 모델"]
@@ -70,7 +70,7 @@ flowchart LR
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
 | Bronze | HDFS `/raw` | 회원 표의 하루 사본(번호, 역할, 상태, 가입일만), 새 이벤트 2종 | 활동 이벤트 |
-| Silver | HDFS `/clean` | `notification_events`, `experiment_exposures`, `members_db` | 기존 표 13개 |
+| Silver | HDFS `/clean` | `notification_events`, `experiment_exposures`, `members_db` | 기존 표 15개 |
 | Gold | HDFS `/mart` | `fact_member_day`, `experiment_daily` | `user_daily`, `session` |
 | AI-ready | HDFS `/ai` | `churn_training`: 회원의 28일과 그 뒤 14일의 결과 | 없음 |
 | 모델(추후) | MinIO `tmi-models/churn/` | 추후 학습한 모델을 버전별로 저장 | 없음 |
@@ -103,7 +103,8 @@ flowchart LR
 | 먼저 풀려야 할 것 | 이유 |
 | --- | --- |
 | 데이터 레이크의 첫 실행(12월 30일 05:20) | `user_daily`가 매일 쌓여야 28일을 볼 수 있음 |
-| 계정 이벤트 발행([전환 절차](../../handoff/debezium-outbox-cutover.md)) | 코드는 합쳐졌고 운영 전환이 남음. 가입과 탈퇴를 이벤트로 알 수 없음. 그동안은 회원 표의 사본을 씀 |
+
+가입과 탈퇴 이벤트는 운영 전환이 끝나 Kafka로 옵니다([12월 29일 전환 기록](../../handoff/debezium-outbox-cutover.md#14-실행-기록-2026-12-29)). 그 전에 가입한 회원이 있어 회원 표의 사본은 그대로 필요합니다.
 
 - [ ] 탈퇴한 회원의 기록을 Bronze와 Silver에서도 지울지. 지금은 보관 기간이 끝나야 지워짐
 - [ ] 탈퇴한 회원을 뺀 통계가 지난 숫자와 달라지는 것을 받아들일지
