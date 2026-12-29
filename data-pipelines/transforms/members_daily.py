@@ -12,7 +12,7 @@ from argparse import ArgumentParser
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
-from daily import SIMULATED, bounds, no_events, recorded, show, utcnow, yesterday
+from daily import bounds, fake, no_events, recorded, show, utcnow, yesterday
 from post_surge import kafka_options
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -22,7 +22,6 @@ GROUP = "tmi-spark-members"
 WINDOWS = {"dau": 1, "wau": 7, "mau": 30}
 RETURNS = (1, 7, 30)
 IN_KAFKA = timedelta(days=6)  # 토픽은 7일을 둔다. 지워지기 시작한 날을 읽지 않게 하루를 뺀다.
-LATE = timedelta(hours=3)  # 자정을 넘겨 도착한 기록까지 읽는다.
 
 SAVE_ACTIVITY = text(
     "REPLACE INTO tmi_admin.activity_hourly "
@@ -97,7 +96,7 @@ def members_of(messages, day: date):
         messages.select(event)
         .where((F.col("e.occurred_at") >= start) & (F.col("e.occurred_at") < end))
         .where(F.col("e.event_type") != "ad.served")
-        .where(~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED))
+        .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
         .select(F.col("e.payload.user_id").alias("user_id"))
         .where(F.col("user_id").isNotNull())
         .distinct()
@@ -130,11 +129,9 @@ def collect(spark, store: Store, day: date) -> None:
         if store.has(day):
             return
         raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌고 남겨 둔 것도 없어 계산하지 않습니다.")
-    start, end = bounds(day)
-    options = kafka_options(os.environ) | {
-        "kafka.group.id": GROUP,
-        "startingTimestamp": str(int(start.timestamp() * 1000)),
-        "endingTimestamp": str(int((end + LATE).timestamp() * 1000)),
+    # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다. 날짜는 읽은 뒤 거른다.
+    options = kafka_options(os.environ, GROUP) | {
+        "startingTimestamp": str(int(bounds(day)[0].timestamp() * 1000)),
         # 그 시각 뒤로 새 기록이 없는 파티션은 읽을 것이 없다.
         "startingOffsetsByTimestampStrategy": "latest",
     }

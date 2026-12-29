@@ -318,6 +318,7 @@
 - `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.
 - 전송 대기열이 가득 차면 503입니다. 화면은 **같은 `event_id`로** 최대 3번 다시 보냅니다.
 - `KAFKA_BOOTSTRAP_SERVERS`가 있으면 `tmi.activity.recorded.v1` 토픽으로 보내고, 없으면 표준 출력에 남깁니다.
+- `ACTIVITY_OUTBOX_ENABLED=1`에서는 같은 토픽으로 보내기 위해 이벤트를 Outbox에 커밋한 뒤 202를 반환합니다. DB 저장 실패는 503이며, 같은 이벤트 ID로 재시도할 수 있습니다. [발행 전환 절차](../../infra/debezium/README.md)
 
 ## 5. 신고·조치 확인·이의제기 (ops)
 

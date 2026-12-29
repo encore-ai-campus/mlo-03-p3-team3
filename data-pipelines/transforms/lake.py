@@ -1,0 +1,223 @@
+"""데이터 레이크의 표 정의. raw(브론즈)는 받은 그대로, clean(실버)은 표준화하고 중복을 뺀 것이다.
+
+이름과 규칙은 docs/data의 초안을 따른다. 이벤트 종류와 필수 값은 contracts/events와 같아야 한다.
+"""
+
+from collections.abc import Iterable
+from datetime import date, timedelta
+
+RAW = "raw/events"
+CLEAN = "clean"
+MART = "mart"
+TOPICS = (
+    "tmi.activity.recorded.v1",
+    "tmi.posts.changed.v1",
+    "tmi.comments.changed.v1",
+    "tmi.ops.recorded.v1",
+)
+KEEP_DAYS = {"raw": 30, "clean": 180, "mart": 365}  # 기획서 DE02
+# 화면이 보내는 이벤트와 서버가 바로 보내는 이벤트. 나머지는 Outbox를 거쳐 순번(event_seq)이 있다.
+BROWSER = ("post.exposed", "post.viewed", "video.watched", "ad.viewed", "ad.exposed", "ad.clicked")
+SERVER = ("search.completed", "ad.served", "ad.hidden")
+
+EXPOSED = "nth visible_ms max_continuous_ms primary_ms max_ratio surface exit_reason".split()
+POST = "post_id author_id status version tags created_at updated_at".split()
+COMMENT = "comment_id post_id author_id status version created_at updated_at".split()
+AD = "impression_id creative_id campaign_id".split()
+CHANGES = ("captured", "created", "updated", "hidden", "restored", "deleted")
+# (이벤트, 버전)마다 비어 있으면 안 되는 payload 값. 여기에 없는 이벤트는 처음 보는 것으로 제외한다.
+KNOWN: dict[tuple[str, int], list[str]] = {
+    ("post.exposed", 1): ["impression_id", "post_id", "content_type", *EXPOSED],
+    ("post.viewed", 1): ["impression_id", "post_id"],
+    ("video.watched", 1): (
+        "impression_id post_id surface duration_ms watched_ms covered_ms max_progress_pct "
+        "play_count pause_count seek_count replay_count autoplay completed"
+    ).split(),
+    ("search.completed", 1): "search_id keyword_id scope result_count latency_ms".split(),
+    ("ad.served", 1): [*AD, "placement"],
+    ("ad.viewed", 1): [*AD, "visible_ms"],
+    ("ad.exposed", 1): [*AD, *EXPOSED],
+    ("ad.clicked", 1): AD,
+    ("ad.hidden", 1): ["user_id", "creative_id"],
+    **{
+        (f"{kind}.{change}", 1): ["user_id", "post_id"]
+        for kind in ("like", "bookmark")
+        for change in ("added", "removed")
+    },
+    **{
+        (f"follow.{change}", 1): ["follower_id", "followee_id"] for change in ("created", "removed")
+    },
+    **{(f"block.{change}", 1): ["blocker_id", "blocked_id"] for change in ("created", "removed")},
+    **{(f"post.{change}", 2): POST for change in CHANGES},
+    **{(f"comment.{change}", 2): COMMENT for change in CHANGES},
+    ("account.created", 1): ["user_id"],
+    ("account.withdrawn", 1): ["user_id"],
+    ("report.created", 1): "report_id reporter_id target_type target_id reason_code".split(),
+    ("moderation.action_applied", 1): ["action_id", "type", "target_id"],
+    ("moderation.appealed", 1): ["appeal_id", "action_id", "user_id"],
+}
+
+
+def required(kind: str, version: int) -> list[str]:
+    """그 이벤트에서 비어 있으면 안 되는 열. payload의 열은 p.으로 시작한다."""
+    common = ["event_id", "occurred_at", "aggregate_type", "aggregate_id"]
+    if kind in BROWSER:
+        common += ["session_id", "device"]
+    elif kind not in SERVER:
+        common += ["event_seq"]
+    return common + [f"p.{name}" for name in KNOWN[kind, version]]
+
+
+PAYLOAD = {
+    "BIGINT": (
+        "user_id post_id author_id comment_id parent_id keyword_id creative_id campaign_id "
+        "follower_id followee_id blocker_id blocked_id report_id reporter_id target_id action_id "
+        "appeal_id"
+    ),
+    "INT": (
+        "position nth visible_ms max_continuous_ms primary_ms duration_ms watched_ms covered_ms "
+        "max_progress_pct play_count pause_count seek_count replay_count result_count latency_ms "
+        "version"
+    ),
+    "STRING": (
+        "impression_id content_type surface exit_reason search_id scope placement status title "
+        "content target_type reason_code type"
+    ),
+    "DOUBLE": "max_ratio",
+    "BOOLEAN": "autoplay completed",
+    "TIMESTAMP": "created_at updated_at",
+    "ARRAY<STRING>": "tags",
+}
+PAYLOAD_SCHEMA = ", ".join(
+    f"{name}: {kind}" for kind, names in PAYLOAD.items() for name in names.split()
+)
+EVENT_SCHEMA = (
+    "event_id STRING, event_seq BIGINT, event_type STRING, schema_version INT, "
+    "occurred_at TIMESTAMP, received_at TIMESTAMP, session_id STRING, device STRING, "
+    f"aggregate_type STRING, aggregate_id BIGINT, payload STRUCT<{PAYLOAD_SCHEMA}>"
+)
+
+EVENTS = (
+    "event_id event_type occurred_at schema_version event_seq received_at session_id device "
+    "aggregate_type aggregate_id is_simulated"
+).split() + [
+    "topic AS source_topic",
+    "partition AS source_partition",
+    "offset AS source_offset",
+]
+SEEN = ["event_id", "occurred_at", "session_id", "device", "p.user_id"]
+ON_SCREEN = [
+    "p.visible_ms",
+    "p.max_continuous_ms",
+    "p.primary_ms",
+    "CAST(p.max_ratio AS DECIMAL(5,4)) AS max_visible_ratio",
+    "p.exit_reason",
+]
+OUTBOX = ["event_id", "event_type", "occurred_at", "event_seq"]
+# 표마다 (받는 이벤트, 열). p는 payload다.
+TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
+    "post_exposures": (
+        ("post.exposed",),
+        SEEN
+        + ["p.impression_id", "p.post_id", "p.content_type", "p.surface"]
+        + ["p.position AS feed_position", "p.nth AS exposure_nth"]
+        + ON_SCREEN,
+    ),
+    "post_views": (("post.viewed",), SEEN + ["p.impression_id", "p.post_id"]),
+    "video_watches": (
+        ("video.watched",),
+        SEEN
+        + ["p.impression_id", "p.post_id", "p.surface", "p.duration_ms", "p.watched_ms"]
+        + ["p.covered_ms", "p.max_progress_pct", "p.play_count", "p.pause_count"]
+        + ["p.seek_count", "p.replay_count", "p.autoplay AS is_autoplay"]
+        + ["p.completed AS is_completed"],
+    ),
+    "searches": (
+        ("search.completed",),
+        ["p.search_id", "event_id", "occurred_at", "p.user_id", "p.keyword_id"]
+        + ["p.scope AS search_scope", "p.result_count", "p.result_count = 0 AS is_zero_result"]
+        + ["p.latency_ms"],
+    ),
+    "ad_events": (
+        ("ad.served", "ad.viewed", "ad.exposed", "ad.clicked", "ad.hidden"),
+        ["event_type", *SEEN, "p.impression_id", "p.creative_id", "p.campaign_id", "p.placement"]
+        + ["p.surface", "p.position AS feed_position", "p.nth AS exposure_nth"]
+        + ON_SCREEN,
+    ),
+    "reactions": (
+        ("like.added", "like.removed", "bookmark.added", "bookmark.removed"),
+        ["event_id", "event_seq", "occurred_at"]
+        + ["split(event_type, '[.]')[0] AS reaction_type"]
+        + ["event_type LIKE '%.added' AS is_added", "p.user_id", "p.post_id"],
+    ),
+    "relations": (
+        ("follow.created", "follow.removed", "block.created", "block.removed"),
+        ["event_id", "event_seq", "occurred_at"]
+        + ["split(event_type, '[.]')[0] AS relation_type"]
+        + ["event_type LIKE '%.created' AS is_added"]
+        + ["coalesce(p.follower_id, p.blocker_id) AS user_id"]
+        + ["coalesce(p.followee_id, p.blocked_id) AS target_user_id"],
+    ),
+    "post_changes": (
+        tuple(f"post.{change}" for change in CHANGES),
+        [*OUTBOX, "event_type = 'post.captured' AS is_captured", "p.post_id", "p.author_id"]
+        + ["p.status AS post_status", "p.version AS content_version"]
+        + ["length(p.title) AS title_length", "length(p.content) AS content_length"]
+        + ["size(p.tags) AS tag_count"]
+        + ["p.created_at AS post_created_at", "p.updated_at AS post_updated_at"],
+    ),
+    "post_change_tags": (
+        tuple(f"post.{change}" for change in CHANGES),
+        ["event_id", "p.post_id"]
+        + ["explode(array_distinct(transform(p.tags, t -> lower(trim(t))))) AS tag_name"],
+    ),
+    "comment_changes": (
+        tuple(f"comment.{change}" for change in CHANGES),
+        [*OUTBOX, "event_type = 'comment.captured' AS is_captured", "p.comment_id", "p.post_id"]
+        + ["p.parent_id", "p.author_id", "p.status AS comment_status"]
+        + ["p.version AS content_version", "length(p.content) AS content_length"]
+        + ["p.created_at AS comment_created_at", "p.updated_at AS comment_updated_at"],
+    ),
+    "account_events": (("account.created", "account.withdrawn"), [*OUTBOX, "p.user_id"]),
+    "safety_events": (
+        ("report.created", "moderation.action_applied", "moderation.appealed"),
+        [*OUTBOX, "p.report_id", "p.action_id", "p.appeal_id"]
+        + ["coalesce(p.reporter_id, p.user_id) AS user_id", "p.target_type", "p.target_id"]
+        + ["p.reason_code", "p.type AS action_type"],
+    ),
+}
+
+
+class Lake:
+    """HDFS의 폴더. 하루에 폴더 하나(dt=날짜)이고 다 쓴 폴더에만 _SUCCESS가 있다."""
+
+    def __init__(self, spark, root: str):
+        self.spark, self.root = spark, root.rstrip("/")
+        self.hadoop = spark._jvm.org.apache.hadoop.fs
+        conf = spark._jsc.hadoopConfiguration()
+        self.fs = self.hadoop.Path(self.path(CLEAN)).getFileSystem(conf)
+
+    def path(self, table: str, day: date | None = None) -> str:
+        return f"{self.root}/{table}" + (f"/dt={day}" if day else "")
+
+    def has(self, table: str, day: date) -> bool:
+        return self.fs.exists(self.hadoop.Path(self.path(table, day) + "/_SUCCESS"))
+
+    def write(self, frame, table: str, day: date, *by: str) -> None:
+        frame.coalesce(1).write.mode("overwrite").partitionBy(*by).parquet(self.path(table, day))
+
+    def read(self, table: str, days: Iterable[date]):
+        """다 쓴 날만 읽고 dt 열을 붙인다."""
+        paths = [self.path(table, day) for day in days if self.has(table, day)]
+        return self.spark.read.option("basePath", self.path(table)).parquet(*paths)
+
+    def prune(self, table: str, day: date) -> list[date]:
+        """보존 기간이 지난 날의 폴더만 지운다."""
+        limit = day - timedelta(days=KEEP_DAYS[table.split("/")[0]])
+        old = []
+        for item in self.fs.globStatus(self.hadoop.Path(self.path(table) + "/dt=*")) or []:
+            saved = date.fromisoformat(item.getPath().getName().removeprefix("dt="))
+            if saved <= limit:
+                self.fs.delete(item.getPath(), True)
+                old.append(saved)
+        return old

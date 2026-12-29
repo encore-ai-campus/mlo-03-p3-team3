@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
 from tests.helpers import ONE_DB, signed_up
+from tmi_sns.common.outbox import ACTIVITY_ENVELOPE
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError
@@ -152,6 +153,21 @@ def test_search_works_when_recording_fails(auth_client, client, monkeypatch, cap
     response = client.get("/api/search", params={"q": "점심", "scope": "posts"})
     assert response.status_code == 200 and len(response.json()["items"]) == 1
     assert "search record failed: RuntimeError" in caplog.text and "점심" not in caplog.text
+
+
+def test_cdc_search_commits_before_success_and_retries_on_failure(client, engine, monkeypatch):
+    monkeypatch.setattr(settings, "activity_outbox_enabled", True)
+    assert client.get("/api/search", params={"q": "합성 검색"}).status_code == 200
+    with Session(engine) as db:
+        [row] = db.scalars(select(EventOutbox)).all()
+        assert row.payload[ACTIVITY_ENVELOPE]["event_type"] == "search.completed"
+        assert "합성 검색" not in str(row.payload)
+
+    def unavailable(*_):
+        raise RuntimeError()
+
+    monkeypatch.setattr(service, "_keyword_id", unavailable)
+    assert client.get("/api/search", params={"q": "실패"}).status_code == 503
 
 
 def test_search_validates_input(client):

@@ -7,7 +7,7 @@
 ```mermaid
 flowchart LR
     A["FastAPI 댓글·관리자 작업"] --> B["MariaDB Outbox"]
-    B -. "별도 발행기 예정" .-> C["Kafka 댓글 토픽"]
+    B -->|발행기| C["Kafka 댓글 토픽"]
     C --> D["댓글 컨슈머"]
     D --> E["MongoDB tmi.comments"]
     D --> F["Kafka 격리 토픽"]

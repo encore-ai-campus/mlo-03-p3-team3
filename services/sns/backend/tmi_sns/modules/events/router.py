@@ -26,4 +26,4 @@ def collect_events(
     db.close()
     client = request.client.host if request.client else "-"
     limiter.consume(f"events:{user_id or client}", BATCH_LIMIT, BATCH_WINDOW)
-    return service.collect(payload, user_id, lambda seen: charge_click(db, seen))
+    return service.collect(payload, user_id, lambda seen: charge_click(db, seen), db=db)

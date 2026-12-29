@@ -71,6 +71,12 @@ def test_the_same_hour_is_replaced_not_added(db):
     assert saved == {"active_users": 5, "sessions": 4}
 
 
+def test_feed_views_are_times_and_the_rest_are_people(db):
+    usage.save(db, [counted("feed_views", 3, total=40), counted("active_users", 3, total=9)], NOW)
+    saved = {row["metric"]: row["value"] for row in rows(db, "activity_hourly")}
+    assert saved == {"feed_views": 40, "active_users": 3}
+
+
 def test_daily_members_are_written_at_the_hour_of_the_last_event(db):
     usage.save(db, [counted("dau", 7, bucket=None)], NOW)
     later = HOUR + timedelta(hours=2, minutes=1)
@@ -116,3 +122,26 @@ def test_behind_is_read_from_the_kafka_progress():
 def test_uses_its_own_kafka_group():
     options = usage.kafka_options({"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092"}, usage.GROUP)
     assert options["kafka.group.id"] == "tmi-spark-usage"
+
+
+def test_recent_members_are_the_last_finished_five_minutes(db):
+    started = HOUR - timedelta(hours=1)
+    seen = {HOUR: 4, HOUR + timedelta(minutes=5): 6, HOUR + timedelta(minutes=10): 9}
+
+    def recent(minute, second=0):
+        usage.save_recent(db, seen, started, HOUR + timedelta(minutes=minute, seconds=second))
+        return {row["bucket_start"][11:13]: row["value"] for row in rows(db, "activity_hourly")}
+
+    assert recent(10, 59) == {"03": 4}  # 5~10분은 아직 도착하는 중일 수 있다.
+    assert recent(11) == {"03": 6}
+    assert recent(22) == {"03": 0}  # 15~20분에는 아무도 없었다.
+    assert not seen
+    assert recent(66) == {"03": 0, "04": 0}  # 다음 시간의 행에 적는다.
+
+
+def test_five_minutes_before_the_start_are_unknown_not_zero(db):
+    started = HOUR + timedelta(minutes=2)
+    usage.save_recent(db, {}, started, HOUR + timedelta(minutes=6))
+    assert not rows(db, "activity_hourly")
+    usage.save_recent(db, {HOUR: 3}, started, HOUR + timedelta(minutes=6))
+    assert [row["value"] for row in rows(db, "activity_hourly")] == [3]

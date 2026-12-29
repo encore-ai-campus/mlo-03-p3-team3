@@ -10,7 +10,9 @@ import math
 import os
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+from daily import fake
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -18,8 +20,7 @@ TOPIC = "tmi.activity.recorded.v1"
 GROUP = "tmi-spark-surge"
 # 읽은 위치와 세던 값을 두는 폴더. count()에서 세는 방식을 바꾸면 번호를 올린다.
 # 새 번호는 Kafka에 남은 기록을 처음부터 다시 세고, 이전 코드로 되돌리면 이전 번호에서 이어진다.
-CHECKPOINT = "post-surge-v1"
-SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+CHECKPOINT = "post-surge-v2"
 INTEREST_MS, SKIP_MS = 5_000, 500  # 체류 시간 집계의 관심 등급과 같다(post_dwell.py).
 
 WINDOW = timedelta(minutes=5)
@@ -108,7 +109,7 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
     """다른 파이프라인과 같은 환경 변수를 Spark의 Kafka 옵션으로 바꾼다."""
     options = {
         "kafka.bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
-        "kafka.group.id": group,  # 작업마다 정해 둔 그룹에만 권한을 준다.
+        "kafka.group.id": group,  # 작업마다 그룹을 따로 쓴다.
         "subscribe": TOPIC,
         # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
         "startingOffsets": "earliest",
@@ -128,9 +129,11 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
             "org.apache.kafka.common.security.plain.PlainLoginModule required "
             f'username="{user}" password="{password}";'
         )
-    if env.get("KAFKA_CA_FILE"):
+    # 암호화하지 않는 Kafka에는 인증서가 필요 없다. 경로만 남아 있어도 파일을 찾지 않는다.
+    if protocol.endswith("SSL") and env.get("KAFKA_CA_FILE"):
         options["kafka.ssl.truststore.type"] = "PEM"
-        options["kafka.ssl.truststore.location"] = env["KAFKA_CA_FILE"]
+        # 경로가 아니라 내용을 넘긴다. 클러스터에서는 이 파일이 없는 워커도 Kafka에 접속한다.
+        options["kafka.ssl.truststore.certificates"] = Path(env["KAFKA_CA_FILE"]).read_text("ascii")
     return options
 
 
@@ -143,13 +146,14 @@ def count(messages):
         "payload STRUCT<post_id: BIGINT, user_id: BIGINT, surface: STRING, visible_ms: BIGINT>"
     )
     event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    exposed = messages.select("timestamp", event).where(
+    # 시계가 빠른 서버의 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
+    received = F.least("timestamp", F.current_timestamp())
+    exposed = messages.select(received.alias("received"), event).where(
         (F.col("e.event_type") == "post.exposed")
         & F.col("e.payload.surface").startswith("home_")
         & F.col("e.payload.post_id").isNotNull()
-        & ~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED)
-        # 시각이 미래인 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
-        & (F.col("e.occurred_at") <= F.col("timestamp") + F.expr("INTERVAL 1 MINUTE"))
+        & ~F.expr(fake("e.session_id", "e.payload.user_id"))
+        & (F.col("e.occurred_at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
     )
     viewer, ms = F.col("user_id"), F.col("visible_ms")
     return (

@@ -10,7 +10,7 @@
 ## 세는 기준
 
 - [기획서의 지표 정의](../../docs/planning/tmi-service-spec.md)를 따릅니다. 날짜는 한국 시간이고, 일별 회원 수를 더하지 않고 기간 전체에서 한 사람을 한 번만 셉니다.
-- 활동은 글 노출·열람, 동영상 시청, 검색, 광고 열람·클릭·숨기기입니다. 서버가 광고를 내보낸 기록(`ad.served`)과 시뮬레이터 이벤트는 뺍니다.
+- 활동은 글 노출·열람, 동영상 시청, 검색, 광고 열람·클릭·숨기기입니다. 서버가 광고를 내보낸 기록(`ad.served`)과 DB에 없는 회원의 시험 기록은 뺍니다.
 - **글·댓글 작성과 좋아요는 아직 활동으로 세지 않습니다.** 다른 토픽에 있습니다. 화면에서 글을 본 기록이 함께 남으므로 대부분은 이미 세어집니다.
 - 재방문의 대상은 그날 가입한 `member`입니다. 운영자 계정은 뺍니다.
 - 그날의 값은 한국 시간 23시 자리에 적습니다. 어림값이 아니라 정확한 수입니다.
@@ -22,7 +22,7 @@
 
 ## 켜기
 
-VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 따릅니다. **자동 실행은 아직 등록하지 않았습니다.** 아래를 마친 뒤 한 번 실행해 보고 정합니다.
+VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 따릅니다. 클러스터의 `gateway`에 설치하면 매일 새벽 4시 30분에 실행합니다: [클러스터에서 돌리기](../../infra/spark/README.md#클러스터yarn에서-돌리기)
 
 1. DB가 [022_split_databases.sql](../../database/migrations/022_split_databases.sql)까지 적용돼 있어야 합니다. Spark 계정에 권한을 더합니다.
 
@@ -33,22 +33,11 @@ VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-members` 그룹의 읽기 권한을 더합니다.
-3. `spark.env`에 저장할 곳을 적습니다.
-
-   ```ini
-   MEMBER_DAYS_DIR=hdfs:///clean/member_days
-   ```
-
-4. 다른 Spark 작업과 같은 환경 변수로 실행합니다. 날짜를 주지 않으면 어제입니다.
-
-   ```bash
-   spark-submit --driver-memory 700m data-pipelines/transforms/members_daily.py --date 2026-12-27
-   ```
+2. 회원 번호는 HDFS의 `/clean/member_days`에 남깁니다. `tmi-spark` 계정이 쓸 수 있어야 합니다.
 
 ## 확인과 다시 계산
 
-실행 기록은 `tmi_admin.pipeline_runs`에 `members_daily`로 남습니다. 여러 번 실행해도 결과가 같습니다.
+실행 기록은 `tmi_admin.pipeline_runs`에 `members_daily`로 남습니다. 여러 번 실행해도 결과가 같습니다. 날짜를 정해 실행하는 명령은 [Spark 안내](../workflows/README.md)에 있습니다.
 
 - **빠진 날은 6일 안에 채웁니다.** 그 안에는 Kafka에서 다시 뽑고, 그 뒤에는 남겨 둔 폴더로만 계산합니다. 폴더도 없으면 거절합니다.
 - 빠진 날을 채웠으면 그 뒤의 날짜도 차례로 다시 실행해야 WAU와 MAU에 들어갑니다.
