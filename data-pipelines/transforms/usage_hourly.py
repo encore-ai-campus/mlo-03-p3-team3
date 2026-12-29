@@ -20,7 +20,7 @@ from sqlalchemy.engine import Engine
 
 JOB = "usage_hourly"
 GROUP = "tmi-spark-usage"
-CHECKPOINT = "usage-hourly-v3"  # 세는 방식을 바꾸면 번호를 올린다.
+CHECKPOINT = "usage-hourly-v4"  # 세는 방식을 바꾸면 번호를 올린다.
 FEED = "feed_views"
 METRICS = ("active_users", "sessions", "dau", FEED)
 SEARCH = "search"
@@ -105,8 +105,8 @@ def is_behind(progress: dict | None) -> bool:
 # ---- Spark ----
 
 
-def count(messages):
-    """기록 하나를 세야 할 자리마다 하나씩 펼친 뒤 한꺼번에 센다."""
+def events_in(messages):
+    """셀 수 있는 기록. 하루 뒤에 다시 세는 usage_daily.py도 같은 기준을 쓴다."""
     from pyspark.sql import functions as F
 
     schema = (
@@ -121,17 +121,19 @@ def count(messages):
         & ~F.expr(fake("e.session_id", "e.payload.user_id"))
         & (F.col("e.occurred_at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
     )
-    events = (
-        valid.select(
-            "e.event_id",
-            "e.event_type",
-            F.col("e.occurred_at").alias("at"),
-            "e.session_id",
-            "e.payload.*",
-        )
-        .withWatermark("at", "10 minutes")
-        .dropDuplicatesWithinWatermark(["event_id"])
+    return valid.select(
+        "e.event_id",
+        "e.event_type",
+        F.col("e.occurred_at").alias("at"),
+        "e.session_id",
+        "e.payload.*",
     )
+
+
+def places_of(events):
+    """기록 하나를 세야 할 자리마다 하나씩 펼친다."""
+    from pyspark.sql import functions as F
+
     hour = F.date_trunc("hour", F.col("at"))
     user = F.col("user_id").cast("string")
     # 광고를 내보낸 기록(ad.served)은 서버가 남긴다. 회원의 행동이 아니다.
@@ -161,11 +163,24 @@ def count(messages):
             place(searched, SEARCH, F.col("keyword_id"), user),
         )
     )
+    return events.select("at", "result_count", F.explode(places).alias("p")).select(
+        "at", "result_count", "p.*"
+    )
+
+
+def count(messages):
+    """펼친 기록을 한꺼번에 센다."""
+    from pyspark.sql import functions as F
+
+    events = (
+        events_in(messages)
+        .withWatermark("at", "10 minutes")
+        .dropDuplicatesWithinWatermark(["event_id"])
+    )
     # 하루 구간으로 묶어야 지난 날의 값을 메모리에서 지운다. 한국 시간 0시는 UTC 15시다.
     day = F.window("at", "1 day", "1 day", "15 hours").alias("day")
     return (
-        events.select("at", "result_count", F.explode(places).alias("p"))
-        .select("at", "result_count", "p.*")
+        places_of(events)
         # dau는 하루에 한 자리다. 나머지는 시간이나 5분마다 나눈다.
         .withColumn("bucket", F.when(F.col("kind") != "dau", F.col("bucket")))
         .groupBy(day, "kind", "bucket", "item")

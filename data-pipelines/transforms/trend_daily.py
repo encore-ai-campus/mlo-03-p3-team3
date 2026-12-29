@@ -16,6 +16,7 @@ from itertools import combinations
 from math import log
 
 from daily import KST, bounds, fake, insert, no_events, recorded, show, utcnow, yesterday
+from late import late_days, redo
 from members_daily import readable
 from post_surge import kafka_options
 from sqlalchemy import bindparam, create_engine, text
@@ -208,60 +209,36 @@ def per_day(rows) -> dict[date, dict]:
     return found
 
 
-def main() -> None:
-    from pyspark.sql import SparkSession
+def work(spark, engine: Engine, day: date) -> int:
     from pyspark.sql import functions as F
 
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
-    )
-    day = parser.parse_args().date
-    now = utcnow()
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    if not readable(day, now):
-        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
     past = [day - timedelta(days=back) for back in range(1, BASELINE + 1)]
-    past = [other for other in past if readable(other, now)]
+    past = [other for other in past if readable(other, utcnow())]
     first = min([day, *past])
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-trend-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
-        # 끝은 자르지 않는다. 그 뒤에 숨기거나 지운 글도 알아야 뺄 수 있다.
-        options = kafka_options(os.environ, GROUP) | {
-            "subscribe": f"{POSTS},{ACTIVITY}",
-            "startingTimestamp": str(int(bounds(first)[0].timestamp() * 1000)),
-            "startingOffsetsByTimestampStrategy": "latest",
-        }
-        messages = spark.read.format("kafka").options(**options).load()
-        posts = posts_of(messages, first, day).cache()
-        tags = posts.select("day", F.col("author_id").alias("who"), F.explode("tags").alias("term"))
-        content = per_day(tags)
-        ids = per_day(searches_of(messages, first, day))
-        terms = names(engine, {number for found in ids.values() for number in found})
-        search = {
-            when: {terms[number]: value for number, value in found.items() if number in terms}
-            for when, found in ids.items()
-        }
-        if not content.get(day) and not search.get(day):
-            raise no_events(day)
-        keywords = scores("content", day, content, past)
-        shown = {row["term"] for row in keywords}
-        tagged = [
-            row.tags for row in posts.where(F.col("day") == F.lit(day)).select("tags").collect()
-        ]
-        together = pairs(day, tagged, shown)
-        keywords += scores("search", day, search, past)
-        run["rows"] = save(engine, day, keywords, together)
-        spark.stop()
+    # 끝은 자르지 않는다. 그 뒤에 숨기거나 지운 글도 알아야 뺄 수 있다.
+    options = kafka_options(os.environ, GROUP) | {
+        "subscribe": f"{POSTS},{ACTIVITY}",
+        "startingTimestamp": str(int(bounds(first)[0].timestamp() * 1000)),
+        "startingOffsetsByTimestampStrategy": "latest",
+    }
+    messages = spark.read.format("kafka").options(**options).load()
+    posts = posts_of(messages, first, day).cache()
+    tags = posts.select("day", F.col("author_id").alias("who"), F.explode("tags").alias("term"))
+    content = per_day(tags)
+    ids = per_day(searches_of(messages, first, day))
+    terms = names(engine, {number for found in ids.values() for number in found})
+    search = {
+        when: {terms[number]: value for number, value in found.items() if number in terms}
+        for when, found in ids.items()
+    }
+    if not content.get(day) and not search.get(day):
+        raise no_events(day)
+    keywords = scores("content", day, content, past)
+    shown = {row["term"] for row in keywords}
+    tagged = [row.tags for row in posts.where(F.col("day") == F.lit(day)).select("tags").collect()]
+    posts.unpersist()
+    together = pairs(day, tagged, shown)
+    keywords += scores("search", day, search, past)
     show(
         day,
         {
@@ -271,6 +248,37 @@ def main() -> None:
             "days compared": len(past),
         },
     )
+    return save(engine, day, keywords, together)
+
+
+def main() -> None:
+    from pyspark.sql import SparkSession
+
+    parser = ArgumentParser(description=__doc__.splitlines()[0])
+    last = yesterday()
+    parser.add_argument(
+        "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날"
+    )
+    asked = parser.parse_args().date
+    day = asked or last
+    if day > last:
+        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
+    if not readable(day, utcnow()):
+        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
+    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
+    with recorded(engine, JOB, day) as run:
+        spark = (
+            SparkSession.builder.appName(f"tmi-trend-daily {day}")
+            .config("spark.sql.session.timeZone", "UTC")
+            .config("spark.sql.shuffle.partitions", "4")
+            .getOrCreate()
+        )
+        spark.sparkContext.setLogLevel("WARN")
+        if asked is None:
+            late = late_days(spark, GROUP, f"{POSTS},{ACTIVITY}", day)
+            redo(engine, JOB, late, lambda past: work(spark, engine, past))
+        run["rows"] = work(spark, engine, day)
+        spark.stop()
 
 
 if __name__ == "__main__":

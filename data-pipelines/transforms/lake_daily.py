@@ -54,6 +54,7 @@ class Check(NamedTuple):
 
 # 번호는 품질 규칙 초안(docs/data)을 따른다. 저장하며 빠진 행을 찾는 DQ-C04와
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
+# 1분 집계가 빠뜨린 기록을 찾는 DQ-S08만 usage_daily.py가 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -80,6 +81,7 @@ CHECKS = {
     "DQ-R05": Check("clean.searches", "reference", 0, "warning", "searches"),
     "DQ-S04": Check("clean.post_changes", "consistency", 0, "warning", "posts_created"),
     "DQ-S07": Check("clean.ad_events", "consistency", 0.01, "warning", "ads"),
+    "DQ-S08": Check("activity_hourly", "consistency", 0.01, "warning", "views,searches"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T04": Check("tmi.posts", "freshness", 0, "warning", "posts_created,comments"),
