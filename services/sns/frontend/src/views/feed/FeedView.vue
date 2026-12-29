@@ -17,6 +17,7 @@ import HiddenNotice from './HiddenNotice.vue'
 import PostSkeleton from '../../components/common/PostSkeleton.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
+import SearchCorrection from '../search/SearchCorrection.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
 const emit = defineEmits(['logout', 'post-deleted'])
@@ -250,6 +251,7 @@ function removedHere(id, blocked) {
     <SearchBar :value="param" @repeat="repeatSearch" />
     <h1>{{ param }}</h1>
     <p v-if="isTag ? list.length : result" class="muted">검색 결과 {{ resultCount }}건</p>
+    <SearchCorrection v-if="!isTag && !loading && !error && noResult" :phrase="param" />
     <div v-if="!isTag" class="tabs">
       <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" :disabled="loading && !result && !searchContext" @click="switchScope(label)">{{ label }}</button>
     </div>

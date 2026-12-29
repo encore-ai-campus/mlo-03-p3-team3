@@ -11,6 +11,7 @@ from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.search import autocomplete, service
+from tmi_sns.modules.search.corrections import Alternative, alternatives
 from tmi_sns.modules.search.schemas import SearchResponse, TrendTagsResponse, TrendTopicsResponse
 
 router = APIRouter(prefix="/api", tags=["search"])
@@ -23,6 +24,23 @@ SEARCH_WINDOW = 60
 def _limit(request: Request, viewer: OptionalUser, bucket: str) -> None:
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+
+
+@router.get("/search/corrections")
+def search_corrections(
+    request: Request,
+    response: Response,
+    viewer: OptionalUser,
+    db: Db,
+    x_search_prefix: Annotated[str, Header(min_length=1, max_length=600)],
+) -> dict[str, list[Alternative]]:
+    _limit(request, viewer, "corrections")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        phrase = unquote(x_search_prefix, errors="strict")
+    except UnicodeDecodeError:
+        raise AppError(422, "VALIDATION_ERROR", "검색어 인코딩을 확인해 주세요.") from None
+    return {"items": alternatives(db, phrase)}
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -48,7 +66,7 @@ def search(
     except ValueError:
         # 브라우저의 이용 단위가 손상되어도 검색 결과는 보여 준다.
         visit = None
-    response, record = service.search(
+    response, record, served = service.search(
         db,
         q,
         scope,
@@ -60,14 +78,16 @@ def search(
         visit=visit,
         context=x_search_context,
     )
-    if record is not None and not suggest:
+    if not suggest:
         bind = db.get_bind()
         # 동기 기록이 새 연결을 얻기 전에 검색에 쓴 연결을 먼저 반환한다.
         db.close()
-        if settings.activity_outbox_enabled:
-            service.record_search(bind, record)
-        else:
-            background.add_task(service.record_search, bind, record)
+        if record is not None:
+            if settings.activity_outbox_enabled:
+                service.record_search(bind, record)
+            else:
+                background.add_task(service.record_search, bind, record)
+        background.add_task(service.record_served, bind, served)
     return response
 
 

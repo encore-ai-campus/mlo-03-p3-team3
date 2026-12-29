@@ -46,6 +46,7 @@ KEYS = {
     "searches": "search_id",
     "post_change_tags": "event_id, tag_name",
     "feed_served": "event_id, post_id",
+    "search_results": "event_id, rank",
 }
 
 
@@ -284,6 +285,17 @@ def judged(raw, newest: date):
     )
 
 
+def first_search_pages(rows):
+    """같은 조건·시작 순위에서 같은 목록을 재요청한 경우 처음 반환한 쪽만 펼친다."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
+
+    page = Window.partitionBy(
+        "p.search_id", "p.scope", "p.sort", "p.rank_basis", "p.first_position", "p.post_ids"
+    ).orderBy("occurred_at", "event_id")
+    return rows.withColumn("page_n", F.row_number().over(page)).where("page_n = 1")
+
+
 def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
     """일어난 날마다 clean의 표를, 받은 날마다 제외한 행을 새로 쓴다."""
     from pyspark.sql import functions as F
@@ -292,8 +304,10 @@ def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
         good = rows.where(F.col("rule_id").isNull() & (F.col("dt") == F.lit(day)))
         lake.write(good.selectExpr(*EVENTS), f"{CLEAN}/events", day)
         for name, (kinds, columns) in TABLES.items():
-            table = good.where(F.col("event_type").isin(*kinds)).selectExpr(*columns)
-            lake.write(table, f"{CLEAN}/{name}", day)
+            source = good.where(F.col("event_type").isin(*kinds))
+            if name == "search_results":
+                source = first_search_pages(source)
+            lake.write(source.selectExpr(*columns), f"{CLEAN}/{name}", day)
     for day in raw_days:
         out = rows.where(F.col("rule_id").isNotNull() & (F.col("raw_dt") == F.lit(day)))
         kept = F.when(F.col("rule_id").startswith("DQ-U"), F.col("event_id"))

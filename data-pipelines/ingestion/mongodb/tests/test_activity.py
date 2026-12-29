@@ -50,7 +50,7 @@ class ActivityTests(unittest.TestCase):
         return activity_document(record(event, **kwargs), self.contracts)
 
     def test_every_activity_contract_example(self):
-        self.assertEqual(len(self.contracts), 17)
+        self.assertEqual(len(self.contracts), 18)
         for event_type in self.contracts:
             with self.subTest(event_type=event_type):
                 document = self.parse(example(event_type))
@@ -121,6 +121,28 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(click["payload"]["rank"], 3)
         with self.assertRaisesRegex(InvalidEvent, "^invalid_contract$"):
             self.parse(example("search.completed") | {"event_type": "search.result_clicked"})
+
+    def test_served_keeps_only_anonymous_search_results(self):
+        event = example("search.served")
+        page = self.parse(event)
+        self.assertIsNone(page["user_id"])
+        self.assertEqual([i.to_decimal() for i in page["payload"]["post_ids"]], [50605, 50602])
+        self.assertEqual(page["payload"]["first_position"], 3)
+        with self.assertRaisesRegex(InvalidEvent, "^invalid_contract$"):
+            self.parse(event | {"payload": event["payload"] | {"user_id": 7}})
+
+    def test_served_replay_keeps_the_order_and_conditions(self):
+        collection = Mock()
+        store = ActivityStore(collection)
+        event = example("search.served") | {"received_at": "2099-01-01T00:00:00.000Z"}
+        collection.insert_one.side_effect = DuplicateKeyError(
+            "synthetic", details={"keyPattern": {"_id": 1}}
+        )
+        collection.find_one.return_value = self.parse(event)
+        store(record(event))
+        for change in ({"sort": "latest"}, {"first_position": 1}, {"post_ids": [50602, 50605]}):
+            with self.subTest(change=change), self.assertRaisesRegex(InvalidEvent, "^event_id_conflict$"):
+                store(record(event | {"payload": event["payload"] | change}))
 
     def test_event_without_an_activity_contract_is_ignored(self):
         self.assertIsNone(
