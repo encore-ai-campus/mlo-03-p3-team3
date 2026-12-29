@@ -2,13 +2,13 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { bindResults, searchHeaders, trackResult } from '../../tracking/search'
-import { beginPageLoad } from '../../stores/pageLoad'
 import { session, search } from '../../stores/session'
 import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
 import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, placeAds, recall, rememberFeed } from './list'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
@@ -31,6 +31,7 @@ const ads = ref([])
 const cursor = ref(null)
 const loading = ref(false)
 const error = ref('')
+const gone = ref(false)
 const fresh = ref(0)
 const result = ref(null)
 let searchContext = null
@@ -40,7 +41,6 @@ const isTag = props.param.startsWith('#')
 let ticket = 0
 
 async function load(more = false) {
-  if (!more) beginPageLoad()
   const mine = ++ticket
   loading.value = true
   error.value = ''
@@ -65,7 +65,6 @@ async function load(more = false) {
   }
 }
 async function runSearch(more = false, refinement = false) {
-  if (!more) beginPageLoad()
   const mine = ++ticket
   loading.value = true
   error.value = ''
@@ -162,7 +161,7 @@ if (kept) {
   cursor.value = kept.cursor
   if (props.page === 'home') loadTrending()
 } else if (props.page === 'post') {
-  posts.get(props.param).then(post => { single.value = post }).catch(err => { error.value = err.message })
+  loadSingle()
 } else if (props.page === 'search') {
   if (isTag) load()
   else {
@@ -180,6 +179,16 @@ if (kept) {
 } else {
   load()
   loadTrending()
+}
+async function loadSingle() {
+  error.value = ''
+  gone.value = false
+  try {
+    single.value = await posts.get(props.param)
+  } catch (err) {
+    error.value = err.message
+    gone.value = err.status === 404
+  }
 }
 function loadTrending() {
   discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
@@ -215,14 +224,15 @@ function removedHere(id, blocked) {
     <div class="single">
       <a :href="origin" aria-label="닫기">×</a>
       <PostCard v-if="single" :post="single" detail surface="post_detail" @removed="removedHere" />
-      <p v-else-if="error" class="empty">{{ error }}</p>
+      <p v-else-if="gone" class="empty">{{ error }}</p>
+      <LoadFailed v-else-if="error" what="게시물을" :detail="error" @retry="loadSingle" />
       <div v-else class="loading" role="status" aria-label="게시물을 불러오는 중"><PostSkeleton detail /></div>
     </div>
   </div>
   <section v-else-if="page === 'explore'" class="explore">
     <h1 class="sr-only">탐색</h1>
     <SearchBar />
-    <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
+    <LoadFailed v-if="error && !list.length" what="게시물을" :detail="error" @retry="load()" />
     <div v-else-if="loading && !list.length" class="grid loading" role="status" aria-label="게시물을 불러오는 중"><span v-for="n in 15" :key="n" class="tile skeleton"></span></div>
     <p v-else-if="!list.length" class="empty">아직 둘러볼 게시물이 없어요.</p>
     <div v-else class="grid">
@@ -239,11 +249,12 @@ function removedHere(id, blocked) {
   <section v-else-if="page === 'search'" class="explore stack results">
     <SearchBar :value="param" @repeat="repeatSearch" />
     <h1>{{ param }}</h1>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else class="muted">{{ !isTag && !result || isTag && loading && !list.length ? '찾는 중…' : '검색 결과 ' + resultCount + '건' }}</p>
+    <p v-if="isTag ? list.length : result" class="muted">검색 결과 {{ resultCount }}건</p>
     <div v-if="!isTag" class="tabs">
       <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" :disabled="loading && !result && !searchContext" @click="switchScope(label)">{{ label }}</button>
     </div>
+    <LoadFailed v-if="error && !(isTag ? list.length : result)" what="검색 결과를" :detail="error" @retry="isTag ? load() : runSearch(false, !!searchContext)" />
+    <div v-else-if="loading && !(isTag ? list.length : result)" class="grid loading" role="status" aria-label="검색 결과를 불러오는 중"><span v-for="n in 10" :key="n" class="tile skeleton"></span></div>
     <template v-if="foundUsers.length">
       <h2>사용자</h2>
       <a v-for="user in foundUsers" @click="trackResult(user, result.search_id)" @auxclick.middle="trackResult(user)" :key="user.handle" :href="'#/profile/' + user.handle" class="row"><UserAvatar :handle="user.handle" :name="user.nickname" :src="user.avatar_url || ''" /><span><b>{{ user.handle }}</b><template v-if="otherName(user)"><br><small>{{ otherName(user) }}</small></template></span></a>
@@ -286,7 +297,7 @@ function removedHere(id, blocked) {
         <button v-for="(_, label) in TABS" :key="label" :aria-pressed="tab === label" @click="switchTab(label)">{{ label }}</button>
       </div>
       <button v-if="fresh" class="primary banner" @click="load()">↑ 새 게시물 {{ fresh }}{{ fresh >= 99 ? '+' : '' }}개</button>
-      <p v-if="error && !list.length" class="empty">게시물을 불러오지 못했어요. <button class="blue" @click="load()">다시 시도</button></p>
+      <LoadFailed v-if="error && !list.length" what="게시물을" :detail="error" @retry="load()" />
       <p v-else-if="error" role="alert">{{ error }}</p>
       <div v-if="loading && !list.length" class="stack loading" role="status" aria-label="게시물을 불러오는 중">
         <PostSkeleton v-for="n in 2" :key="n" />

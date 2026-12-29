@@ -5,6 +5,7 @@ import { useInfiniteScroll } from '../../composables/infinite'
 import { session } from '../../stores/session'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import { REPORT_STATUS, TARGETS, actionSteps, actionTitle, appealView, formatDate, formatDay } from './text'
 
@@ -117,10 +118,7 @@ load()
         <div class="grow"><span class="skeleton line"></span><span class="skeleton line short"></span></div>
       </div>
     </div>
-    <div v-else-if="!list.items" class="blank">
-      <h2>목록을 불러오지 못했어요</h2>
-      <button class="secondary" @click="load()">다시 시도</button>
-    </div>
+    <LoadFailed v-else-if="!list.items" what="목록을" @retry="load()" />
     <div v-else-if="!list.items.length" class="blank">
       <span class="ring" :class="{ good: isActions }"><UserIcon :name="empty.icon" /></span>
       <h2>{{ empty.title }}</h2>

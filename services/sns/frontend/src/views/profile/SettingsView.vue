@@ -4,6 +4,7 @@ import { auth, discovery, media, otherName, people } from '../../api/user'
 import { session } from '../../stores/session'
 import MentionMenu from '../../components/common/MentionMenu.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import SafetyView from '../safety/SafetyView.vue'
 import { findSettings, labelOf } from './settings'
@@ -183,11 +184,14 @@ async function leave() {
       <h1 ref="heading" tabindex="-1">{{ labelOf(section) }}</h1>
       <SafetyView v-if="SAFETY[section]" :key="section" :only="SAFETY[section]" />
       <div v-else class="stack">
-        <p v-if="loading" class="muted" role="status">불러오는 중…</p>
-        <template v-else-if="loadError">
-          <p role="alert">{{ loadError }}</p>
-          <button class="secondary retry" type="button" @click="retry++">다시 시도</button>
-        </template>
+        <div v-if="loading" class="stack loading" role="status" aria-label="설정을 불러오는 중">
+          <template v-if="section === 'profile'"><span class="skeleton photo-wait"></span><span class="skeleton hint-wait"></span><span class="skeleton field-wait"></span><span class="skeleton bio-wait"></span></template>
+          <template v-else>
+            <span class="skeleton guide-wait"></span>
+            <div class="card"><div v-for="(_, type) in ALERT_TYPES" :key="type" class="row"><span class="grow"><i class="skeleton label-wait"></i></span><span class="skeleton switch-wait"></span></div></div>
+          </template>
+        </div>
+        <LoadFailed v-else-if="loadError" what="설정을" :detail="loadError" @retry="retry++" />
         <form v-else-if="section === 'profile'" class="stack" @submit.prevent="save">
           <div class="row photo-card">
             <button class="photo" type="button" aria-label="프로필 사진 변경" :disabled="busy" @click="changePhoto">
@@ -282,6 +286,13 @@ h1:focus { outline: none; }
 .card .row { min-height: 60px; padding: 8px 20px; font-size: 15px; cursor: pointer; }
 .card .row + .row { border-top: 1px solid #efefef; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
+.photo-wait { height: 88px; border-radius: 20px; }
+.hint-wait { width: 50%; height: 19px; margin-top: -8px; }
+.guide-wait { width: 60%; height: 21px; }
+.field-wait { height: 66px; border-radius: 12px; }
+.bio-wait { height: 138px; border-radius: 12px; }
+.label-wait { width: 45%; height: 14px; }
+.switch-wait { flex: none; width: 44px; height: 26px; border-radius: 13px; }
 .photo-card .photo { display: flex; --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
 .who { display: grid; line-height: 1.35; }
@@ -316,7 +327,6 @@ h1:focus { outline: none; }
 .session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .session span { color: #13714e; }
 .danger { justify-self: start; font-weight: bold; }
-.retry { justify-self: start; }
 @media (max-width: 720px) {
   .settings-page { display: block; min-height: 0; padding-bottom: 80px; }
   .list { position: static; height: auto; padding: 20px 8px; border-right: 0; }

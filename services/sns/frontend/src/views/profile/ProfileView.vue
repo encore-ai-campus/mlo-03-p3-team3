@@ -8,6 +8,7 @@ import { session } from '../../stores/session'
 import { cameBack } from '../../stores/postOrigin'
 import { recall, rememberFeed } from '../feed/list'
 import AvatarViewer from '../../components/common/AvatarViewer.vue'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import LinkedText from '../../components/common/LinkedText.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -17,6 +18,7 @@ import ProfileSkeleton from './ProfileSkeleton.vue'
 const props = defineProps({ handle: { type: String, required: true } })
 const user = ref(null)
 const missing = ref(false)
+const unreachable = ref(false)
 const mine = computed(() => props.handle === session.user.handle)
 const saved = ref(false)
 const list = ref([])
@@ -28,10 +30,12 @@ const error = ref('')
 const loading = ref(false)
 
 async function loadProfile() {
+  unreachable.value = false
   try {
     user.value = await people.profile(props.handle)
-  } catch {
-    missing.value = true
+  } catch (err) {
+    if (!err.status || err.status >= 500) unreachable.value = true
+    else missing.value = true
   }
 }
 // 탭을 바꾼 뒤 늦게 도착한 이전 탭의 응답은 버린다.
@@ -66,6 +70,10 @@ function show(savedTab) {
     cursor.value = null
   }
   saved.value = savedTab
+  loadPosts()
+}
+function retry() {
+  loadProfile()
   loadPosts()
 }
 async function follow() {
@@ -148,7 +156,7 @@ loadProfile()
         </template>
       </div>
     </header>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error && !failed" role="alert">{{ error }}</p>
     <div class="filters">
       <button :aria-pressed="!saved" aria-label="게시물" title="게시물" @click="show(false)"><UserIcon name="grid" /></button>
       <button v-if="mine" :aria-pressed="saved" aria-label="저장됨" title="저장됨" @click="show(true)"><UserIcon name="saved" /></button>
@@ -164,7 +172,7 @@ loadProfile()
       <button v-if="error" class="secondary" @click="error = ''; loadPosts(true)">다시 시도</button>
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
-    <p v-if="failed && !list.length" class="empty"><button class="secondary" @click="loadPosts()">다시 시도</button></p>
+    <LoadFailed v-if="failed && !list.length" what="게시물을" :detail="error" @retry="loadPosts()" />
     <div v-if="!list.length && !loading && !failed" class="nothing">
       <i><UserIcon :name="user.blocked_by_me ? 'block' : saved ? 'saved' : 'photo'" /></i>
       <template v-if="mine && !saved">
@@ -194,6 +202,7 @@ loadProfile()
     </div>
   </section>
   <p v-else-if="missing" class="empty">프로필을 찾을 수 없어요.</p>
+  <LoadFailed v-else-if="unreachable" what="프로필을" @retry="retry" />
   <section v-else class="profile loading" role="status" aria-label="프로필을 불러오는 중">
     <ProfileSkeleton />
     <div class="filters wait"></div>

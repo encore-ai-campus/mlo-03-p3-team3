@@ -149,7 +149,7 @@ watch(menu, (now, before) => {
           <div class="row head"><h2>이 광고가 보이는 이유</h2><button aria-label="닫기" @click="menu = ''"><UserIcon name="close" /></button></div>
           <div class="row payer"><UserAvatar :handle="landing.handle" /><span><b>{{ landing.handle }}</b><span class="muted">이 광고를 낸 계정</span></span></div>
           <p v-if="reason" class="reason"><b v-if="reason.tag">#{{ reason.tag }}에 관심이 있는 분께 보여 주는 광고예요</b>{{ reason.message }}</p>
-          <p v-else-if="busy" class="muted" role="status">불러오는 중…</p>
+          <span v-else-if="busy" class="skeleton reason-wait loading" role="status" aria-label="이유를 불러오는 중"></span>
           <p class="note">회원님의 메시지, 검색 기록, 나이, 위치는 쓰지 않았어요.</p>
           <div class="pair">
             <button class="secondary" :disabled="busy" @click="hide">광고 숨기기</button>
@@ -162,6 +162,7 @@ watch(menu, (now, before) => {
   </article>
 </template>
 <style scoped>
+.reason-wait { height: 44px; }
 article { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 /* 이름 바로 아래에 광고 표시를 두고, 프로필 사진과 옵션은 두 줄 높이를 쓴다. */
 .author { --size: 34px; position: relative; min-height: 44px; align-items: flex-start; }
