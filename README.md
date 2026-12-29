@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.24.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.24.0) 기준 · 2026-12-29
-> 글·계정·차단·신고·관리 조치 이벤트도 Debezium이 Outbox에서 기존과 같은 Kafka 메시지로 보낼 수 있게 했습니다([전환 런북](docs/handoff/debezium-outbox-cutover.md)). 광고주 화면에서 광고 대상과 광고 내용 영역을 나눠 보여 줍니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.25.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.25.0) 기준 · 2026-12-29
+> 새 회원에게도 피드 광고를 보이고 글 10개마다 하나씩 넣습니다. 안전 센터를 설정으로 합치고 채팅 화면과 로딩 표시를 다듬었습니다. 발행기, Debezium, 컨슈머가 멈추거나 밀리면 디스코드로 알리는 [경보 규칙](infra/monitoring/README.md)을 추가했습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
