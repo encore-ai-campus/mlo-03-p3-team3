@@ -37,7 +37,9 @@ def db():
           (4,'lake_daily','2026-12-27',0,'running',0,'2026-12-27 20:20',NULL),
           (5,'members_daily','2026-12-27',0,'success',99,'2026-12-27 19:30','2026-12-27 19:31');
         INSERT INTO tmi_admin.pipeline_runs VALUES
-          (6,'search_daily','2026-12-28',0,'success',15,'2026-12-28 22:20','2026-12-28 22:21');
+          (6,'search_daily','2026-12-28',0,'success',15,'2026-12-28 22:20','2026-12-28 22:21'),
+          (7,'search_quality_hourly','2026-12-29',1,'success',4,
+           '2026-12-30 07:30','2026-12-30 07:31');
         CREATE TABLE tmi_admin.dq_checks (check_id, severity, affects_metrics);
         CREATE TABLE tmi_admin.dq_check_runs (
             check_id, partition_dt, status, observed, expected, run_at
@@ -96,6 +98,14 @@ def test_optional_search_batch_starts_at_first_recorded_partition(db):
     [result] = query(db, 1, "search_daily", day="2026-12-28")
     assert result["기록 건수"] == 15
     [missing] = query(db, 1, "search_daily", day="2026-12-29")
+    assert missing["최종 상태"] == "missing"
+
+
+def test_quality_batch_has_its_own_first_partition(db):
+    assert not query(db, 1, "search_quality_hourly", day="2026-12-28")
+    [run] = query(db, 1, "search_quality_hourly", day="2026-12-29")
+    assert run["기록 건수"] == 4 and run["구분"] == "재처리"
+    [missing] = query(db, 1, "search_quality_hourly", day="2026-12-30")
     assert missing["최종 상태"] == "missing"
 
 
