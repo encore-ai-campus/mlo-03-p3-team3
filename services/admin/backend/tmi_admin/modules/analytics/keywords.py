@@ -40,7 +40,8 @@ def quality(item):
 
 
 def rank(current, previous):
-    prior = {row["id"]: int(row["volume"]) for row in previous}
+    # 이전 기간의 인원도 독립적으로 확인한다. 소수 행을 버리면 0건으로 오인한다.
+    prior = {row["id"]: int(row["volume"]) if row["peak"] >= 5 else None for row in previous}
     result = []
     for item in current:
         # 시간별 고유 인원을 더하면 같은 사람이 중복된다. 한 시간에 최소 5명인 경우만 공개한다.
@@ -48,11 +49,18 @@ def rank(current, previous):
             continue
         count = int(item["volume"])
         before = prior.get(item["id"], 0) if previous else None
+        if not previous:
+            comparison = "missing"
+        elif before is None:
+            comparison = "protected"
+        else:
+            comparison = "available" if before else "new"
         result.append(
             {
                 "word": item["word"],
                 "volume": count,
                 "before": before,
+                "comparison_state": comparison,
                 "rising": bool(before and before >= 10 and count - before >= 5),
                 "growth": round(100 * (count - before) / before, 1) if before else None,
                 "empty": int(item["empty"]),
