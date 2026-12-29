@@ -5,6 +5,7 @@
 - 기준: 2026-12-23, #241·#242 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
 - 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
 - 2026-12-24부터 [발행기](../../data-pipelines/ingestion/kafka/README.md)가 이 이벤트를 Kafka로 보냅니다.
+- 행동·댓글·채팅의 [Debezium 전환 절차](../../infra/debezium/README.md)는 기존 Kafka 키와 메시지 계약을 유지합니다.
 
 ## 1. 다른 SNS는 어떻게 남기나
 

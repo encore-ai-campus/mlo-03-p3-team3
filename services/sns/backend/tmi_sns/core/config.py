@@ -54,6 +54,9 @@ class Settings:
     kafka_password: str = field(default="", repr=False)
     # 직접 만든 인증서를 쓸 때 그 CA 파일
     kafka_ca_file: str | None = None
+    # CDC 전환 후에도 기존 발행기가 이 번호 전의 잔량과 다른 유형을 보낸다.
+    outbox_cdc_min_id: int = 0
+    activity_outbox_enabled: bool = False
     # 광고 노출 토큰 서명 키(#224). 없으면 광고를 내보내지 않는다.
     impression_signing_key: str = field(default="", repr=False)
     # 추천 인기 글 점수에 체류 시간을 반영하는 정도(%)(#260). 0이면 쓰지 않고 DB도 읽지 않는다.
@@ -111,6 +114,8 @@ def load_settings() -> Settings:
         kafka_username=getenv("KAFKA_USERNAME") or "",
         kafka_password=getenv("KAFKA_PASSWORD") or "",
         kafka_ca_file=getenv("KAFKA_CA_FILE") or None,
+        outbox_cdc_min_id=_int("OUTBOX_CDC_MIN_ID", 0),
+        activity_outbox_enabled=_bool("ACTIVITY_OUTBOX_ENABLED", False),
         impression_signing_key=getenv("IMPRESSION_SIGNING_KEY") or "",
         feed_dwell_percent=_int("FEED_DWELL_PERCENT", 0),
         storage_backend=getenv("STORAGE_BACKEND") or "local",
@@ -127,6 +132,8 @@ def load_settings() -> Settings:
         raise RuntimeError("ELASTICSEARCH_TIMEOUT_SECONDS는 1 이상이어야 합니다.")
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if not 0 <= settings.outbox_cdc_min_id < 2**64:
+        raise RuntimeError("OUTBOX_CDC_MIN_ID는 BIGINT UNSIGNED 범위여야 합니다.")
     if not 0 <= settings.feed_dwell_percent <= 50:
         raise RuntimeError("FEED_DWELL_PERCENT는 0부터 50까지여야 합니다.")
     if 0 < len(settings.impression_signing_key) < 32:

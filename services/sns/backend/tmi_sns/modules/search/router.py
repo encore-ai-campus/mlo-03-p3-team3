@@ -4,6 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from tmi_sns.common.deps import Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
+from tmi_sns.core.config import settings
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.search import service
@@ -42,7 +43,10 @@ def search(
         # 요청의 세션은 응답 뒤 작업까지 끝나야 닫힌다. 여기서 연결을 돌려주지 않으면 기록용 연결을
         # 기다리는 검색끼리 연결 풀을 다 채우고 서로 멈춘다.
         db.close()
-        background.add_task(service.record_search, bind, record)
+        if settings.activity_outbox_enabled:
+            service.record_search(bind, record)
+        else:
+            background.add_task(service.record_search, bind, record)
     return response
 
 

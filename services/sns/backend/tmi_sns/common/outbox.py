@@ -7,12 +7,15 @@ payload에 이메일·비밀번호·토큰·원시 검색어·원시 IP를 넣�
 import uuid
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.events.models import EventOutbox
 
 _FORBIDDEN_KEYS = {"email", "password", "password_hash", "token", "ip", "query"}
+ACTIVITY_ENVELOPE = "activity_event"
 
 
 def check_payload(payload: dict[str, Any]) -> None:
@@ -41,3 +44,36 @@ def write_event(
     )
     db.add(event)
     return event
+
+
+def write_activity(db: Session, message: dict[str, Any]) -> EventOutbox:
+    """행동 이벤트의 기존 메시지와 클라이언트 UUID를 보존한다."""
+    event = write_event(
+        db,
+        message["event_type"],
+        message["aggregate_type"],
+        message["aggregate_id"],
+        message["payload"],
+        message["schema_version"],
+    )
+    event.event_id = message["event_id"]
+    event.payload = {ACTIVITY_ENVELOPE: message}
+    return event
+
+
+def accept_activity(db: Session, message: dict[str, Any]) -> bool:
+    """재전송은 기존 UUID에 합류하며, 수집 성공은 DB 커밋을 기다린다."""
+    try:
+        write_activity(db, message)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(EventOutbox).where(EventOutbox.event_id == message["event_id"]))
+        other = existing.payload.get(ACTIVITY_ENVELOPE) if existing is not None else None
+        db.rollback()
+        if other is None:
+            raise
+        return all(
+            other[field] == message[field] for field in ("event_type", "aggregate_id", "payload")
+        )
+    return True

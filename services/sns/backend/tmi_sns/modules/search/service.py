@@ -19,7 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tmi_sns.common.event_log import log_event
-from tmi_sns.core.errors import AppError, not_found
+from tmi_sns.core.config import settings
+from tmi_sns.core.errors import AppError, not_found, service_unavailable
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import Profile, User
@@ -314,27 +315,29 @@ def search(
 
 
 def record_search(bind, record: SearchRecord) -> None:
-    """검색어 사전과 search.completed를 응답 뒤에 남긴다. 실패해도 검색 결과는 그대로다."""
+    """검색어 사전과 search.completed를 기록한다."""
     try:
         with Session(bind) as db:
             keyword_id = _keyword_id(db, record.normalized)
-            db.commit()
-        log_event(
-            "search.completed",
-            "search_keyword",
-            keyword_id,
-            {
-                "user_id": record.user_id,
-                "search_id": record.search_id,
-                "keyword_id": keyword_id,
-                "scope": record.scope,
-                "result_count": record.result_count,
-                "latency_ms": record.latency_ms,
-            },
-        )
+            log_event(
+                "search.completed",
+                "search_keyword",
+                keyword_id,
+                {
+                    "user_id": record.user_id,
+                    "search_id": record.search_id,
+                    "keyword_id": keyword_id,
+                    "scope": record.scope,
+                    "result_count": record.result_count,
+                    "latency_ms": record.latency_ms,
+                },
+                db=db,
+            )
     except Exception as error:
         # 예외 메시지에 검색어가 들어갈 수 있어 종류만 남긴다.
         logger.error("search record failed: %s", type(error).__name__)
+        if settings.activity_outbox_enabled:
+            raise service_unavailable() from None
 
 
 # ---- 공개 트렌드 (BE-SRCH-04·05) ----

@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tmi_sns.common.outbox import write_event
+from tmi_sns.common.outbox import write_activity, write_event
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.events.models import EventOutbox
 
@@ -126,6 +126,39 @@ def test_old_search_records_are_not_sent(engine, kafka):
     assert [m["headers"]["event_type"] for m in kafka.received] == ["like.added"]
     search, _ = rows(engine)
     assert search.published_at is not None and search.last_error == publisher.SKIPPED_MOVED
+
+
+def test_cdc_cutover_leaves_only_owned_rows_for_connector(engine, kafka, monkeypatch):
+    old = add(engine, "like.added", {"post_id": 1, "user_id": 2})
+    new = add(engine, "like.added", {"post_id": 1, "user_id": 2})
+    add(engine, "comment.deleted", {"comment_id": 1})
+    add(engine, "account.created", {"user_id": 2})
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", new)
+    assert send(engine, kafka) == (3, 0)
+    assert [m["headers"]["event_type"] for m in kafka.received] == ["like.added", "account.created"]
+    assert json.loads(kafka.received[0]["value"])["event_seq"] == old
+    assert [r.id for r in rows(engine) if r.published_at is None] == [new]
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", 0)
+    assert send(engine, kafka) == (1, 0)
+    assert json.loads(kafka.received[-1]["value"])["event_seq"] == new
+
+
+def test_cdc_search_fallback_keeps_original_activity_envelope(engine, kafka, monkeypatch):
+    message = json.loads(
+        (ROOT / "contracts/events/examples/search.completed.v1.json").read_text(encoding="utf-8")
+    )
+    with Session(engine) as db:
+        row = write_activity(db, message)
+        db.commit()
+        minimum = row.id
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", minimum)
+    assert send(engine, kafka) == (0, 0)
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", 0)
+    assert send(engine, kafka) == (1, 0)
+    [record] = kafka.received
+    assert json.loads(record["value"]) == message
+    assert record["topic"] == "tmi.activity.recorded.v1"
+    assert record["key"] == str(message["payload"]["user_id"])
 
 
 def test_unconfirmed_events_are_sent_again_with_the_same_id(engine, kafka):

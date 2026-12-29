@@ -1,6 +1,6 @@
 # Outbox 발행기
 
-MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. 동작 기준은 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)입니다. 조회·검색 같은 행동 이벤트는 FastAPI가 바로 보내므로 이 프로그램을 거치지 않습니다.
+MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. 동작 기준은 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)입니다. 기본값에서 조회·검색 같은 행동 이벤트는 FastAPI가 바로 보냅니다. [Debezium을 적용](../../../infra/debezium/README.md)하면 지정 경계 이후의 행동·댓글·채팅은 Debezium이 발행하며, Python은 나머지 이벤트와 Kafka에 도착한 행의 DB 완료 처리를 담당합니다.
 
 ## 보내는 곳
 
