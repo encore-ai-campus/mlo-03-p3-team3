@@ -1,11 +1,10 @@
 # Spark VM 준비와 배포
 
-항상 켜 두는 Spark 작업을 돌리는 VM입니다. Docker 없이 VM에 Spark를 설치하고 systemd 서비스로 켭니다. `spark-01` 한 대에서는 [관심 급증 게시물 찾기](../../data-pipelines/transforms/POST_SURGE.md)를 돌리고, 나머지는 [클러스터](#클러스터yarn에서-돌리기)에서 돌립니다.
+Spark 작업은 모두 [HDFS·YARN 클러스터](#클러스터yarn에서-돌리기)에서 돕니다. 작업을 보내고 지켜보는 곳은 `gateway` VM 한 대이고, 계산은 워커가 나눠 맡습니다. Docker 없이 systemd 서비스로 켭니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
-| [prepare_vm.sh](prepare_vm.sh) | 새 VM에 이름, Java 17, Spark 3.5.8, 접속 정보 폴더를 준비합니다 |
-| [tmi-spark@.service](../systemd/tmi-spark@.service) | 작업을 항상 켜 두는 systemd 서비스. 작업마다 하나씩 켭니다 |
+| [prepare_vm.sh](prepare_vm.sh) | `gateway`에 Kafka 연결 파일, Python 패키지, 접속 정보 폴더를 준비합니다 |
 | [install_spark.sh](../jenkins/install_spark.sh) | 새 코드를 설치하고, 실패하면 이전 코드로 되돌립니다 |
 
 ## VM 크기
@@ -14,12 +13,12 @@
 
 | VM | CPU | 메모리 | 쓸 수 있는 디스크 | 역할 |
 | --- | ---: | ---: | ---: | --- |
-| `spark-01` | 1 | 2GB | 40GB | 급증 탐지 |
 | `gateway` | 2 | 6GB | 10GB | 클러스터로 작업 보내기 |
 | `hdfs-master-01`~`03` | 1 | 2GB | 19GB | 파일 위치와 작업 배정 관리 |
 | `hdfs-worker-01`~`03` | 2 | 4GB | 40GB | 파일 저장과 계산 |
 
-- `spark-01`의 작업 하나가 CPU 1개와 메모리 1.5GB까지 씁니다. CPU 1개로 밀린 노출 기록 60만 건을 읽는 시험에서 메모리를 최대 1.2GB 썼습니다. **2GB VM에는 작업을 하나만 켭니다.**
+- `gateway`에서는 작업마다 메모리를 1.2GB까지 씁니다. 항상 켜 두는 작업 3개와 배치 1개가 한도까지 써도 4.8GB입니다.
+- **`gateway`가 꺼지면 Spark 작업이 모두 멈춥니다.** 다시 켜면 항상 켜 두는 작업은 멈춘 곳부터 이어서 읽습니다.
 - 밀린 기록은 1분에 1만 건씩 나눠 읽습니다. 한 번에 모두 읽으면 메모리가 넘쳐 작업이 꺼집니다.
 - VM이 있는 PC는 항상 켜 두고 절전을 끕니다. 멈춘 동안의 기록은 Kafka 보존 기간(7일) 안이면 다시 켰을 때 이어서 읽습니다.
 
@@ -38,7 +37,7 @@
 4. 준비 스크립트를 VM으로 보내 실행합니다. Spark를 내려받는 데 10분쯤 걸릴 수 있습니다. 다시 실행해도 접속 정보는 바뀌지 않습니다.
 
    ```bash
-   sudo bash prepare_vm.sh spark-01
+   sudo bash prepare_vm.sh gateway
    ```
 
 5. `/etc/tmi-spark/spark.env`에 Kafka와 DB 주소를 채웁니다. DB 주소는 작은따옴표로 감싸고, 그 안의 비밀번호는 URL 인코딩합니다. **Kafka는 계정과 인증서 없이 접속합니다(`PLAINTEXT`).** 로그인이나 암호화를 쓰는 Kafka라면 [나머지 `KAFKA_*` 값](../../docs/design/kafka-event-spec.md)도 이 파일에 적습니다.
@@ -67,21 +66,20 @@ git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/systemd data-pipelines
 - **세는 방식을 바꾸면 `post_surge.py`의 `CHECKPOINT` 번호를 올립니다.** 올리지 않으면 작업이 꺼지거나, 꺼지지 않고 이전 방식으로 세던 값과 섞입니다. 번호를 올리면 Kafka에 남은 기록부터 다시 셉니다.
 - 작업을 더할 때는 `data-pipelines/transforms`에 코드를 넣고 `install_spark.sh`의 `streams`에 파일 이름을 추가합니다. 배치는 `batches`에 넣고 같은 이름의 `.timer`를 만듭니다. 항상 켜 두는 새 작업도 준비가 끝나면 `ready`를 출력해야 하고, 다른 작업과 같은 체크포인트 폴더를 쓰지 않습니다.
 
-상태는 VM에서 확인합니다. Spark 화면은 VM 안에서만 열리므로 `ssh -L 4040:127.0.0.1:4040 <계정>@<VM IP>`로 접속한 뒤 `http://localhost:4040`에서 봅니다.
+상태는 `gateway`에서 확인합니다. Spark 화면은 YARN 화면의 작업 목록에서 엽니다.
 
 ```bash
-systemctl status tmi-spark@post_surge
-journalctl -u tmi-spark@post_surge -n 20
+systemctl status tmi-spark-cluster@post_surge
+journalctl -u tmi-spark-cluster@post_surge -n 20
 ```
 
 ## 클러스터(YARN)에서 돌리기
 
-급증 탐지는 `spark-01` 한 대에서 돌고, 나머지 작업은 HDFS·YARN 클러스터에서 돕니다. 작업을 보내는 곳은 `gateway` VM이고 계산은 워커가 나눠 맡습니다. `install_spark.sh`가 VM 이름을 보고 켤 작업을 정합니다.
+`install_spark.sh`가 `gateway`에 아래 작업을 모두 켭니다.
 
-| VM | 항상 켜 두는 작업 | 정해진 시각의 배치 |
-| --- | --- | --- |
-| `spark-01` | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 없음 |
-| `gateway` | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분 |
+| 항상 켜 두는 작업 | 정해진 시각의 배치 |
+| --- | --- |
+| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분 |
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -90,7 +88,7 @@ journalctl -u tmi-spark@post_surge -n 20
 | `tmi-spark-batch@<작업>.timer` | 배치를 실행할 시각 |
 | [run_batch.sh](../../data-pipelines/transforms/run_batch.sh) | 배치 하나를 YARN으로 보냅니다. 다시 계산할 때도 씁니다 |
 
-작업 하나가 1,152MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내주므로 계산상 작업 6개가 함께 들어갑니다. 지금은 항상 켜 두는 작업 2개와 배치 1개(3,456MB)라 절반 넘게 남습니다.
+작업 하나가 1,152MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내주므로 계산상 작업 6개가 함께 들어갑니다. 지금은 항상 켜 두는 작업 3개와 배치 1개(4,608MB)입니다.
 
 ### 준비
 
@@ -116,6 +114,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | --- | --- | --- |
 | `usage_hourly` | 1분 | 화면의 현재 값 |
 | `abuse_watch` | 1분 | 도배를 빨리 알립니다 |
+| `post_surge` | 1분 | 최근 5분의 변화를 봅니다 |
 | `content_hourly` | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
 | `members_daily` | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
 | `trend_daily` | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
