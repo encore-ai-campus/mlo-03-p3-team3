@@ -1,3 +1,5 @@
+location = /media { return 404; }
+location ^~ /media/chat/ { return 404; }
 location ^~ /media/ {
     alias /srv/tmi/media/;
     autoindex off;

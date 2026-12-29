@@ -1,0 +1,3 @@
+# S3 전환 시 모든 vhost가 include하는 tmi-media.conf를 이 파일로 교체한다.
+location = /media { return 404; }
+location ^~ /media/ { return 404; }

@@ -620,9 +620,17 @@ def edit_creative(db: Session, user: User, creative_id: int, payload: CreativeEd
     if row.media_id != old_media:
         if row.media_id is not None:
             _attach_image(db, user, owner_id, row.media_id)
-        old = db.get(MediaAsset, old_media) if old_media else None
+        old = (
+            db.get(MediaAsset, old_media, with_for_update=True, populate_existing=True)
+            if old_media
+            else None
+        )
         # SNS에서 홍보한 광고는 게시물 사진을 함께 쓴다. 게시물의 사진은 지우지 않는다.
-        if old is not None and old.post_id is None:
+        if (
+            old is not None
+            and old.post_id is None
+            and not storage.referenced(db, old.id, excluding_ad=row.id)
+        ):
             old.status = "deleted"
             old_key = old.storage_key
     row.review_status, row.version = "pending", row.version + 1

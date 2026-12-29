@@ -7,7 +7,7 @@
 
 import threading
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -64,10 +64,12 @@ def upload(db: Session, owner: User, data: bytes, *, for_profile: bool = False) 
         )
         db.add(asset)
         db.commit()
-    except (OSError, SQLAlchemyError) as error:
+    except Exception as error:
         db.rollback()
         storage.remove(written)
-        raise storage.storage_unavailable() from error
+        if not isinstance(error, (OSError, SQLAlchemyError)):
+            raise
+        raise storage.storage_unavailable() from None
 
     return MediaUploaded(
         id=asset.id,
@@ -84,7 +86,7 @@ def delete(db: Session, owner: User, media_id: int) -> None:
     asset = db.get(MediaAsset, media_id, with_for_update=True)
     if asset is None or asset.owner_id != owner.id or asset.status == "deleted":
         raise media_not_found()
-    if asset.status != "uploaded":
+    if asset.status != "uploaded" or asset.post_id is not None or storage.referenced(db, asset.id):
         raise AppError(409, "INVALID_STATE", "사용 중인 사진은 여기서 지울 수 없습니다.")
     asset.status = "deleted"
     key = asset.storage_key
@@ -127,19 +129,20 @@ def attach(db: Session, owner: User, post_id: int, media_ids: list[int]) -> None
 
 def detach_for_deleted_post(db: Session, post_id: int) -> list[str]:
     """글이 지워지면 연결 사진도 deleted. 지울 파일 키를 돌려준다(파일은 commit 뒤에 지운다)."""
-    keys = list(
-        db.scalars(
-            select(MediaAsset.storage_key).where(
-                MediaAsset.post_id == post_id, MediaAsset.status == "attached"
-            )
-        )
-    )
-    db.execute(
-        update(MediaAsset)
+    keys = []
+    assets = db.scalars(
+        select(MediaAsset)
         .where(MediaAsset.post_id == post_id, MediaAsset.status == "attached")
-        .values(status="deleted")
+        .with_for_update()
     )
-    return [k for key in keys for k in (key, storage.thumb_key(key))]
+    for asset in assets:
+        if storage.referenced(db, asset.id):
+            continue
+        asset.status = "deleted"
+        keys.append(asset.storage_key)
+        if asset.kind == "image":
+            keys.append(storage.thumb_key(asset.storage_key))
+    return keys
 
 
 def _attached(db: Session, post_ids: list[int]) -> dict[int, list[MediaAsset]]:

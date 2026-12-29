@@ -9,7 +9,16 @@ export default defineConfig({
     port: 5175,
     proxy: {
       '/api': { target: backend, ws: false },
-      '/media': backend,
+      '/media': {
+        target: process.env.TMI_MEDIA_URL ?? (process.env.TMI_STORAGE_BACKEND === 's3' ? 'http://backend:8000' : backend),
+        configure(proxy) {
+          proxy.on('proxyReq', request => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+            request.removeHeader('proxy-authorization')
+          })
+        },
+      },
     },
   },
 })
