@@ -14,8 +14,9 @@
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
 | [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 코드 있음, 배포 전 |
 | [`mart.fact_member_day`](#martfact_member_day) | 회원 한 명의 하루. 활동이 없어도 있음 | `dt`, `user_id` | 만들 것 |
+| [`mart.fact_creator_week`](#martfact_creator_week) | 작성자 한 명의 한 주 | `dt`, `author_id` | 만들 것 |
 
-"만들 것"의 근거는 [요청서 5개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
+"만들 것"의 근거는 [요청서 6개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
 
 ## 1. 모든 표에 같은 열
 
@@ -186,13 +187,33 @@
 | `joined_date` | DATE | 가입한 날(한국 시간) |
 | `exposure_count`, `view_count`, `search_count`, `session_count` | BIGINT | 본 글, 연 상세, 검색, 이용 수 |
 | `like_count`, `comment_count`, `post_count`, `follow_count` | BIGINT | 한 좋아요, 댓글, 글, 팔로우 수 |
-| `received_like_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 댓글, 새 팔로워 수 |
+| `received_like_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 댓글, 새 팔로워 수. 자기 글에 한 것은 뺌. `fact_creator_week`와 같은 함수로 셈 |
 | `sent_notification_count`, `opened_notification_count` | BIGINT | 보낸 알림, 연 알림 수 |
 | `days_since_joined`, `days_since_active` | INT | 가입한 지, 마지막 활동한 지 지난 날 |
 | `active_day_count_7d`, `active_day_count_28d` | INT | 최근 7일과 28일에 활동한 날 수 |
 | `activity_change_ratio` | DECIMAL(7,4) | 최근 7일 활동일 ÷ 그 전 21일의 주 평균. 분모가 0이면 NULL |
 | `segment` | STRING | 신규, 일반, 헤비, 휴면, 식어 가는 회원 가운데 하나 |
 | `is_active` | BOOLEAN | 그날 활동했는지 |
+
+### `mart.fact_creator_week`
+
+[요청서 6](../planning/data-requests/06-creator-growth.md) · 원천 `clean.posts`, `follows`, `users`(요청서 1·5의 사본), `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes`, `raw.db_moderation_actions` · `dt`는 **그 주의 월요일**. 다음 주에 다시 만들어 확정함. 자기 글에 한 활동은 세지 않음. 받은 좋아요·댓글·팔로우는 `fact_member_day`와 같은 함수로 셈. 가상 회원도 실제 회원처럼 셈
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `author_id` | BIGINT | 작성자 |
+| `post_count`, `hidden_post_count` | BIGINT | 그 주에 쓴 글, 운영자가 숨긴 글 수 |
+| `received_exposure_count`, `received_view_count`, `viewer_count` | BIGINT | 회원에게 받은 피드 노출, 상세 열람, 본 회원 수. 비회원은 세지 않음. 본 회원 수는 **주끼리 더하지 않음** |
+| `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 좋아요와 북마크는 (회원, 글) 쌍마다 한 번 |
+| `lost_follower_count`, `follower_count` | BIGINT | 잃은 팔로워(지난주 팔로워 + 새 팔로워 − 이번 주 팔로워), 주말의 팔로워 수 |
+| `engagement_rate` | DECIMAL(7,4) | (좋아요 + 북마크 + 받은 댓글) ÷ 회원에게 받은 노출. 노출이 100번보다 적으면 NULL |
+| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 그 전 4주의 반응률(4주 반응 합 ÷ 4주 노출 합). 분모가 0이거나 NULL이면 NULL |
+| `engagement_up_streak_weeks`, `active_week_count_8w`, `history_week_count` | INT | 반응률이 전주보다 오른 연속 주 수, 최근 8주에 글을 쓴 주 수, 쌓인 주 수(8보다 적으면 꾸준함은 잠정) |
+| `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수 |
+| `is_suspended` | BOOLEAN | 주말에 정지 상태였는지 |
+| `is_final` | BOOLEAN | 더 바뀌지 않는지 |
+
+이 표의 `user_id`는 쓰지 않습니다. 작성자는 `author_id`입니다. `is_virtual`은 참고용이며 거르지 않습니다.
 
 ### 함께 쓰는 기준 표
 
@@ -267,8 +288,9 @@ erDiagram
 | `ai.moderation_labels` | 판정이 끝난 글이나 댓글 | 사람의 마지막 판정 | 3 |
 | `ai.ad_click_training` | 광고 유효 노출 한 번 | 유효 클릭인지 | 4 |
 | `ai.churn_training` | 회원 한 명과 기준일 | 14일 동안 활동이 없는지 | 5 |
+| `ai.creator_growth_training` | 작성자 한 명과 기준 주 | 뒤 4주 동안 꾸준히 쓰고 팔로워가 늘었는지 | 6 |
 
-정답이 있는 다섯 표에는 아래 열이 똑같이 있습니다.
+정답이 있는 여섯 표에는 아래 열이 똑같이 있습니다.
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
