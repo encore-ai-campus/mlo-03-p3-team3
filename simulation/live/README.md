@@ -152,7 +152,18 @@ FROM users WHERE email LIKE '%@sim.tmi.invalid' GROUP BY hour_kst ORDER BY hour_
 
 ## 새 코드 설치
 
-`infra/jenkins/install_simulator.py`가 멈추고, 코드를 바꾸고, 다시 켜진 것을 확인한다. 돌지 못하면 전 코드로 되돌린다. 설정과 기록은 `data` 폴더에 따로 있어 그대로 남는다. 자세한 것은 [배포 문서](../../infra/jenkins/README.md)에 있다.
+시뮬레이션 PC가 매일 09:20에 깃의 `main`을 보고, 실행기 코드가 바뀌었으면 스스로 받아 설치한다. 09:10에 전날 보고서가 나온 뒤라 재는 도중에 코드가 바뀌지 않는다. 서비스만 바뀐 병합에는 아무것도 하지 않는다.
+
+```bash
+python3 ~/tmi-sim/app/simulation/live/update.py --check   # 새 코드가 있는지만 본다
+python3 ~/tmi-sim/app/simulation/live/update.py           # 지금 설치한다
+```
+
+설치는 [install_simulator.py](../../infra/jenkins/install_simulator.py)가 한다. 멈추고, 코드를 바꾸고, 다시 켜진 것을 확인한다. 돌지 못하면 전 코드로 되돌리고, 그 코드는 고쳐질 때까지 다시 설치하지 않는다. 설정과 기록은 `data` 폴더에 따로 있어 그대로 남는다. 결과는 `~/tmi-sim/update.log`에 있다.
+
+처음 한 번은 사람이 한다. `~/tmi-sim/data/config.json`과 `~/tmi-sim/lib`를 준비하고, 저장소를 받은 폴더에서 `python3 simulation/live/update.py`를 부른 뒤 [crontab 예시](crontab.example)를 등록한다.
+
+`main`에 병합된 코드가 그대로 이 PC에서 돈다. `simulation`과 설치 스크립트를 바꾸는 PR은 그 점을 보고 검토한다.
 
 - 시작한 방문은 되풀이하지 않는다. 멈추는 순간 진행 중이던 방문은 거기서 끝난다.
 - 모두 다시 로그인하므로 사람이 적은 시간에 한다.

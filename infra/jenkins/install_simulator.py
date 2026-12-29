@@ -1,6 +1,6 @@
 """시뮬레이션 PC에 가상 사용자 실행기의 새 코드를 설치한다. 돌고 있으면 잠깐 멈췄다가 이어서 돈다.
 
-Jenkins가 PC로 보내 실행한다. root가 필요 없다: python3 install_simulator.py <묶음.tar.gz> [--home ~/tmi-sim]
+simulation/live/update.py가 하루 한 번 부른다. root가 필요 없다: python3 install_simulator.py <묶음.tar.gz> [--home ~/tmi-sim]
 
   ~/tmi-sim/app      지금 코드. 바꾸기 전 코드는 app.old에 한 번 분량만 남긴다
   ~/tmi-sim/data     config.json, state, ad-images. 설치할 때 건드리지 않는다
@@ -45,6 +45,10 @@ def swap(home: Path, back: bool = False) -> None:
     if app.exists():
         app.rename(old)
     new.rename(app)
+
+
+class TakenBack(Exception):
+    """새 코드가 돌지 못해 전 코드로 되돌렸다. 종료 코드 3으로 알린다."""
 
 
 class Pause:
@@ -142,7 +146,7 @@ def install(bundle: Path, home: Path, force: bool = False) -> str:
             stop.unlink()
         with Pause(live, data):
             swap(home, back=True)
-        raise SystemExit(f"새 코드가 돌지 못해 전 코드로 되돌렸습니다. {problem}")
+        raise TakenBack(f"새 코드가 돌지 못해 전 코드로 되돌렸습니다. {problem}")
     return "설치함. 새 코드로 이어서 돌고 있습니다."
 
 
@@ -156,7 +160,11 @@ def main() -> None:
         "--force", action="store_true", help="동시 접속을 재는 시간에도 설치한다"
     )
     args = ap.parse_args()
-    print(install(args.bundle, args.home.expanduser(), args.force))
+    try:
+        print(install(args.bundle, args.home.expanduser(), args.force))
+    except TakenBack as problem:
+        print(problem)
+        raise SystemExit(3) from None
 
 
 if __name__ == "__main__":

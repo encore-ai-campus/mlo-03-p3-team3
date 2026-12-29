@@ -103,7 +103,7 @@ def test_broken_bundle_changes_nothing(place):
 
 def test_code_that_does_not_start_is_taken_back(place):
     home, go = place
-    with pytest.raises(SystemExit, match="전 코드로 되돌렸습니다"):
+    with pytest.raises(setup.TakenBack, match="전 코드로 되돌렸습니다"):
         go()
     assert version(home) == "옛 코드" and not (home / "data/STOP").exists()
 
@@ -127,7 +127,7 @@ def test_stop_after_the_change(place, monkeypatch, why, stays):
         return real(data, since)
 
     monkeypatch.setattr(setup, "runs", runs)
-    with pytest.raises(SystemExit, match="되돌렸습니다"):
+    with pytest.raises(setup.TakenBack, match="되돌렸습니다"):
         go()
     assert version(home) == "옛 코드" and (home / "data/STOP").exists() == stays
 

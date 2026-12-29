@@ -44,7 +44,7 @@ python plan_day.py --simulate 7                                # 1주 분포 확
 
 | 더할 것 | 고칠 곳 | 설치하는 것 |
 | --- | --- | --- |
-| 가상 사용자의 행동 | `simulation/live` | `infra/jenkins/install_simulator.py` |
+| 가상 사용자의 행동 | `simulation/live` | 시뮬레이션 PC가 매일 `main`에서 받아 감 |
 | 집계 | `data-pipelines/transforms`, 목록은 `infra/jenkins/install_spark.sh`의 `batches`·`streams` | `infra/jenkins/install_spark.sh` |
 | 이상 탐지 | `data-pipelines/transforms/abuse_watch.py`, 규칙은 관리자 화면의 정책 | `infra/jenkins/install_spark.sh` |
 | 새 이벤트 | `contracts/events`, 보내는 서비스의 코드 | 서비스 배포 |

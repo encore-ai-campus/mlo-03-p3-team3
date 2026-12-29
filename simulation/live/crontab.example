@@ -4,3 +4,5 @@ PYTHONPATH=/home/사용자/tmi-sim/lib
 * * * * *    cd ~/tmi-sim && python3 app/simulation/live/live.py --root data run --send >> run.log 2>&1
 */10 * * * * cd ~/tmi-sim && python3 app/simulation/live/live.py --root data watch >> watch.log 2>&1
 10 9 * * *   cd ~/tmi-sim && python3 app/simulation/live/live.py --root data report $(date -d yesterday +\%F) >> report.log 2>&1
+# main에 새 실행기 코드가 있으면 받아서 설치한다
+20 9 * * *   cd ~/tmi-sim && python3 app/simulation/live/update.py >> update.log 2>&1

@@ -37,7 +37,7 @@
 - 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
 - 발행기와 컨슈머를 배포하는 묶음에는 [하루 집계](../../data-pipelines/transforms/README.md) 폴더 `data-pipelines/transforms`도 넣습니다. 없으면 설치가 서비스를 바꾸기 전에 멈춥니다.
 - 발행기와 컨슈머는 blue/green과 관계없이 동작하므로 두 서버에 모두 설치합니다. 코드를 바꾸는 몇 초 동안 생긴 이벤트는 DB와 Kafka에 남아 있다가 이어서 처리됩니다. 세 백엔드 배포와 따로 실행합니다.
-- 가상 사용자 실행기의 묶음은 `git archive --format=tar.gz -o <묶음>.tar.gz <커밋> simulation data-pipelines/ingestion/trends`로 만듭니다. 사람이 처음 한 번 `~/tmi-sim/data/config.json`과 crontab([예시](../../simulation/live/crontab.example))을 준비합니다. 병합할 때마다 돌리지 않고 필요할 때 직접 실행합니다. 재는 도중에 코드가 바뀌면 결과를 비교할 수 없습니다.
+- 가상 사용자 실행기는 Jenkins가 아니라 시뮬레이션 PC가 매일 `main`에서 받아 갑니다([설치 방법](../../simulation/live/README.md#새-코드-설치)). Jenkins의 SSH 서버 목록에 이 PC가 없기 때문입니다. 등록되면 같은 스크립트를 Jenkins에서 부를 수 있습니다.
 - 서버 주소는 저장소에 두지 않고 Jenkins 작업에서 넘깁니다.
 
 ### HAProxy와 Nginx에 필요한 설정
