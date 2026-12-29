@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.19.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.19.0) 기준 · 2026-12-28
-> 광고주가 직접 광고를 만들고 관리자가 심사하면 SNS 피드에 광고가 나옵니다. 관리자가 광고주 계정을 만들 수 있고, 광고주도 비밀번호를 직접 바꿀 수 있습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.22.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.22.0) 기준 · 2026-12-29
+> 미디어를 비공개 MinIO 저장소에 둘 수 있는 경로를 추가했습니다. 기본 저장소는 기존과 같고, 전환은 [MinIO 미디어 전환 절차](docs/minio-media.md)를 따릅니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
@@ -20,12 +20,15 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 관리자 화면은 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`가 역할별 메뉴를 반환하며, 각 API도 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)
 
-## 서비스 구조!
+## 서비스 구조
+
 ![TMI 서비스 구조](docs/design/TMI-architecture-v10.png)
+
+2026-12-28 기준으로 Hadoop 마스터 3대와 워커 3대는 켜져 있고, [Spark 작업](data-pipelines/transforms/README.md)은 개발을 마치고 [켜기 전](infra/spark/README.md)입니다. 켜기 전까지 관리자 화면의 일부 통계는 비어 있습니다. MinIO와 Debezium은 아직 서비스와 연결하지 않았습니다. [전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-v0200)
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 
-사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
+사진은 FastAPI가 WebP로 바꿉니다. 기본 로컬 저장소에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
 
 ### 게시물 한 건이 저장되는 과정
 
@@ -35,18 +38,6 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
 [신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 24개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 28개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
-
-**구현 범위** · 이벤트 기록과 집계 조회, 기존 게시물을 Elasticsearch로 옮기는 [일괄 색인](data-pipelines/ingestion/elasticsearch)이 있습니다. 새 글을 Elasticsearch에 자동으로 반영하는 기능은 아직 없습니다([#245](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/245)). [Grafana 대시보드](infra/monitoring/README.md)는 가져오기용 초안이며, A/B 실험은 [기획서](docs/planning/tmi-service-spec.md)의 확장 항목입니다.
-
-**운영 중인 데이터 수집** · 게시물 체류 시간과 동영상 시청([행동 이벤트](docs/design/behavior-events.md)), 글·댓글·채팅의 변경을 [Kafka로 보내고](data-pipelines/ingestion/kafka/README.md), 댓글·채팅·행동 기록을 [MongoDB에 쌓습니다](data-pipelines/ingestion/mongodb/README.md). 게시글 적재는 [#246](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/246)에서 진행합니다.
-
-**만들었지만 운영에서 아직 쓰지 않는 기능**
-
-| 기능 | 지금 상태 | 켜는 조건 |
-| --- | --- | --- |
-| [체류 시간·광고 성과 집계](data-pipelines/transforms) | 하루 단위 집계, 관리자 콘텐츠 화면의 관심도, 광고 리포트 API, [매일 새벽 실행 설정](data-pipelines/transforms/README.md) 완료 | 서버에 매일 실행 설치 |
-| [관심 급증 게시글 찾기](data-pipelines/transforms/POST_SURGE.md) | 5분 단위로 세는 Spark 작업과 관리자 목록 완료. 작업을 켜기 전에는 목록이 비어 있음 | Kafka 읽기 계정, Spark 작업 켜기 |
-| [가상 예산 광고](docs/design/api-spec-user.md) | 등록·심사·노출·성과 리포트 API와 측정 완료. 광고 카드 화면은 아직 없음 | 화면과 서명 키 |
 
 ## 로컬에서 실행하기
 
@@ -86,13 +77,19 @@ docker compose ps
 | `/api/ws/rooms/{room_id}`에서 `{"type":"ready"}` 수신 | 인증과 채팅방 참여 확인을 마쳤습니다. |
 | WebSocket 종료 코드 `4401` · `4403` · `4503` | 각각 로그인 필요, 허용되지 않은 출처 또는 참여 권한 문제, 연결 확인 중 DB 장애를 뜻합니다. |
 
-## 성능과 안정성 개선
+## 문제와 해결
 
-문제와 원인, 해결 과정, 시험 결과는 위키에 정리합니다.
+문제, 원인, 해결, 시험 결과를 위키에 한 쪽씩 정리합니다.
 
-- [성능 개선: 검색(Elasticsearch)과 상세 페이지(MongoDB)](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
-- [이벤트 유실 해결: 아웃박스](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
-- [검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+- [검색이 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+- [상세 페이지가 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
+- [요청이 몰리면 멈추는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9A%94%EC%B2%AD-%EB%AA%B0%EB%A6%BC-%ED%95%B4%EA%B2%B0)
+- [이벤트가 사라지는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%9D%B4%EB%B2%A4%ED%8A%B8-%EC%9C%A0%EC%8B%A4-%ED%95%B4%EA%B2%B0)
+- [관리자 통계가 비어 있는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8D%B0%EC%9D%B4%ED%84%B0-%ED%8C%8C%EC%9D%B4%ED%94%84%EB%9D%BC%EC%9D%B8)
+- [도배를 사람이 찾아야 하는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8F%84%EB%B0%B0-%EC%9E%90%EB%8F%99-%ED%83%90%EC%A7%80)
+- [서버 한 대가 멈추는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%9C%EB%B2%84-%EC%A4%91%EB%8B%A8-%EB%8C%80%EB%B9%84)
+
+자세한 측정값: [검색](docs/design/search-performance-requirements.md) · [데이터 파이프라인](docs/design/pipeline-test-results.md)
 
 ## 테스트와 배포
 
@@ -111,4 +108,5 @@ docker compose ps
 | 기획과 결정 | [TMI 기획서 v0.6](docs/planning/tmi-service-spec.md) · [추가 요구사항](docs/planning/job-market-requirements.md) · [기획 검토와 CI 선택](docs/planning/tmi-spec-review.md) · [회의록](meetings) |
 | 개발 구조 | [폴더 구조](docs/project-structure.md) · [서비스 분담](docs/team/service-roles.md) · [백엔드 기능 분할](docs/design/sns-backend-features.md) |
 | API 설계 | [공통 규칙](docs/design/api-spec.md) · [사용자](docs/design/api-spec-user.md) · [관리자](docs/design/api-spec-admin.md) · [게시물 라우터](services/sns/backend/tmi_sns/modules/posts/router.py) |
+| 데이터 | [Kafka 이벤트 명세](docs/design/kafka-event-spec.md) · [행동 이벤트](docs/design/behavior-events.md) · [Spark 작업](data-pipelines/transforms/README.md) · [Spark 실행 환경](infra/spark/README.md) · [재처리 안내](data-pipelines/workflows/README.md) |
 | 협업 | [개발 가이드](docs/development-guide.md) · [팀 규칙](docs/team/guideline.md) · [작업 지침](AGENTS.md) · [팀 공용 스킬](docs/team-skills.md) |

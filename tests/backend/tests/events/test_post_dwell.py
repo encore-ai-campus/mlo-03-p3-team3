@@ -171,7 +171,7 @@ def test_day_is_korean_and_simulated_is_kept_apart(db):
         exposed(1, 1000, at="2026-12-21T15:00:00.000Z"),  # 22일 0:00
         exposed(1, 1000, at="2026-12-22T14:59:59.999Z"),  # 22일 23:59
         exposed(1, 1000, at="2026-12-22T15:00:00.000Z"),  # 23일 0:00
-        exposed(1, 1000, session="feed0257-1"),
+        exposed(1, 1000, session="feed0257-1", user_id=9_000_000_001),
         exposed(999, 1000),  # 없는 글
         one("post.viewed", 3),  # 노출 기록이 없어 유형을 모르는 글
         {"event_type": "like.added", "payload": {"post_id": 1}},
@@ -179,6 +179,17 @@ def test_day_is_korean_and_simulated_is_kept_apart(db):
     result = dwell.run(db, events, DAY)
     assert [(r["post_id"], r["exposures"]) for r in saved(db)] == [(1, 2)]
     assert result["뺀 글"] == 2
+
+
+def test_virtual_members_count_but_made_up_ones_do_not(db):
+    events = [
+        exposed(1, 1000, session="feed0257-1", user_id=26_606),  # 가입해서 쓰는 가상 회원
+        exposed(1, 1000, session="feed0257-2", user_id=9_000_000_001),  # DB에 없는 회원
+    ]
+    dwell.run(db, events, DAY)
+    assert [r["exposures"] for r in saved(db)] == [1]
+    # 광고 성과는 시뮬레이터가 만든 것을 모두 뺀다.
+    assert list(daily.events_of(events, DAY, ("post.exposed",))) == []
 
 
 def test_empty_or_broken_input_keeps_previous_result(db):

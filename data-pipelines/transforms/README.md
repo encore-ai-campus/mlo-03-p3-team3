@@ -1,11 +1,22 @@
-# 하루 단위 집계
+# 집계와 탐지 작업
 
-MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 DB(`tmi_analytics`)에 넣습니다. 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
+결과는 분석 DB(`tmi_admin`)에 넣고, 데이터 레이크만 HDFS에도 저장합니다. 체류 시간과 광고의 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
 
-| 파일 | 결과 | 자동 실행 |
+**가입해서 쓰는 가상 회원도 실제 회원처럼 셉니다.** 빼는 것은 [시험 도구](../../simulation/events/README.md)가 지어낸, DB에 없는 회원(90억번대)의 기록뿐입니다. 광고 성과만 가상 회원의 화면 기록을 모두 뺍니다.
+
+| 작업 | 결과 | 실행 |
 | --- | --- | --- |
-| [post_dwell.py](post_dwell.py) | 게시물별 체류 시간 `post_dwell_daily` | 매일 새벽 4시 |
-| [ad_performance.py](ad_performance.py) | 광고 성과 `ad_hourly` 등 | 광고를 켤 때 함께 켭니다 |
+| [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
+| [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
+| [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
+| [유형별 게시글과 반응](CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | Spark, 매시 10분 |
+| [이용자와 재방문율](MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | Spark, 04:30 |
+| [태그와 검색어 트렌드](TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그 | Spark, 04:50 |
+| [데이터 레이크](LAKE_DAILY.md) | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | Spark, 05:20 |
+| [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
+| [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |
+
+Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작업은 아래 순서로 켭니다. 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
 
 ## 서버에서 켜기
 
@@ -17,8 +28,8 @@ MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 D
    -- MariaDB
    CREATE USER 'tmi_daily'@'<서버 IP>' IDENTIFIED BY '<비밀번호>';
    GRANT SELECT (id, title, content) ON tmi.posts TO 'tmi_daily'@'<서버 IP>';
-   GRANT SELECT, INSERT, DELETE ON tmi_analytics.post_dwell_daily TO 'tmi_daily'@'<서버 IP>';
-   GRANT SELECT, INSERT, UPDATE ON tmi_analytics.pipeline_runs TO 'tmi_daily'@'<서버 IP>';
+   GRANT SELECT, INSERT, DELETE ON tmi_admin.post_dwell_daily TO 'tmi_daily'@'<서버 IP>';
+   GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_daily'@'<서버 IP>';
    ```
 
    ```js
@@ -31,7 +42,7 @@ MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 D
 2. **`/etc/tmi/daily.env`를 만듭니다.** 소유자는 `root:tmi-ingest`, 권한은 `640`입니다. 비밀번호의 특수 문자는 URL 인코딩합니다.
 
    ```ini
-   ANALYTICS_DATABASE_URL=mysql+pymysql://tmi_daily:<비밀번호>@<MariaDB 주소>:3306/tmi_analytics?charset=utf8mb4
+   ANALYTICS_DATABASE_URL=mysql+pymysql://tmi_daily:<비밀번호>@<MariaDB 주소>:3306/tmi_admin?charset=utf8mb4
    MONGODB_URI=mongodb://tmi_daily:<비밀번호>@<MongoDB 주소>:27017/?authSource=admin
    ```
 
@@ -53,7 +64,7 @@ MongoDB에 쌓인 행동 기록을 한국 시간 하루마다 계산해 분석 D
 
 ## 확인과 다시 계산
 
-실행 기록은 `tmi_analytics.pipeline_runs`에 남습니다. 실패하면 10분 간격으로 모두 세 번까지 실행하고, 그래도 실패하면 이전 결과를 그대로 둡니다. 그날 기록이 하나도 없을 때도 실패로 봅니다.
+실행 기록은 `tmi_admin.pipeline_runs`에 남습니다. 실패하면 10분 간격으로 모두 세 번까지 실행하고, 그래도 실패하면 이전 결과를 그대로 둡니다. 그날 기록이 하나도 없을 때도 실패로 봅니다.
 
 새벽 4시에 서버가 꺼져 있었으면 켜진 뒤 바로 어제 것을 계산합니다. 이틀 넘게 꺼져 있었거나 컨슈머가 밀렸으면 빠진 날짜를 직접 계산합니다. 여러 번 실행해도 결과가 같고, 원본이 지워지는 30일 안에만 할 수 있습니다.
 

@@ -36,11 +36,12 @@ from tmi_sns.modules.ads.models import (
     AdUserFrequency,
     Advertiser,
 )
-from tmi_sns.modules.ads.schemas import AdCreativeView, AdLanding, AdReason, AdSlot
+from tmi_sns.modules.ads.schemas import AdCreativeView, AdLanding, AdReactions, AdReason, AdSlot
 from tmi_sns.modules.media import storage
 from tmi_sns.modules.moderation.models import OPEN_REPORT_STATUSES, Report
 from tmi_sns.modules.posts.models import Hashtag, MediaAsset, Post, PostHashtag, PostLike
 from tmi_sns.modules.posts.schemas import PostSummary
+from tmi_sns.modules.posts.service import bookmarked_post_ids, liked_post_ids
 from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger("app.ads")
@@ -393,6 +394,49 @@ def _view(c: Candidate) -> AdCreativeView:
     )
 
 
+def _ad_post(db: Session, c: Candidate) -> Post | None:
+    """반응을 모을 글. 게시물이 없는 광고는 처음 나갈 때 광고용 글을 만든다."""
+    post = db.get(Post, c.landing_post_id) if c.landing_post_id else None
+    if c.landing_type == "post":
+        return post if post and post.status == "active" else None
+    if post is None:
+        # 같은 광고가 동시에 처음 나가도 글을 하나만 만든다.
+        creative = db.get(AdCreative, c.creative_id, with_for_update=True, populate_existing=True)
+        if creative.landing_post_id:
+            post = db.get(Post, creative.landing_post_id)
+        else:
+            post = Post(
+                author_id=c.advertiser_user_id, title=c.headline, content=c.body, status="ad"
+            )
+            db.add(post)
+            db.flush()
+            creative.landing_post_id = post.id
+    # 다시 심사받아 바뀐 문구를 따라간다.
+    if (post.title, post.content) != (c.headline, c.body):
+        post.title, post.content = c.headline, c.body
+    return post
+
+
+def _reactions(db: Session, viewer: User | None, c: Candidate) -> AdReactions | None:
+    """실패해도 광고는 나간다."""
+    try:
+        with db.begin_nested():
+            post = _ad_post(db, c)
+            if post is None:
+                return None
+            db.flush()
+            return AdReactions(
+                id=post.id,
+                like_count=post.like_count,
+                comment_count=post.comment_count,
+                liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
+                bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
+            )
+    except SQLAlchemyError as error:
+        logger.error("광고의 반응을 준비하지 못함: %s", type(error).__name__)
+        return None
+
+
 def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> list[AdSlot]:
     """피드 한 쪽에 넣을 광고(최대 1개). 서명 키가 없으면 광고 기능이 꺼진 것으로 본다."""
     if not settings.impression_signing_key or len(items) < MIN_POSTS:
@@ -414,26 +458,34 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
             return []
         chosen, tag_id = picked
         _count_delivery(db, chosen, local.date(), local.hour)
-        db.commit()
+        reactions = _reactions(db, viewer, chosen)
+        signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
+        log_event(
+            "ad.served",
+            "ad_creative",
+            chosen.creative_id,
+            {
+                "user_id": viewer_id,
+                "impression_id": seen.id,
+                "creative_id": chosen.creative_id,
+                "campaign_id": chosen.campaign_id,
+                "placement": "feed",
+            },
+            db=db,
+        )
     except SQLAlchemyError as error:
         db.rollback()
         logger.error("광고를 넣지 못함: %s", type(error).__name__)
         return []
 
-    signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
-    log_event(
-        "ad.served",
-        "ad_creative",
-        chosen.creative_id,
-        {
-            "user_id": viewer_id,
-            "impression_id": seen.id,
-            "creative_id": chosen.creative_id,
-            "campaign_id": chosen.campaign_id,
-            "placement": "feed",
-        },
-    )
-    return [AdSlot(slot_index=SLOT_INDEX, impression_token=signed, creative=_view(chosen))]
+    return [
+        AdSlot(
+            slot_index=SLOT_INDEX,
+            impression_token=signed,
+            creative=_view(chosen),
+            post=reactions,
+        )
+    ]
 
 
 # ---- 클릭 비용 (#286) ----
@@ -541,12 +593,16 @@ def hide(db: Session, user: User, creative_id: int) -> None:
         return
     db.add(AdHiddenCreative(user_id=user_id, creative_id=creative_id))
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
         return
     log_event(
-        "ad.hidden", "ad_creative", creative_id, {"user_id": user_id, "creative_id": creative_id}
+        "ad.hidden",
+        "ad_creative",
+        creative_id,
+        {"user_id": user_id, "creative_id": creative_id},
+        db=db,
     )
 
 

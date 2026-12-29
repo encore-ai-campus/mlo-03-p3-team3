@@ -16,6 +16,8 @@ HAProxy가 HTTP를 HTTPS로 전환하고 TLS를 처리한다. 요청의 Host와 
 - 관리자·광고주 API 규칙을 각 화면 규칙보다 먼저 평가한다. 두 Host에 해당하지 않는 요청은 SNS 풀로 간다. 이때 화면은 Nginx 8080에서 Host가 다르면 404가 된다. API 접근 권한은 FastAPI에서 확인한다.
 - 화면 검사는 각 Host를 지정해 `GET /`을 호출하고 API 검사는 `GET /api/health`를 호출한다. 실제 서비스 확인 시에는 인증서가 해당 도메인을 포함하는지, 화면이 참조한 JS가 열리는지, API 응답이 JSON인지도 확인한다.
 
+[MinIO 전환](../../docs/minio-media.md) 때만 `#S3# ` 표식을 제거한다. 허용한 세 Host의 미디어 요청은 인증 헤더를 제거한 뒤 SNS 풀로 전송한다. 격리 검사는 두 모드의 설정과 세 HTTPS 호스트의 합성 WebP·MP4 응답, Nginx 직접 접근 차단을 검사한다.
+
 ## 설정값과 슬롯
 
 도메인에는 프로토콜과 포트를 제외한 소문자 호스트명을 넣는다. `NGINX_1`·`NGINX_2`와 `FASTAPI_1`·`FASTAPI_2`에는 각 서버 주소만 넣는다. `TLS_PEM_PATH`는 HAProxy에서 읽을 수 있는 인증서 경로다. 개인 키와 인증서 파일은 저장소에 넣지 않는다.

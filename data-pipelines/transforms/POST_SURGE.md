@@ -1,6 +1,6 @@
 # 최근 5분 관심 급증 게시물 (Spark)
 
-[post_surge.py](post_surge.py)는 항상 켜 두는 Spark Structured Streaming 작업입니다. Kafka의 행동 기록을 읽어 **지금 갑자기 관심이 몰린 글**을 `tmi_analytics.post_surge_5m`에 표시합니다. [행동 이벤트 명세 §9.3](../../docs/design/behavior-events.md#93-실시간)
+[post_surge.py](post_surge.py)는 항상 켜 두는 Spark Structured Streaming 작업입니다. Kafka의 행동 기록을 읽어 **지금 갑자기 관심이 몰린 글**을 `tmi_admin.post_surge_5m`에 표시합니다. [행동 이벤트 명세 §9.3](../../docs/design/behavior-events.md#93-실시간)
 
 ```mermaid
 flowchart LR
@@ -27,20 +27,18 @@ flowchart LR
 
 ## 켜기
 
-**전용 VM 한 대에서만 켭니다.** 서비스가 도는 FastAPI와 MariaDB 서버에는 켜지 않습니다. VM 준비와 배포는 [Spark VM 안내](../../infra/spark/README.md)를 따르고, 먼저 아래 권한을 준비합니다.
+**한 곳에서만 켭니다.** 둘을 켜면 같은 표를 서로 덮어씁니다. 준비와 설치는 [클러스터에서 돌리기](../../infra/spark/README.md#클러스터yarn에서-돌리기)를 따르고, 먼저 아래 권한을 준비합니다.
 
 1. [020_post_surge_5m.sql](../../database/migrations/020_post_surge_5m.sql)을 적용하고 계정을 만듭니다.
 
    ```sql
    CREATE USER 'tmi_spark'@'<VM IP>' IDENTIFIED BY '<비밀번호>';
-   GRANT SELECT, INSERT, DELETE ON tmi_analytics.post_surge_5m TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT, INSERT, DELETE ON tmi_admin.post_surge_5m TO 'tmi_spark'@'<VM IP>';
    ```
-
-2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-surge` 그룹의 읽기 권한을 줍니다. MongoDB 컨슈머와 계정을 나눠 씁니다.
 
 켜지면 `ready`가 한 번 나오고, 새 기록이 있을 때 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
 
-서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 VM의 `/var/lib/tmi-spark`에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
+서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 HDFS에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
 
 개발 PC(WSL이나 Linux)에서 켜 볼 때는 Java 17을 설치하고 저장소의 최상위 폴더에서 실행합니다. 접속 정보는 환경 변수로 넘기고 커밋하지 않습니다.
 
@@ -57,7 +55,7 @@ spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8 data-pi
 
 ```sql
 SELECT post_id, window_end, interested, usual
-FROM tmi_analytics.post_surge_5m
+FROM tmi_admin.post_surge_5m
 WHERE is_surge AND window_end > UTC_TIMESTAMP() - INTERVAL 5 MINUTE
 ORDER BY interested / usual DESC;
 ```

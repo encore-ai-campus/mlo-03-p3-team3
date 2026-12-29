@@ -6,7 +6,7 @@
 flowchart LR
   DB[(MariaDB outbox)] --> P[Publisher #243]
   P --> K["208 Kafka<br/>tmi.posts.changed.v1"]
-  K --> I["230 Logstash<br/>SASL_SSL + PLAIN"]
+  K --> I["230 Logstash<br/>PLAINTEXT"]
   I --> Q[Persistent Queue]
   Q --> F[post.rb]
   F -->|검증 실패| R[로컬 오류 메타데이터]
@@ -20,7 +20,7 @@ flowchart LR
   O -. 시험 대상 교체 .-> S[(격리 HTTPS ES)]
 ```
 
-실선은 운영 경로다. 격리 시험에서는 합성 이벤트를 stdin 또는 로컬 Kafka에 넣고 별도 ES에 기록한다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka ACL](../kafka/README.md), [게시물 생산 코드](../../services/sns/backend/tmi_sns/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
+실선은 운영 경로다. 격리 시험에서는 합성 이벤트를 stdin 또는 로컬 Kafka에 넣고 별도 ES에 기록한다. [이벤트 명세 §6·8·10~12](../../docs/design/kafka-event-spec.md), [Kafka 토픽](../kafka/README.md), [게시물 생산 코드](../../services/sns/backend/tmi_sns/modules/posts/events.py), [검색 쿼리](../elasticsearch/queries/posts-latest.json)를 함께 본다. 단일 게시물의 최신 상태만 보존하며 이력 저장소로 사용하지 않는다.
 
 ## LS01 · 설치 확인과 자원
 
@@ -47,14 +47,11 @@ sudo -u logstash /usr/share/logstash/bin/logstash-plugin list --verbose |
 
 ## LS02 · 인증과 매핑
 
-231의 HTTPS 포트는 9200이다. 공개 CA가 이미 같은 지문이면 재사용한다. 신규 설치 시 231의 `/etc/elasticsearch/certs/http_ca.crt`와 208의 `/etc/kafka/acl/tls/ca.pem`에서 `openssl x509 -in 경로 -outform PEM`의 공개 부분만 호스트키를 확인한 SSH 채널로 전달한다. 송신 측과 230 양쪽의 SHA-256 지문을 비교한다. CA 개인 키와 브로커·노드 키는 이동하지 않는다.
+231의 HTTPS 포트는 9200이다. 공개 CA가 이미 같은 지문이면 재사용한다. 신규 설치 시 231의 `/etc/elasticsearch/certs/http_ca.crt`에서 `openssl x509 -in 경로 -outform PEM`의 공개 부분만 호스트키를 확인한 SSH 채널로 전달한다. 송신 측과 230 양쪽의 SHA-256 지문을 비교한다. CA 개인 키와 노드 키는 이동하지 않는다.
 
 ```bash
 es_ca=/etc/logstash/certs/elasticsearch-http-ca.crt
-kafka_dir=/etc/logstash/certs/tmi-kafka
-for cert in "$es_ca" "$kafka_dir/ca.crt"; do
-  sudo -u logstash openssl x509 -in "$cert" -noout -fingerprint -sha256 -dates
-done
+sudo -u logstash openssl x509 -in "$es_ca" -noout -fingerprint -sha256 -dates
 set -o pipefail
 sudo -u logstash openssl s_client -connect 192.168.0.231:9200 \
   -CAfile "$es_ca" -verify_ip 192.168.0.231 -verify_return_error </dev/null |
@@ -79,45 +76,20 @@ SAN에 접속 IP가 있어야 한다. 마지막 명령은 보안 터미널에서
 
 저장소 [v1](../elasticsearch/mappings/posts-v1.json)의 `dynamic: strict`를 [v2](../elasticsearch/mappings/posts-v2.json)에서 `false`로 바꿨다. 두 ID는 unsigned_long, status는 keyword, created_at은 date, title과 content는 positions 및 norms 비활성 설정의 text다. tmi_bigram은 lowercase와 고정 2-gram, 빈 token_chars로 공백·기호를 보존한다. 한 글자 단독 매치는 보장하지 않는다. 단일 노드 후보는 primary 1, replica 0, refresh 1s다. `dynamic: false`만으로는 불필요한 필드가 _source에서 빠지지 않으므로 필터에서 새 문서를 만든다. 공유 인덱스 생성·수정 명령은 포함하지 않았다.
 
-## LS03 · Kafka TLS 및 읽기 전용 확인
+## LS03 · Kafka 연결과 소비 지연 확인
 
-```bash
-sudo -u logstash openssl s_client -connect 192.168.0.208:9093 \
-  -CAfile "$kafka_dir/ca.crt" -verify_ip 192.168.0.208 -verify_return_error </dev/null |
-  openssl x509 -noout -ext subjectAltName -dates
-sudo -u logstash /usr/share/logstash/jdk/bin/keytool -list -storetype PKCS12 \
-  -keystore "$kafka_dir/kafka.p12" -storepass:file "$kafka_dir/trust.pass"
-```
+개발망의 `192.168.0.208:9093`은 `PLAINTEXT`로 연결한다. Kafka 계정, JAAS, CA, Truststore가 필요 없다. 이 구간에는 인증과 전송 암호화가 없으므로 접근을 제한한 개발망에서만 사용한다. Elasticsearch 출력은 기존 계정과 HTTPS 인증서 검증을 유지한다.
 
-신규 Truststore를 만드는 경우에만 다음 절차를 사용한다. 기존 디렉터리가 있으면 중단한다. 현재 230에는 이미 구성했다. 공개 CA를 안전하게 전달한 위치를 `CA_SOURCE`로 지정한다.
-
-```bash
-sudo bash -s -- "$CA_SOURCE" <<'SETUP'
-set -eu
-umask 077
-d=/etc/logstash/certs/tmi-kafka
-test ! -e "$d"
-install -d -m 0750 -o root -g logstash "$d"
-install -m 0640 -o root -g logstash "$1" "$d/ca.crt"
-openssl rand -hex 24 > "$d/trust.pass"
-/usr/share/logstash/jdk/bin/keytool -importcert -noprompt -alias tmi-kafka-ca \
-  -file "$d/ca.crt" -storetype PKCS12 -keystore "$d/kafka.p12" \
-  -storepass:file "$d/trust.pass"
-chgrp logstash "$d/trust.pass" "$d/kafka.p12"
-chmod 0640 "$d/trust.pass" "$d/kafka.p12"
-SETUP
-```
-
-`tests/Metadata.java`는 번들 Kafka Admin API만 사용한다. `CLIENT_PROPERTIES`에는 208의 전용 클라이언트 설정에서 `sasl.jaas.config` 항목만 보안 경로로 전달한 0600 임시 파일 경로를 지정한다. 사용자명은 `tmi_logstash`다. 임시 파일은 검증 직후 정리한다. 아래 명령은 logstash 계정으로 실행한다.
+저장소 루트에서 [Metadata.java](tests/Metadata.java)를 실행한다. Logstash에 포함된 Kafka Admin API로 토픽과 그룹을 조회한다. 메시지를 읽거나 쓰지 않고 그룹 가입이나 오프셋 변경도 하지 않는다.
 
 ```bash
 LS_HOME=/usr/share/logstash
-jar=$(find "$LS_HOME/vendor" -name 'kafka-clients-*.jar' | head -1)
-"$LS_HOME/jdk/bin/java" -cp "$jar:$LS_HOME/logstash-core/lib/jars/slf4j-api-1.7.36.jar" \
-  infra/logstash/tests/Metadata.java "$CLIENT_PROPERTIES"
+cp_kafka=$(find "$LS_HOME/vendor" -path '*integration-kafka*' \( \
+  -name 'kafka-clients-*.jar' -o -name 'slf4j-api-*.jar' \) | paste -sd:)
+"$LS_HOME/jdk/bin/java" -cp "$cp_kafka" infra/logstash/tests/Metadata.java
 ```
 
-예상값은 파티션 0~5, 리더 1, replicas 및 ISR 각 1이다. `offset entries=0`은 커밋 이력이 없다는 뜻이다. 파티션별 위치 0과 구별한다. 클라이언트의 READ ACL로 메타데이터 조회가 가능하다. `kafka-topics.sh --describe`는 구성 조회 권한까지 요구할 수 있다. 운영자에게 보존 기간 604800000ms를 확인하고 ACL은 확장하지 않는다.
+정상 기동 후 `tmi-es-posts`는 `Stable` 상태이고 소비자 한 개가 파티션 0~5를 맡는다. 각 파티션의 `lag`는 마지막 위치에서 커밋 위치를 뺀 값이다. 커밋 이력이 없으면 `-`로 표시한다. 메시지를 다 따라잡으면 지연이 0으로 내려간다. [ES 출력 성공 건수와 큐 대기량](#장애-확인과-롤백)도 함께 확인한다.
 
 ## 구성 파일과 비밀 관리
 
@@ -126,14 +98,11 @@ jar=$(find "$LS_HOME/vendor" -name 'kafka-clients-*.jar' | head -1)
 | 항목 | 의미 |
 |---|---|
 | TMI_ES_URL, TMI_ES_CA | 231 HTTPS 주소와 공개 CA |
-| TMI_KAFKA_TRUSTSTORE | 208 CA를 담은 PKCS12 경로 |
 | TMI_FILTER_PATH | 검증한 post.rb 절대 경로 |
 | TMI_FAILURE_FILE | logstash 전용 0700 디렉터리의 0600 JSON Lines 파일 |
-| TMI_KAFKA_JAAS | Kafka PlainLoginModule의 전체 JAAS 문자열. 끝 구분자 포함 |
-| TMI_KAFKA_TRUSTSTORE_PASSWORD | PKCS12 암호 |
-| TMI_ES_PASSWORD | ES 쓰기 전용 계정 암호. Kafka 암호와 따로 관리 |
+| TMI_ES_PASSWORD | ES 쓰기 전용 계정 암호 |
 
-[Logstash Keystore](https://www.elastic.co/docs/reference/logstash/keystore)에 마지막 세 값을 넣는다. 아래는 **별도 신규 설정 디렉터리**에서의 준비 예시다. 서비스 계정의 보안 셸에서 실행한다. `SETTINGS`에 전용 설정 사본을 준비하고 기존 저장소를 덮어쓰지 않는다. 운영 환경도 같은 `LOGSTASH_KEYSTORE_PASS`를 보안 주입해야 한다. 실제 키를 명령행이나 Git에 넣지 않는다.
+[Logstash Keystore](https://www.elastic.co/docs/reference/logstash/keystore)에 `TMI_ES_PASSWORD`를 넣는다. 기존에 보관한 Kafka 키는 더 이상 참조하지 않는다. 아래는 **별도 신규 설정 디렉터리**에서의 준비 예시다. 서비스 계정의 보안 셸에서 실행한다. `SETTINGS`에 전용 설정 사본을 준비하고 기존 저장소를 덮어쓰지 않는다. 운영 환경도 같은 `LOGSTASH_KEYSTORE_PASS`를 보안 주입해야 한다. 실제 키를 명령행이나 Git에 넣지 않는다.
 
 ```bash
 set -eu
@@ -147,9 +116,6 @@ if [ ! -e "$SETTINGS/logstash.keystore" ]; then
 fi
 "$ks" --path.settings "$SETTINGS" list
 "$ks" --path.settings "$SETTINGS" add TMI_ES_PASSWORD
-"$ks" --path.settings "$SETTINGS" add TMI_KAFKA_JAAS
-"$ks" --path.settings "$SETTINGS" add TMI_KAFKA_TRUSTSTORE_PASSWORD --stdin \
-  < /etc/logstash/certs/tmi-kafka/trust.pass
 unset LOGSTASH_KEYSTORE_PASS
 ```
 
@@ -164,8 +130,8 @@ unset LOGSTASH_KEYSTORE_PASS
 | 경로 | 구성 |
 |---|---|
 | `/etc/logstash/tmi-posts/` | 파이프라인 설정 3개와 `post.rb`. 디렉터리 0750, 설정 파일 0640, 소유자 root:logstash |
-| `/etc/logstash/tmi-posts/settings/` | 전용 Logstash·파이프라인·로그 설정, JVM 옵션 사본, 경로 4개를 담은 `posts.env` |
-| `settings/logstash.keystore` | 기존 ES URL·암호를 복사하고 Kafka JAAS·Truststore 암호를 추가한 별도 파일. logstash 소유, 0600 |
+| `/etc/logstash/tmi-posts/settings/` | 전용 Logstash·파이프라인·로그 설정, JVM 옵션 사본, ES CA·필터·거부 파일 경로를 담은 `posts.env` |
+| `settings/logstash.keystore` | 기존 ES URL·암호를 보관하는 별도 파일. logstash 소유, 0600 |
 | `/var/lib/logstash-posts/`, `/var/log/logstash-posts/` | 데이터·PQ·DLQ·거부·로그 디렉터리 0700. 거부 파일 `rejected/events.jsonl`은 0600 |
 
 인증정보를 교체할 때는 게시글 전용 사본도 따로 갱신한다. Keystore를 여는 암호의 주입 경로는 두 서비스가 공유한다. 설정 검사만 실행해도 초기 큐 파일이 생긴다. 이벤트 수는 서비스가 멈춘 상태에서 `pqcheck`의 `elementCount`로 확인한다.
@@ -178,7 +144,7 @@ sudo -u logstash /usr/share/logstash/bin/pqcheck /var/lib/logstash-posts/queue/t
 
 ## LS04 · 공통 변환과 오류 처리
 
-`pipeline/10-kafka.conf`는 `tmi.posts.changed.v1`만 구독하도록 설계했다. 토픽 이름의 v1과 본문의 schema_version 2는 별개다. 그룹은 `tmi-es-posts`, 클라이언트는 `tmi-logstash-posts`, 스레드는 1개다. SASL_SSL과 PLAIN을 사용하고 HTTPS 방식으로 인증서 호스트명을 검증한다. `decorate_events=basic`에서 제공하는 문자열 키와 post_id가 일치해야 한다.
+`pipeline/10-kafka.conf`는 `tmi.posts.changed.v1`만 구독하도록 설계했다. 토픽 이름의 v1과 본문의 schema_version 2는 별개다. 그룹은 `tmi-es-posts`, 클라이언트는 `tmi-logstash-posts`, 스레드는 1개다. `decorate_events=basic`에서 제공하는 문자열 키와 post_id가 일치해야 한다.
 
 [JSON codec](https://www.elastic.co/docs/reference/logstash/plugins/plugins-codecs-json)은 최상위 배열을 나눌 수 있다. plain으로 메시지 경계를 유지하고 `20-filter.conf`에서 [Ruby 필터](https://www.elastic.co/docs/reference/logstash/plugins/plugins-filters-ruby) `post.rb`를 호출한다. 예외 내용과 원본이 로그에 섞이지 않도록 파싱 오류를 내부 코드로 바꾼다. 계약 외 필드, 이벤트와 상태 불일치, 유효하지 않은 UUID·양의 정수·UTC 밀리초 시각, 키 누락을 거부한다. 날짜는 [기존 직렬화](../../services/sns/backend/tmi_sns/common/schemas.py)와 동일한 `YYYY-MM-DDTHH:mm:ss.SSSZ`로 제한한다.
 
@@ -256,11 +222,11 @@ docker pull apache/kafka:3.9.1
 tests/backend/.venv/bin/python -B infra/logstash/tests/run.py isolated
 ```
 
-[격리 시험](tests/isolated.py)은 메모리 SQLite에 합성 Outbox 행을 넣고 [발행기](../../data-pipelines/ingestion/kafka/publisher.py)의 `connect()`와 `publish_batch()`를 실행한다. 새 Kafka 컨테이너의 루프백 포트에서 6개 파티션과 전용 그룹 `tmi-ls06-test`를 쓴다. 시험용 입력 사본에서 접속 주소와 그룹을 바꾸고 로컬 Kafka에만 PLAINTEXT를 쓴다. ES는 HTTPS와 전용 역할, 임시 인덱스를 사용한다. 시험이 끝나면 생성한 Kafka 컨테이너와 임시 인덱스가 정리된다.
+[격리 시험](tests/isolated.py)은 메모리 SQLite에 합성 Outbox 행을 넣고 [발행기](../../data-pipelines/ingestion/kafka/publisher.py)의 `connect()`와 `publish_batch()`를 실행한다. 새 Kafka 컨테이너의 루프백 포트에서 6개 파티션과 전용 그룹 `tmi-ls06-test`를 쓴다. 시험용 입력 사본에서는 접속 주소와 그룹만 바꾸고 PLAINTEXT 설정을 그대로 검증한다. ES는 HTTPS와 전용 역할, 임시 인덱스를 사용한다. 시험이 끝나면 생성한 Kafka 컨테이너와 임시 인덱스가 정리된다.
 
 - 잘못된 키 1건이 격리된 뒤 측정을 시작한다. 작성·수정·숨김·복구·삭제마다 Outbox 커밋 직후부터 ES 검색과 문서 검증까지 5초 이내인지 확인한다.
 - 별도 글의 `post.captured`를 넣고 삭제한 글의 원문이 비어 있는지, 새 글만 검색되는지, Kafka 그룹이 거부 1건을 포함해 7건을 커밋했는지 확인한다.
-- 운영 MariaDB, 발행기 상시 실행·잠금, Kafka SASL_SSL과 ACL, 실제 SNS 검색 API의 지연은 운영 연동 시 따로 확인한다.
+- 운영 MariaDB, 발행기 상시 실행·잠금, 공유 Kafka의 소비 지연, 실제 SNS 검색 API의 지연은 운영 연동 시 따로 확인한다.
 
 ### 격리 ES 정리
 
@@ -320,14 +286,16 @@ curl --fail --silent http://127.0.0.1:9600/_node/stats/pipelines/tmi-posts |
 
 실행 중인 전용 서비스의 통계 API는 로컬 9600 포트에서만 접근한다. 파이프라인 처리 건수와 ES 색인 성공 건수는 다를 수 있다. `posts_output`의 `documents`와 ES 버전 충돌 수, DLQ와 거부 파일을 함께 본다.
 
-1. 입력 정체 시 Kafka 인증, 인증서 만료, 그룹 권한, 보존 기간과 남은 디스크를 확인한다. 큐가 차면 입력에 역압력이 걸린다. 장애가 7일을 넘기면 보존 범위와 #247 스냅샷을 대조한다.
+1. 입력 정체 시 Kafka 리스너의 주소와 프로토콜, 그룹 참여와 파티션 할당, 보존 기간과 남은 디스크를 확인한다. 큐가 차면 입력에 역압력이 걸린다. 장애가 7일을 넘기면 보존 범위와 #247 스냅샷을 대조한다.
 2. ES 401·403이면 전용 계정과 권한을 담당자에게 확인한다. 연결 오류는 TLS와 인증을 복구한 뒤 기존 PQ를 그대로 사용한다. 409는 구버전 여부를 먼저 확인하고 최신 문서를 강제로 덮어쓰지 않는다.
 3. 검증 거부는 토픽·파티션·오프셋과 코드로 원인을 추적한다. 매핑 오류는 수정 후 승인된 격리 환경에서 DLQ를 검토한다. 공개 상태와 최신 seq를 확인한 건만 별도 절차로 재처리한다. 운영 오프셋을 임의로 되돌리지 않는다.
 4. 롤백 시 이전 설정과 PQ·DLQ를 보존한다. 운영 전환 뒤에는 승인된 변경 창에서 게시물 파이프라인만 중지하고 이전 버전과 호환되는 설정으로 복귀한다. 이전 인덱스로 검색을 돌리려면 먼저 변경분과 공개 상태를 대조하고 해당 인덱스의 읽기 권한을 확인한다. 두 SNS 서버의 환경 설정과 별칭 전환은 함께 계획한다.
 
 ### LS06 운영 연동 결과
 
-2026-12-24 한국 시간 기준으로 확인했다. 아래 수치는 해당 시점의 기록이다.
+2026-12-29에 [#368](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/368)에서 게시물 전용 서비스의 Kafka 입력을 PLAINTEXT로 전환했다. 기존 그룹이 파티션 6개를 모두 다시 할당받았고, 밀린 47건의 ES 출력 성공과 파티션별 지연 0건을 확인했다.
+
+아래 표는 2026-12-24 최초 연동 당시의 기록이다.
 
 | 대상 | 확인 결과 |
 |---|---|

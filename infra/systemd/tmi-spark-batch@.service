@@ -1,0 +1,25 @@
+# 클러스터(YARN)에서 정해진 시각에 한 번 돌고 끝나는 Spark 배치. 시각은 tmi-spark-batch@<작업>.timer에 있다.
+# install_spark.sh가 넣고 켠다. 준비: infra/spark/README.md
+# %i는 data-pipelines/transforms의 파일 이름이다: tmi-spark-batch@members_daily
+[Unit]
+Description=TMI Spark batch (%i)
+After=network-online.target
+Wants=network-online.target
+# 실패하면 10분 간격으로 모두 세 번까지 실행한다. 다시 실행해도 결과는 같다.
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=tmi-spark
+WorkingDirectory=/opt/tmi-spark/current
+EnvironmentFile=/etc/tmi-spark/spark.env
+ExecStart=/bin/bash data-pipelines/transforms/run_batch.sh %i
+StateDirectory=tmi-spark
+StateDirectoryMode=0700
+PrivateTmp=yes
+MemoryMax=1200M
+# 멈춘 채로 남아 다음 배치를 막지 않게 한다.
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=10min

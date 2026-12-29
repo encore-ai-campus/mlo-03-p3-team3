@@ -214,5 +214,13 @@ class AdPolicy(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
-# 태그 이름만 읽는다. 해시태그 표의 모델은 SNS가 관리한다.
-HASHTAGS = table("hashtags", column("id"), column("display_name"))
+# 해시태그 표의 모델은 SNS가 관리한다. 여기서는 읽고, 없는 태그를 더하기만 한다.
+HASHTAGS = table(
+    "hashtags",
+    column("id"),
+    column("name"),
+    column("display_name"),
+    column("review_status"),
+    column("created_at", UtcDateTime),
+)
+POST_HASHTAGS = table("post_hashtags", column("post_id"), column("hashtag_id"))

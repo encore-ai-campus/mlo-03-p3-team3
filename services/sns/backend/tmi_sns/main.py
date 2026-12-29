@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from socket import gethostname
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
 from tmi_sns.common import event_log
@@ -39,6 +39,14 @@ async def lifespan(app: FastAPI):
         event_log.close()
 
 
+class PublicFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        # 개발용 공개 볼륨에 채팅 파일이 섞인 경우에도 내려주지 않는다.
+        if path.split("/", 1)[0].casefold() == "chat" or "%" in path:
+            return Response(status_code=404)
+        return await super().get_response(path, scope)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="TMI API · sns", lifespan=lifespan)
     register_error_handlers(app)
@@ -64,11 +72,16 @@ def create_app() -> FastAPI:
     ):
         app.include_router(router)
 
-    # 운영 환경에서 미디어는 Nginx가 제공한다.
-    if settings.media_serve_local and settings.media_root:
+    if settings.storage_backend == "s3":
+        from tmi_sns.modules.media.delivery import public_media
+
+        app.add_api_route(
+            "/media/{key:path}", public_media, methods=["GET", "HEAD"], include_in_schema=False
+        )
+    elif settings.media_serve_local and settings.media_root:
         app.mount(
             settings.media_url_prefix.rstrip("/"),
-            StaticFiles(directory=settings.media_root, check_dir=False),
+            PublicFiles(directory=settings.media_root, check_dir=False),
             name="media",
         )
 

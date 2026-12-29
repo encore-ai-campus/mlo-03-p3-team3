@@ -28,6 +28,7 @@ from tmi_advertiser.core.config import settings as advertiser_settings
 from tmi_advertiser.db.session import get_db as get_advertiser_db
 from tmi_advertiser.main import app as advertiser_app
 from tmi_sns.common import event_log
+from tmi_sns.common.outbox import ACTIVITY_ENVELOPE
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
 from tmi_sns.db.base import Base
@@ -98,6 +99,9 @@ def check_events(request, monkeypatch) -> Iterator[None]:
     wrong: list[str] = []
 
     def written(_mapper, _connection, row: EventOutbox) -> None:
+        if ACTIVITY_ENVELOPE in row.payload:
+            wrong.extend(problems(row.payload[ACTIVITY_ENVELOPE]))
+            return
         message = {
             "event_id": row.event_id,
             "event_seq": row.id,

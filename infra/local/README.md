@@ -69,3 +69,7 @@ WHERE TABLE_SCHEMA IN ('tmi', 'tmi_ads', 'tmi_admin') GROUP BY TABLE_SCHEMA;
 ### 관제 환경 확인
 
 시연 데이터 생성 후 `docker compose exec admin-backend python -m tmi_admin.tools.check_console`로 필수 테이블, 회원·게시글·신고 수, 활성 관리자 유무를 확인한다. 이 검사는 데이터를 수정하지 않는다. 이전 `sns_dev` 볼륨을 새 MariaDB에 직접 연결하지 않는다.
+
+## 미디어 저장소 선택
+
+기본 `STORAGE_BACKEND=local`은 기존 볼륨을 사용한다. [격리 MinIO](../../docs/minio-media.md)를 사용할 때만 `s3`와 백엔드 전용 설정을 지정한다. 별도 실습 버킷을 사용하고 사설 CA 파일은 세 백엔드가 읽을 수 있게 마운트한다. Compose는 프론트엔드에 모드만 전달한다. 세 Vite 서버는 S3 모드의 `/media` 요청을 SNS `http://backend:8000`으로 보낸다. Compose 밖에서는 `TMI_MEDIA_URL`에 SNS 백엔드 주소를 지정한다. 미디어 요청에서만 인증 헤더를 제거한다.

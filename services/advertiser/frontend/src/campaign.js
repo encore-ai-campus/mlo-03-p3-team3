@@ -47,9 +47,24 @@ export function needsSubmit(item, groups) {
 }
 
 export function audienceText(targeting, names) {
-  if (targeting.interest_ids.length) return targeting.interest_ids.map(id => names[id] ?? id).join(', ') + '에 관심 있는 회원'
-  if (targeting.tags?.length) return targeting.tags.map(tag => '#' + tag).join(' ') + '에 관심 있는 회원'
-  return '모든 회원'
+  const likes = [...targeting.interest_ids.map(id => names[id] ?? id), ...(targeting.tags ?? []).map(tag => '#' + tag)]
+  return likes.length ? likes.join(', ') + '에 관심 있는 회원' : '모든 회원'
+}
+
+// 적은 글을 태그로 나눠 더한다. SNS처럼 대소문자만 다르면 같은 태그다.
+export function addTags(tags, text, max) {
+  const next = [...tags]
+  for (const tag of text.split(/[\s,#]+/)) {
+    if (tag && next.length < max && !next.some(old => old.toLowerCase() === tag.toLowerCase())) next.push(tag)
+  }
+  return next
+}
+
+// 그룹 화면에서 고른 대상을 서버가 받는 모양으로 바꾼다.
+export function targetingOf({ audience, interest_ids, tags }) {
+  if (audience === 'interest' && !interest_ids.length) throw new Error('관심사를 하나 이상 골라 주세요.')
+  if (audience === 'tag' && !tags.length) throw new Error('태그를 하나 이상 적어 주세요.')
+  return { interest_ids: audience === 'interest' ? interest_ids : [], tags: audience === 'tag' ? tags : [], placements: ['FEED'] }
 }
 
 export const countText = value => value == null ? '-' : value.toLocaleString('ko-KR')

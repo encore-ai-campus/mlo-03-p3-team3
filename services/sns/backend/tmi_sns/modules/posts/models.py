@@ -42,6 +42,11 @@ class Post(TimestampMixin, Base):
 
     author: Mapped[User] = relationship(lazy="joined")
 
+    @property
+    def takes_reactions(self) -> bool:
+        """좋아요·댓글을 받는 글. ad는 광고의 반응을 모으는 글이다(modules/ads/ad_posts.py)."""
+        return self.status in ("active", "ad")
+
 
 class MediaAsset(Base):
     __tablename__ = "media_assets"

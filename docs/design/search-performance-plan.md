@@ -3,7 +3,7 @@
 검색이 느린 원인, 바꾼 것, 다음 부하 테스트에서 확인할 것을 정리합니다. **v0.7.0까지의 기록이며, 이후 결과는 [검색 엔진 비교](search-es-mariadb-comparison.md)에 있습니다.** 추천 피드와 인기순의 계산 방법은 [X 추천 알고리즘 참고 기록](recommendation-reference.md)에 있습니다.
 
 - 작성일: 2026-12-22
-- 요구사항과 첫 측정 결과: [위키 · 검색 성능 요구사항](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
+- 요구사항과 첫 측정 결과: [검색 성능 요구사항과 측정 기록](search-performance-requirements.md)
 - 측정 도구: [simulation/loadtest](../../simulation/loadtest/README.md)
 
 ## 1. 개선 전 상태

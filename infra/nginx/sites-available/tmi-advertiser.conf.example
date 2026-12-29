@@ -4,6 +4,7 @@ server {
     server_name ${ADS_HOST};
     root /var/www/tmi-advertiser;
     index index.html;
+    include /etc/nginx/snippets/tmi-media.conf;
 
     location = /api { return 404; }
 

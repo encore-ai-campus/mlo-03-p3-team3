@@ -1,6 +1,6 @@
-"""사진 파일 저장소 (STORAGE_BACKEND=local).
+"""사진 파일 저장소 (local 또는 s3).
 
-MEDIA_ROOT 아래에 저장하고 DB에는 키(상대 경로)만 둔다. 목록용 사진은 상세 키에서
+DB에는 저장소에 독립적인 키(상대 경로)만 둔다. 목록용 사진은 상세 키에서
 이름만 바꾼 키(`<이름>_t480.webp`)에 두므로 DB 컬럼을 늘리지 않는다.
 """
 
@@ -10,7 +10,12 @@ import time
 from pathlib import Path, PurePosixPath
 from threading import Lock
 
+from sqlalchemy import select
+
+from tmi_admin.core import s3
 from tmi_admin.core.config import settings
+from tmi_admin.modules.accounts.models import Profile
+from tmi_admin.modules.ads.models import AdCreative
 
 logger = logging.getLogger("app.media")
 
@@ -69,6 +74,8 @@ def _preview_exists(candidate: str) -> bool:
 
 
 def image_preview_key(key: str) -> str:
+    if settings.storage_backend == "s3":
+        return thumb_key(key)
     if not settings.media_root:
         return key
     candidate = thumb_key(key)
@@ -94,9 +101,21 @@ def _forget_preview(key: str) -> None:
 
 
 def remove(keys: list[str], *, base: Path | None = None) -> None:
-    """파일 삭제는 실패해도 요청을 실패시키지 않는다. 남은 파일은 정리 배치(BE-MED-03)가 지운다."""
+    """실패한 삭제는 운영자가 참조를 재확인할 수 있도록 키를 기록한다."""
+    if settings.storage_backend == "s3":
+        for key in keys:
+            if not s3.allowed(key):
+                logger.warning("허용하지 않은 미디어 삭제 키")
+                continue
+            try:
+                settings.s3.delete(key)
+            except s3.ERRORS as error:
+                logger.warning("미디어 삭제 재시도 key=%r error=%s", key, type(error).__name__)
+        return
     if base is None:
         if not settings.media_root:
+            for key in keys:
+                logger.warning("미디어 삭제 재시도 key=%r", key)
             return
         base = Path(settings.media_root)
     for key in keys:
@@ -104,4 +123,13 @@ def remove(keys: list[str], *, base: Path | None = None) -> None:
         try:
             _path(base, key).unlink(missing_ok=True)
         except (OSError, ValueError):
-            logger.warning("media file delete failed: %s", key)
+            logger.warning("미디어 삭제 재시도 key=%r", key)
+
+
+def referenced(db, media_id: int, *, excluding_ad: int | None = None) -> bool:
+    """첨부를 바꾸는 트랜잭션 안에서 다른 프로필·광고 참조를 확인한다."""
+    ads = select(AdCreative.id).where(AdCreative.media_id == media_id)
+    if excluding_ad is not None:
+        ads = ads.where(AdCreative.id != excluding_ad)
+    avatars = select(Profile.user_id).where(Profile.avatar_media_id == media_id)
+    return any(db.scalar(stmt.limit(1).with_for_update()) is not None for stmt in (ads, avatars))

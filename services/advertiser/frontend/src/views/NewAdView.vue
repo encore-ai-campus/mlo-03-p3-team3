@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { changeState, createCampaign, createCreative, createGroup, editCampaign, editCreative, editGroup, targetingOptions } from '../api'
-import { dayEnd, dayStart, lastDays } from '../campaign'
+import { dayEnd, dayStart, lastDays, targetingOf } from '../campaign'
 import AdPreview from '../components/AdPreview.vue'
 import CampaignForm from '../components/CampaignForm.vue'
 import CreativeForm from '../components/CreativeForm.vue'
@@ -10,7 +10,7 @@ import GroupForm from '../components/GroupForm.vue'
 const emit = defineEmits(['created', 'expired'])
 const options = ref(null)
 const campaign = ref({ name: '', start: lastDays(1).until, end: lastDays(1, Date.now() + 6 * 86400000).until, daily_budget: 10000, total_budget: 70000 })
-const group = ref({ name: '기본 그룹', audience: 'all', interest_ids: [] })
+const group = ref({ name: '기본 그룹', audience: 'all', interest_ids: [], tags: [] })
 const creative = ref({ headline: '', body: '', landing_url: '', media_id: null, image_url: '' })
 const busy = ref(false)
 const uploading = ref(false)
@@ -40,9 +40,7 @@ async function save(event) {
     const plan = { name, starts_at: dayStart(start), ends_at: dayEnd(end), daily_budget, total_budget }
     if (made.campaign) await editCampaign(made.campaign, plan)
     else made.campaign = (await createCampaign(plan)).campaign_id
-    const people = group.value.audience === 'interest' ? group.value.interest_ids : []
-    if (group.value.audience === 'interest' && !people.length) throw new Error('관심사를 하나 이상 골라 주세요.')
-    const target = { name: group.value.name, targeting: { interest_ids: people, placements: ['FEED'] } }
+    const target = { name: group.value.name, targeting: targetingOf(group.value) }
     if (made.group) await editGroup(made.group, target)
     else made.group = (await createGroup(made.campaign, target)).group_id
     const { headline, body, landing_url, media_id } = creative.value
@@ -68,7 +66,7 @@ async function save(event) {
     <form v-else @submit.prevent="save">
       <div class="steps">
         <section><h2>기간과 예산</h2><CampaignForm v-model="campaign" :price="options.cpc_amount" /></section>
-        <section><h2>대상</h2><GroupForm v-model="group" :interests="options.interests" /></section>
+        <section><h2>대상</h2><GroupForm v-model="group" :interests="options.interests" @expired="emit('expired')" /></section>
         <section><h2>광고 내용</h2><CreativeForm v-model="creative" @expired="emit('expired')" @uploading="uploading = $event" /></section>
         <p v-if="error" class="alert" role="alert">{{ error }}</p>
         <div class="buttons">

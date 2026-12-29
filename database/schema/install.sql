@@ -113,7 +113,7 @@ CREATE TABLE `posts` (
     `author_id` BIGINT UNSIGNED NOT NULL,
     `title` VARCHAR(100) NOT NULL,
     `content` TEXT NOT NULL COMMENT '2000자',
-    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/deleted/hidden',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/deleted/hidden/ad(광고의 반응을 모으는 글)',
     `version` INT NOT NULL DEFAULT 1 COMMENT '수정마다 1 증가, 탐지 버전',
     `like_count` INT NOT NULL DEFAULT 0,
     `comment_count` INT NOT NULL DEFAULT 0,
@@ -124,7 +124,7 @@ CREATE TABLE `posts` (
     PRIMARY KEY (`id`),
     KEY `idx_posts_1` (`status`, `created_at`, `id`),
     KEY `idx_posts_2` (`author_id`, `created_at`, `id`),
-    CONSTRAINT ck_posts_1 CHECK (status IN ('active','deleted','hidden')),
+    CONSTRAINT ck_posts_1 CHECK (status IN ('active','deleted','hidden','ad')),
     CONSTRAINT ck_posts_2 CHECK (like_count >= 0 AND comment_count >= 0),
     CONSTRAINT ck_posts_3 CHECK (background_color REGEXP '^#[0-9a-f]{6}$')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -423,7 +423,7 @@ CREATE TABLE `ad_creatives` (
     `body` VARCHAR(200) NOT NULL,
     `media_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
     `landing_type` VARCHAR(20) NOT NULL COMMENT 'profile/post/url',
-    `landing_post_id` BIGINT UNSIGNED NULL COMMENT 'NULL 가능',
+    `landing_post_id` BIGINT UNSIGNED NULL COMMENT 'post면 연결한 글, 나머지는 반응을 모으는 광고용 글(posts.status=ad)',
     `landing_url` VARCHAR(500) NULL COMMENT 'landing_type=url일 때, https만',
     `enabled` BOOLEAN NOT NULL DEFAULT 1 COMMENT '광고주가 켜고 끄는 값',
     `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'draft/pending/approved/rejected/suspended',

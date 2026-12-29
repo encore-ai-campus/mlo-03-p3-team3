@@ -61,8 +61,7 @@ async function copy() {
         <p class="muted">SNS에 가입하지 않은 광고주의 계정을 새로 만듭니다. 이미 가입한 회원은 <a href="#advertisers">광고주</a>에서 등록하세요.</p></div>
       <form class="stack" @submit.prevent="open">
         <label>이메일<input v-model="form.email" type="email" maxlength="255" autocomplete="off" required placeholder="로그인할 때 쓰는 이메일"></label>
-        <label>아이디<input v-model="form.handle" maxlength="21" autocomplete="off" required aria-describedby="handle-help" placeholder="예: sodam_cafe"></label>
-        <p id="handle-help" class="muted">영문 소문자, 숫자, 밑줄(_)로 3~20자</p>
+        <label>아이디<input v-model="form.handle" maxlength="21" autocomplete="off" required placeholder="예: sodam_cafe"></label>
         <label>광고주 이름<input v-model="form.name" maxlength="30" autocomplete="off" required placeholder="SNS 프로필과 광고주 목록에 보이는 이름"></label>
         <p v-if="error" role="alert">{{ error }}</p>
         <div><button class="primary" :disabled="busy">{{ busy ? '만드는 중…' : '계정 만들기' }}</button></div>
@@ -85,5 +84,4 @@ code { font: inherit; user-select: all; }
 @media (max-width: 850px) { .actions { grid-template-columns: minmax(0, 1fr); } .actions > * { min-height: 44px; } }
 .notice { padding: 10px 12px; border-radius: 8px; }
 article:focus { outline: none; }
-#handle-help { margin-top: -8px; }
 </style>

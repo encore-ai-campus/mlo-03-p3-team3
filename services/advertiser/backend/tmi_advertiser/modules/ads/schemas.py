@@ -104,6 +104,8 @@ class CampaignEdit(Edit):
 class Targeting(Body):
     # 비어 있으면 모든 회원에게 보인다.
     interest_ids: Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=20)] = []
+    # 태그 이름. 관심사와 함께 고르면 둘 중 하나에만 관심이 있어도 보인다.
+    tags: Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=20)] = []
     placements: Annotated[list[Literal["FEED"]], Field(min_length=1, max_length=1)] = ["FEED"]
 
 
@@ -122,7 +124,6 @@ class GroupEdit(Edit):
 class GroupTargeting(BaseModel):
     interest_ids: list[str]
     placements: list[str]
-    # SNS에서 관심 있는 사람만 고른 광고의 태그
     tags: list[str] = Field(default=[], exclude_if=lambda value: not value)
 
 
@@ -141,6 +142,10 @@ class GroupList(BaseModel):
 class Option(BaseModel):
     id: str
     name: str
+
+
+class TagNames(BaseModel):
+    items: list[str]
 
 
 class Options(BaseModel):

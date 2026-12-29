@@ -101,34 +101,63 @@ def test_recount_replaces_the_window_and_old_rows_expire(db):
     assert len(found(db)) == 1
 
 
-def test_kafka_login_is_escaped_and_uses_one_group():
+def test_kafka_login_is_escaped_and_uses_one_group(tmp_path):
+    ca = tmp_path / "ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----", "ascii")
     options = surge.kafka_options(
         {
             "KAFKA_BOOTSTRAP_SERVERS": "kafka:9093",
             "KAFKA_SECURITY_PROTOCOL": "SASL_SSL",
             "KAFKA_USERNAME": "reader",
             "KAFKA_PASSWORD": 'a"b\\c',
-            "KAFKA_CA_FILE": "/ca.pem",
+            "KAFKA_CA_FILE": str(ca),
         }
     )
     assert options["kafka.sasl.jaas.config"].endswith(r'password="a\"b\\c";')
     assert options["kafka.group.id"] == surge.GROUP
-    assert options["kafka.ssl.truststore.location"] == "/ca.pem"
+    # 워커에는 이 파일이 없다. 경로가 아니라 내용이 가야 한다.
+    assert options["kafka.ssl.truststore.certificates"] == ca.read_text("ascii")
     plain = surge.kafka_options({"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092"})
     assert not [name for name in plain if "sasl" in name or "ssl" in name]
 
 
+def test_kafka_without_login_needs_no_certificate(tmp_path):
+    """계정과 인증서를 없앤 Kafka. 빈 값이나 이제 없는 파일의 경로가 남아 있어도 접속한다."""
+    env = {"KAFKA_BOOTSTRAP_SERVERS": "kafka:9093", "KAFKA_SECURITY_PROTOCOL": "PLAINTEXT"}
+    empty = dict.fromkeys(("KAFKA_SASL_MECHANISM", "KAFKA_USERNAME", "KAFKA_PASSWORD"), "")
+    for ca in ("", str(tmp_path / "gone.pem")):
+        options = surge.kafka_options(env | empty | {"KAFKA_CA_FILE": ca})
+        assert options["kafka.security.protocol"] == "PLAINTEXT"
+        assert not [name for name in options if "sasl" in name or "ssl" in name]
+
+
 def test_service_and_installer_find_what_they_need():
-    """설치하는 작업의 파일이 있고, 설치 스크립트가 기다리는 말을 작업이 출력한다."""
+    """설치하는 작업과 서비스 파일이 있고, 설치 스크립트가 기다리는 말을 작업이 출력한다."""
+    systemd = ROOT / "infra/systemd"
     install = (ROOT / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
-    unit = (ROOT / "infra/systemd/tmi-spark@.service").read_text(encoding="utf-8")
-    assert "data-pipelines/transforms/%i.py" in unit
-    jobs = re.search(r"^jobs=\((.+)\)$", install, re.M)[1].split()
-    assert jobs
-    for name in jobs:
-        assert (ROOT / f"data-pipelines/transforms/{name}.py").is_file()
-    job = (ROOT / "data-pipelines/transforms/post_surge.py").read_text(encoding="utf-8")
-    for name in ("CHECKPOINT_DIR", "KAFKA_CA_FILE"):
-        assert name in job and f"{name}=" in unit
+    places = re.findall(r"unit=(\S+) streams=\((.*?)\) batches=\((.*?)\)", install)
+    assert len(places) == 1
     assert "grep -cx ready" in install
-    assert 'print("ready", flush=True)' in job
+
+    def needs(unit: str, name: str) -> str:
+        """작업이 os.environ에서 꺼내는 폴더를 서비스가 정해 준다."""
+        service = (systemd / unit).read_text(encoding="utf-8")
+        if "run_batch.sh %i" in service:
+            run = ROOT / "data-pipelines/transforms/run_batch.sh"
+            service += run.read_text(encoding="utf-8").replace(
+                "$here/$job", "data-pipelines/transforms/%i"
+            )
+        job = (ROOT / f"data-pipelines/transforms/{name}.py").read_text(encoding="utf-8")
+        assert "data-pipelines/transforms/%i.py" in service
+        assert "KAFKA_" not in re.sub(r"^#.*$", "", service, flags=re.M)  # spark.env에만 둔다.
+        for wanted in set(re.findall(r"environ\['?\"?(\w+_DIR)", job)):
+            assert f"{wanted}=" in service, (unit, name, wanted)
+        return job
+
+    for unit, streams, batches in places:
+        assert streams.split()
+        for name in streams.split():
+            assert 'print("ready", flush=True)' in needs(unit, name)
+        for name in batches.split():
+            needs("tmi-spark-batch@.service", name)
+            assert "OnCalendar=" in (systemd / f"tmi-spark-batch@{name}.timer").read_text("utf-8")

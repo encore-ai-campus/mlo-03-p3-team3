@@ -378,6 +378,73 @@ def test_interest_group_reaches_only_interested_members(
     assert state(site, campaign)[0] == "DRAFT"
 
 
+def test_tag_group_reaches_only_members_who_like_the_tag(
+    site,
+    operator,  # noqa: F811
+    boss,
+    advertiser,  # noqa: F811
+    auth_client,
+    other_client,
+    client,
+    engine,
+):
+    with Session(engine) as db:
+        cat = Hashtag(name="cat", display_name="Cat")
+        db.add_all([cat, Hashtag(name="category", display_name="category")])
+        db.add(Hashtag(name="catbad", display_name="catbad", review_status="rejected"))
+        db.flush()
+        post = db.scalar(select(Post).limit(1))
+        bad = db.scalar(select(Hashtag.id).where(Hashtag.name == "catbad"))
+        for tag_id in (cat.id, bad):
+            db.add(PostHashtag(post_id=post.id, hashtag_id=tag_id))
+        fan = db.scalar(select(User.id).where(User.handle == "tester1"))
+        db.add(PostLike(user_id=fan, post_id=post.id))
+        db.commit()
+    # 글에 쓴 태그만 추천하고, 운영팀이 막은 태그는 추천하지 않는다.
+    found = lambda q: ok(site.get(f"{SITE}/targeting/tags", params={"q": q}))["items"]  # noqa: E731
+    assert found("#CAT") == found("") == ["Cat"]
+    assert found("%") == []
+
+    campaign = ok(site.post(f"{SITE}/campaigns", json=draft()), 201)["campaign_id"]
+    path = f"{SITE}/campaigns/{campaign}/groups"
+    for name in ("catbad", "#", "가" * 51):
+        assert site.post(path, json=group_body(targeting={"tags": [name]})).status_code == 422
+    group = ok(site.post(path, json=group_body(targeting={"tags": ["#cat", "Cat"]})), 201)
+    assert group["targeting"] == {"interest_ids": [], "placements": ["FEED"], "tags": ["Cat"]}
+    # 아직 아무도 쓰지 않은 태그도 직접 적을 수 있다.
+    typed = {"targeting": {"tags": ["Cat", "#새태그", "새태그"]}}
+    changed = ok(site.patch(f"{SITE}/ad-groups/{group['group_id']}", json=typed))
+    assert changed["targeting"]["tags"] == ["Cat", "새태그"]
+    with Session(engine) as db:
+        made = db.scalars(select(Hashtag).where(Hashtag.name == "새태그")).one()
+        assert (made.display_name, made.review_status) == ("새태그", "pending")
+    creative = ok(site.post(f"{SITE}/ad-groups/{group['group_id']}/creatives", json=copy()), 201)[
+        "creative_id"
+    ]
+    ok(site.post(f"{SITE}/campaigns/{campaign}/submit"))
+    ok(approve_creative(operator, creative))
+    ok(approve_campaign(operator, campaign))
+    ok(credit(boss, advertiser), 201)
+    assert len(shown(auth_client)) == 1
+    assert shown(other_client) == shown(client) == []
+
+
+def test_reactions_do_not_look_like_a_linked_post(site, operator, auth_client, live):  # noqa: F811
+    """광고용 글은 반응만 모은다. 광고주와 관리자에게는 여전히 외부 주소 광고다."""
+    post_id = shown(auth_client)[0]["post"]["id"]
+    row = ok(site.get(f"{SITE}/ad-creatives/{live[2]}"))
+    assert (row["post_id"], row["post_title"], row["landing_url"]) == (None, None, LINK)
+    detail = ok(site.get(f"{SITE}/campaigns/{live[0]}"))
+    assert (detail["post_id"], detail["post_title"]) == (None, None)
+    item = ok(operator.get(f"{BASE}/ad-creatives/{live[2]}"))
+    assert (item["landing_post_id"], item["post_title"], item["post_status"]) == (None, None, None)
+    # 주소를 고쳐 다시 승인받아도 반응은 이어진다.
+    ok(site.patch(f"{SITE}/ad-creatives/{live[2]}", json={"landing_url": LINK + "/2"}))
+    ok(site.post(f"{SITE}/campaigns/{live[0]}/submit"))
+    ok(approve_creative(operator, live[2], 2))
+    assert shown(auth_client)[0]["post"]["id"] == post_id
+
+
 # ---- 이미지 ----
 
 

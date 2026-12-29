@@ -14,7 +14,9 @@ from socket import gethostname
 from threading import Lock
 from typing import Any
 
-from tmi_sns.common.outbox import check_payload
+from sqlalchemy.orm import Session
+
+from tmi_sns.common.outbox import check_payload, write_activity
 from tmi_sns.core.config import Settings, settings
 from tmi_sns.db.base import utcnow
 
@@ -154,8 +156,10 @@ def log_event(
     aggregate_id: int,
     payload: dict[str, Any],
     schema_version: int = 1,
+    *,
+    db: Session | None = None,
 ) -> None:
-    """서버가 만드는 행동 이벤트. 보내지 못해도 요청은 그대로 진행한다."""
+    """서버 행동을 기록한다. DB를 전달하면 업무 트랜잭션도 함께 완료한다."""
     now = utcnow().isoformat(timespec="milliseconds") + "Z"
     event = {
         "event_id": str(uuid.uuid4()),
@@ -167,4 +171,10 @@ def log_event(
         "aggregate_id": aggregate_id,
         "payload": payload,
     }
+    if db is not None:
+        if settings.activity_outbox_enabled:
+            write_activity(db, event)
+            db.commit()
+            return
+        db.commit()
     publish(event, payload.get("user_id"))

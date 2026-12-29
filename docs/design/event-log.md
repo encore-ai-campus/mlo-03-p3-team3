@@ -4,7 +4,8 @@
 
 - 기준: 2026-12-23, #241·#242 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
 - 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
-- **아직 Kafka로 나가지는 않습니다.** 발행기(#243)와 Kafka(#238)가 준비되면 나갑니다.
+- 2026-12-24부터 [발행기](../../data-pipelines/ingestion/kafka/README.md)가 이 이벤트를 Kafka로 보냅니다.
+- 행동·댓글·채팅의 [Debezium 전환 절차](../../infra/debezium/README.md)는 기존 Kafka 키와 메시지 계약을 유지합니다.
 
 ## 1. 다른 SNS는 어떻게 남기나
 
@@ -77,7 +78,7 @@
 
 | `ad.viewed`·`exposed`·`clicked` | 광고가 1초 보임, 사라짐, 광고를 누름 | `tmi.activity.recorded.v1` | `user_id` |
 
-**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다. `ad.*`는 광고 화면이 없어 아직 생기지 않습니다.
+**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다.
 
 ## 5. 실제 이벤트
 
@@ -252,7 +253,7 @@
 
 ### 5.7 화면이 보내는 행동
 
-`POST /api/events`로 받습니다. **화면은 아직 보내지 않아**(#248·#249), 아래는 API에 시험 값을 보내 받은 결과입니다.
+`POST /api/events`로 받습니다. v0.17.0부터 화면이 보냅니다(#248·#249). 아래는 API에 시험 값을 보내 받은 결과입니다.
 
 ```json
 { "event_id": "2c3ed364-1cb1-46e7-96ec-d873911e8be6", "event_type": "post.exposed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.211Z", "received_at": "2026-12-23T03:10:17.211Z", "session_id": "b3c1d091-8c71-45fd-b2eb-5df3aaab5b82", "device": "mobile",
