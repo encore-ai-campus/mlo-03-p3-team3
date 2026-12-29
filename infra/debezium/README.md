@@ -15,6 +15,46 @@ Kafka 값은 기존 JSON이며 업무 이벤트의 `event_seq`는 Outbox의 `id`
 
 ## Connect 배포와 등록
 
+### 운영 호스트의 JAR 설치와 비밀 참조
+
+운영 기준은 Java 17, Apache Kafka Connect 3.9.2, Debezium MariaDB 3.2.7.Final입니다. Maven은 Kafka Connect API 3.9.2와 해당 배포판의 Jackson 2.16.2를 사용해 Java 17 JAR을 만듭니다. 의존성은 Connect가 제공하며 JAR에는 변환기와 서비스 등록 파일이 들어갑니다.
+
+[Apache Kafka 3.9 FileConfigProvider](https://kafka.apache.org/39/configuration/configuration-providers/)
+
+```sh
+mvn -B -ntp -f infra/debezium/pom.xml clean package
+(cd infra/debezium/target && sha256sum outbox-wire-1.0.0.jar > outbox-wire-1.0.0.jar.sha256)
+```
+
+빌드 커밋, JAR과 SHA256 파일을 운영 담당자에게 함께 전달합니다. 운영 호스트의 설치 대기 디렉터리에서 `sha256sum -c outbox-wire-1.0.0.jar.sha256`을 실행합니다. 기존 `plugin.path`에서 **MariaDB 3.2.7.Final JAR과 같은 플러그인 디렉터리**에 이 JAR을 배치합니다. 같은 클래스의 이전 JAR은 `plugin.path` 밖으로 옮기고, 디렉터리와 JAR은 Connect 계정에 읽기 권한만 줍니다. 기존 Connect 설정과 플러그인 디렉터리는 배치 전에 백업합니다.
+
+기존 systemd 유닛의 `LoadCredential`, Connect 워커에 등록된 FileConfigProvider의 별칭과 허용 경로를 확인합니다. 아래는 유닛 이름 `kafka-connect.service`, 별칭 `file`을 가정한 예입니다. 기존 credential 항목과 provider는 보존합니다.
+
+```ini
+# systemd drop-in
+[Service]
+LoadCredential=tmi-outbox.properties:/etc/kafka/credentials/tmi-outbox.properties
+```
+
+```properties
+# 기존 워커 설정에 같은 별칭이 있으면 그 별칭과 허용 경로 목록을 사용한다.
+config.providers=file
+config.providers.file.class=org.apache.kafka.common.config.provider.FileConfigProvider
+config.providers.file.param.allowed.paths=/run/credentials/kafka-connect.service
+```
+
+자격 증명 원본은 `root`만 읽을 수 있는 Java properties 파일로 준비합니다. 키는 `TMI_CDC_DB_HOST`, `TMI_CDC_DB_PORT`, `TMI_CDC_DB_USER`, `TMI_CDC_DB_PASSWORD`, `TMI_CDC_SERVER_ID`, `TMI_CDC_MIN_ID`, `TMI_CDC_KAFKA_BOOTSTRAP`입니다. REST 요청용 JSON에는 비밀 대신 참조를 남깁니다. `FileConfigProvider`는 경로에서 systemd 변수를 확장하지 않으므로 실제 유닛의 `/run/credentials/...` 절대 경로를 지정합니다.
+
+```sh
+jq --arg provider file \
+  --arg credential /run/credentials/kafka-connect.service/tmi-outbox.properties \
+  -f infra/debezium/connector-host.jq infra/debezium/connector.json > tmi-outbox-host.json
+```
+
+승인된 변경 창에서 유닛을 갱신했다면 `systemctl daemon-reload` 후 Connect를 재시작합니다. 기존 커넥터 상태, `/connector-plugins`의 MariaDB 버전 및 새 커넥터 검증 결과를 점검합니다. 파일의 값이 바뀌면 systemd가 새 사본을 읽도록 승인된 창에 서비스를 재시작합니다. 설치 실패 시 신규 커넥터를 중지하고 이전 JAR과 워커 설정 및 drop-in을 복구한 뒤 같은 유닛을 재시작합니다. 이미 신규 경계에서 쓰기를 재개했다면 아래 Outbox 롤백 순서도 적용합니다. 기존 커넥터의 오프셋·스키마 이력은 보존합니다.
+
+### 별도 컨테이너 검증과 공통 설정
+
 ```sh
 docker build -t tmi-outbox-connect:3.2.7.Final infra/debezium
 ```
@@ -25,12 +65,12 @@ docker build -t tmi-outbox-connect:3.2.7.Final infra/debezium
 
 - 원본 MariaDB에서 `log_bin`, `binlog_format=ROW`, `binlog_row_image=FULL` 및 binlog 보존 기간을 확인합니다. 서버와 JDBC 세션의 시각은 UTC로 맞춥니다. 중단 허용 시간보다 binlog 보존 기간을 길게 설정합니다.
 - 전용 DB 계정에 `SELECT` on `tmi.event_outbox`와 원본 binlog 접근에 필요한 `RELOAD`, `SHOW DATABASES`, `REPLICATION SLAVE`, `REPLICATION CLIENT`를 준비합니다. 운영 MariaDB에서 단기 스냅샷 메타데이터 잠금에 필요한 권한을 사전 확인합니다. 커넥터에는 업무 테이블 쓰기 권한을 주지 않습니다.
-- Connect 바이너리 환경에 `TMI_CDC_DB_HOST`, `TMI_CDC_DB_PORT`, `TMI_CDC_DB_USER`, `TMI_CDC_DB_PASSWORD`, `TMI_CDC_SERVER_ID`, `TMI_CDC_MIN_ID`, `TMI_CDC_KAFKA_BOOTSTRAP`을 주입합니다. DB 비밀은 운영 비밀 저장소나 권한 제한된 환경 파일에서 전달합니다. Worker에 `config.providers=env`, `config.providers.env.class=org.apache.kafka.common.config.provider.EnvVarConfigProvider`, `config.providers.env.param.allowlist.pattern=TMI_CDC_.*`를 설정합니다. 이미지 진입점에서는 각각 `CONNECT_CONFIG_PROVIDERS`, `CONNECT_CONFIG_PROVIDERS_ENV_CLASS`, `CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN`입니다. 관리 REST는 내부 접속으로 제한합니다.
+- 별도 컨테이너 검증에서는 같은 `TMI_CDC_*` 키를 환경에 주입하고 `CONNECT_CONFIG_PROVIDERS=env`, `CONNECT_CONFIG_PROVIDERS_ENV_CLASS=org.apache.kafka.common.config.provider.EnvVarConfigProvider`, `CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN=TMI_CDC_.*`와 원본 `connector.json`을 사용할 수 있습니다. 관리 REST는 내부 접속으로 제한합니다.
 - 운영 워커의 `bootstrap.servers` 및 `TMI_CDC_KAFKA_BOOTSTRAP`은 지정된 `.208:9093` PLAINTEXT 리스너를 사용합니다. `schema.history.internal.producer.*`와 `consumer.*`의 인증·암호화 속성은 설정하지 않습니다. 사전에 지정된 Connect 내부 config·offset·status 토픽과 `__debezium-heartbeat.tmi-outbox-cdc`(1파티션)를 준비하고 `tmi-outbox-cdc.schema-history`는 **1파티션, 삭제 보존 무제한(`retention.ms=-1`, `retention.bytes=-1`)**으로 준비합니다. 배포 담당자가 서비스 토픽과 heartbeat의 `WRITE`·`DESCRIBE`, 내부 토픽과 이력의 읽기·쓰기 및 해당 Connect 그룹 권한 또는 네트워크 한정을 확인합니다. 기존 Python 발행기 계정에는 세 서비스 토픽 `READ`·`DESCRIBE`와 확인 그룹 `tmi-outbox-cdc-ack` 접근을 추가합니다.
 
 ```sh
 curl --fail-with-body -sS -X PUT -H 'Content-Type: application/json' \
-  --data-binary @infra/debezium/connector.json \
+  --data-binary @tmi-outbox-host.json \
   "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/config"
 curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/status"
 curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/offsets"
@@ -58,3 +98,5 @@ curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/offsets"
 MariaDB 10.11.14에 신규 설치 SQL을 적용하고, Kafka 4.0.1, Debezium 3.2.7.Final, MongoDB 8.0을 별도 네트워크에서 실행했습니다. 기존 Outbox 행이 있는 상태에서 커넥터를 등록해 이전 행이 CDC로 재발행되지 않는 것을 확인했습니다. 실제 FastAPI API로 만든 합성 이벤트 16건을 기존 MongoDB 소비 코드에 전달했습니다. 브라우저 행동과 비회원 키, 검색, 광고 노출·숨김·클릭, 좋아요·북마크·팔로우, 댓글 생성·수정·삭제, 채팅 REST·WebSocket 및 수정·취소를 포함합니다. 커넥터 중지 중 커밋한 이벤트를 재시작 후 이어서 받아 DB에 완료를 기록했고, 다시 중지한 뒤 남아 있던 이벤트를 Python 발행기로 보냈습니다.
 
 쓰기 중단 상태에서 새로 등록한 커넥터의 초기 위치가 heartbeat 이후 영속화되는 것을 확인했습니다. Kafka 브로커를 중지한 동안에도 행동 수집 API는 DB 커밋 이후 202를 반환했고, 브로커 재시작 후 같은 UUID의 Kafka 전달과 MongoDB 저장 및 완료 기록을 확인했습니다.
+
+운영 버전 조합은 격리된 Linux에서 Java 17, Kafka Connect·브로커 3.9.2, Debezium MariaDB 3.2.7.Final과 systemd `LoadCredential`로 재현했습니다. 호스트 배포판의 `connect-distributed.sh`로 시작하고 변환기 JAR을 MariaDB 플러그인 디렉터리에서 로드했습니다. FileConfigProvider로 등록한 뒤 쓰기 재개 전 초기 오프셋을 확인했고, 같은 버전 조합에서 실제 API 합성 이벤트 16건의 기존 MongoDB 적재, systemd 서비스 중단 중 저장한 행의 재시작 후 발행, 미발행 행의 Python 롤백 발행을 확인했습니다.
