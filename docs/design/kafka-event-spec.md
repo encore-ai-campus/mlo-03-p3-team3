@@ -242,11 +242,11 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 `tmi.posts.changed.v1`만 읽습니다. **어떤 이벤트든 문서 전체를 덮어쓰고, 지우지 않습니다.** 숨기거나 지운 글은 `status`가 바뀌고 제목·본문이 비워집니다. 검색은 이미 `status=active`만 찾습니다.
 
-2026-12-24에 검증한 [실행 설정과 시험 절차](../../infra/logstash/README.md)를 기준으로 합니다. 설정 변경 시 아래 파일과 격리 시험을 함께 확인합니다.
+[실행 설정과 시험 절차](../../infra/logstash/README.md)를 기준으로 합니다. 설정 변경 시 아래 파일과 격리 시험을 함께 확인합니다.
 
 | 단계 | 설정 | 동작 |
 |---|---|---|
-| 입력 | [10-kafka.conf](../../infra/logstash/pipeline/10-kafka.conf) | SASL_SSL로 `tmi-es-posts` 그룹에 참여합니다. plain 코덱으로 메시지 경계를 유지하고 Kafka 키·파티션·오프셋을 읽습니다. |
+| 입력 | [10-kafka.conf](../../infra/logstash/pipeline/10-kafka.conf) | 개발망에서는 Kafka 계정과 CA 없이 `PLAINTEXT`로 `tmi-es-posts` 그룹에 참여합니다. plain 코덱으로 메시지 경계를 유지하고 Kafka 키·파티션·오프셋을 읽습니다. |
 | 변환 | [20-filter.conf](../../infra/logstash/pipeline/20-filter.conf), [post.rb](../../infra/logstash/pipeline/post.rb) | 키와 게시물 ID, 스키마 버전 2, 이벤트 종류와 상태를 검증합니다. 공개 글은 6개 필드, 비공개 글은 제목과 본문을 뺀 4개 필드로 문서를 만듭니다. |
 | 출력 | [90-elasticsearch.conf](../../infra/logstash/pipeline/90-elasticsearch.conf) | HTTPS로 `tmi-posts-v2`에 씁니다. 문서 ID는 게시물 ID이고 외부 버전은 Outbox의 `event_seq`입니다. 검색은 읽기 별칭 `tmi-posts`를 사용합니다. |
 
