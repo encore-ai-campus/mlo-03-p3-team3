@@ -13,7 +13,7 @@ python=$root/.venv/bin/python
 settings=/etc/tmi-spark
 # data-pipelines/transforms의 파일 이름. 작업을 더하면 여기에 적는다.
 # streams는 항상 켜 두고, batches는 tmi-spark-batch@<작업>.timer가 정해진 시각에 실행한다.
-unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch post_surge) batches=(members_daily content_hourly trend_daily lake_daily usage_daily db_daily ad_mart)
+unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch post_surge) batches=(members_daily content_hourly trend_daily lake_daily usage_daily db_daily ad_mart feed_daily feed_ranking)
 # 이 VM에 넣을 systemd 파일
 units=("$unit" tmi-spark-batch@.service)
 timers=()

@@ -59,7 +59,8 @@ class Check(NamedTuple):
 
 # 번호는 품질 규칙 초안(docs/data)을 따른다. 저장하며 빠진 행을 찾는 DQ-C04와
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
-# 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가 잰다.
+# 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
+# U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -91,6 +92,15 @@ CHECKS = {
     "DQ-S05": Check("tmi_ads.ad_transactions", "consistency", 0, "critical", "ads"),
     "DQ-S06": Check("tmi_ads.ad_clicks", "consistency", 0, "warning", "ads"),
     "DQ-S09": Check("mart.fact_ad_impression", "consistency", 0, "critical", "ads"),
+    "DQ-U06": Check("mart.fact_feed_impression", "unique", 0, "critical", "feed"),
+    "DQ-U07": Check("mart.dim_post", "unique", 0, "critical", "feed"),
+    "DQ-C06": Check("mart.fact_feed_impression", "row_count_diff", 0, "critical", "feed"),
+    "DQ-C07": Check("mart.fact_feed_impression", "reference", 0.01, "warning", "feed"),
+    "DQ-R06": Check("mart.fact_feed_impression", "reference", 0, "warning", "feed"),
+    "DQ-S10": Check("mart.fact_feed_impression", "consistency", 0, "critical", "feed"),
+    "DQ-S11": Check("mart.user_interest_daily", "consistency", 0, "warning", "feed"),
+    "DQ-S12": Check("mart.fact_feed_impression", "not_null", 0.01, "warning", "feed"),
+    "DQ-T06": Check("ai.feed_ranking", "freshness", 0, "critical", "feed"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T04": Check("tmi.posts", "freshness", 0, "warning", "posts_created,comments"),

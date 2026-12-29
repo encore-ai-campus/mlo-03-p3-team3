@@ -248,7 +248,8 @@ class Lake:
     def has(self, table: str, day: date) -> bool:
         return self.fs.exists(self.hadoop.Path(self.path(table, day) + "/_SUCCESS"))
 
-    def write(self, frame, table: str, day: date, *by: str) -> None:
+    def write(self, frame, table: str, day: date | None, *by: str) -> None:
+        """day가 없으면 날짜로 나누지 않는 표(dim_)를 통째로 바꾼다."""
         frame.coalesce(1).write.mode("overwrite").partitionBy(*by).parquet(self.path(table, day))
 
     def read(self, table: str, days: Iterable[date], merge: bool = False):
