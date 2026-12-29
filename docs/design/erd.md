@@ -762,6 +762,14 @@ erDiagram
     boolean is_current
     datetime created_at
   }
+  content_tag_hourly {
+    datetime bucket_start PK "UTC 정각"
+    bigint tag_id PK "논리 참조 tmi.hashtags.id, 0은 처리 표지"
+    bigint posts "고유 게시글 수"
+    bigint unique_authors "시간별 고유 작성자"
+    datetime computed_at "UTC 계산 기준 시각"
+    boolean is_provisional "잠정 1, 확정 0"
+  }
   trend_keywords_hourly {
     datetime bucket_start PK
     varchar source PK "content/search"
@@ -884,6 +892,7 @@ erDiagram
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
 | metric_definitions | tmi_admin | DE06·AD06 | 지표 사전의 단일 기준입니다. 통계 API는 `is_current=true` 버전을 응답에 함께 줍니다(`metric_version`). 정의를 바꾸면 새 버전 행을 추가합니다. |
+| content_tag_hourly | tmi_admin | TR02 | 시간별 공개 태그 게시글과 고유 작성자. 처리 표지는 0번으로 둡니다. 고유 작성자 5명 미만은 저장하지 않습니다. 기존 일별 표와 합산하지 않습니다. |
 | trend_keywords_hourly | tmi_admin | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
 | trend_topics | tmi_admin | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
 | trend_cooccurrence_daily | tmi_admin | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
