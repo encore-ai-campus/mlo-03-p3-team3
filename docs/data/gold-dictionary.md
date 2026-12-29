@@ -124,6 +124,27 @@
 | `requery_keyword_id` | BIGINT | 5분 안에 바꿔 찾은 검색어 |
 | `is_abandoned`, `is_final` | BOOLEAN | 10분 동안 유효 클릭이 없었는지, 40분 관찰 구간의 자료가 있는지 |
 
+### `mart.keyword_gap_daily`
+
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · `keyword_gap_daily`가 한국 시간 날짜(`dt`)와 검색어 번호별로 한 행을 씁니다. 검색어 원문·회원·작성자 번호는 저장하지 않습니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `keyword_id` | BIGINT | 사전에서 승인했고 연락처·주소 의심 패턴에 걸리지 않은 검색어 |
+| `search_count` | BIGINT | `trend_keywords_hourly`의 한국 시간 자정 칸에 담긴 확정 검색 수. 같은 회원·검색어는 분당 한 번 |
+| `growth_rate` | DECIMAL(24,10) | 일별 검색 트렌드의 전일 대비 증가율. (오늘 − 어제) / 어제. 전일 10건 미만이거나 자료가 없으면 NULL |
+| `zero_rate` | DECIMAL(11,10) | `mart.fact_search`의 같은 날 회원 검색 중 결과가 0건인 비율. 첫 페이지 기준으로 세며 0.25는 25% |
+| `content_state` | STRING | `available` 집계 가능, `empty` 공개 글 없음, `protected` 작성자 5명 미만, `missing` 글·태그 원천 누락 |
+| `post_count` | BIGINT | 같은 날 작성한 공개 글 중 태그가 검색어와 같은 글 수. 한 글은 한 번만 집계. 보호·누락이면 NULL |
+| `search_to_post_ratio` | DECIMAL(24,10) | 검색 수 / 공개 글 수. 글이 0건이거나 확인할 수 없으면 NULL |
+| `score` | DECIMAL(24,10) | 순위용 검색 수 / max(공개 글 수, 1). 보호·누락이면 NULL로 두고 목록 마지막에 표시 |
+
+- 트렌드와 검색별 결과 모두에서 검색한 회원이 5명 이상이어야 합니다. 검색 수·증가율은 인기 순위의 중복 제거 기준을 따릅니다. 무결과율은 사용자가 실제 받은 검색별 결과를 기준으로 계산합니다.
+- 태그 트렌드는 작성자가 적어도 행이 빠집니다. `clean.posts`와 `clean.post_hashtags`가 둘 다 완료된 경우에만 공개 글이 없다고 판단합니다. 글은 `active`이며 삭제 시각이 없어야 합니다.
+- 점수 내림차순, 동점은 검색 수 내림차순, 검색어 번호 오름차순입니다. `trend_topics`의 점수는 NULL이 불가능해 보호·누락일 때만 0으로 대신하고 상태는 `keywords` JSON에 별도로 둡니다.
+- `trend_daily`·`search_daily`·`db_daily` 뒤에 `run_batch.sh`의 단일 실행 잠금으로 계산합니다. 기본은 어제이며 `--date YYYY-MM-DD`로 하루를 다시 쓸 수 있습니다. 지연 자료나 원천 수정 시 같은 날짜를 재처리합니다. 검색별 원천이 없으면 기존 결과를 유지하고 실패합니다.
+- 재처리 때 해당 날짜·원천·검색어의 주제 번호와 심사 이력을 유지합니다. 빠진 후보는 비활성화하고 검색어와 수치를 지웁니다. 조회와 심사 시에도 사전의 현재 승인을 확인합니다.
+
 ### `mart.fact_safety_case`
 
 [요청서 3](../planning/data-requests/03-safety-review.md) · 원천 `clean.safety_cases_db`, `safety_events`, `post_exposures` · 처리가 진행되면 [그날을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **탐지한 날**
