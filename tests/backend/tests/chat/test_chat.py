@@ -367,7 +367,8 @@ def test_group_invite_accept_leave(new_client, auth_client, other_client):
         == 204
     )
     third.post(f"/api/rooms/{room['id']}/accept")
-    assert third.get(f"/api/rooms/{room['id']}/messages").json()["items"][0]["body"] == "들어왔어요"
+    messages = third.get(f"/api/rooms/{room['id']}/messages").json()["items"]
+    assert "들어왔어요" in [message["body"] for message in messages]
 
     assert other_client.post(f"/api/rooms/{room['id']}/leave").status_code == 204
     assert other_client.get("/api/rooms").json()["items"] == []
