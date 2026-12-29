@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.20.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.20.0) 기준 · 2026-12-28
-> SNS 피드 광고에 좋아요·댓글·저장을 남길 수 있고, 광고주가 광고를 보여 줄 대상을 태그로 직접 적을 수 있습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.21.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.21.0) 기준 · 2026-12-29
+> 사용자 행동·댓글·채팅 이벤트를 Debezium으로 전환하는 경로를 추가했습니다. 피드 추천에 체류 시간을 반영할 수 있으며, Spark 집계와 실시간 도배 탐지를 추가했습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
