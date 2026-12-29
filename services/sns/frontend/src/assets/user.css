@@ -86,6 +86,13 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 @media(prefers-reduced-motion: reduce) {
   .sidebar, .sidebar::after { transition: none; }
 }
+/* 켜고 끄는 스위치(설정, 대화 상세 정보) */
+.switch { flex: none; appearance: none; width: 44px; height: 26px; margin: 0; padding: 3px; border-radius: 13px; background: #c7c7c7; cursor: pointer; transition: background-color .15s ease; }
+.switch::before { content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform .15s var(--ease-out); }
+.switch:checked { background: #000; }
+.switch:checked::before { transform: translateX(18px); }
+.switch:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
 .badge { background: var(--error); color: white; font-size: 12px; border-radius: 12px; padding: 1px 6px; }
 .content { margin-left: var(--side); padding: 20px 24px 64px; }
 .row { display: flex; align-items: center; gap: 12px; min-width: 0; }

@@ -2,13 +2,15 @@
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { chat, posts, timeAgo } from '../../api/user'
 import { discard, dropRoom, enqueue, retry, saved, unsent, waiting } from '../../stores/outbox'
-import { session } from '../../stores/session'
+import { countUnread, isMuted, session } from '../../stores/session'
 import { useInfiniteScroll } from '../../composables/infinite'
+import ImageViewer from '../../components/common/ImageViewer.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
+import RoomInfo from './RoomInfo.vue'
 import { openConnection } from './connection'
 import { REACTIONS, stickers, stickerLabel, isNotice, needsStamp, replyText, sameTurn, stamp } from './message'
 
@@ -36,6 +38,8 @@ const stickerFirst = ref(null)
 const reactionPending = ref(false)
 const failedMedia = ref(new Set())
 const info = ref(false)
+// 크게 보고 있는 사진의 주소
+const zoomed = ref('')
 const error = ref('')
 const log = ref(null)
 const shared = reactive({})
@@ -245,14 +249,25 @@ async function loadRooms() {
       room.value.can_delete = listed.can_delete
       room.value.members = listed.members
     }
-    session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
+    session.unreadMessages = countUnread(rooms.value)
   } catch (err) {
     error.value = err.message
   }
 }
 function scrollDown() {
+  atBottom = true
   nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
 }
+// 사진은 다 받아야 높이를 알 수 있다. 맨 아래를 보고 있었으면 사진이 뜬 뒤에도 맨 아래를 지킨다.
+let atBottom = true
+let lastTop = 0
+function onScroll() {
+  const { scrollTop, scrollHeight, clientHeight } = log.value
+  if (scrollHeight - scrollTop - clientHeight < 40) atBottom = true
+  else if (scrollTop < lastTop) atBottom = false
+  lastTop = scrollTop
+}
+const keepDown = () => { if (atBottom) scrollDown() }
 function add(message) {
   if (messages.value.some(item => item.seq === message.seq)) return
   messages.value.push(message)
@@ -320,7 +335,7 @@ function markRead() {
   const listed = rooms.value.find(item => item.id === room.value.id)
   if (listed) listed.unread_count = 0
   // 서버 읽음 처리와 경쟁하지 않게 배지는 화면의 목록으로 다시 센다.
-  session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
+  session.unreadMessages = countUnread(rooms.value)
 }
 
 function disconnect() {
@@ -488,6 +503,11 @@ async function accept() {
   await loadRooms()
   await openRoom(room.value.id)
 }
+// 차단하면 이 대화로는 더 주고받을 수 없어 목록으로 돌아간다.
+function blocked() {
+  location.hash = '/messages'
+  loadRooms()
+}
 async function leave() {
   if (!window.confirm('이 대화방에서 나갈까요?')) return
   try {
@@ -575,6 +595,8 @@ async function deleteRoom() {
 const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
 const mine = message => message.sender?.handle === me.value
 
+// 좁은 화면에서는 상세 정보가 대화를 가린다. 돌아오면 스크롤이 처음으로 가 있어 맨 아래로 내린다.
+watch(info, open => { if (!open && log.value && !log.value.offsetParent) scrollDown() })
 watch(() => props.contact, contact => route(contact))
 watch(() => sending.value.map(entry => entry.payload.client_request_id + entry.state).join(), scrollDown)
 loadRooms().then(() => route(props.contact))
@@ -600,7 +622,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="messenger" :class="{ open: room }">
+  <section class="messenger" :class="{ open: room, informed: room && info }">
     <aside class="room-list">
       <header class="row">
         <a href="#/profile" class="row grow"><b>{{ me }}</b></a>
@@ -636,13 +658,14 @@ onUnmounted(() => {
               <b>{{ title(item) }}</b>
               <p :class="{ strong: item.unread_count }">{{ preview(item) }}<template v-if="item.last_message"> · {{ timeAgo(item.last_message.created_at) }}</template></p>
             </div>
-            <span v-if="item.unread_count" class="count" :aria-label="'읽지 않은 메시지 ' + item.unread_count + '개'">{{ item.unread_count }}</span>
+            <UserIcon v-if="isMuted(item.id)" name="bellOff" class="off" />
+            <span v-if="item.unread_count" class="count" :class="{ quiet: isMuted(item.id) }" :aria-label="'읽지 않은 메시지 ' + item.unread_count + '개'">{{ item.unread_count }}</span>
           </a>
         </template>
         <p v-if="!filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
       </div>
     </aside>
-    <div v-if="room" v-show="!info" class="chat">
+    <div v-if="room" class="chat">
       <header class="row">
         <a class="back" href="#/messages" aria-label="대화 목록으로"><UserIcon name="back" /></a>
         <a class="row grow" :href="room.kind === 'direct' ? '#/profile/' + lead(room).handle : null">
@@ -657,7 +680,7 @@ onUnmounted(() => {
         <button class="primary" @click="accept">수락</button>
         <button class="secondary" @click="leave">거절</button>
       </div>
-      <div v-else ref="log" class="messages" role="log" aria-label="대화 내용">
+      <div v-else ref="log" class="messages" role="log" @scroll.passive="onScroll" aria-label="대화 내용">
         <div v-if="hasMore" ref="sentinel" class="older">
           <button v-if="olderFailed" type="button" class="secondary small" @click="older">다시 시도</button>
           <span v-else class="spinner" role="status" aria-label="이전 메시지를 불러오는 중"></span>
@@ -695,7 +718,7 @@ onUnmounted(() => {
                 <small v-else-if="item.message_type === 'post_share'">볼 수 없는 게시물이에요.</small>
                 <div v-if="hasMedia(item)" class="media-bubble">
                   <p v-if="failedMedia.has(item.id)" class="text">첨부를 불러오지 못했어요.</p>
-                  <img v-else-if="item.message_type === 'image'" :src="chat.attachmentUrl(room.id, item.id)" alt="채팅에 첨부된 사진" @load="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)">
+                  <button v-else-if="item.message_type === 'image'" type="button" class="photo" aria-label="사진 크게 보기" @click="zoomed = chat.attachmentUrl(room.id, item.id)"><img :src="chat.attachmentUrl(room.id, item.id)" alt="" @load="keepDown" @error="failedMedia.add(item.id)"></button>
                   <video v-else :src="chat.attachmentUrl(room.id, item.id)" controls playsinline preload="metadata" aria-label="채팅에 첨부된 동영상" @loadedmetadata="index === messages.length - 1 && scrollDown()" @error="failedMedia.add(item.id)" />
                   <p v-if="item.body" class="text">{{ item.body }}</p>
                 </div>
@@ -742,7 +765,7 @@ onUnmounted(() => {
         <button type="button" :disabled="uploading" @click="removeAttachment">첨부 취소</button>
       </div>
       <p v-if="copied" class="copied" role="status">메시지를 복사했어요.</p>
-      <p v-if="error && !info" role="alert" class="error">{{ error }}</p>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
       <p v-if="uploading" class="attachment-status" role="status">첨부를 보내고 있어요.</p>
       <div v-if="stickersOpen" id="chat-stickers" class="stickers row" role="group" aria-label="보낼 스티커 선택" @keydown.esc.stop.prevent="closeStickers">
         <button v-for="(sticker, index) in stickers" :key="sticker.symbol" :ref="element => { if (index === 0) stickerFirst = element }" type="button" class="emoji" :disabled="uploading" :aria-label="sticker.label + ' 스티커 보내기'" @click="send(sticker.symbol)">{{ sticker.symbol }}</button>
@@ -755,22 +778,9 @@ onUnmounted(() => {
         <button class="row" :disabled="uploading || (!attachment && !text.trim())"><UserIcon name="send" />보내기</button>
       </form>
     </div>
-    <section v-if="room && info" class="details" aria-label="대화 정보">
-      <div class="row">
-        <h2 class="grow">대화 정보</h2>
-        <button type="button" class="secondary small" @click="info = false">닫기</button>
-      </div>
-      <h3>멤버 {{ room.members.filter(m => m.state !== 'left').length }}명</h3>
-      <a v-for="member in room.members.filter(m => m.state !== 'left')" :key="member.user.handle" class="row member" :href="'#/profile/' + member.user.handle">
-        <UserAvatar :handle="member.user.handle" :name="member.user.nickname" :src="member.user.avatar_url || ''" />
-        <b class="grow">{{ member.user.handle }}{{ member.user.handle === me ? ' (나)' : '' }}</b>
-        <small v-if="member.state === 'invited'">초대됨</small>
-      </a>
-      <button v-if="room.kind === 'group' && room.state === 'joined'" class="row invite" @click="modal = 'invite'"><span>+</span>사람 초대하기</button>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
-      <button v-if="room.can_delete" class="danger leave" :disabled="pending" @click="deleteRoom">대화방 삭제</button>
-      <button class="danger leave" @click="leave">대화방 나가기</button>
-    </section>
+    <RoomInfo v-if="room && info" :key="room.id" :room="room" :me="me" :pending="pending" :error="error"
+      @close="info = false" @muted="session.unreadMessages = countUnread(rooms)" @invite="modal = 'invite'" @blocked="blocked" @leave="leave" @remove="deleteRoom" />
+    <ImageViewer v-if="zoomed" :src="zoomed" alt="채팅에 첨부된 사진" @close="zoomed = ''" />
     <div v-if="!room && opening" class="blank"><span class="spinner" role="status" aria-label="대화를 불러오는 중"></span></div>
     <div v-if="!room && !contact" class="blank">
       <i><UserIcon name="messages" /></i>
@@ -797,16 +807,11 @@ onUnmounted(() => {
 .faces.pair .avatar:last-child { right: 0; bottom: 0; border: 2px solid white; }
 .strong { color: #000 !important; font-weight: 700; }
 .count { background: var(--blue); color: white; border-radius: 999px; min-width: 20px; height: 20px; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; }
+.count.quiet { background: #8e8e8e; }
+.off { flex: none; width: 16px; color: var(--muted); }
 .small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
-.details { padding: 24px 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
-.details h2 { font-size: 16px; }
-.details h3 { font-size: 14px; margin-top: 12px; }
-.member { --size: 44px; padding: 6px 0; }
-.invite { color: var(--blue); font-weight: 700; padding: 6px 0; }
-.invite span { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; font-size: 22px; }
-.leave { margin-top: auto; text-align: left; font-weight: 700; padding: 12px 0; }
 .room-list, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.room-list, .details { width: min(100%, 720px); margin-inline: auto; }
+.room-list { width: min(100%, 720px); margin-inline: auto; }
 .open .room-list, .blank { display: none; }
 .room-list .error { margin: 0 24px 8px; }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
@@ -847,6 +852,8 @@ aside header { font-size: 19px; }
 .stamp { margin: 20px auto 12px; }
 .notice { margin: 10px auto; padding: 0 16px; overflow-wrap: anywhere; }
 .chat { position: relative; }
+.chat header [aria-expanded=true] :deep(svg) { fill: currentColor; }
+.chat header [aria-expanded=true] :deep(.mark) { stroke: white; }
 .copied { position: absolute; z-index: 2; bottom: 84px; left: 50%; translate: -50% 0; padding: 8px 16px; border-radius: 10px; background: #202623; color: white; font-size: 13px; }
 .bubble { position: relative; display: flex; align-items: end; gap: 8px; margin-bottom: 14px; --size: 28px; }
 /* 이어 보낸 메시지는 붙여 두고, 프로필 사진은 묶음의 마지막에만 보여 준다. */
@@ -877,8 +884,11 @@ aside header { font-size: 19px; }
 .replying svg { width: 18px; }
 .emoji { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .sticker { padding: 2px 0; font-size: 42px; line-height: 1.3; }
-.media-bubble { width: 360px; max-width: 100%; overflow: hidden; border-radius: 16px; background: #efefef; }
-.media-bubble img, .media-bubble video { display: block; width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
+.media-bubble { max-width: min(100%, 360px); overflow: hidden; border-radius: 16px; background: #efefef; }
+/* 사진은 원래 비율 그대로 두고, 재생 단추가 있는 동영상만 고정된 틀에 넣는다. */
+.media-bubble .photo { display: block; min-width: 0; min-height: 0; cursor: zoom-in; }
+.media-bubble img { display: block; min-width: 96px; min-height: 96px; max-width: 100%; max-height: 360px; object-fit: cover; }
+.media-bubble video { display: block; width: 360px; max-width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
 .media-bubble .text { border-radius: 0; }
 /* 공감은 말풍선 아래쪽에 살짝 걸치게 둔다. */
 .chips { position: relative; display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; margin: -10px 8px 4px; }
@@ -914,6 +924,12 @@ form button svg { width: 19px; }
   .blank i svg { width: 44px; height: 44px; }
   .blank h2 { font-size: 20px; }
   .blank p { margin-bottom: 8px; color: var(--muted); }
+}
+/* 상세 정보는 자리가 넉넉하면 대화 옆에, 좁으면 대화 대신 보여 준다. */
+@media (max-width: 1199px) { .informed .chat { display: none; } }
+@media (min-width: 1200px) {
+  .messenger.informed { grid-template-columns: minmax(280px, 360px) minmax(0,1fr) 340px; }
+  .informed .chat { border-right: 1px solid var(--edge); }
 }
 @media(max-width: 720px) {
   .messenger { height: calc(100dvh - 57px - env(safe-area-inset-bottom)); }

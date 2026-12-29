@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { auth, discovery, media, otherName, people } from '../../api/user'
 import { session } from '../../stores/session'
+import MentionMenu from '../../components/common/MentionMenu.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import SafetyView from '../safety/SafetyView.vue'
@@ -24,6 +25,7 @@ const heading = ref(null)
 const listHeading = ref(null)
 const nickname = ref(session.user.nickname)
 const bio = ref('')
+const bioField = ref(null)
 const avatarUrl = ref(session.user.avatar_url || '')
 const saved = ref({ nickname: '', bio: '' })
 const changed = computed(() => nickname.value.trim() !== saved.value.nickname || bio.value.trim() !== saved.value.bio)
@@ -197,7 +199,8 @@ async function leave() {
           </div>
           <small id="profile-photo-hint" class="photo-hint">JPG, PNG, WebP 사진을 5MB까지 올릴 수 있어요.</small>
           <label class="field"><small>이름</small><input v-model="nickname" maxlength="30" required :disabled="busy"></label>
-          <label class="field"><small>소개<span aria-hidden="true">{{ bio.length }} / 160</span></small><textarea v-model="bio" maxlength="160" rows="4" :disabled="busy"></textarea></label>
+          <label class="field"><small>소개<span aria-hidden="true">{{ bio.length }} / 160</span></small><textarea ref="bioField" v-model="bio" maxlength="160" rows="4" :disabled="busy"></textarea></label>
+          <MentionMenu v-model="bio" :field="bioField" />
           <button class="primary submit" :disabled="busy || !nickname.trim() || !changed">{{ busy && !photoBusy ? '저장 중…' : '저장' }}</button>
           <dialog ref="photoMenu" class="photo-menu" aria-labelledby="photo-menu-title" @click.self="photoMenu.close()">
             <h2 id="photo-menu-title">프로필 사진 바꾸기</h2>
@@ -278,11 +281,6 @@ h1:focus { outline: none; }
 .card { border: 1px solid var(--line); border-radius: 16px; }
 .card .row { min-height: 60px; padding: 8px 20px; font-size: 15px; cursor: pointer; }
 .card .row + .row { border-top: 1px solid #efefef; }
-.switch { flex: none; appearance: none; width: 44px; height: 26px; margin: 0; padding: 3px; border-radius: 13px; background: #c7c7c7; cursor: pointer; transition: background-color .15s ease; }
-.switch::before { content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform .15s var(--ease-out); }
-.switch:checked { background: #000; }
-.switch:checked::before { transform: translateX(18px); }
-.switch:disabled { cursor: default; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
 .photo-card .photo { display: flex; --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
@@ -328,5 +326,4 @@ h1:focus { outline: none; }
   .leave { width: 100%; min-height: 44px; }
   .pane h1 { margin: 8px 0 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
 </style>
