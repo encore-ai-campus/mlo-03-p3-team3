@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.21.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.21.0) 기준 · 2026-12-29
-> 사용자 행동·댓글·채팅 이벤트를 Debezium으로 전환하는 경로를 추가했습니다. 피드 추천에 체류 시간을 반영할 수 있으며, Spark 집계와 실시간 도배 탐지를 추가했습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.22.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.22.0) 기준 · 2026-12-29
+> 미디어를 비공개 MinIO 저장소에 둘 수 있는 경로를 추가했습니다. 기본 저장소는 기존과 같고, 전환은 [MinIO 미디어 전환 절차](docs/minio-media.md)를 따릅니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
