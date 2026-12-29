@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "BookmarkPayload": {
+    "BookmarkAddedPayload": {
       "additionalProperties": false,
       "properties": {
         "user_id": {
@@ -11,13 +11,26 @@
         "post_id": {
           "title": "Post Id",
           "type": "integer"
+        },
+        "impression_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impression Id"
         }
       },
       "required": [
         "user_id",
         "post_id"
       ],
-      "title": "BookmarkPayload",
+      "title": "BookmarkAddedPayload",
       "type": "object"
     }
   },
@@ -57,7 +70,7 @@
       "type": "integer"
     },
     "payload": {
-      "$ref": "#/$defs/BookmarkPayload"
+      "$ref": "#/$defs/BookmarkAddedPayload"
     }
   },
   "required": [

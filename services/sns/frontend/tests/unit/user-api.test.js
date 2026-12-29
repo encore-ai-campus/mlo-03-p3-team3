@@ -38,6 +38,20 @@ it('좋아요·북마크는 켜면 PUT, 끄면 DELETE를 보낸다', async () =>
   ])
 })
 
+it('반응에는 보고 있던 노출의 번호를 함께 보내고, 취소에는 보내지 않는다', async () => {
+  const { posts } = await import('../../src/api/user')
+  await posts.like(3, true, 'i-1')
+  await posts.like(3, false, 'i-1')
+  await posts.comment(3, '안녕', undefined, 'i-1')
+  await posts.comment(3, '안녕', 9)
+  expect(calls.map(call => call.body && JSON.parse(call.body))).toEqual([
+    { impression_id: 'i-1' },
+    undefined,
+    { content: '안녕', impression_id: 'i-1' },
+    { content: '안녕', reply_to_id: 9 },
+  ])
+})
+
 it('채팅 소켓 주소는 https에서 wss를 쓴다', async () => {
   const { chat } = await import('../../src/api/user')
   expect(chat.socketUrl(7)).toBe('wss://tmi.example/api/ws/rooms/7')

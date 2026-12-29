@@ -41,7 +41,12 @@ GROUP = "tmi-spark-lake"
 LAST_MINUTES = timedelta(minutes=10)
 LATE_DAYS = 7  # 이보다 늦게 온 이벤트는 넣지 않는다. 발행기가 멈췄던 동안의 기록은 며칠 늦게 온다.
 ALL = [CLEAN + "/" + name for name in ("events", *TABLES, "excluded_rows", "value_issues")]
-KEYS = {"events": "event_id", "searches": "search_id", "post_change_tags": "event_id, tag_name"}
+KEYS = {
+    "events": "event_id",
+    "searches": "search_id",
+    "post_change_tags": "event_id, tag_name",
+    "feed_served": "event_id, post_id",
+}
 
 
 class Check(NamedTuple):

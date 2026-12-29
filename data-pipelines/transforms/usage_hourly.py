@@ -13,7 +13,7 @@
 import os
 from datetime import UTC, datetime, timedelta
 
-from daily import fake
+from daily import SERVED, fake
 from post_surge import kafka_options
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -136,8 +136,7 @@ def places_of(events):
 
     hour = F.date_trunc("hour", F.col("at"))
     user = F.col("user_id").cast("string")
-    # 광고를 내보낸 기록(ad.served)은 서버가 남긴다. 회원의 행동이 아니다.
-    acted = user.isNotNull() & (F.col("event_type") != "ad.served")
+    acted = user.isNotNull() & ~F.col("event_type").isin(*SERVED)
 
     def place(when, kind, item, who, bucket=hour):
         return F.when(

@@ -1,14 +1,17 @@
 import random
 import re
+import uuid
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import event, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from tests.helpers import signed_up
+from tmi_sns.common import event_log
 from tmi_sns.core.config import load_settings, settings
 from tmi_sns.core.pagination import encode_ids
 from tmi_sns.db.base import utcnow
@@ -123,7 +126,12 @@ def test_rejects_bad_cursor(client, ids):
 
 
 def test_empty_service_returns_empty_page(client):
-    assert read(client) == {"items": [], "next_cursor": None, "ads": []}
+    assert read(client) == {
+        "items": [],
+        "next_cursor": None,
+        "ads": [],
+        "feed_request_id": None,
+    }
 
 
 def test_popular_candidates_are_shared_between_requests(auth_client, client, engine):
@@ -140,6 +148,121 @@ def test_popular_candidates_are_shared_between_requests(auth_client, client, eng
 def test_arrange_uses_overlapping_post_once():
     pools = {"P": [3, 2, 1], "F": [1], "D": [4, 1]}
     assert sorted(recommend.arrange(pools)) == [1, 2, 3, 4]
+
+
+def test_arrange_names_the_pool_a_post_really_came_from():
+    """인기 자리라도 인기 후보가 없으면 발굴 글로 채운다. 기록에는 발굴로 남아야 한다."""
+    pools = {"P": [1], "F": [], "D": [3, 2]}
+    assert recommend.arrange(pools) == {1: "P", 2: "D", 3: "D"}
+
+
+# ---- 내보낸 기록 (feed.served) ----
+
+
+@pytest.fixture
+def sent(monkeypatch) -> list[dict]:
+    messages = []
+    publish = event_log.publish
+
+    def spy(message, key=None):
+        if message["event_type"] == "feed.served":
+            messages.append(message | {"key": key})
+        return publish(message, key)
+
+    monkeypatch.setattr(event_log, "publish", spy)
+    return messages
+
+
+def test_every_page_records_what_was_shown_and_why(auth_client, other_client, engine, sent):
+    liked = set(add_posts(engine, "tester2", 5, likes=5))
+    add_posts(engine, "tester2", 60, days_old=30)
+
+    first = read(auth_client)
+    second = read(auth_client, first["next_cursor"])
+
+    assert len(sent) == 2
+    with Session(engine) as session:
+        me = session.scalar(select(User.id).where(User.handle == "tester1"))
+    pages = [message["payload"] for message in sent]
+    for message, page, start in zip(sent, (first, second), (1, 21), strict=True):
+        payload = message["payload"]
+        assert message["key"] == message["aggregate_id"] == payload["user_id"] == me
+        assert payload["post_ids"] == [item["id"] for item in page["items"]]
+        assert payload["first_position"] == start
+        assert payload["feed_request_id"] == page["feed_request_id"]
+        assert payload["ranker_version"] == "slots-1/dwell-0"
+    # 이어 받은 쪽도 같은 목록이다. 새로 들어오면 번호가 바뀐다.
+    assert pages[0]["feed_request_id"] == pages[1]["feed_request_id"]
+    assert read(auth_client)["feed_request_id"] != pages[0]["feed_request_id"]
+    why = dict(zip(pages[0]["post_ids"], pages[0]["candidate_sources"], strict=True))
+    assert {why[post_id] for post_id in liked & why.keys()} <= {"popular", "discovery"}
+    assert {why[post_id] for post_id in why.keys() - liked} == {"discovery"}
+
+
+def test_followed_authors_and_guests_are_recorded(auth_client, other_client, client, engine, sent):
+    add_posts(engine, "tester2", 3, days_old=30)
+    auth_client.put("/api/users/tester2/follow")
+
+    read(auth_client)
+    read(client)
+
+    member, guest = (message["payload"] for message in sent)
+    assert "following" in member["candidate_sources"]
+    assert guest["user_id"] is None and "following" not in guest["candidate_sources"]
+    assert sent[1]["key"] is None and sent[1]["aggregate_id"] == 0
+
+
+def test_posts_hidden_between_pages_leave_no_gap(auth_client, client, engine, sent):
+    ids = add_posts(engine, "tester1", 40, likes=1)
+    first = read(client)
+    rest = set(ids) - {item["id"] for item in first["items"]}
+    with Session(engine) as session:
+        gone = sorted(rest)[:3]
+        session.execute(update(Post).where(Post.id.in_(gone)).values(status="hidden"))
+        session.commit()
+
+    second = read(client, first["next_cursor"])
+
+    payload = sent[1]["payload"]
+    assert payload["post_ids"] == [item["id"] for item in second["items"]]
+    assert len(payload["post_ids"]) == len(payload["candidate_sources"]) == 17
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,  # 이 기능보다 먼저 받은 커서
+        {"r": "아무거나"},
+        {"r": "x", "v": "slots-1/dwell-0", "n": 1, "s": "PP"},
+        {"r": str(uuid.uuid4()), "v": "slots-1/dwell-0", "n": 1, "s": "P"},
+        {"r": str(uuid.uuid4()), "v": "slots-1/dwell-0", "n": True, "s": "PP"},
+        {"r": str(uuid.uuid4()), "v": "<script>", "n": 1, "s": "PP"},
+        {"r": str(uuid.uuid4()), "v": "slots-1/dwell-0", "n": 1, "s": [["P"], ["P"]]},
+    ],
+)
+def test_old_or_changed_cursor_still_reads_but_is_not_recorded(
+    auth_client, client, engine, sent, extra
+):
+    ids = add_posts(engine, "tester1", 2)
+    page = read(client, encode_ids(ids, extra))
+    assert [item["id"] for item in page["items"]] == ids
+    assert page["feed_request_id"] is None and sent == []
+
+
+def test_other_tabs_are_not_recorded(auth_client, client, engine, sent):
+    add_posts(engine, "tester1", 2)
+    assert client.get("/api/feed").json()["feed_request_id"] is None
+    assert sent == []
+
+
+def test_feed_survives_when_the_record_cannot_be_saved(auth_client, client, engine, monkeypatch):
+    ids = add_posts(engine, "tester1", 2)
+
+    def broken(*args, **kwargs):
+        raise OperationalError("INSERT", {}, Exception("down"))
+
+    monkeypatch.setattr(recommend, "log_event", broken)
+    assert sorted(item["id"] for item in read(client)["items"]) == ids
 
 
 def test_shuffle_spreads_authors():

@@ -194,6 +194,8 @@ class Visitor:
         self.words = plan_day.SEARCH_TERMS.get(visit["interest"], ())
         self.session = SESSION_PREFIX + new_id(self.rng)[8:]
         self.surface = f"home_{visit['tab']}"
+        self.feed_request: str | None = None  # 지금 보는 추천 목록의 번호. 추천 탭에만 있다
+        self.links = False  # 서버가 상세 열람에서 이전 노출 번호를 받는지
         self.seen: Counter[int] = Counter()
         self.touched: set[tuple[str, int]] = set()
         self.waiting: list[dict] = []
@@ -307,6 +309,8 @@ class Visitor:
                     ads="true" if self.ads else None,
                 )  # fmt: skip
                 items = list(page["items"]) if page else []
+                self.feed_request = page.get("feed_request_id") if page else None
+                self.links = page is not None and "feed_request_id" in page
                 if items and not cursor:
                     self.newest = items[0]["id"]
                 slots = self.place_ads(page)
@@ -375,14 +379,14 @@ class Visitor:
             post, impression, self.surface, position, ms, "navigate" if opens else leave, video
         )
         if opens:
-            self.detail(post, says)
+            self.detail(post, says, impression)
         like = habit.like
         if self.social:  # 평균은 그대로 두고 인기 있는 글에 몰리게 한다
             pull = random.Random(f"like-{post['id']}")
             like = like * rules.lognormal(pull, rules.MEASURED["like_spread"])
             like = min(0.9, like * self.warmth(post))
         if rng.random() < like:
-            self.touch("like", post)
+            self.touch("like", post, impression)
 
     def exposed(
         self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None
@@ -399,6 +403,12 @@ class Visitor:
                 "surface": surface,
                 "position": position,
             }
+            # 서버가 번호를 줄 때만 넣는다. 옛 서버는 모르는 값이 든 노출을 버린다.
+            | (
+                {"feed_request_id": self.feed_request}
+                if self.feed_request and surface == "home_recommended"
+                else {}
+            )
             | self.shown(self.seen[post["id"]], ms, reason),
         )
         if video:
@@ -572,20 +582,24 @@ class Visitor:
             "completed": covered >= duration * 0.95,
         }
 
-    def detail(self, post: dict, says: bool = False) -> None:
+    def detail(self, post: dict, says: bool = False, came: str | None = None) -> None:
         full = self.get("post", f"/api/posts/{post['id']}")
         if full is None:
             return
         comments = self.get("comments", f"/api/posts/{post['id']}/comments")
         impression = new_id(self.rng)
-        self.emit("post.viewed", {"impression_id": impression, "post_id": post["id"]})
+        self.emit(
+            "post.viewed",
+            {"impression_id": impression, "post_id": post["id"]}
+            | ({"from_impression_id": came} if came and self.links else {}),
+        )
         ms = self.dwell(post, 1.5, DETAIL_MS)
         self.exposed(full, impression, "post_detail", None, ms, "navigate")
         save = BOOKMARK.get(self.visit["type"], BOOKMARK_OTHER)
         if self.rng.random() < (max(save, rules.ASSUMED["save"]) if self.social else save):
-            self.touch("bookmark", full)
+            self.touch("bookmark", full, impression)
         if says and not full.get("is_mine"):
-            self.write_comment(full, comments)
+            self.write_comment(full, comments, impression)
         if self.social:
             self.follow(full)
 
@@ -647,7 +661,7 @@ class Visitor:
             self.rng, self.social["topic"], self.social["casual"], tags, self.hour
         )
 
-    def write_comment(self, post: dict, page: dict | None) -> None:
+    def write_comment(self, post: dict, page: dict | None, impression: str) -> None:
         rng = self.rng
         others = [
             c for c in (page or {}).get("items", []) if c["status"] == "active" and not c["is_mine"]
@@ -659,6 +673,7 @@ class Visitor:
             if reply
             else words.BOOK.comment(rng, casual, post.get("content") or "", self.hour)
         }
+        body["impression_id"] = impression
         if reply:
             body["reply_to_id"] = rng.choice(others)["id"]
         self.wait(rng.randrange(4_000, 20_000))
@@ -745,13 +760,14 @@ class Visitor:
         if not found and scope != "tags" and again and rng.random() < RETRY_SEARCH:
             self.search(rng.choice(plan_day.COMMON_TERMS), again=False)
 
-    def touch(self, what: str, post: dict) -> None:
+    def touch(self, what: str, post: dict, impression: str | None = None) -> None:
         """좋아요나 저장. 이미 되어 있으면 건드리지 않아, 기록만 보고 되돌릴 수 있다."""
         mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
         if post.get(mark) or (what, post["id"]) in self.touched:
             return
         self.touched.add((what, post["id"]))
-        status, _ = self.client.call(what, "PUT", f"/api/posts/{post['id']}/{what}")
+        body = {"impression_id": impression} if impression else None
+        status, _ = self.client.call(what, "PUT", f"/api/posts/{post['id']}/{what}", body)
         if status == 204:
             self.log.touch(self.visit, what, post["id"])
 

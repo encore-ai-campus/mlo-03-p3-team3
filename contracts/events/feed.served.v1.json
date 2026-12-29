@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "FeedServedPayload": {
+      "additionalProperties": false,
+      "description": "추천 피드 한 쪽. 두 목록은 길이와 순서가 같다.",
+      "properties": {
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "User Id"
+        },
+        "feed_request_id": {
+          "format": "uuid",
+          "title": "Feed Request Id",
+          "type": "string"
+        },
+        "ranker_version": {
+          "title": "Ranker Version",
+          "type": "string"
+        },
+        "first_position": {
+          "title": "First Position",
+          "type": "integer"
+        },
+        "post_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Post Ids",
+          "type": "array"
+        },
+        "candidate_sources": {
+          "items": {
+            "enum": [
+              "popular",
+              "following",
+              "discovery"
+            ],
+            "type": "string"
+          },
+          "title": "Candidate Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "user_id",
+        "feed_request_id",
+        "ranker_version",
+        "first_position",
+        "post_ids",
+        "candidate_sources"
+      ],
+      "title": "FeedServedPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "feed.served",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "feed",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/FeedServedPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "received_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "feed.served v1",
+  "type": "object"
+}

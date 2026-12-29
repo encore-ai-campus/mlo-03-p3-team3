@@ -64,6 +64,49 @@ describe('보인 시간', () => {
     ])
   })
 
+  it('추천 목록의 번호는 있을 때만 보낸다', async () => {
+    const element = { post_id: 1, height: 600 }
+    exposure.add(element, () => ({ post_id: 1, content_type: 'text', surface: 'home_recommended', position: 1, feed_request_id: 'r-1' }))
+    const plain = card(2)
+    show([element, 600])
+    await wait(1000)
+    show([element, 0], [plain, 600])
+    await wait(1000)
+    show([plain, 0])
+    await wait(500)
+    expect(sent[0]).toMatchObject({ post_id: 1, feed_request_id: 'r-1' })
+    expect(sent[1].post_id).toBe(2)
+    expect(sent[1]).not.toHaveProperty('feed_request_id')
+  })
+
+  it('시작 시각은 처음 보인 때이고, 자리를 비운 시간이 끼어도 그대로다', async () => {
+    vi.setSystemTime('2026-12-29T00:00:00.000Z')
+    const a = card(1)
+    await wait(3000)
+    show([a, 600])
+    await wait(1000)
+    clock.hold('cover', true)
+    await wait(20_000)
+    clock.hold('cover', false)
+    await wait(1000)
+    exposure.finish(a, 'navigate')
+    expect(sent[0]).toMatchObject({ started_at: '2026-12-29T00:00:03.000Z', visible_ms: 2000 })
+  })
+
+  it('지금 보이는 글만 노출 번호를 돌려주고, 그 번호가 노출 기록의 번호와 같다', async () => {
+    const a = card(1)
+    expect(exposure.current(a)).toBeUndefined()
+    show([a, 600])
+    const first = exposure.current(a)
+    await wait(1000)
+    show([a, 0])
+    await wait(500)
+    expect(sent[0].impression_id).toBe(first)
+    expect(exposure.current(a)).toBeUndefined()
+    show([a, 600])
+    expect(exposure.current(a)).not.toBe(first)
+  })
+
   it('절반이 안 보이면 재지 않는다', async () => {
     const a = card(1)
     show([a, 290])

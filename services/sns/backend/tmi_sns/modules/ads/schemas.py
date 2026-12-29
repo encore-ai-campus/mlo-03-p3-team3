@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -48,6 +49,8 @@ class FeedPage(PostPage):
     """items는 그대로 두고 광고만 따로 준다. 광고를 모르는 화면은 ads를 무시하면 된다."""
 
     ads: list[AdSlot] = []
+    # 추천 목록의 번호. 화면이 노출(post.exposed)에 담아 추천한 이유와 잇는다.
+    feed_request_id: UUID | None = None
 
 
 class AdReason(BaseModel):

@@ -1,5 +1,7 @@
 """댓글 (BE-CMT-01–04). 글을 볼 수 있어야 댓글도 보고 쓸 수 있다."""
 
+from uuid import UUID
+
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
@@ -74,7 +76,12 @@ def _reply_target(db: Session, post: Post, reply_to_id: int, user: User) -> tupl
 
 
 def create_comment(
-    db: Session, post_id: int, user: User, content: str, reply_to_id: int | None = None
+    db: Session,
+    post_id: int,
+    user: User,
+    content: str,
+    reply_to_id: int | None = None,
+    impression_id: UUID | None = None,
 ) -> Comment:
     post = lock_post(db, post_id, user)
     if not post.takes_reactions:
@@ -89,7 +96,7 @@ def create_comment(
     )
     db.add(comment)
     db.execute(update(Post).where(Post.id == post.id).values(comment_count=Post.comment_count + 1))
-    record_comment(db, "comment.created", comment)
+    record_comment(db, "comment.created", comment, impression_id)
     if target is not None:
         notify(
             db,

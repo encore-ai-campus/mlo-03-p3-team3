@@ -16,6 +16,8 @@ from tmi_sns.modules.search.tracking import read_result
 MAX_AGE = timedelta(days=1)
 # 만료 직전에 본 광고와 검색 결과도 모았다가 다시 보내는 시간(최대 95초)까지는 받는다.
 TOKEN_GRACE = 120
+# 나중에 더해 값이 없을 수 있는 필드
+ADDED_FIELDS = ("feed_request_id", "from_impression_id", "started_at")
 
 
 def _stamp(value: datetime) -> str:
@@ -48,6 +50,14 @@ def collect(
         if not timedelta(0) <= batch.sent_at - event.occurred_at <= MAX_AGE:
             continue
         payload = event.payload.model_dump(mode="json")
+        if started := getattr(event.payload, "started_at", None):
+            # 사라진 시각과 똑같이 기기 시계를 바로잡는다. 앞뒤가 맞지 않으면 이 값만 버린다.
+            fits = timedelta(0) <= event.occurred_at - started <= MAX_AGE
+            payload["started_at"] = _stamp(started + skew) if fits else None
+        for name in ADDED_FIELDS:
+            # 빈 값도 보내지 않는다. 형식이 바뀌기 전의 컨슈머가 모르는 필드로 보고 격리한다.
+            if payload.get(name, "") is None:
+                del payload[name]
         if isinstance(event, SearchResultClicked):
             result = read_result(event.payload.result_token, user_id, batch.session_id, TOKEN_GRACE)
             if result is None:

@@ -39,7 +39,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
   function enter(card) {
     card.inView = true
     clearTimeout(card.leaving)
-    card.shown ??= { ...card.describe(), ms: 0, longest: 0, primary: 0, ratio: card.ratio }
+    card.shown ??= { ...card.describe(), ms: 0, longest: 0, primary: 0, ratio: card.ratio, started_at: new Date().toISOString() }
     card.shown.from = clock.time()
     card.meters.forEach(meter => meter.mark())
     checkAd(card)
@@ -93,7 +93,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
     if (!card.shown) return
     settle(card)
     if (main === card) setMain(null)
-    const { ad, post_id, content_type, surface, position, ms, longest, primary, ratio } = card.shown
+    const { ad, post_id, content_type, feed_request_id, started_at, surface, position, ms, longest, primary, ratio } = card.shown
     const impression_id = card.id
     const videos = card.meters.map(meter => meter.report()).filter(Boolean)
     card.shown = null
@@ -114,7 +114,7 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
       exit_reason: reason,
     }
     if (ad) return send('ad.exposed', { impression_token: ad.token, ...seen })
-    send('post.exposed', { impression_id, post_id, content_type, ...seen })
+    send('post.exposed', { impression_id, post_id, content_type, ...feed_request_id && { feed_request_id }, started_at, ...seen })
     videos.forEach(video => send('video.watched', { impression_id, post_id, surface, ...video }))
   }
   function finish(element, reason) {
@@ -134,6 +134,11 @@ export function createExposure({ clock, send, countView, uuid = () => crypto.ran
       return card.id
     },
     finish,
+    // 지금 보이는 노출의 번호. 보이지 않으면 기록에 남을 노출이 없다.
+    current(element) {
+      const card = cards.get(element)
+      return card?.shown ? card.id : undefined
+    },
     // 재생 이벤트는 위로 올라오지 않으므로 문서에서 먼저 받아 어느 게시물의 것인지 찾는다.
     media({ type, target }) {
       const card = cards.get(target.closest?.('article'))

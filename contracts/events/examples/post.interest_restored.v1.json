@@ -1,0 +1,13 @@
+{
+  "event_id": "00000000-0000-4000-8000-000000000035",
+  "event_type": "post.interest_restored",
+  "schema_version": 1,
+  "occurred_at": "2026-12-29T01:00:00.000Z",
+  "received_at": "2026-12-29T01:00:00.000Z",
+  "aggregate_type": "post",
+  "aggregate_id": 41,
+  "payload": {
+    "user_id": 5,
+    "post_id": 41
+  }
+}

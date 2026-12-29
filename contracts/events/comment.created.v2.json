@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "CommentPayload": {
+    "CommentCreatedPayload": {
       "additionalProperties": false,
-      "description": "parent_id는 원댓글이면 null, 답글이면 늘 원댓글 번호. active가 아니면 content는 null.",
+      "description": "impression_id는 댓글을 쓴 글이 그때 보이던 노출. 화면이 보낸 값이라 확인하고 쓴다.",
       "properties": {
         "comment_id": {
           "title": "Comment Id",
@@ -54,6 +54,19 @@
         "updated_at": {
           "title": "Updated At",
           "type": "string"
+        },
+        "impression_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Impression Id"
         }
       },
       "required": [
@@ -67,7 +80,7 @@
         "created_at",
         "updated_at"
       ],
-      "title": "CommentPayload",
+      "title": "CommentCreatedPayload",
       "type": "object"
     }
   },
@@ -107,7 +120,7 @@
       "type": "integer"
     },
     "payload": {
-      "$ref": "#/$defs/CommentPayload"
+      "$ref": "#/$defs/CommentCreatedPayload"
     }
   },
   "required": [

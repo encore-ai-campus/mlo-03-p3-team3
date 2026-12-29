@@ -19,7 +19,7 @@ const props = defineProps({
   surface: { type: String, required: true },
   position: { type: Number, default: null },
 })
-const emit = defineEmits(['removed'])
+const emit = defineEmits(['removed', 'unwanted'])
 const item = ref({ ...props.post })
 const comment = ref('')
 const menu = ref('')
@@ -46,10 +46,16 @@ const isAd = computed(() => item.value.status === 'ad')
 const open = computed(() => isAd.value || item.value.status === 'active')
 const body = computed(() => item.value.content ?? item.value.excerpt)
 const card = ref(null)
-const endExposure = useExposure(card, () => ({
+const exposure = useExposure(card, () => ({
   post_id: item.value.id, content_type: contentType(item.value), surface: props.surface, position: props.position,
+  feed_request_id: props.post.feed_request_id,
 }))
 useCover(() => menu.value)
+// 새 탭으로 열면 다른 이용이라 잇지 않는다.
+function opening(event) {
+  if (props.detail || event.metaKey || event.ctrlKey || event.shiftKey) return
+  if (event.target.closest?.('a')?.hash === '#/post/' + item.value.id) exposure.open()
+}
 
 async function attempt(action) {
   error.value = ''
@@ -119,7 +125,7 @@ async function like() {
   const on = !item.value.liked_by_me
   item.value.liked_by_me = on
   item.value.like_count += on ? 1 : -1
-  const ok = await attempt(() => posts.like(item.value.id, on).then(() => true))
+  const ok = await attempt(() => posts.like(item.value.id, on, exposure.current()).then(() => true))
   if (!ok) {
     item.value.liked_by_me = !on
     item.value.like_count += on ? -1 : 1
@@ -128,7 +134,7 @@ async function like() {
 async function bookmark() {
   const on = !item.value.bookmarked_by_me
   item.value.bookmarked_by_me = on
-  const ok = await attempt(() => posts.bookmark(item.value.id, on).then(() => true))
+  const ok = await attempt(() => posts.bookmark(item.value.id, on, exposure.current()).then(() => true))
   if (!ok) item.value.bookmarked_by_me = !on
 }
 async function submit() {
@@ -138,7 +144,7 @@ async function submit() {
   const target = replying.value
   const saved = await attempt(() => editing.value
     ? posts.editComment(editing.value.id, text)
-    : posts.comment(item.value.id, text, target?.id))
+    : posts.comment(item.value.id, text, target?.id, exposure.current()))
   busy.value = false
   if (!saved) return
   if (editing.value) {
@@ -193,9 +199,16 @@ async function report(reason) {
 async function block() {
   if (await attempt(() => people.block(author.value.handle, true).then(() => true))) {
     menu.value = ''
-    endExposure('removed')
+    exposure.end('removed')
     emit('removed', item.value.id, true)
   }
+}
+async function notInterested() {
+  const seen = exposure.current()
+  menu.value = ''
+  if (!await attempt(() => posts.hide(item.value.id, true, seen).then(() => true))) return
+  exposure.end('removed')
+  emit('unwanted')
 }
 async function removePost() {
   if (deletePending.value) return
@@ -205,7 +218,7 @@ async function removePost() {
   try {
     await posts.remove(item.value.id)
     menu.value = ''
-    endExposure('removed')
+    exposure.end('removed')
     emit('removed', item.value.id)
   } catch (err) {
     deleteError.value = err.message || '잠시 후 다시 시도해 주세요.'
@@ -232,7 +245,7 @@ watch(menu, (now, before) => {
 </script>
 
 <template>
-  <article ref="card" :class="{ detail, answering: replying }">
+  <article ref="card" :class="{ detail, answering: replying }" @click.capture="opening">
     <div class="row author">
       <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
       <b v-else class="muted">알 수 없는 작성자</b>
@@ -313,7 +326,8 @@ watch(menu, (now, before) => {
             <a :href="'#/edit/' + item.id">수정</a>
             <button class="danger" @click="menu = '게시물을 삭제할까요?'">삭제</button>
           </template>
-          <template v-else-if="author && !mine">
+          <button v-if="surface === 'home_recommended' && !mine && !isAd" @click="notInterested">관심 없음</button>
+          <template v-if="author && !mine">
             <button class="danger" @click="menu = '신고'">신고</button>
             <button class="danger" @click="menu = '차단'">차단</button>
           </template>
