@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from itertools import combinations
 from math import log
 
-from daily import KST, SIMULATED, bounds, insert, no_events, recorded, show, utcnow, yesterday
+from daily import KST, bounds, fake, insert, no_events, recorded, show, utcnow, yesterday
 from members_daily import readable
 from post_surge import kafka_options
 from sqlalchemy import bindparam, create_engine, text
@@ -182,7 +182,7 @@ def searches_of(messages, first: date, last: date):
         messages.where(F.col("topic") == ACTIVITY)
         .select(event)
         .where(F.col("e.event_type") == "search.completed")
-        .where(~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED))
+        .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
         .select(
             local_day(F.col("e.occurred_at")).alias("day"),
             F.date_trunc("minute", "e.occurred_at").alias("minute"),

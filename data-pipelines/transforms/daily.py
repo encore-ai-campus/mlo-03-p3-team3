@@ -13,7 +13,19 @@ from sqlalchemy.engine import Connection, Engine
 
 KST = timedelta(hours=9)
 KEEP = timedelta(days=30)  # MongoDB가 원본을 두는 기간(ingestion/mongodb/activity.py)
-SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+SIMULATED = "feed0257"  # 시뮬레이터가 만든 이벤트의 session_id 앞부분
+FAKE_IDS = 9_000_000_000  # simulation/events가 지어낸 회원 번호는 여기부터다.
+
+
+def fake(session: str = "session_id", user: str = "user_id") -> str:
+    """DB에 없는 회원의 시험 기록을 고르는 Spark SQL 조건.
+
+    가입해서 쓰는 가상 회원도 session_id가 같게 시작하지만, 통계에는 실제 회원처럼 센다.
+    """
+    return (
+        f"(coalesce({session}, '') LIKE '{SIMULATED}%' "
+        f"AND coalesce({user}, {FAKE_IDS}) >= {FAKE_IDS})"
+    )
 
 
 def utcnow() -> datetime:
@@ -76,16 +88,26 @@ def stored_events(day: date, kinds: tuple[str, ...]) -> Iterator[dict]:
 
 
 def events_of(
-    events: Iterable[dict], day: date, kinds: tuple[str, ...], simulated: bool = False
+    events: Iterable[dict],
+    day: date,
+    kinds: tuple[str, ...],
+    simulated: bool = False,
+    virtual: bool = False,
 ) -> Iterator[tuple[datetime, dict]]:
-    """그날의 이벤트를 (일어난 시각, 이벤트)로 준다. 같은 이벤트가 두 번 와도 한 번만 준다."""
+    """그날의 이벤트를 (일어난 시각, 이벤트)로 준다. 같은 이벤트가 두 번 와도 한 번만 준다.
+
+    simulated면 시뮬레이터가 만든 것만, virtual이면 실제 기록에 가입한 가상 회원의 것을 더해 준다.
+    """
     start, end = bounds(day)
     seen: set[str] = set()
     for event in events:
         if event["event_type"] not in kinds:
             continue
-        # 가상 데이터와 실제 데이터를 섞지 않는다. 서버가 만든 이벤트에는 session_id가 없다.
-        if event.get("session_id", "").startswith(SIMULATED) != simulated:
+        # 서버가 만든 이벤트에는 session_id가 없다.
+        made = event.get("session_id", "").startswith(SIMULATED)
+        if made and virtual and not simulated:
+            made = (event["payload"].get("user_id") or FAKE_IDS) >= FAKE_IDS  # fake()와 같다.
+        if made != simulated:
             continue
         at = datetime.fromisoformat(event["occurred_at"])
         if start <= at < end and event["event_id"] not in seen:

@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from daily import fake
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -19,8 +20,7 @@ TOPIC = "tmi.activity.recorded.v1"
 GROUP = "tmi-spark-surge"
 # 읽은 위치와 세던 값을 두는 폴더. count()에서 세는 방식을 바꾸면 번호를 올린다.
 # 새 번호는 Kafka에 남은 기록을 처음부터 다시 세고, 이전 코드로 되돌리면 이전 번호에서 이어진다.
-CHECKPOINT = "post-surge-v1"
-SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+CHECKPOINT = "post-surge-v2"
 INTEREST_MS, SKIP_MS = 5_000, 500  # 체류 시간 집계의 관심 등급과 같다(post_dwell.py).
 
 WINDOW = timedelta(minutes=5)
@@ -152,7 +152,7 @@ def count(messages):
         (F.col("e.event_type") == "post.exposed")
         & F.col("e.payload.surface").startswith("home_")
         & F.col("e.payload.post_id").isNotNull()
-        & ~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED)
+        & ~F.expr(fake("e.session_id", "e.payload.user_id"))
         & (F.col("e.occurred_at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
     )
     viewer, ms = F.col("user_id"), F.col("visible_ms")

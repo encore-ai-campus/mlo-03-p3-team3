@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 import mart
 import quality
-from daily import SIMULATED, bounds, no_events, recorded, show, utcnow, yesterday
+from daily import bounds, fake, no_events, recorded, show, utcnow, yesterday
 from lake import (
     CLEAN,
     EVENT_SCHEMA,
@@ -258,9 +258,7 @@ def judged(raw, newest: date):
     repeated = F.col("rule_id").isNull() & (F.col("nth") > 1)
     return (
         events.withColumn("rule_id", F.when(repeated, again).otherwise(F.col("rule_id")))
-        .withColumn(
-            "is_simulated", F.coalesce(F.col("session_id"), F.lit("")).startswith(SIMULATED)
-        )
+        .withColumn("is_simulated", F.expr(fake("session_id", "p.user_id")))
         .drop("nth", "kept")
     )
 

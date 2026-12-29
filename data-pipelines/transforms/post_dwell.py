@@ -89,7 +89,7 @@ class PostDay:
 def collect(events: Iterable[dict], day: date, simulated: bool = False) -> dict[int, PostDay]:
     """그날의 이벤트를 글별로 모은다."""
     posts: dict[int, PostDay] = {}
-    for _, event in events_of(events, day, KINDS, simulated):
+    for _, event in events_of(events, day, KINDS, simulated, virtual=True):
         kind = event["event_type"]
         payload = event["payload"]
         post = posts.setdefault(payload["post_id"], PostDay())
