@@ -6,6 +6,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 
 // 탐색·검색 결과 화면 맨 위 가운데 검색창. Enter로 검색하고, 비어 있을 때 최근 검색과 인기 태그를 펼친다.
 const props = defineProps({ value: { type: String, default: '' } })
+const emit = defineEmits(['repeat'])
 const query = ref(props.value)
 const open = ref(false)
 const recent = ref([])
@@ -26,6 +27,8 @@ function hide(event) {
 function go(value) {
   open.value = false
   search(value)
+  // 같은 검색어를 다시 제출하면 주소가 변하지 않아 별도로 조회한다.
+  if (value && value === props.value) emit('repeat')
 }
 function clear(entry) {
   recent.value = entry ? recent.value.filter(value => value !== entry) : []

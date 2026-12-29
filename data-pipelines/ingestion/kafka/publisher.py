@@ -71,6 +71,8 @@ CDC_ACTIVITY_TYPES = (
     "post.exposed",
     "post.viewed",
     "search.completed",
+    "search.refined",
+    "search.result_clicked",
     "video.watched",
 )
 CDC_BUSINESS_TYPES = (

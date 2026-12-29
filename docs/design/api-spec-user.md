@@ -240,6 +240,7 @@
 | q | 1–50자, 공백·대소문자·유니코드 정규화 |
 | scope | `all`(각 범위에서 상위 5개) 또는 `posts`·`users`·`tags`(커서 목록) |
 | sort | `latest`(기본) 또는 `popular`. `scope=posts`에만 적용하며, `popular`는 최신 일치 글 200개 안에서 정렬 |
+| suggest | `true`와 `scope=users`를 함께 쓰면 멘션·채팅 상대 찾기용으로 처리하고 검색 통계와 횟수 제한을 분리 |
 
 ```json
 { "search_id": "b3c1…uuid", "q": "점심", "scope": "posts",
@@ -250,7 +251,9 @@
 - `search_id`는 클릭 이벤트(`search.result_clicked`)를 검색과 잇는 데 씁니다(S11 클릭률).
 - 구현: `scope=all`이면 `items`는 빈 배열이고 `sections: { posts: [PostSummary], users: [UserSummary], tags: [{name, post_count}] }`(각 최대 5개)를 줍니다. `scope=tags`는 글 수 순 상위 `limit`개이며 커서가 없습니다. 게시물은 제목·본문 부분 일치, 회원은 handle 접두·닉네임 부분 일치, 태그는 접두 일치이고 `%`·`_`는 문자 그대로 찾습니다. 회원·IP별 1분 60회까지입니다.
 - 검색 결과가 0건일 때는 `items: []`와 `suggestions: { "tags": [...] }`를 줍니다. 오류는 HTTP 오류로 보냅니다. 그래야 화면에서 0건과 실패를 구분할 수 있습니다(U14).
-- 서버는 첫 쪽에서만 `search.completed`를 응답 뒤에 남깁니다. outbox에 쓰지 않고, Kafka를 연결하기 전까지 표준 출력 로그로 대신합니다. 커서로 이어 받는 쪽은 새 검색으로 세지 않습니다. 이 이벤트에는 `keyword_id`만 넣고 원시 검색어는 넣지 않습니다(기획서 §4.6).
+- 검색 화면은 선택 헤더 `X-Search-Visit`에 행동 수집용 `session_id`(UUID)를 보냅니다. 응답의 `tracking`은 `context` 문자열과 `posts`, `users`, `tags` 토큰 배열입니다. 각 배열 순서는 해당 `sections` 항목 또는 선택한 범위의 `items`와 같습니다.
+- 처음 조회하면 결과가 0건이어도 `search.completed`를 남깁니다. 같은 검색에서 탭·정렬을 바꾸거나 다음 쪽을 받으면 직전 `tracking.context`를 `X-Search-Context`로 보냅니다. 변경만 `search.refined`로 남기고 커서 조회는 세지 않습니다. 같은 검색어를 다시 제출하면 문맥 헤더를 빼고 새로 시작합니다.
+- 방문 번호나 서명 키가 없으면 `tracking`은 `null`입니다. 이때 후속 요청은 `X-Search-Context: -`로 표시합니다. 문맥이 만료되거나 유효하지 않으면 결과는 보여 주되 행동을 연결하지 않습니다. 헤더를 쓰지 않는 기존 클라이언트의 첫 쪽 기록 방식은 유지합니다.
 - (v0.2, P1) `scope=all`·`posts`·`tags` 응답에 문맥 광고 `ads`(최대 1개)가 붙을 수 있습니다.
 
 ### GET /api/trends/tags
@@ -312,7 +315,8 @@
   "events": [ { "event_id": "5b0c…", "event_type": "post.viewed", "occurred_at": "2026-12-23T02:59:46.000Z",
                 "payload": { "impression_id": "77ab…", "post_id": 101 } } ] }
 ```
-- 구현한 `event_type`은 `post.exposed`·`post.viewed`·`video.watched`와 광고의 `ad.viewed`·`ad.exposed`·`ad.clicked`(§6.3)입니다. 검색 결과 클릭은 #255에서 더합니다. 서버가 확정하는 이벤트(`like.added` 등)는 거절합니다.
+- 구현한 `event_type`은 `post.exposed`·`post.viewed`·`video.watched`, 광고의 `ad.viewed`·`ad.exposed`·`ad.clicked`(§6.3), `search.result_clicked`입니다. 서버가 확정하는 이벤트(`like.added` 등)는 거절합니다.
+- 검색 결과 클릭의 `payload`는 `{"result_token":"…"}`입니다. 서버가 해당 방문·계정에 발급한 토큰을 확인한 뒤에만 [검색 결과 정보](behavior-events.md#33-검색-행동)를 기록합니다. 토큰이나 대상 정보를 임의로 바꾸면 그 이벤트만 거절합니다.
 - 응답은 `202 { "accepted": 19, "rejected": 1 }`입니다. 형식이 틀린 것, 보낸 시각보다 늦거나 하루보다 오래된 것은 그 이벤트만 거절합니다. 겉모양이 틀리면 전체가 422입니다.
 - 한 번에 20건, 64KB까지입니다. 크기를 넘으면 413 `TOO_LARGE`, 회원(비회원은 IP)별 1분 30번을 넘으면 429입니다.
 - `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.

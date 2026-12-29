@@ -61,7 +61,7 @@ class Settings:
     # 이 번호부터는 모든 유형을 Debezium이 보낸다. 0이면 위 경계의 지정 유형만 넘긴다.
     outbox_cdc_all_min_id: int = 0
     activity_outbox_enabled: bool = False
-    # 광고 노출 토큰 서명 키(#224). 없으면 광고를 내보내지 않는다.
+    # 광고 노출(#224)과 검색 행동(#408)의 서명 키. 없으면 광고와 검색 추적 토큰을 발급하지 않는다.
     impression_signing_key: str = field(default="", repr=False)
     # 추천 인기 글 점수에 체류 시간을 반영하는 정도(%)(#260). 0이면 쓰지 않고 DB도 읽지 않는다.
     feed_dwell_percent: int = 0

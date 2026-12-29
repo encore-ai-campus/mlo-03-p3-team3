@@ -101,6 +101,21 @@ def test_every_event_goes_to_a_table():
     assert placed == {kind for kind, _ in lake.KNOWN}
 
 
+def test_only_first_results_count_as_searches():
+    # 같은 검색에서 탭을 바꾸고 여러 결과를 열어도 searches에는 한 건만 넣는다.
+    assert lake.TABLES["searches"][0] == ("search.completed",)
+    assert job.KEYS["searches"] == "search_id"
+    for name, kind in (
+        ("search_refinements", "search.refined"),
+        ("search_clicks", "search.result_clicked"),
+    ):
+        kinds, fields = lake.TABLES[name]
+        assert kinds == (kind,)
+        assert {"event_id", "p.search_id", "p.sort", "p.scope AS search_scope"} <= set(fields)
+        assert job.KEYS.get(name, "event_id") == "event_id"
+    assert {"p.object_type", "p.object_id", "p.rank"} <= set(lake.TABLES["search_clicks"][1])
+
+
 def test_text_of_posts_and_comments_is_not_kept():
     for name, (_, wanted) in lake.TABLES.items():
         for column in wanted:

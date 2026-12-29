@@ -66,7 +66,7 @@ function lookup() {
   timer = setTimeout(async () => {
     searching.value = true
     try {
-      found.value = (await discovery.search(q, 'users')).items
+      found.value = await discovery.suggestPeople(q, 20)
     } catch {
       found.value = []
     } finally {

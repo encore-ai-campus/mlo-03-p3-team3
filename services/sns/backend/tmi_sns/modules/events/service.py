@@ -10,10 +10,11 @@ from tmi_sns.common.outbox import accept_activity
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import service_unavailable
 from tmi_sns.modules.ads import token
-from tmi_sns.modules.events.schemas import BatchResult, Event, EventBatch
+from tmi_sns.modules.events.schemas import BatchResult, Event, EventBatch, SearchResultClicked
+from tmi_sns.modules.search.tracking import read_result
 
 MAX_AGE = timedelta(days=1)
-# 만료 직전에 본 광고도 모았다가 다시 보내는 시간(최대 95초)까지는 받는다.
+# 만료 직전에 본 광고와 검색 결과도 모았다가 다시 보내는 시간(최대 95초)까지는 받는다.
 TOKEN_GRACE = 120
 
 
@@ -47,7 +48,13 @@ def collect(
         if not timedelta(0) <= batch.sent_at - event.occurred_at <= MAX_AGE:
             continue
         payload = event.payload.model_dump(mode="json")
-        if signed := payload.pop("impression_token", None):
+        if isinstance(event, SearchResultClicked):
+            result = read_result(event.payload.result_token, user_id, batch.session_id, TOKEN_GRACE)
+            if result is None:
+                continue
+            target = ("search_result", result.object_id)
+            payload = result.model_dump(mode="json")
+        elif signed := payload.pop("impression_token", None):
             seen = token.read(signed, user_id, TOKEN_GRACE)
             if seen is None:
                 continue

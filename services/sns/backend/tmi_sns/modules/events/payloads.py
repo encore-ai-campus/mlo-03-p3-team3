@@ -61,6 +61,11 @@ class SearchPayload(Payload):
     latency_ms: int
 
 
+class SearchRefinedPayload(SearchPayload):
+    change: Literal["scope", "sort"]
+    sort: Literal["latest", "popular"]
+
+
 class AdServedPayload(Payload):
     user_id: int | None
     impression_id: UUID
