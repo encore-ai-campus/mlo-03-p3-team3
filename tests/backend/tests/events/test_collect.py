@@ -333,7 +333,7 @@ def test_requests_work_while_kafka_is_down(auth_client, monkeypatch):
     body = batch(one(exposed(), at=datetime.now(UTC)), sent_at=datetime.now(UTC).isoformat())
     assert auth_client.post("/api/events", json=body).status_code == 202
     sink.close()
-    assert sink.lost == 2
+    assert sink.lost == 3  # 검색 완료, 결과 한 쪽 반환, 글 노출
 
 
 def test_queue_limit_refuses_instead_of_waiting(monkeypatch):

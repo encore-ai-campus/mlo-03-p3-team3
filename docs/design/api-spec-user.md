@@ -432,8 +432,8 @@
 
 ### GET /api/trends/topics
 
-`{ "items": [{ "id": 17, "label": "첫눈", "keywords": ["눈사람", "첫눈", "출근길"], "post_count": 210 }], "computed_at": "…" }`
-`review_status=approved`인 토픽만 줍니다. 비승인 토픽 ID로 글 목록을 요청하면 404입니다.
+`{ "items": [{ "id": 17, "label": "첫눈", "keywords": ["첫눈"], "post_count": 210 }], "computed_at": "…" }`
+한국 시간 어제(`day`, 기본) 또는 오늘을 뺀 최근 7일(`week`)의 최신 일별 집계에서 주제와 검색어가 모두 승인된 항목을 최대 다섯 개 반환합니다. 빈 결과의 `computed_at`은 null입니다. 철회한 주제 ID로 글 목록을 요청하면 404입니다. [공개 조건과 글쓰기 동작](approved-writing-topics.md)을 참고하세요.
 
 ## 9. 시스템 (구현)
 | 메서드 | 경로 | 인증 | 응답 |

@@ -70,6 +70,13 @@ class TrendTagsResponse(BaseModel):
     is_provisional: bool = True
 
 
+class TrendTopic(BaseModel):
+    id: int
+    label: str
+    keywords: list[str]
+    post_count: int
+
+
 class TrendTopicsResponse(BaseModel):
-    items: list[dict]
+    items: list[TrendTopic]
     computed_at: UtcTimestamp | None = None

@@ -10,8 +10,10 @@ from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.posts.schemas import PostPage
+from tmi_sns.modules.posts.service import posts_by_tag
 from tmi_sns.modules.search import autocomplete, service
 from tmi_sns.modules.search.schemas import SearchResponse, TrendTagsResponse, TrendTopicsResponse
+from tmi_sns.modules.search.topics import public_topics
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -48,7 +50,7 @@ def search(
     except ValueError:
         # 브라우저의 이용 단위가 손상되어도 검색 결과는 보여 준다.
         visit = None
-    response, record = service.search(
+    response, record, served = service.search(
         db,
         q,
         scope,
@@ -60,14 +62,16 @@ def search(
         visit=visit,
         context=x_search_context,
     )
-    if record is not None and not suggest:
+    if not suggest:
         bind = db.get_bind()
         # 동기 기록이 새 연결을 얻기 전에 검색에 쓴 연결을 먼저 반환한다.
         db.close()
-        if settings.activity_outbox_enabled:
-            service.record_search(bind, record)
-        else:
-            background.add_task(service.record_search, bind, record)
+        if record is not None:
+            if settings.activity_outbox_enabled:
+                service.record_search(bind, record)
+            else:
+                background.add_task(service.record_search, bind, record)
+        background.add_task(service.record_served, bind, served)
     return response
 
 
@@ -95,14 +99,24 @@ def trend_tags(db: Db) -> TrendTagsResponse:
 
 
 @router.get("/trends/topics", response_model=TrendTopicsResponse)
-def trend_topics(period: Literal["day", "week"] = "day") -> TrendTopicsResponse:
-    """트렌드 파이프라인(데이터·통계)이 준비될 때까지 빈 목록을 준다."""
-    return TrendTopicsResponse(items=[])
+def trend_topics(
+    db: Db, response: Response, period: Literal["day", "week"] = "day"
+) -> TrendTopicsResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return public_topics(db, 1 if period == "day" else 7)
 
 
 @router.get("/trends/topics/{topic_id}/posts", response_model=PostPage)
 def trend_topic_posts(
-    topic_id: int, limit: Limit = DEFAULT_LIMIT, cursor: str | None = None
+    topic_id: int,
+    db: Db,
+    viewer: OptionalUser,
+    response: Response,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
 ) -> PostPage:
-    # 승인된 토픽이 아직 없으므로 모든 ID가 404다.
-    raise service.topic_not_found()
+    response.headers["Cache-Control"] = "no-store"
+    items = public_topics(db, 7, topic_id).items
+    if not items:
+        raise service.topic_not_found()
+    return posts_by_tag(db, items[0].label, viewer, limit, cursor)
