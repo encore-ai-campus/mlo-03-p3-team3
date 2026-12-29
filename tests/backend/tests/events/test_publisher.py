@@ -217,3 +217,31 @@ def test_clean_removes_only_published_rows_past_their_time(engine):
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
         assert publisher.clean(db, now) == 2
     assert [kept[r.id] for r in rows(engine)] == ["채팅 방금", "글 이틀", "미발행"]
+
+
+def test_cdc_all_boundary_leaves_every_later_row_for_connector(engine, kafka, monkeypatch):
+    first = add(engine, "like.added", {"post_id": 1, "user_id": 2})
+    backlog = add(engine, "account.created", {"user_id": 2}, aggregate_type="user")
+    every = add(engine, "post.updated", {"post_id": 7, "author_id": 3}, version=2)
+    add(engine, "report.created", {"report_id": 1}, aggregate_type="report")
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", first)
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_all_min_id", every)
+    # 첫 경계부터 지정 유형은 이미 Debezium이 보냈고, 그 밖의 잔량만 Python이 보낸다.
+    assert send(engine, kafka) == (1, 0)
+    [record] = kafka.received
+    assert json.loads(record["value"])["event_seq"] == backlog
+    assert record["topic"] == "tmi.ops.recorded.v1"
+    assert [r.id for r in rows(engine) if r.published_at is None] == [first, every, every + 1]
+
+
+def test_rollback_sends_stored_post_activity_instead_of_skipping_it(engine, kafka):
+    message = json.loads(
+        (ROOT / "contracts/events/examples/post.viewed.v1.json").read_text(encoding="utf-8")
+    )
+    with Session(engine) as db:
+        write_activity(db, message)
+        db.commit()
+    assert send(engine, kafka) == (1, 0)
+    [record] = kafka.received
+    assert json.loads(record["value"]) == message
+    assert record["topic"] == "tmi.activity.recorded.v1"
