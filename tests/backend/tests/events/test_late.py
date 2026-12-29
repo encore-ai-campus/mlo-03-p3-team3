@@ -46,11 +46,14 @@ def test_a_day_without_anything_to_count_does_not_stop_the_rest(db):
     late.redo(db, "trend_daily", [date(2026, 12, 26), date(2026, 12, 27)], work)
     with db.connect() as connection:
         runs = connection.execute(
-            text("SELECT partition_dt, status, rows_written FROM tmi_admin.pipeline_runs")
+            text(
+                "SELECT partition_dt, status, rows_written, is_backfill "
+                "FROM tmi_admin.pipeline_runs ORDER BY id"
+            )
         ).all()
     assert [tuple(run) for run in runs] == [
-        ("2026-12-26", "failed", 0),
-        ("2026-12-27", "success", 7),
+        ("2026-12-26", "failed", 0, 1),
+        ("2026-12-27", "success", 7, 1),
     ]
 
 

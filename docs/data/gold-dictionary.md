@@ -9,7 +9,7 @@
 | [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
 | [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
-| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 만들 것 |
+| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
 | [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
@@ -104,7 +104,7 @@
 
 ### `mart.fact_search`
 
-[요청서 2](../planning/data-requests/02-search-content-gap.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · [search_daily 실행 및 관찰 구간](../../data-pipelines/transforms/SEARCH_DAILY.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -112,17 +112,39 @@
 | `keyword_id` | BIGINT | 검색어 번호. 원문은 넣지 않음 |
 | `searched_at` | TIMESTAMP | 검색한 시각(UTC) |
 | `search_scope` | STRING | 처음 찾은 범위 |
-| `refinement_count` | INT | 탭이나 정렬을 바꾼 수 |
+| `refinement_count` | INT | 검색 후 30분 안에 탭이나 정렬을 바꾼 수 |
 | `result_count`, `latency_ms` | INT | 결과 수, 걸린 시간 |
 | `is_zero_result` | BOOLEAN | 결과가 없었는지 |
 | `click_count`, `first_click_rank` | BIGINT, INT | 10분 안에 누른 수, 처음 누른 결과의 순위. 전체 탭에서는 종류마다 1부터 셈 |
 | `first_click_object_type` | STRING | 처음 누른 것의 종류(`post`, `user`, `tag`) |
 | `first_click_object_id` | BIGINT | 처음 누른 것의 번호 |
 | `first_click_ms` | BIGINT | 검색부터 첫 클릭까지 걸린 시간 |
-| `clicked_visible_ms` | BIGINT | 누른 글을 본 시간. 글을 누르지 않았으면 NULL |
+| `clicked_visible_ms` | BIGINT | 누른 글의 같은 탭 상세 노출 시간 합계. 연결한 노출이 없으면 NULL |
 | `is_reacted` | BOOLEAN | 클릭 뒤 30분 안에 그 글에 반응했는지 |
 | `requery_keyword_id` | BIGINT | 5분 안에 바꿔 찾은 검색어 |
-| `is_abandoned`, `is_final` | BOOLEAN | 아무것도 누르지 않고 끝났는지, 관찰이 끝났는지 |
+| `is_abandoned`, `is_final` | BOOLEAN | 10분 동안 유효 클릭이 없었는지, 40분 관찰 구간의 자료가 있는지 |
+
+### `mart.keyword_gap_daily`
+
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · `keyword_gap_daily`가 한국 시간 날짜(`dt`)와 검색어 번호별로 한 행을 씁니다. 검색어 원문·회원·작성자 번호는 저장하지 않습니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `keyword_id` | BIGINT | 사전에서 승인했고 연락처·주소 의심 패턴에 걸리지 않은 검색어 |
+| `search_count` | BIGINT | `trend_keywords_hourly`의 한국 시간 자정 칸에 담긴 확정 검색 수. 같은 회원·검색어는 분당 한 번 |
+| `growth_rate` | DECIMAL(24,10) | 일별 검색 트렌드의 전일 대비 증가율. (오늘 − 어제) / 어제. 전일 10건 미만이거나 자료가 없으면 NULL |
+| `zero_rate` | DECIMAL(11,10) | `mart.fact_search`의 같은 날 회원 검색 중 결과가 0건인 비율. 첫 페이지 기준으로 세며 0.25는 25% |
+| `content_state` | STRING | `available` 집계 가능, `empty` 공개 글 없음, `protected` 작성자 5명 미만, `missing` 글·태그 원천 누락 |
+| `post_count` | BIGINT | 같은 날 작성한 공개 글 중 태그가 검색어와 같은 글 수. 한 글은 한 번만 집계. 보호·누락이면 NULL |
+| `search_to_post_ratio` | DECIMAL(24,10) | 검색 수 / 공개 글 수. 글이 0건이거나 확인할 수 없으면 NULL |
+| `score` | DECIMAL(24,10) | 순위용 검색 수 / max(공개 글 수, 1). 보호·누락이면 NULL로 두고 목록 마지막에 표시 |
+
+- 트렌드와 검색별 결과 모두에서 검색한 회원이 5명 이상이어야 합니다. 검색 수·증가율은 인기 순위의 중복 제거 기준을 따릅니다. 무결과율은 사용자가 실제 받은 검색별 결과를 기준으로 계산합니다.
+- 태그 트렌드는 작성자가 적어도 행이 빠집니다. `clean.posts`와 `clean.post_hashtags`가 둘 다 완료된 경우에만 공개 글이 없다고 판단합니다. 글은 `active`이며 삭제 시각이 없어야 합니다.
+- 점수 내림차순, 동점은 검색 수 내림차순, 검색어 번호 오름차순입니다. `trend_topics`의 점수는 NULL이 불가능해 보호·누락일 때만 0으로 대신하고 상태는 `keywords` JSON에 별도로 둡니다.
+- `trend_daily`·`search_daily`·`db_daily` 뒤에 `run_batch.sh`의 단일 실행 잠금으로 계산합니다. 기본은 어제이며 `--date YYYY-MM-DD`로 하루를 다시 쓸 수 있습니다. 지연 자료나 원천 수정 시 같은 날짜를 재처리합니다. 검색별 원천이 없으면 기존 결과를 유지하고 실패합니다.
+- 해당 한국 날짜의 `search_daily`와 `trend_daily` 최신 실행이 모두 성공해야 합니다. 검색별 행 수와 실행 기록이 다르거나, 트렌드의 저장 여부가 실행 기록과 다르면 기존 Gold와 심사 목록을 보존하고 실패합니다. 선행 작업이 정상이고 공개 조건을 만족하는 후보가 없으면 0개로 갱신합니다. 글·태그 사본의 누락은 계속 `missing`으로 표시합니다.
+- 재처리 때 해당 날짜·원천·검색어의 주제 번호와 심사 이력을 유지합니다. 빠진 후보는 비활성화하고 검색어와 수치를 지웁니다. 조회와 심사 시에도 사전의 현재 승인을 확인합니다.
 
 ### `mart.fact_safety_case`
 

@@ -10,6 +10,7 @@
 import os
 from argparse import ArgumentParser
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from functools import reduce
 from typing import NamedTuple
@@ -34,7 +35,7 @@ from members_daily import readable
 from post_surge import kafka_options
 from quality import missing_in_db
 from sqlalchemy import bindparam, create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 JOB = "lake_daily"
 GROUP = "tmi-spark-lake"
@@ -62,6 +63,7 @@ class Check(NamedTuple):
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
 # 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
 # U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
+# U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -86,6 +88,10 @@ CHECKS = {
     "DQ-R03": Check("clean.ad_events", "reference", 0, "warning", "ads"),
     "DQ-R04": Check("clean", "reference", 0, "warning", "sessions,retention"),
     "DQ-R05": Check("clean.searches", "reference", 0, "warning", "searches"),
+    "DQ-R07": Check("search_quality_hourly", "reference", 0, "critical", "searches"),
+    "DQ-U09": Check("search_quality_hourly", "unique", 0, "critical", "searches"),
+    "DQ-C09": Check("search_quality_hourly", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S14": Check("search_quality_hourly", "consistency", 0, "critical", "searches"),
     "DQ-S04": Check("clean.post_changes", "consistency", 0, "warning", "posts_created"),
     "DQ-S07": Check("clean.ad_events", "consistency", 0.01, "warning", "ads"),
     "DQ-S08": Check("activity_hourly", "consistency", 0.01, "warning", "views,searches"),
@@ -101,6 +107,9 @@ CHECKS = {
     "DQ-S10": Check("mart.fact_feed_impression", "consistency", 0, "critical", "feed"),
     "DQ-S11": Check("mart.user_interest_daily", "consistency", 0, "warning", "feed"),
     "DQ-S12": Check("mart.fact_feed_impression", "not_null", 0.01, "warning", "feed"),
+    "DQ-U08": Check("mart.fact_search", "unique", 0, "critical", "searches"),
+    "DQ-C08": Check("mart.fact_search", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S13": Check("mart.fact_search", "consistency", 0.01, "warning", "searches"),
     "DQ-T06": Check("ai.feed_ranking", "freshness", 0, "critical", "feed"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
@@ -121,8 +130,10 @@ def passed(check_id: str, observed: float) -> bool:
     return observed <= check.threshold
 
 
-def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) -> list[str]:
-    """규칙과 날짜마다 한 행만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
+def save_checks(
+    engine: Engine | Connection, day: date, observed: dict[str, float | None]
+) -> list[str]:
+    """검색 관련 검사는 이력을 보존하고 나머지는 최신 결과만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
     now = utcnow()
     rules = [{"id": name, **CHECKS[name]._asdict()} for name in observed]
     runs = [
@@ -136,7 +147,8 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
         }
         for name, value in observed.items()
     ]
-    with engine.begin() as db:
+    replace = [name for name in observed if "searches" not in CHECKS[name].affects.split(",")]
+    with engine.begin() if isinstance(engine, Engine) else nullcontext(engine) as db:
         db.execute(
             text(
                 "REPLACE INTO tmi_admin.dq_checks "
@@ -149,7 +161,7 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
             text(
                 "DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = :day AND check_id IN :ids"
             ).bindparams(bindparam("ids", expanding=True)),
-            {"day": day, "ids": list(observed)},
+            {"day": day, "ids": replace},
         )
         db.execute(
             text(

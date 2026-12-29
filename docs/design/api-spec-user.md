@@ -209,6 +209,8 @@
 | GET | /api/feed?tab=latest\|following\|recommended | latest·recommended `-`, following `회원` | P0 | 홈 피드(U06), 추천(U26) |
 | GET | /api/feed/new-count?since_id=&tab= | latest `-`, following `회원` | P0 | 새 글 배너 수 `{ "count": 0–99 }` |
 | GET | /api/search?q=&scope=all\|posts\|users\|tags | - | P0 | 통합 검색(U13·U14) |
+| GET | /api/search/autocomplete | - | P1 | 공개 검색어 접두어 자동완성 |
+| GET | /api/search/reformulations | - | P1 | 무결과 검색의 공개 재검색어 제안 |
 | GET | /api/trends/tags | - | P0 | 공개 인기 태그(U15) |
 | GET | /api/trends/rising | - | P1 | 급상승 주제 |
 | GET | /api/me/notifications | 회원 | P1 | 알림 목록(U20) |
@@ -230,6 +232,20 @@
 - 상세를 보고 돌아왔을 때 스크롤 위치를 복원하는 것은 프론트 상태로 처리합니다(U06).
 - (v0.2, P1) 응답에 `ads` 배열이 더해질 수 있습니다: `{"items": [...], "next_cursor": "…", "ads": [ /* AdSlot, §6.2 */ ]}`. `items`는 바뀌지 않으므로 광고를 모르는 구버전 프론트도 그대로 동작합니다.
 - (v0.2) 실험 배정(§7)에 따라 정렬 방식이 달라질 수 있고, 이때 서버가 `experiment.exposed`를 기록합니다.
+
+### GET /api/search/reformulations
+
+- `X-Search-Prefix`에 UTF-8 퍼센트 인코딩한 **전체 검색어**를 보냅니다. 통합 검색과 같은 규칙으로 정규화한 1–50자를 정확히 일치시킵니다.
+- [한국 시간 어제 집계](../../data-pipelines/transforms/SEARCH_REFORMULATIONS_DAILY.md)에서 같은 회원이 5분 미만에 다른 말로 바꿔 찾은 방향별 고유 인원이 5명 이상이어야 합니다. 원래 말과 바꾼 말의 승인 상태 및 개인정보 의심 표현을 재확인합니다. 인원 내림차순, 검색어 번호 오름차순으로 최대 3개를 `{"items":["카페","라떼"]}`처럼 줍니다. 회원 정보, 검색 번호와 인원 수는 반환하지 않습니다.
+- 회원·IP별 1분 60회로 통합 검색과 따로 제한합니다. `Cache-Control: no-store`를 사용합니다. SNS DB 계정에는 `tmi_admin.search_reformulations_daily`의 SELECT만 허용합니다. 집계가 없거나 표를 읽을 수 없으면 `{"items":[]}`를 줍니다. 제안 자체는 검색으로 기록하지 않습니다.
+- 정상 응답이 0건인 화면에서 비슷한 공개 태그와 함께 표시합니다. 후보 하나를 선택할 때 새 검색을 한 번 요청합니다. 검색 중·오류 화면이나 해시태그 목록에서는 표시하지 않습니다.
+
+### GET /api/search/autocomplete
+
+- 제출 전 입력을 접근 로그의 URL에 남기지 않도록 `X-Search-Prefix` 헤더에 UTF-8 퍼센트 인코딩한 접두어를 보냅니다(`encodeURIComponent`). 통합 검색과 같은 규칙으로 정규화한 1–50자이며 `%`와 `_`도 문자 그대로 찾습니다. 예를 들어 `커`에는 `{"items": ["커피", "커피 맛집"]}`처럼 최대 5개를 반환합니다.
+- 조회 시점에 승인된 검색어 중 연락처·주소 등 개인정보 의심 항목을 빼고, 직전 완료된 24개 시간대 중 한 시간이라도 고유 검색자 5명 이상인 항목만 표시합니다. 총 검색 횟수 내림차순, 시간당 최대 고유 검색자 수 내림차순, 검색어 오름차순입니다.
+- 회원별 기록을 읽거나 검색 이벤트를 남기지 않습니다. 회원·IP별 1분 60회로 통합 검색·멘션과 별도로 제한합니다. 응답은 저장하지 않습니다(`Cache-Control: no-store`).
+- SNS DB 계정에 `tmi_admin.search_hourly` 조회 권한이 필요합니다. 집계를 읽지 못하면 503을 반환하고 화면에서는 직접 검색을 유지합니다.
 
 ### GET /api/search
 

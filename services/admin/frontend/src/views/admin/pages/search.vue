@@ -1,4 +1,5 @@
 <script setup>
+import SearchWarning from "../../../components/admin/SearchWarning.vue"
 defineOptions({name:"ConsoleKeywords"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
@@ -18,6 +19,7 @@ const selected=computed(()=>items.value.find(x=>x.word===chosen.value)||items.va
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <section v-if="data" class="stack">
+    <SearchWarning :report="data" />
     <MetricCards :items="[{name:'공개 검색어',value:data.available?data.items.length:null,hint:'상위 100개 이내'},
       {name:'급상승',value:data.available?data.items.filter(x=>x.rising).length:null},
       {name:'신규',value:data.available?data.items.filter(x=>x.before===0).length:null},

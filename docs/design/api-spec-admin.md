@@ -240,7 +240,7 @@
 |---|---|---|---|---|
 | GET | /api/admin/trends/keywords | 운영자·분석가·관리자 | P0 | 키워드 트렌드(TR02) |
 | GET | /api/admin/trends/topics | 운영자·분석가·관리자 | P0 | 토픽 목록과 심사 상태 |
-| PATCH | /api/admin/trends/topics/{id} | 운영자·관리자 | P0 | 심사 `{ "review_status": "approved" }`(TR06) |
+| PATCH | /api/admin/trends/topics/{id} | 운영자·관리자 | P0 | 심사 상태 변경과 감사 기록(TR06) |
 | GET | /api/admin/trends/keywords/{term}/related | 운영자·분석가·관리자 | P1 | 연관어(TR03) |
 | GET | /api/admin/trends/gaps | 분석가·관리자 | P1 | 콘텐츠 갭(TR04) |
 | GET | /api/admin/trends/reports?week=2026-W51 | 분석가·관리자 | P1 | 주간 리포트(TR07). `Accept: text/csv` 지원 |
@@ -257,9 +257,29 @@
 - 고유 작성자가 5명 미만인 키워드는 결과에 나오지 않습니다(TR06).
 - `status` 값: `rising`(기획서 §4.6 기준 충족), `new`(직전 0건), `insufficient`(표본 부족), `steady`.
 
-### GET /api/admin/trends/gaps
+### GET /api/admin/trends/gaps 및 GET /api/admin/trends/topics
 
-`{ "items": [{ "term": "연말정산", "searches": 820, "posts": 12, "search_to_post_ratio": 68.3 }] }`. 검색어 노출 심사(기획서 §4.6)를 통과한 키워드만 줍니다.
+`day=YYYY-MM-DD`는 한국 시간 어제까지(기본 어제), `limit`은 1~100(기본 50)입니다. [글감 순위 산식](../data/gold-dictionary.md#martkeyword_gap_daily)에 따라 정렬합니다. 조회 시점에도 사전에서 승인한 검색어만 줍니다.
+
+```json
+{"day":"2026-12-28","items":[{"id":17,"term":"연말정산","review_status":"pending",
+ "reviewed_at":null,"computed_at":"2026-12-28T16:30:00.000Z","content_state":"available",
+ "searches":820,"posts":12,"search_to_post_ratio":68.3333333333,"growth_rate":0.25,"zero_rate":0.1}]}
+```
+
+- `gaps`는 분석가·관리자용입니다. 증가율과 무결과율은 0.1이 10%입니다. 글이 없으면 `empty`와 0건이며 글당 검색 수는 null입니다. 소수 작성자 보호(`protected`)와 원천 누락(`missing`)은 글 수와 글당 검색 수가 모두 null입니다.
+- `topics`는 운영자도 조회 가능한 글감 심사 목록입니다. 위 예시에서 `searches`, `posts`, `search_to_post_ratio`, `growth_rate`, `zero_rate`는 제외합니다.
+
+### PATCH /api/admin/trends/topics/{id}
+
+운영자·관리자는 `approved`(승인)와 `held`(보류)를 선택할 수 있습니다. 사유는 1~500자이며 감사 기록에 남습니다. 사전의 검색어 심사는 별개로 유지됩니다.
+
+```json
+{"review_status":"approved","expected_status":"pending","expected_reviewed_at":null,
+ "expected_computed_at":"2026-12-28T16:30:00.000Z","reason":"글감으로 적절함"}
+```
+
+성공하면 변경된 심사 목록의 한 항목을 돌려줍니다. 사전에서 제외됐거나 비활성인 주제는 404, 조회 후 심사나 집계가 바뀌면 409, 보호·미집계 주제의 승인은 422입니다.
 
 ### GET /api/admin/trends/external (P1)
 
