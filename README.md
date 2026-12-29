@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.23.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.23.0) 기준 · 2026-12-29
-> 넓은 화면에서 채팅 목록과 대화를 나란히 보여 주고 메시지에 시간을 표시합니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.23.1](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.23.1) 기준 · 2026-12-29
+> 그룹 채팅에 초대·참여·나가기 안내를 표시합니다. 넓은 화면에서는 채팅 목록과 대화를 나란히 보여 줍니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
