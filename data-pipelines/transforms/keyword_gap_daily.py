@@ -39,6 +39,33 @@ REFRESH = text("""
 """)
 
 
+def require_inputs(engine: Engine, day: date) -> int:
+    """마지막 성공 이후 실패·진행 중인 날짜에 남은 옛 파일이나 빈 결과를 쓰지 않는다."""
+    query = text(
+        "SELECT status, rows_written FROM tmi_admin.pipeline_runs "
+        "WHERE job = :job AND partition_dt = :day ORDER BY id DESC LIMIT 1"
+    )
+    counts = {}
+    with engine.connect() as db:
+        for name in ("search_daily", "trend_daily"):
+            run = db.execute(query, {"job": name, "day": day}).first()
+            if not run or run.status != "success":
+                raise SystemExit(f"{day}의 {name} 마지막 실행이 성공했는지 확인하세요.")
+            counts[name] = run.rows_written
+        # trend_daily는 태그·검색어와 동시 출현 쌍을 함께 센다. 쌍은 공개 태그가 있어야 생긴다.
+        found = db.scalar(
+            text(
+                "SELECT 1 FROM tmi_admin.trend_keywords_hourly WHERE bucket_start=:at LIMIT 1"
+            ),
+            {"at": bounds(day)[0].replace(tzinfo=None)},
+        )
+        if bool(counts["trend_daily"]) != bool(found):
+            raise SystemExit(
+                f"{day}의 trend_daily 실행 기록과 트렌드 자료가 일치하지 않습니다."
+            )
+    return counts["search_daily"]
+
+
 def trends(engine: Engine, day: date):
     """#354의 한국 시간 자정 칸. DB 정렬 규칙상 같아도 실제 단어가 다르면 제외한다."""
     params = {"start": bounds(day)[0].replace(tzinfo=None), "minimum": MIN_PEOPLE}
@@ -59,6 +86,12 @@ def compute(lake: Lake, engine: Engine, day: date):
         raise SystemExit(
             f"{day}의 검색별 결과가 없습니다. search_daily를 먼저 확인하세요."
         )
+    expected = require_inputs(engine, day)
+    facts = lake.read(FACT, [day])
+    if facts.count() != expected:
+        raise SystemExit(
+            f"{day}의 search_daily 실행 기록과 검색별 자료가 일치하지 않습니다."
+        )
     keywords = lake.spark.createDataFrame(
         [
             (k, term, n, Decimal(str(g)) if g is not None else None)
@@ -67,8 +100,9 @@ def compute(lake: Lake, engine: Engine, day: date):
         "keyword_id BIGINT, term STRING, search_count BIGINT, growth_rate DECIMAL(24,10)",
     )
     results = (
-        lake.read(FACT, [day])
-        .where(F.col("user_id").isNotNull() & (local_day(F.col("searched_at")) == day))
+        facts.where(
+            F.col("user_id").isNotNull() & (local_day(F.col("searched_at")) == day)
+        )
         .groupBy("keyword_id")
         .agg(
             F.countDistinct("user_id").alias("members"),
