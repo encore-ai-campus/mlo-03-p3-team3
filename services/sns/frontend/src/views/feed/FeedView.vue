@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
+import { beginPageLoad } from '../../stores/pageLoad'
 import { session, search } from '../../stores/session'
 import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
@@ -36,6 +37,7 @@ const isTag = props.param.startsWith('#')
 let ticket = 0
 
 async function load(more = false) {
+  if (!more) beginPageLoad()
   const mine = ++ticket
   loading.value = true
   error.value = ''
@@ -57,6 +59,7 @@ async function load(more = false) {
   }
 }
 async function runSearch(more = false) {
+  if (!more) beginPageLoad()
   const mine = ++ticket
   loading.value = true
   error.value = ''
