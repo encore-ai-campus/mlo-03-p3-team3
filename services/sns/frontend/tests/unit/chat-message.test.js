@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { REACTIONS, isNotice, messageActions, needsStamp, replyText, sameTurn, sentAt, stamp } from '../../src/views/chat/message'
+import { REACTIONS, stickers, stickerLabel, isNotice, messageActions, needsStamp, replyText, sameTurn, sentAt, stamp } from '../../src/views/chat/message'
 
 const ids = (message, mine) => messageActions(message, mine).map(action => action.id)
 
@@ -76,4 +76,11 @@ it('같은 사람이 이어 보낸 메시지만 한 묶음으로 본다', () => 
   expect(sameTurn(say('minji', 0, 'invited'), say('minji', 1))).toBe(false)
   expect(sameTurn(say(null, 0), say(null, 1))).toBe(false)
   expect(sameTurn(undefined, say('minji', 1))).toBe(false)
+})
+
+it('물음표 스티커를 선택할 수 있고 단독 텍스트만 스티커로 표시한다', () => {
+  expect(stickers).toContainEqual({ symbol: '❓', label: '물음표' })
+  expect(stickerLabel({ message_type: 'text', body: '❓' })).toBe('물음표')
+  expect(stickerLabel({ message_type: 'text', body: '정말❓' })).toBeUndefined()
+  expect(stickerLabel({ message_type: 'deleted', body: '❓' })).toBeUndefined()
 })

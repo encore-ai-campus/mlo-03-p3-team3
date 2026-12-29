@@ -8,6 +8,20 @@ export const REACTIONS = {
   like: { symbol: '👍', label: '좋아요' },
 }
 
+export const stickers = [
+  { symbol: '❤️', label: '하트' },
+  { symbol: '👍', label: '좋아요' },
+  { symbol: '👏', label: '박수' },
+  { symbol: '😂', label: '웃음' },
+  { symbol: '😮', label: '놀람' },
+  { symbol: '🎉', label: '축하' },
+  { symbol: '❓', label: '물음표' },
+]
+
+export const stickerLabel = message => message.message_type === 'text'
+  ? stickers.find(({ symbol }) => symbol === message.body)?.label
+  : undefined
+
 export function messageActions(message, mine) {
   if (message.message_type === 'deleted') return []
   return [
