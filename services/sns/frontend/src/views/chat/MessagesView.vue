@@ -10,7 +10,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
 import { openConnection } from './connection'
-import { REACTIONS, isNotice, needsStamp, replyText, sameTurn, stamp } from './message'
+import { REACTIONS, stickers, stickerLabel, isNotice, needsStamp, replyText, sameTurn, stamp } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
@@ -33,14 +33,6 @@ const uploading = ref(false)
 const stickersOpen = ref(false)
 const stickerButton = ref(null)
 const stickerFirst = ref(null)
-const stickers = [
-  { symbol: '❤️', label: '하트' },
-  { symbol: '👍', label: '좋아요' },
-  { symbol: '👏', label: '박수' },
-  { symbol: '😂', label: '웃음' },
-  { symbol: '😮', label: '놀람' },
-  { symbol: '🎉', label: '축하' },
-]
 const reactionPending = ref(false)
 const failedMedia = ref(new Set())
 const info = ref(false)
@@ -105,9 +97,6 @@ function preview(item) {
 }
 
 const hasMedia = message => ['image', 'video'].includes(message.message_type) && message.ref_id != null
-const stickerLabel = message => message.message_type === 'text'
-  ? stickers.find(({ symbol }) => symbol === message.body)?.label
-  : undefined
 const fileSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 
 function clearAttachment() {
