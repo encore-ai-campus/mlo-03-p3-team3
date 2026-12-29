@@ -6,6 +6,7 @@ from fastapi import (
     APIRouter,
     Form,
     Query,
+    Request,
     Response,
     UploadFile,
     WebSocket,
@@ -13,13 +14,14 @@ from fastapi import (
     status,
 )
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from tmi_sns.common.deps import ActiveUser, CurrentUser, Db, connection_user
 from tmi_sns.common.middleware import origin_allowed
 from tmi_sns.common.ratelimit import limiter
+from tmi_sns.core import s3
+from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.db.base import utcnow
@@ -43,6 +45,7 @@ from tmi_sns.modules.chat.schemas import (
     RoomList,
     RoomResponse,
 )
+from tmi_sns.modules.media.delivery import missing, stream
 
 logger = logging.getLogger("app.chat")
 
@@ -160,18 +163,20 @@ async def send_attachment(
     return message
 
 
-@router.api_route(
-    "/{room_id}/messages/{message_id}/attachment",
-    methods=["GET", "HEAD"],
-    response_class=FileResponse,
-)
-def read_attachment(room_id: int, message_id: int, user: CurrentUser, db: Db) -> FileResponse:
+@router.get("/{room_id}/messages/{message_id}/attachment", response_class=Response)
+@router.head("/{room_id}/messages/{message_id}/attachment", response_class=Response)
+def read_attachment(
+    request: Request, room_id: int, message_id: int, user: CurrentUser, db: Db
+) -> Response:
     asset = service.get_attachment(db, room_id, message_id, user)
-    return FileResponse(
-        attachments.file_path(asset),
-        media_type=asset.mime_type,
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    key, mime = asset.storage_key, asset.mime_type
+    if not s3.allowed(key, chat=True) or mime != (
+        "video/mp4" if key.endswith(".mp4") else "image/webp"
+    ):
+        raise missing()
+    local = None if settings.storage_backend == "s3" else attachments.file_path(asset)
+    db.close()
+    return stream(request, key, mime, local=local)
 
 
 @router.patch("/{room_id}/messages/{message_id}", response_model=MessageResponse)

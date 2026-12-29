@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.21.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.21.0) 기준 · 2026-12-29
-> 사용자 행동·댓글·채팅 이벤트를 Debezium으로 전환하는 경로를 추가했습니다. 피드 추천에 체류 시간을 반영할 수 있으며, Spark 집계와 실시간 도배 탐지를 추가했습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.22.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.22.0) 기준 · 2026-12-29
+> 미디어를 비공개 MinIO 저장소에 둘 수 있는 경로를 추가했습니다. 기본 저장소는 기존과 같고, 전환은 [MinIO 미디어 전환 절차](docs/minio-media.md)를 따릅니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
@@ -28,7 +28,7 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
 
-사진은 FastAPI가 WebP로 바꿔 공용 저장소에 두고, Nginx가 `/media/` 경로로 제공합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
+사진은 FastAPI가 WebP로 바꿉니다. 기본 로컬 저장소에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
 
 ### 게시물 한 건이 저장되는 과정
 

@@ -23,7 +23,8 @@ from tmi_sns.modules.accounts.models import User, UserSession
 # 마지막 사용 시각은 5분에 한 번만 갱신한다(요청마다 쓰면 DB 쓰기 부하가 커진다).
 _TOUCH_INTERVAL = timedelta(minutes=5)
 
-Db = Annotated[Session, Depends(get_db)]
+# DB 세션과 슬롯은 핸들러에서만 쓰고 미디어 응답 전송 전에 반환한다.
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def _session_from_cookie(request: HTTPConnection, db: Session) -> UserSession | None:

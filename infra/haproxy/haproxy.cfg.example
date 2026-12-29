@@ -22,6 +22,16 @@ frontend webserver
     acl is_api path -i /api
     acl tmi_admin hdr(host),lower,field(1,:) -m str ${ADMIN_HOST} ${ADMIN_HOST}.
     acl tmi_ads hdr(host),lower,field(1,:) -m str ${ADS_HOST} ${ADS_HOST}.
+    # S3 전환 때만 아래 S3 표식 제거. 기존 SNS 풀과 Blue/Green 전환을 공유한다.
+    #S3# acl media_host hdr(host),lower,field(1,:) -m str ${SNS_HOST} ${SNS_HOST}. ${ADMIN_HOST} ${ADMIN_HOST}. ${ADS_HOST} ${ADS_HOST}.
+    #S3# acl media_path path_beg /media/
+    #S3# acl media_path path /media
+    #S3# http-request deny deny_status 404 if media_path !media_host
+    #S3# http-request deny deny_status 404 if media_path !{ method GET HEAD }
+    #S3# http-request del-header Cookie if media_path
+    #S3# http-request del-header Authorization if media_path
+    #S3# http-request del-header Proxy-Authorization if media_path
+    #S3# use_backend fastapi-server if media_host media_path
     use_backend fastapi-admin if tmi_admin is_api
     use_backend fastapi-advertiser if tmi_ads is_api
     use_backend nginx-admin if tmi_admin

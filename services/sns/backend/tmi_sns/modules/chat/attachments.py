@@ -20,7 +20,9 @@ def unavailable() -> AppError:
     return AppError(503, "STORAGE_UNAVAILABLE", "채팅 첨부 저장소를 이용할 수 없어요.")
 
 
-def media_root() -> Path:
+def media_root() -> Path | None:
+    if settings.storage_backend == "s3":
+        return None
     if not settings.chat_media_root:
         raise unavailable()
     root = Path(settings.chat_media_root).resolve()
@@ -56,7 +58,7 @@ def _is_mp4(data: bytes) -> bool:
     return offset == len(data) and {b"ftyp", b"moov", b"mdat"} <= box_types
 
 
-def store(file: BinaryIO, owner_id: int) -> tuple[MediaAsset, Path]:
+def store(file: BinaryIO, owner_id: int) -> tuple[MediaAsset, Path | None]:
     base = media_root()
     data = file.read(MAX_VIDEO_BYTES + 1)
     if len(data) > MAX_VIDEO_BYTES:
@@ -93,6 +95,8 @@ def store(file: BinaryIO, owner_id: int) -> tuple[MediaAsset, Path]:
 
 def file_path(asset: MediaAsset) -> Path:
     base = media_root()
+    if base is None:
+        raise unavailable()
     path = (base / asset.storage_key).resolve()
     if not path.is_relative_to(base) or not path.is_file():
         raise not_found("첨부 파일을 찾을 수 없어요.")

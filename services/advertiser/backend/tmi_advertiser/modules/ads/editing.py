@@ -476,9 +476,17 @@ def edit_creative(
     if "media_id" in changes:
         if changes["media_id"] is not None:
             _attach(db, advertiser, changes["media_id"])
-        old = db.get(MediaAsset, row.media_id) if row.media_id else None
+        old = (
+            db.get(MediaAsset, row.media_id, with_for_update=True, populate_existing=True)
+            if row.media_id
+            else None
+        )
         # 게시물 광고는 게시물 사진을 함께 쓴다. 게시물의 사진은 지우지 않는다.
-        if old is not None and old.post_id is None:
+        if (
+            old is not None
+            and old.post_id is None
+            and not storage.referenced(db, old.id, excluding_ad=row.id)
+        ):
             old.status, old_key = "deleted", old.storage_key
     for name, value in changes.items():
         setattr(row, name, value)

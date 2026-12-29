@@ -1,6 +1,6 @@
 from socket import gethostname
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
 from tmi_admin.common.middleware import register_middleware
@@ -10,6 +10,14 @@ from tmi_admin.modules.accounts.router import auth_router
 from tmi_admin.modules.admin.router import router as admin_router
 
 
+class PublicFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        # 개발용 공개 볼륨에 채팅 파일이 섞인 경우에도 내려주지 않는다.
+        if path.split("/", 1)[0].casefold() == "chat" or "%" in path:
+            return Response(status_code=404)
+        return await super().get_response(path, scope)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="TMI API · admin")
     register_error_handlers(app)
@@ -17,11 +25,10 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(admin_router)
 
-    # 운영 환경에서 미디어는 Nginx가 제공한다.
-    if settings.media_serve_local and settings.media_root:
+    if settings.storage_backend == "local" and settings.media_serve_local and settings.media_root:
         app.mount(
             settings.media_url_prefix.rstrip("/"),
-            StaticFiles(directory=settings.media_root, check_dir=False),
+            PublicFiles(directory=settings.media_root, check_dir=False),
             name="media",
         )
 
