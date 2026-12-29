@@ -17,7 +17,7 @@ from daily import FAKE_IDS, SIMULATED, bounds, fake, recorded, show, utcnow, yes
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import days_between, save_checks
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 JOB = "ad_mart"
 WINDOW_DAYS = 7  # 기획서 4.15: 클릭 뒤 이 안의 팔로우와 좋아요가 전환이다.
@@ -245,20 +245,25 @@ def utc(value):
     return value.replace(tzinfo=UTC)
 
 
+def typed(db: Connection, schema: str, query: str, span: dict | None = None) -> list[tuple]:
+    """DB의 값을 Spark가 받는 타입으로 바꾼다."""
+    kinds = [column.split()[1] for column in schema.split(", ")]
+    read = {"TIMESTAMP": utc, "BOOLEAN": bool, "BIGINT": int, "INT": int}
+    return [
+        tuple(
+            None if value is None else read.get(kind, str)(value)
+            for kind, value in zip(kinds, row, strict=True)
+        )
+        for row in db.execute(text(query), span or {})
+    ]
+
+
 def fetch(engine: Engine, name: str, day: date) -> list[tuple]:
     start, end = (at.replace(tzinfo=None) for at in bounds(day))
     schema, query = COPIES[name]
-    kinds = [column.split()[1] for column in schema.split(", ")]
     span = {"start": start, "end": end} if ":start" in query else {}
-    read = {"TIMESTAMP": utc, "BOOLEAN": bool, "BIGINT": int, "INT": int}
     with engine.connect() as db:
-        return [
-            tuple(
-                None if value is None else read.get(kind, str)(value)
-                for kind, value in zip(kinds, row, strict=True)
-            )
-            for row in db.execute(text(query), span)
-        ]
+        return typed(db, schema, query, span)
 
 
 def ledger_checks(engine: Engine, day: date) -> dict[str, int]:

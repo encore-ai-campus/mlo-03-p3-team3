@@ -15,6 +15,19 @@
           "title": "Post Id",
           "type": "integer"
         },
+        "from_impression_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Impression Id"
+        },
         "user_id": {
           "anyOf": [
             {

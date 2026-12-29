@@ -11,6 +11,7 @@
   "payload": {
     "impression_id": "5b0c2c0e-6f0e-4a52-9f3c-0d1f1c7a9e11",
     "post_id": 50605,
-    "user_id": 16301
+    "user_id": 16301,
+    "from_impression_id": "7d0f9a34-52c1-4b8e-9a6d-3c2e1f0b8a77"
   }
 }

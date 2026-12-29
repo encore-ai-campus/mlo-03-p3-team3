@@ -52,6 +52,10 @@ class ExposedPayload(Exposure):
     impression_id: UUID
     post_id: PostId
     content_type: Literal["text", "image", "video"]
+    # 추천 탭에서만 있다. 2026-12-29에 더했다.
+    feed_request_id: UUID | None = None
+    # 보이기 시작한 시각. occurred_at은 사라진 시각이고 그 사이 멈춘 시간은 알 수 없다.
+    started_at: AwareDatetime | None = None
 
 
 class ViewedPayload(Strict):
@@ -59,6 +63,8 @@ class ViewedPayload(Strict):
 
     impression_id: UUID
     post_id: PostId
+    # 목록에서 눌러 왔으면 그 목록의 노출 번호. 2026-12-29에 더했다.
+    from_impression_id: UUID | None = None
 
 
 class WatchedPayload(Strict):

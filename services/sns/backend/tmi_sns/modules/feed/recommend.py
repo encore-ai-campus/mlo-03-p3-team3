@@ -6,22 +6,26 @@
 import logging
 import math
 import random
+import re
 import time
+import uuid
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from threading import Lock
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from sqlalchemy import bindparam, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from tmi_sns.common.event_log import log_event
 from tmi_sns.core.config import settings
-from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids
+from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_extra, decode_ids, encode_ids
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.posts.hidden import hidden_post_ids
 from tmi_sns.modules.posts.models import Post
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import ranked_page
@@ -34,6 +38,9 @@ logger = logging.getLogger(__name__)
 SLOTS = "PFDPFDPPFDPFDPPFDPFD"
 # 후보가 모자라면 다음 순서로 채운다.
 FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF"}
+SOURCES = {"P": "popular", "F": "following", "D": "discovery"}
+# 자리나 후보를 고르는 규칙을 바꾸면 숫자를 올린다. 기록을 규칙별로 나누는 기준이다.
+RULES = "slots-1"
 
 POPULAR_DAYS = 7
 POPULAR_SIZE = 500
@@ -53,6 +60,21 @@ class Candidate(NamedTuple):
     id: int
     author_id: int | None
     score: float
+
+
+class Listing(NamedTuple):
+    """한 번 만든 추천 목록의 정보. 다음 쪽도 같은 목록이라 커서에 담아 이어 간다."""
+
+    request_id: str
+    version: str
+    position: int  # 이 쪽 첫 글의 순서. 1부터
+    sources: str  # 남은 글마다 실제로 꺼낸 후보(P, F, D)
+
+
+class Recommended(NamedTuple):
+    page: PostPage
+    # 내보낸 기록(feed.served). 이 기능보다 먼저 받은 커서이거나 내보낸 글이 없으면 None
+    served: dict[str, Any] | None
 
 
 def author_multiplier(k: int) -> float:
@@ -224,22 +246,94 @@ def _shuffle(items: list[Candidate], rng: random.Random) -> list[int]:
     return [post_id for _, post_id in sorted(ranked)]
 
 
-def arrange(pools: dict[str, list[int]], size: int = MAX_CURSOR_IDS) -> list[int]:
-    """자리 순서대로 후보를 꺼낸다. 여러 후보에 겹친 글은 한 번만 쓴다."""
-    order: list[int] = []
-    used: set[int] = set()
+def arrange(pools: dict[str, list[int]], size: int = MAX_CURSOR_IDS) -> dict[int, str]:
+    """자리 순서대로 후보를 꺼낸다. 여러 후보에 겹친 글은 한 번만 쓴다.
+
+    값은 자리의 이름이 아니라 실제로 꺼낸 후보다. 후보가 모자라면 둘이 다르다.
+    """
+    order: dict[int, str] = {}
     while len(order) < size:
         for name in FALLBACK[SLOTS[len(order) % len(SLOTS)]]:
             pool = pools[name]
-            while pool and pool[-1] in used:
+            while pool and pool[-1] in order:
                 pool.pop()
             if pool:
-                used.add(pool[-1])
-                order.append(pool.pop())
+                order[pool.pop()] = name
                 break
         else:
             break
     return order
+
+
+def _listing(cursor: str, count: int) -> Listing | None:
+    """커서에 담긴 목록 정보. 없거나 틀리면 기록만 하지 않고 피드는 그대로 준다."""
+    extra = decode_extra(cursor)
+    request_id, version = extra.get("r"), extra.get("v")
+    position, sources = extra.get("n"), extra.get("s")
+    if (
+        not isinstance(request_id, str)
+        or not isinstance(version, str)
+        or not re.fullmatch(r"[a-z0-9./-]{1,40}", version)
+        or type(position) is not int
+        or not 0 < position <= MAX_CURSOR_IDS
+        or not isinstance(sources, str)
+        or len(sources) != count
+        or not set(sources) <= SOURCES.keys()
+    ):
+        return None
+    try:
+        return Listing(str(uuid.UUID(request_id)), version, position, sources)
+    except ValueError:
+        return None
+
+
+def _page(
+    db: Session,
+    ids: list[int],
+    listing: Listing | None,
+    viewer: User | None,
+    hidden: set[int],
+    unwanted: set[int],
+    limit: int,
+) -> Recommended:
+    page = ranked_page(db, ids, viewer, hidden, limit)
+    # 목록을 받은 뒤 다른 화면에서 관심 없음을 눌렀을 수 있다.
+    page.items = [item for item in page.items if item.id not in unwanted]
+    if listing is None:
+        return Recommended(page, None)
+    request_id, version, position, sources = listing
+    source_of = dict(zip(ids[:limit], sources, strict=False))
+    # 그 사이 지워지거나 숨은 글은 빠진다. 화면에 보이는 순서대로 센다.
+    shown = [item.id for item in page.items]
+    page.next_cursor = encode_ids(
+        ids[limit:],
+        {"r": request_id, "v": version, "n": position + len(shown), "s": sources[limit:]},
+    )
+    if not shown:
+        return Recommended(page, None)
+    return Recommended(
+        page,
+        {
+            "user_id": viewer.id if viewer else None,
+            "feed_request_id": request_id,
+            "ranker_version": version,
+            "first_position": position,
+            "post_ids": shown,
+            "candidate_sources": [SOURCES[source_of[post_id]] for post_id in shown],
+        },
+    )
+
+
+def log_served(db: Session, served: dict[str, Any]) -> None:
+    """무엇을 왜 내보냈는지 남긴다. 기록하지 못해도 피드는 나가야 한다.
+
+    log_event()가 커밋하므로 DB를 읽는 일을 모두 끝낸 뒤 부른다.
+    """
+    try:
+        log_event("feed.served", "feed", served["user_id"] or 0, served, db=db)
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.error("추천 기록을 남기지 못함: %s", type(error).__name__)
 
 
 def recommended(
@@ -248,12 +342,14 @@ def recommended(
     limit: int,
     cursor: str | None,
     rng: random.Random | None = None,
-) -> PostPage:
-    hidden = blocked_user_ids(db, viewer.id if viewer else None)
-    if cursor:
-        return ranked_page(db, decode_ids(cursor), viewer, hidden, limit)
-    rng = rng or random.Random()
+) -> Recommended:
     mine = viewer.id if viewer else None
+    hidden = blocked_user_ids(db, mine)
+    unwanted = hidden_post_ids(db, mine)
+    if cursor:
+        ids = decode_ids(cursor)
+        return _page(db, ids, _listing(cursor, len(ids)), viewer, hidden, unwanted, limit)
+    rng = rng or random.Random()
     pools = {
         "P": popular_cache.get(db),
         "F": _following(db, viewer),
@@ -265,11 +361,15 @@ def recommended(
                 [
                     c
                     for c in items
-                    if c.author_id not in hidden and (mine is None or c.author_id != mine)
+                    if c.author_id not in hidden
+                    and c.id not in unwanted
+                    and (mine is None or c.author_id != mine)
                 ],
                 rng,
             )
             for name, items in pools.items()
         }
     )
-    return ranked_page(db, order, viewer, hidden, limit)
+    version = f"{RULES}/dwell-{settings.feed_dwell_percent}"
+    listing = Listing(str(uuid.uuid4()), version, 1, "".join(order.values()))
+    return _page(db, list(order), listing, viewer, hidden, unwanted, limit)

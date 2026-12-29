@@ -13,6 +13,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
 import AdCard from './AdCard.vue'
+import HiddenNotice from './HiddenNotice.vue'
 import PostSkeleton from '../../components/common/PostSkeleton.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
@@ -49,6 +50,9 @@ async function load(more = false) {
       ? await posts.byTag(props.param.slice(1), next)
       : await posts.feed(props.page === 'explore' ? 'recommended' : TABS[tab.value], next, props.page === 'home')
     if (mine !== ticket) return
+    // 추천 목록의 번호를 글마다 달아 둔다. 노출을 보낼 때 추천한 이유와 잇는 값이다.
+    const { feed_request_id } = page
+    if (feed_request_id) page.items = page.items.map(item => ({ ...item, feed_request_id }))
     const slots = placeAds(more ? list.value : [], page)
     ads.value = more ? [...ads.value, ...slots] : slots
     list.value = more ? appendNew(list.value, page.items) : page.items
@@ -307,7 +311,8 @@ function removedHere(id, blocked) {
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
       <template v-for="(item, i) in list" :key="item.id">
-        <PostCard :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" />
+        <HiddenNotice v-if="item.unwanted" title="이 게시물을 숨겼어요" note="추천에 다시 나오지 않아요." :restore="() => posts.hide(item.id, false)" @undo="item.unwanted = false" />
+        <PostCard v-else :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" @unwanted="item.unwanted = true" />
         <AdCard v-for="ad in ads.filter(slot => slot.after === item.id)" :key="ad.impression_token" v-model:hidden="ad.hidden" :ad="ad" :surface="'home_' + TABS[tab]" :position="i + 2" />
       </template>
       <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>

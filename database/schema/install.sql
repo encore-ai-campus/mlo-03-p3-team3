@@ -203,6 +203,14 @@ CREATE TABLE `bookmarks` (
     KEY `idx_bookmarks_1` (`user_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `hidden_posts` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`, `post_id`),
+    KEY `idx_hidden_posts_post_id` (`post_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `search_keywords` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `normalized` VARCHAR(50) NOT NULL COMMENT '50, NFKC·소문자·공백정리',
@@ -971,6 +979,10 @@ ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `hidden_posts`
+    ADD CONSTRAINT `fk_hidden_posts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `hidden_posts`
+    ADD CONSTRAINT `fk_hidden_posts_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
 ALTER TABLE `search_keywords`
     ADD CONSTRAINT `fk_search_keywords_reviewed_by` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`);
 ALTER TABLE `notifications`
@@ -1091,6 +1103,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi.post_hashtags', 'db', 'content', 'identifiable', 'ERD v0.2 · post_hashtags'),
     ('tmi.media_assets', 'db', 'content', 'identifiable', 'ERD v0.2 · media_assets'),
     ('tmi.bookmarks', 'db', 'content', 'identifiable', 'ERD v0.2 · bookmarks'),
+    ('tmi.hidden_posts', 'db', 'content', 'identifiable', '관심 없음을 누른 글'),
     ('tmi.search_keywords', 'db', 'discovery', 'identifiable', 'ERD v0.2 · search_keywords'),
     ('tmi.notifications', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notifications'),
     ('tmi.notification_settings', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notification_settings'),

@@ -1,5 +1,7 @@
 """북마크 (BE-BMK-01). 본인만 보고, 원본이 지워지거나 차단 관계가 되면 목록에서 빠진다."""
 
+from uuid import UUID
+
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,14 +16,14 @@ from tmi_sns.modules.posts.service import to_summaries, visible_post
 from tmi_sns.modules.social.service import blocked_user_ids
 
 
-def add(db: Session, post_id: int, user: User) -> None:
+def add(db: Session, post_id: int, user: User, impression_id: UUID | None = None) -> None:
     post = visible_post(db, post_id, user)
     if db.get(Bookmark, (user.id, post.id)) is not None:
         return
     db.add(Bookmark(user_id=user.id, post_id=post.id))
     try:
         db.flush()  # 북마크 행을 먼저 잠가야 이벤트 순서가 저장·해제 순서와 같다.
-        record_bookmark(db, "bookmark.added", user.id, post.id)
+        record_bookmark(db, "bookmark.added", user.id, post.id, impression_id)
         db.commit()
     except IntegrityError:
         db.rollback()

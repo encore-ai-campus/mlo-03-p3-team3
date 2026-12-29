@@ -12,7 +12,7 @@ from argparse import ArgumentParser
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
-from daily import bounds, fake, no_events, recorded, show, utcnow, yesterday
+from daily import SERVED, bounds, fake, no_events, recorded, show, utcnow, yesterday
 from post_surge import TOPIC, kafka_options
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -83,7 +83,7 @@ def save(
 
 
 def members_of(messages, day: date):
-    """그날 활동한 회원 번호. 광고를 내보낸 기록(ad.served)은 서버가 남기므로 활동이 아니다."""
+    """그날 활동한 회원 번호. 서버가 내보낸 기록(SERVED)은 활동이 아니다."""
     from pyspark.sql import functions as F
 
     schema = (
@@ -95,7 +95,7 @@ def members_of(messages, day: date):
     return (
         messages.select(event)
         .where((F.col("e.occurred_at") >= start) & (F.col("e.occurred_at") < end))
-        .where(F.col("e.event_type") != "ad.served")
+        .where(~F.col("e.event_type").isin(*SERVED))
         .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
         .select(F.col("e.payload.user_id").alias("user_id"))
         .where(F.col("user_id").isNotNull())
