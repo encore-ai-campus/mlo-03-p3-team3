@@ -1,6 +1,5 @@
 <script setup>
 import { computed, onUnmounted, ref, watchEffect } from 'vue'
-import { beginPageLoad, clearPageLoad, pageStatus } from './stores/pageLoad'
 import AuthView from './views/auth/AuthView.vue'
 import MessagesView from './views/chat/MessagesView.vue'
 import NotificationsPanel from './views/notifications/NotificationsPanel.vue'
@@ -8,6 +7,7 @@ import ProfileView from './views/profile/ProfileView.vue'
 import FeedView from './views/feed/FeedView.vue'
 import ComposeView from './views/posts/ComposeView.vue'
 import SettingsView from './views/profile/SettingsView.vue'
+import LoadFailed from './components/common/LoadFailed.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
 import { session, loadSession, refreshCounts, signOut } from './stores/session'
@@ -41,7 +41,6 @@ function navigate() {
   openSettingsForSafety()
   trackRoute(route.value, location.hash)
   route.value = location.hash
-  beginPageLoad()
   leavePlace()
 }
 window.addEventListener('hashchange', navigate)
@@ -49,7 +48,6 @@ window.addEventListener('hashchange', navigate)
 const timer = setInterval(refreshCounts, 30000)
 onUnmounted(() => {
   window.removeEventListener('hashchange', navigate)
-  clearPageLoad()
   clearInterval(timer)
   clearTimeout(postNoticeTimer)
   clearTimeout(toastTimer)
@@ -58,10 +56,6 @@ watchEffect(() => {
   const heading = session.user ? nav[page.value] || '게시물' : page.value === 'signup' ? '가입' : '로그인'
   document.title = heading + ' · tmi'
 })
-function retryPage() {
-  window.location.reload()
-}
-beginPageLoad()
 loadSession()
 
 async function enter() {
@@ -100,12 +94,8 @@ function showPostDeleted() {
   <div class="toast" role="status">
     <div v-if="toast"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><p><b>{{ toast.title }}</b>{{ toast.text }}</p></div>
   </div>
-  <div v-if="pageStatus" class="page-status" role="status">
-    연결하지 못했어요.
-    <button type="button" class="blue" @click="retryPage">다시 시도</button>
-    <button type="button" aria-label="닫기" @click="clearPageLoad">×</button>
-  </div>
-  <AuthView v-if="session.ready && !session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered" />
+  <LoadFailed v-if="session.offline" class="offline" @retry="loadSession" />
+  <AuthView v-else-if="session.ready && !session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered" />
   <div v-else-if="session.user" class="shell" :class="{ alerting, messaging: page === 'messages', setting: page === 'settings' }">
     <nav aria-label="주 메뉴" class="sidebar">
       <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
@@ -135,6 +125,7 @@ function showPostDeleted() {
 </template>
 
 <style scoped>
+.offline { min-height: 100dvh; align-content: center; }
 /* 화면 위에 잠깐 떴다 사라지는 알림 */
 .toast { position: fixed; z-index: 6; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: center; pointer-events: none; }
 .toast > div { display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 16px; border-radius: 14px; background: #202623; color: white; box-shadow: 0 8px 28px rgb(0 0 0 / .22); word-break: keep-all; animation: drop .25s cubic-bezier(.23, 1, .32, 1); }

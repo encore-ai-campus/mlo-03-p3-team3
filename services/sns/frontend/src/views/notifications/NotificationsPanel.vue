@@ -4,6 +4,7 @@ import { collectPages, discovery, people, timeAgo } from '../../api/user'
 import { session, refreshCounts } from '../../stores/session'
 import SidePanel from '../../components/common/SidePanel.vue'
 import { useInfiniteScroll } from '../../composables/infinite'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import { alertLink, alertText, groupAlerts, settledFollows } from './group'
 
@@ -96,10 +97,7 @@ loadFollowing()
     <div v-if="loading && !items.length" class="list loading" role="status" aria-label="알림을 불러오는 중">
       <div v-for="n in 8" :key="n" class="row wait"><span class="skeleton round dot"></span><span class="grow lines"><i class="skeleton"></i><i class="skeleton"></i></span></div>
     </div>
-    <div v-else-if="error && !items.length" class="state">
-      <p>알림을 불러오지 못했어요.</p>
-      <button class="secondary" @click="load()">다시 시도</button>
-    </div>
+    <LoadFailed v-else-if="error && !items.length" what="알림을" :detail="error" @retry="load()" />
     <div v-else-if="!items.length" class="state">
       <span class="ring" aria-hidden="true">♡</span>
       <h2>아직 알림이 없어요</h2>

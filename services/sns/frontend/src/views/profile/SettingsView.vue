@@ -4,6 +4,7 @@ import { auth, discovery, media, otherName, people } from '../../api/user'
 import { session } from '../../stores/session'
 import MentionMenu from '../../components/common/MentionMenu.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import SafetyView from '../safety/SafetyView.vue'
 import { findSettings, labelOf } from './settings'
@@ -190,10 +191,7 @@ async function leave() {
             <div class="card"><div v-for="(_, type) in ALERT_TYPES" :key="type" class="row"><span class="grow"><i class="skeleton label-wait"></i></span><span class="skeleton switch-wait"></span></div></div>
           </template>
         </div>
-        <template v-else-if="loadError">
-          <p role="alert">{{ loadError }}</p>
-          <button class="secondary retry" type="button" @click="retry++">다시 시도</button>
-        </template>
+        <LoadFailed v-else-if="loadError" what="설정을" :detail="loadError" @retry="retry++" />
         <form v-else-if="section === 'profile'" class="stack" @submit.prevent="save">
           <div class="row photo-card">
             <button class="photo" type="button" aria-label="프로필 사진 변경" :disabled="busy" @click="changePhoto">
@@ -329,7 +327,6 @@ h1:focus { outline: none; }
 .session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .session span { color: #13714e; }
 .danger { justify-self: start; font-weight: bold; }
-.retry { justify-self: start; }
 @media (max-width: 720px) {
   .settings-page { display: block; min-height: 0; padding-bottom: 80px; }
   .list { position: static; height: auto; padding: 20px 8px; border-right: 0; }
