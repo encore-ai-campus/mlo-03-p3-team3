@@ -1,9 +1,12 @@
+import unicodedata
 from datetime import timedelta
 
 from sqlalchemy.exc import DBAPIError
 
 from tmi_admin.core.errors import AppError
+from tmi_admin.modules.analytics import search_ranking
 from tmi_admin.modules.analytics.repository import analytics
+from tmi_admin.modules.search.service import PRIVATE
 
 
 def quality(item):
@@ -40,21 +43,35 @@ def quality(item):
 
 
 def rank(current, previous):
-    prior = {row["id"]: int(row["volume"]) for row in previous}
+    # 이전 기간의 인원도 독립적으로 확인한다. 소수 행을 버리면 0건으로 오인한다.
+    prior = {row["id"]: int(row["volume"]) if row["peak"] >= 5 else None for row in previous}
     result = []
     for item in current:
         # 시간별 고유 인원을 더하면 같은 사람이 중복된다. 한 시간에 최소 5명인 경우만 공개한다.
         if item["peak"] < 5 or not item["volume"]:
             continue
+        if PRIVATE.search(unicodedata.normalize("NFKC", item["word"])):
+            continue
         count = int(item["volume"])
         before = prior.get(item["id"], 0) if previous else None
+        if not previous:
+            comparison = "missing"
+        elif before is None:
+            comparison = "protected"
+        elif not before:
+            comparison = "new"
+        else:
+            comparison = "available" if before >= 10 else "insufficient"
         result.append(
             {
                 "word": item["word"],
                 "volume": count,
                 "before": before,
+                "comparison_state": comparison,
                 "rising": bool(before and before >= 10 and count - before >= 5),
-                "growth": round(100 * (count - before) / before, 1) if before else None,
+                "growth": round(100 * (count - before) / before, 1)
+                if comparison == "available"
+                else None,
                 "empty": int(item["empty"]),
                 **quality(item),
             }
@@ -100,7 +117,8 @@ def report(db, w, role):
         # 새 표가 아직 없거나 읽을 수 없는 환경에서도 순위 조회를 유지한다.
         # 기존 집계 자체의 오류는 그대로 상위 오류 처리기에 전달한다.
         current = load(end - span, end)
-    if not current:
+    fallback, windows = search_ranking.windows(db, w)
+    if windows is None and not current:
         return {"items": [], "available": False}
 
     # 시간별 행이 없는 경우 실제 무검색과 집계 누락을 구분할 수 없다.
@@ -122,10 +140,14 @@ def report(db, w, role):
         end=end,
     )
     complete = coverage and coverage[0]["bucket_count"] == span // hour
-    items = rank(current, load(previous_start, previous_end) if complete else [])
+    items = rank(
+        current, load(previous_start, previous_end) if complete and windows is None else []
+    )
     # 일부 시간에만 자료가 있으면 표시 가능한 행도 조회 기간 전체의 확정치가 아니다.
     if not coverage or coverage[0]["current_count"] != span // hour:
         for item in items:
             if item["quality_state"] == "final":
                 item["quality_state"] = "partial"
-    return {"items": items[:100], "available": True}
+    if windows is not None:
+        return search_ranking.report(windows, {item["word"]: item for item in items})
+    return {"items": items[:100], "available": True, "ranking_state": fallback}

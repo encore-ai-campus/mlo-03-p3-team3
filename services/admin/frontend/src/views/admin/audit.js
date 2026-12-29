@@ -1,8 +1,9 @@
 import { CAMPAIGN, MONEY, won } from './ads'
 import { label, when } from './format'
 
-// 광고 쪽 조치와 대상. 나머지는 format.js의 이름을 쓴다.
+// 감사 기록의 조치와 대상. 나머지는 format.js의 이름을 쓴다.
 export const AUDIT = {
+  'keyword.review': '검색어 심사', search_keyword: '검색어',
   'ad.create': '광고 등록', 'ad.update': '광고 수정', 'ad.submit': '광고 시작', 'ad.pause': '광고 멈춤',
   'ad.resume': '광고 다시 시작', 'ad.end': '광고 끝내기', 'ad.suspend': '강제 중단', 'ad.restore': '중단 해제',
   'ad.review': '광고 심사', 'ad.credit': '크레딧 지급', 'ad.reversal': '과금 취소',

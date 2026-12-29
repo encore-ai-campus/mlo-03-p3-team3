@@ -332,7 +332,7 @@ erDiagram
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
 |---|---|---|---|
-| search_keywords | U13·U15·S10·S11 | UK(normalized) | 검색어 사전입니다. 사용자와 연결하지 않습니다. 순위·건수는 `tmi_admin.search_hourly`에 저장합니다. |
+| search_keywords | U13·U15·S10·S11 | UK(normalized) | 검색어 사전입니다. 사용자와 연결하지 않습니다. 전체 검색량은 `tmi_admin.search_hourly`에, 분 단위 중복을 제거한 순위는 `tmi_admin.search_rank_hourly`에 저장합니다. |
 | notifications | U20 (P1) | IDX(recipient_id, read_at, created_at), UK(recipient_id, group_key) | 자기 행동은 알림을 만들지 않습니다. 같은 `group_key`가 오면 `group_count`를 올립니다. |
 | notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
@@ -482,6 +482,14 @@ erDiagram
     int clicks
     boolean is_provisional
   }
+  search_rank_hourly {
+    datetime bucket_start PK "UTC 정각"
+    bigint keyword_id PK "논리 참조 tmi.search_keywords.id, 0은 처리 표지"
+    bigint searches "분 단위 중복 제거 검색 수"
+    bigint unique_searchers "시간별 고유 검색자"
+    datetime computed_at "UTC 계산 기준 시각"
+    boolean is_provisional "잠정 1, 확정 0"
+  }
   search_quality_hourly {
     datetime bucket_start PK "검색 시작 시각을 UTC 정각으로 내림"
     bigint keyword_id PK "검색어 번호"
@@ -563,7 +571,8 @@ erDiagram
 |---|---|---|---|
 | event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
 | activity_hourly 외 5개 | tmi_admin | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
-| search_quality_hourly | tmi_admin | S11 | `mart.fact_search`에서 검색 시작 시간과 검색어별로 집계합니다. `search_hourly`는 기존 검색량·순위와 공개 조건에 사용합니다. 두 표는 동일한 시간과 검색어 번호로 연결합니다. 검색어 원문·회원 번호·검색 번호는 저장하지 않습니다. |
+| search_rank_hourly | tmi_admin | S10 | 시간별 분 단위 중복 제거 검색 순위. 처리 표지는 0번으로 둡니다. 소수 인원은 내부 비교에만 사용하고 공개 시 고유 검색자 5명 이상을 요구합니다. |
+| search_quality_hourly | tmi_admin | S11 | `mart.fact_search`에서 검색 시작 시간과 검색어별로 집계합니다. `search_hourly`는 기존 검색량과 공개 조건에 사용하며 순위 집계 미가동 시 기존 검색량을 제공합니다. 두 표는 동일한 시간과 검색어 번호로 연결합니다. 검색어 원문·회원 번호·검색 번호는 저장하지 않습니다. |
 | post_dwell_daily | tmi_admin | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
 | post_surge_5m | tmi_admin | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
 | aggregation_freshness | tmi_admin | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
