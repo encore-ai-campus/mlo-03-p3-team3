@@ -79,7 +79,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 | 항상 켜 두는 작업 | 정해진 시각의 배치 |
 | --- | --- |
-| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분, [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) 새벽 5시 40분 |
+| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분, [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) 새벽 5시 40분, [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) 새벽 6시 |
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -120,6 +120,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | `trend_daily` | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
 | `lake_daily` | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
 | `usage_daily` | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
+| `ad_mart` | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
 
 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 

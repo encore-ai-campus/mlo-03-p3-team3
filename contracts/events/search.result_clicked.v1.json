@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "SentPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "search_id": {
+          "format": "uuid",
+          "title": "Search Id",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "all",
+            "posts",
+            "users",
+            "tags"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "sort": {
+          "enum": [
+            "latest",
+            "popular"
+          ],
+          "title": "Sort",
+          "type": "string"
+        },
+        "object_type": {
+          "enum": [
+            "post",
+            "user",
+            "tag"
+          ],
+          "title": "Object Type",
+          "type": "string"
+        },
+        "object_id": {
+          "exclusiveMaximum": 9223372036854775808,
+          "exclusiveMinimum": 0,
+          "title": "Object Id",
+          "type": "integer"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "User Id"
+        }
+      },
+      "required": [
+        "search_id",
+        "scope",
+        "sort",
+        "object_type",
+        "object_id",
+        "rank",
+        "user_id"
+      ],
+      "title": "SentPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "search.result_clicked",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "device": {
+      "enum": [
+        "mobile",
+        "desktop"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "search_result",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SentPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "received_at",
+    "session_id",
+    "device",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "search.result_clicked v1",
+  "type": "object"
+}

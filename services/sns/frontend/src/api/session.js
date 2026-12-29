@@ -13,8 +13,8 @@ export function api(path, options = {}) {
   })
 }
 
-async function send(path, { method = 'GET', body, key, signal }) {
-  const headers = {}
+async function send(path, { method = 'GET', body, key, signal, headers: extra }) {
+  const headers = { ...extra }
   const multipart = body instanceof FormData
   if (body && !multipart) headers['Content-Type'] = 'application/json'
   if (key) headers['Idempotency-Key'] = key

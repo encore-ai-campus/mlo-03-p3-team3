@@ -1,0 +1,769 @@
+"""하루 방문 계획과 방문 한 번의 행동. 네트워크와 시계는 밖에서 받아, 시험과 운영이 같은 코드를 쓴다."""
+
+from __future__ import annotations
+
+import math
+import random
+import sys
+import uuid
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlencode
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "live"), str(ROOT / "personas"), str(ROOT / "events")]
+import memory  # noqa: E402
+import plan_day  # noqa: E402
+import rules  # noqa: E402
+import words  # noqa: E402
+from make_events import HABITS, SESSION_PREFIX  # noqa: E402
+
+# 아래 비율은 실제 데이터가 쌓이기 전의 가정값이다.
+EVENING, EVENING_SHARE = (18 * 60, 20 * 60 + 30), 0.15  # 원래 페르소나에는 18~20시가 비어 있다
+# 쉬는 날에는 평소보다 많이, 하루 종일 나눠서 본다.
+REST_SHARE, REST_VISITS = 1.3, (2, 5)
+REST_DAY, REST_SPREAD = (10 * 60, 23 * 60 + 30), 0.5
+VISIT_GAP = 30  # 분. 화면은 30분이 지나야 새 이용으로 센다
+EMAIL_DOMAIN = "sim.tmi.invalid"  # 가상 회원을 DB에서 골라내는 표시. 실제로 있을 수 없는 주소다
+MIN_VIEWS = 5  # 방문 한 번에 보는 최소 글 수
+OPEN_RESULT = 0.6  # 검색 결과에서 글을 여는 비율
+RETRY_SEARCH = 0.3  # 결과가 없을 때 다른 말로 다시 찾는 비율
+REFINE = 0.15  # 검색한 뒤 탭이나 정렬을 바꾸는 비율. 가정값
+LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
+BOOKMARK = {"CURATOR": 0.05}  # 상세를 연 글을 저장하는 비율
+BOOKMARK_OTHER = 0.01
+IDLE_MS = 60_000  # 화면은 입력이 없으면 60초까지만 센다
+DETAIL_MS = 180_000
+BATCH, SEND_SECONDS, SEND_TRIES = 20, 30, 3
+BADGE_SECONDS = 30  # App.vue와 FeedView.vue의 주기
+SCOPES = {"all": 65, "posts": 30, "tags": 5}
+HOT_PULL = 1.25  # 요즘 뜨는 내 관심사의 글을 더 오래 보는 정도
+AD_VIEW_MS = 1_000  # 화면은 광고가 끊기지 않고 1초 보이면 유효 노출로 센다
+AD_SKIP = 0.35  # 광고를 거의 보지 않고 넘기는 비율. 오래 머무는 성향일수록 줄어든다
+AD_SLIP = 0.002  # 잘못 누르는 비율
+
+
+def poisson(rng: random.Random, expected: float) -> int:
+    return plan_day.poisson(rng, expected)
+
+
+def day_kind(p: dict, day: date, holidays: set[date]) -> str | None:
+    """active(평소), rest(쉬는 날), None(안 들어옴). 월~금에 일하는 사람만 공휴일에 쉰다."""
+    if day in holidays and p["활동_요일_cron"] == "1-5" and p["쉬는날_요일_cron"]:
+        return "rest"
+    if plan_day.in_cron_dow(p["활동_요일_cron"], day):
+        return "active"
+    return "rest" if plan_day.in_cron_dow(p["쉬는날_요일_cron"], day) else None
+
+
+def member(p: dict) -> dict:
+    """가입할 때 쓰는 값."""
+    return {
+        "email": f"{p['persona_id'].lower()}@{EMAIL_DOMAIN}",
+        "handle": p["핸들"],
+        "nickname": p["닉네임"],
+    }
+
+
+def social_day(p: dict, day: date, seed: int, visits: int, level: float) -> list[dict]:
+    """방문마다 쓸 글과 댓글의 수. level은 페르소나의 원래 활동량에 곱하는 값이다."""
+    # 활발한 정도는 사람마다 정해져 있어 날이 바뀌어도 같다.
+    energy = rules.lognormal(
+        random.Random(f"energy-{seed}-{p['persona_id']}"), rules.MEASURED["person_spread"]
+    )
+    energy = level * min(energy, rules.ASSUMED["energy_limit"])
+    rng = random.Random(f"social-{seed}-{day}-{p['persona_id']}")
+    comments = float(p.get("하루_댓글수") or 0) * energy / visits
+    posts = min(float(p.get("주간_게시수") or 0) / 7 * level, 3) / visits
+    return [
+        {
+            "comments": min(comments, rules.ASSUMED["comments_a_visit"]),
+            "post": rng.random() < posts,
+            "answer": float(p.get("답댓글_확률") or 0),
+            "topic": p.get("자주_다루는_소재") or "일상",
+            "casual": p.get("반말") == "Y",
+        }
+        for _ in range(visits)
+    ]
+
+
+def plan(
+    personas: list[dict],
+    day: date,
+    holidays: set[date],
+    seed: int,
+    joined: int = 0,
+    stay: float = 0,
+    social: float = 0,
+) -> list[dict]:
+    """personas의 순서가 곧 회원 번호다. joined번째부터는 오늘 처음 가입하므로 빠지지 않는다.
+
+    stay는 원래 쉬거나 빠질 회원이 그래도 들어오는 비율, social은 글·댓글 활동량이다. 둘 다 0이면
+    글을 보고 좋아요만 누른다. 같은 설정이면 같은 계획이 나온다.
+    """
+    midnight = datetime(day.year, day.month, day.day, tzinfo=plan_day.KST).timestamp()
+    out = []
+    for account, p in enumerate(personas):
+        rng = random.Random(f"live-{seed}-{day}-{p['persona_id']}")
+        kind = day_kind(p, day, holidays)
+        absent = rng.random() < float(p["결석_확률"])
+        if account >= joined:
+            kind = kind or "active"
+        elif kind is None or absent:
+            if random.Random(f"stay-{seed}-{day}-{p['persona_id']}").random() >= stay:
+                continue
+            kind = kind or "rest"
+        rest = kind == "rest"
+        share = REST_SHARE if rest else 1.0
+        window = plan_day.window(p["활동창"] if kind == "active" else p["쉬는날_창"] or p["활동창"])
+        habit = HABITS[p["활동_유형"]]
+        views = max(MIN_VIEWS, round(rng.gauss(habit.views, habit.views * 0.35) * share))
+        starts: list[int] = []
+        wanted = min(rng.randint(*(REST_VISITS if rest else (1, 4))), views // MIN_VIEWS)
+        for minute in plan_day.pick_times(rng, window, wanted, int(p["시각_흔들기_분"])):
+            if rest and rng.random() < REST_SPREAD:
+                minute = rng.randint(*REST_DAY)
+            elif rng.random() < EVENING_SHARE:
+                minute = rng.randint(*EVENING)
+            if all(abs(minute - other) >= VISIT_GAP for other in starts):
+                starts.append(minute)
+        starts.sort()
+        queries = [
+            plan_day.search_query(rng, p)
+            for _ in range(poisson(rng, float(p.get("하루_검색수") or 0) * share))
+        ]
+        device = rng.choices(("mobile", "desktop"), (8, 2))[0]
+        doing = social_day(p, day, seed, len(starts), social) if social and starts else []
+        for n, minute in enumerate(starts):
+            out.append(
+                {
+                    "id": f"{day:%m%d}-{p['persona_id']}-{n + 1}",
+                    "account": account,
+                    "member": member(p),
+                    "join": account >= joined and n == 0,
+                    "start": midnight + minute * 60 + rng.randrange(60),
+                    "type": p["활동_유형"],
+                    "interest": p["관심사_클러스터"],
+                    "device": device,
+                    "tab": rng.choices(("recommended", "latest", "following"), (6, 2, 2))[0],
+                    "views": views // len(starts) + (n < views % len(starts)),
+                    "queries": queries[n :: len(starts)],
+                }
+                | ({"social": doing[n]} if doing else {})
+            )
+    return sorted(out, key=lambda visit: (visit["start"], visit["id"]))
+
+
+AD_KEYS = ("관심_클릭", "무관심_클릭", "숨기기", "좋아요", "댓글", "저장", "머무는_배수")
+
+
+def add_ads(visits: list[dict], personas: list[dict], traits: list[dict]) -> list[dict]:
+    """방문마다 광고를 대하는 성향을 붙인다. 광고주 역할은 그날 첫 방문에만 홍보를 본다."""
+    by_id, done = {row["persona_id"]: row for row in traits}, set()
+    for visit in visits:
+        row = by_id[personas[visit["account"]]["persona_id"]]
+        visit["ads"] = {key: row[key] for key in AD_KEYS}
+        if row["광고주_업종"] and visit["account"] not in done and visit.get("social"):
+            done.add(visit["account"])
+            visit["trade"] = row["광고주_업종"]
+    return visits
+
+
+def new_id(rng: random.Random) -> str:
+    return str(uuid.UUID(int=rng.getrandbits(128), version=4))
+
+
+def when(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def content_type(post: dict) -> str:
+    """화면의 composables/exposure.js와 같은 규칙."""
+    kinds = [m["kind"] for m in post.get("media") or []] + [post.get("thumbnail_kind")]
+    return next((kind for kind in ("video", "image") if kind in kinds), "text")
+
+
+class Visitor:
+    """방문 한 번. client.call(이름, 방법, 주소, 본문)은 (상태, 내용)을 준다."""
+
+    def __init__(self, visit: dict, client, clock, log) -> None:
+        self.visit, self.client, self.clock, self.log = visit, client, clock, log
+        self.rng = random.Random(f"visit-{visit['id']}")
+        self.habit = HABITS[visit["type"]]
+        self.words = plan_day.SEARCH_TERMS.get(visit["interest"], ())
+        self.session = SESSION_PREFIX + new_id(self.rng)[8:]
+        self.surface = f"home_{visit['tab']}"
+        self.seen: Counter[int] = Counter()
+        self.touched: set[tuple[str, int]] = set()
+        self.waiting: list[dict] = []
+        self.social = visit.get("social")
+        self.hot = visit.get("hot", ())
+        self.who = visit.get("who")  # 기억을 켰을 때만 있다
+        self.ads = visit.get("ads")  # 광고를 대하는 성향. 없으면 광고를 요청하지 않는다
+        self.seen_ads: Counter[int] = Counter()
+        self.hidden_ads: set[int] = set()
+        self.follows = self.comments = 0
+        self.tries = 0
+        self.send_at = clock.now() + timedelta(seconds=SEND_SECONDS)
+        self.badges_at: datetime | None = (
+            None  # 다음에 새 글과 알림을 확인할 때. None이면 하지 않는다
+        )
+        self.newest: int | None = None  # 피드 맨 위의 글
+        self.can = visit.get("can", ())  # 서비스에 있는 기능(features.py)
+
+    # ---- 시간과 전송 ----
+
+    def wait(self, ms: float) -> None:
+        """머무는 동안에도 화면처럼 30초마다 보낸다."""
+        until = self.clock.now() + timedelta(milliseconds=ms)
+        while (now := self.clock.now()) < until:
+            due = min(self.send_at, self.badges_at or self.send_at)
+            self.clock.sleep((min(until, max(due, now)) - now).total_seconds())
+            if self.badges_at and self.clock.now() >= self.badges_at:
+                self.badges()
+            if self.clock.now() >= self.send_at:
+                self.flush()
+                if self.clock.now() >= until:
+                    break
+
+    def badges(self) -> None:
+        """화면이 처음 열릴 때와 30초마다 하는 확인. 읽지 않은 메시지와 알림, 피드의 새 글 수를 묻는다."""
+        self.badges_at = self.clock.now() + timedelta(seconds=BADGE_SECONDS)
+        self.get("badge_rooms", "/api/rooms")
+        self.get("badge_alerts", "/api/me/notifications")
+        # 추천은 최신순이 아니라서 화면도 새 글 수를 묻지 않는다.
+        if self.newest and self.visit["tab"] != "recommended":
+            self.get(
+                "badge_feed", "/api/feed/new-count", tab=self.visit["tab"], since_id=self.newest
+            )
+
+    def emit(self, kind: str, payload: dict) -> None:
+        now = self.clock.now()
+        self.waiting.append(
+            {
+                "event_id": new_id(self.rng),
+                "event_type": kind,
+                "occurred_at": now.isoformat(timespec="milliseconds"),
+                "payload": payload,
+            }
+        )
+        if len(self.waiting) >= BATCH:
+            self.flush()
+
+    def flush(self) -> None:
+        self.send_at = self.clock.now() + timedelta(seconds=SEND_SECONDS)
+        while self.waiting:
+            batch = self.waiting[:BATCH]
+            status, answer = self.client.call(
+                "events",
+                "POST",
+                "/api/events",
+                {
+                    "session_id": self.session,
+                    "sent_at": self.clock.now().isoformat(),
+                    "device": self.visit["device"],
+                    "events": batch,
+                },
+            )
+            if status == 202:
+                self.log.events(self.visit, batch, answer)
+            else:
+                # 4xx는 다시 보내도 같다. 서버 오류면 같은 event_id로 다음 차례에 다시 보낸다.
+                self.tries += 1
+                if (status == 0 or status >= 500) and self.tries < SEND_TRIES:
+                    return
+                self.log.lost(self.visit, batch, status)
+            self.tries = 0
+            del self.waiting[: len(batch)]
+
+    def get(self, name: str, path: str, **params) -> dict | None:
+        query = urlencode({k: v for k, v in params.items() if v is not None})
+        status, body = self.client.call(name, "GET", path + (f"?{query}" if query else ""))
+        return body if status == 200 else None
+
+    # ---- 행동 ----
+
+    def run(self) -> None:
+        views, searches = self.visit["views"], list(self.visit["queries"])
+        if self.visit["join"]:
+            self.wait(self.rng.randrange(20_000, 60_000))  # 가입 양식을 적는 시간
+        if self.visit.get("badges"):
+            self.badges()
+        if self.social:
+            self.answer_comments()
+            if self.social["post"]:
+                self.write_post()
+        if self.visit.get("trade"):
+            self.promote()
+        # 검색은 피드를 보는 사이사이에 한다.
+        turns = sorted(self.rng.randrange(1, views + 1) for _ in searches)
+        cursor, items, position, slots = None, [], 0, {}
+        while position < views:
+            if not items:
+                # 광고를 받는 순간 노출 수와 예산이 쓰인다. 켰을 때만 요청한다.
+                page = self.get(
+                    "feed", "/api/feed", tab=self.visit["tab"], cursor=cursor,
+                    ads="true" if self.ads else None,
+                )  # fmt: skip
+                items = list(page["items"]) if page else []
+                if items and not cursor:
+                    self.newest = items[0]["id"]
+                slots = self.place_ads(page)
+                cursor = page["next_cursor"] if page else None
+                if not items and self.surface == "home_following" and not position:
+                    # 팔로우한 사람이 없으면 추천 탭으로 옮겨 본다.
+                    self.surface, self.visit["tab"] = "home_recommended", "recommended"
+                    continue
+                if not items:
+                    break
+            position += 1
+            post = items.pop(0)
+            searching = position in turns
+            last = position == views or not (items or cursor)
+            self.look(post, position, "navigate" if searching else "hidden" if last else "scroll")
+            if post["id"] in slots and not searching and not last:
+                self.wait(self.rng.randrange(100, 800))
+                self.look_ad(slots.pop(post["id"]), position + 1)
+            while turns and turns[0] == position:
+                turns.pop(0)
+                self.search(searches.pop(0))
+            if last:
+                break
+            self.wait(self.rng.randrange(100, 800))
+        # 피드가 비었거나 일찍 끝나도 검색하려던 것은 한다. 팔로우한 사람이 없으면 여기로 온다.
+        for query in searches:
+            self.search(query)
+        while self.waiting:
+            self.flush()
+            if self.waiting:
+                self.clock.sleep(5)
+
+    def appeal(self, post: dict) -> tuple[float, bool]:
+        """이 글을 얼마나 오래 볼지의 배수와, 내 관심사인지. 끌리는 정도는 글마다 모두에게 같다."""
+        text = " ".join([post["title"], post.get("excerpt") or "", *post.get("tags", [])])
+        mine = any(word in text for word in self.words)
+        read = max(1.0, len(text) / 13) + 3 * (content_type(post) != "text")
+        pull = math.exp(random.Random(f"appeal-{post['id']}").gauss(0, 0.5))
+        if any(word in text for word in self.hot):
+            mine, pull = True, pull * HOT_PULL
+        return pull * min(1.6, max(0.6, math.sqrt(read / 6))) * (1.4 if mine else 1), mine
+
+    def dwell(self, post: dict, scale: float, most: int) -> int:
+        middle = self.habit.seconds * self.appeal(post)[0] * scale * 1000
+        return int(min(most, max(500, middle * math.exp(self.rng.gauss(0, 0.8)))))
+
+    def look(self, post: dict, position: int, leave: str) -> None:
+        rng, habit = self.rng, self.habit
+        skip = habit.skip * (0.5 if self.appeal(post)[1] else 1)
+        if rng.random() < skip:
+            self.exposed(post, new_id(rng), self.surface, position, rng.randrange(80, 500), leave)
+            return
+        impression = new_id(rng)
+        ms = self.dwell(post, 1, IDLE_MS)
+        video = None
+        if content_type(post) == "video" and rng.random() < habit.play:
+            video = self.watch(post)
+            ms = max(ms, video["watched_ms"] + rng.randrange(200, 1500))
+        if leave == "scroll" and rng.random() < LEAVE_TAB:
+            self.exposed(post, impression, self.surface, position, ms, "hidden", video)
+            self.wait(rng.randrange(20_000, 120_000))
+            impression, ms, video = new_id(rng), self.dwell(post, 0.5, IDLE_MS), None
+        says = self.wants_to_comment(post)
+        opens = says or rng.random() < habit.detail
+        self.exposed(
+            post, impression, self.surface, position, ms, "navigate" if opens else leave, video
+        )
+        if opens:
+            self.detail(post, says)
+        like = habit.like
+        if self.social:  # 평균은 그대로 두고 인기 있는 글에 몰리게 한다
+            pull = random.Random(f"like-{post['id']}")
+            like = like * rules.lognormal(pull, rules.MEASURED["like_spread"])
+            like = min(0.9, like * self.warmth(post))
+        if rng.random() < like:
+            self.touch("like", post)
+
+    def exposed(
+        self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None
+    ) -> None:
+        """ms만큼 머문 뒤 사라진 노출 하나."""
+        self.wait(ms)
+        self.seen[post["id"]] += 1
+        self.emit(
+            "post.exposed",
+            {
+                "impression_id": impression,
+                "post_id": post["id"],
+                "content_type": content_type(post),
+                "surface": surface,
+                "position": position,
+            }
+            | self.shown(self.seen[post["id"]], ms, reason),
+        )
+        if video:
+            about = {"impression_id": impression, "post_id": post["id"], "surface": surface}
+            self.emit("video.watched", about | video)
+
+    def shown(self, nth: int, ms: int, reason: str) -> dict:
+        """글과 광고가 함께 쓰는, 한 번 보인 기록."""
+        rng = self.rng
+        return {
+            "nth": nth,
+            "visible_ms": ms,
+            "max_continuous_ms": ms if rng.random() < 0.8 else int(ms * rng.uniform(0.5, 1)),
+            "primary_ms": int(ms * rng.uniform(0.7, 1)),
+            "max_ratio": round(rng.uniform(0.5, 1), 2),
+            "exit_reason": reason,
+        }
+
+    # ---- 광고 (visit에 ads가 있을 때만) ----
+
+    def place_ads(self, page: dict | None) -> dict[int, dict]:
+        """화면의 views/feed/list.js와 같은 규칙. 5번 칸이면 네 번째 글 다음이다."""
+        out = {}
+        for ad in (page or {}).get("ads") or []:
+            before = ad["slot_index"] - 2
+            if 0 <= before < len(page["items"]) and ad["creative"]["id"] not in self.hidden_ads:
+                out[page["items"][before]["id"]] = ad
+        return out
+
+    def look_ad(self, ad: dict, position: int) -> None:
+        """광고 카드 하나. 1초를 채우면 유효 노출을 보내고, 성향에 따라 누르거나 숨긴다."""
+        rng, creative, post = self.rng, ad["creative"], ad.get("post")
+        trait = {key: float(self.ads[key]) for key in AD_KEYS}
+        self.seen_ads[creative["id"]] += 1
+        nth = self.seen_ads[creative["id"]]
+        text = f"{creative['headline']} {creative['body']}"
+        mine = any(word in text for word in (*self.words, *self.hot))
+        token = {"impression_token": ad["impression_token"]}
+        did, reason = [], "scroll"
+        stay = trait["머무는_배수"] * (1.4 if mine else 1)
+        if rng.random() < min(0.9, AD_SKIP / stay):
+            ms = rng.randrange(80, 900)
+            self.wait(ms)
+        else:
+            card = {
+                "id": f"ad-{creative['id']}",
+                "title": creative["headline"],
+                "excerpt": creative["body"],
+            }
+            ms = max(AD_VIEW_MS, self.dwell(card, stay, IDLE_MS))
+            self.wait(AD_VIEW_MS)
+            self.emit("ad.viewed", token | {"visible_ms": AD_VIEW_MS})
+            did.append("viewed")
+            self.wait(ms - AD_VIEW_MS)
+            if post:
+                for what, key in (("like", "좋아요"), ("bookmark", "저장")):
+                    if rng.random() < trait[key] * (2 if mine else 1):
+                        self.touch(what, post)
+                        did.append(what)
+                if self.social and rng.random() < trait["댓글"] * (2 if mine else 1):
+                    did += self.comment_ad(post, creative)
+            # 같은 광고를 거듭 볼수록 덜 누르고 더 숨긴다.
+            click = trait["관심_클릭" if mine else "무관심_클릭"] / nth
+            if rng.random() < click:
+                self.emit("ad.clicked", token)
+                did.append("clicked")
+                reason = "navigate"
+            elif rng.random() < min(0.5, trait["숨기기"] * nth):
+                status, _ = self.client.call("hide_ad", "PUT", f"/api/ads/{creative['id']}/hide")
+                if status == 204:
+                    self.hidden_ads.add(creative["id"])
+                    did.append("hidden")
+                    reason = "removed"
+        if not reason == "navigate" and rng.random() < AD_SLIP:
+            self.emit("ad.clicked", token)
+            did.append("slipped")
+            reason = "navigate"
+        self.emit(
+            "ad.exposed",
+            token | {"surface": self.surface, "position": position} | self.shown(nth, ms, reason),
+        )
+        self.log.row(
+            "ads.csv",
+            self.visit["id"],
+            creative["id"],
+            nth,
+            int(mine),
+            ms,
+            "+".join(did) or "skipped",
+        )
+        if reason == "navigate":
+            self.land(creative, brief="slipped" in did)
+
+    def land(self, creative: dict, brief: bool) -> None:
+        """광고가 연결한 곳. 외부 주소는 열지 않고 다녀온 시간만 보낸다."""
+        to = creative["landing"]
+        if to["type"] == "post" and not brief:
+            self.detail(
+                {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]}
+            )
+            return
+        if to["type"] == "profile":
+            self.get("profile", f"/api/users/{to['handle']}")
+            self.get("my_posts", f"/api/users/{to['handle']}/posts")
+        elif to["type"] == "post":
+            self.get("post", f"/api/posts/{to['post_id']}")
+        self.wait(self.rng.randrange(500, 2_500) if brief else self.rng.randrange(5_000, 45_000))
+
+    def comment_ad(self, post: dict, creative: dict) -> list[str]:
+        body = words.BOOK.ad_comment(self.rng, self.social["casual"], creative["body"], self.hour)
+        if body is None or self.comments >= rules.ASSUMED["comments_a_visit"]:
+            return []
+        self.wait(self.rng.randrange(4_000, 20_000))
+        self.comments += 1
+        said = self.say("comment", f"/api/posts/{post['id']}/comments", {"content": body})
+        return ["comment"] if said else []
+
+    def promote(self) -> None:
+        """광고주 역할. 관리자가 광고주로 등록한 회원만, 살아 있는 홍보가 없을 때 하나를 낸다.
+
+        심사와 집행 시작은 사람이 한다. 등록되지 않았으면 아무것도 쓰지 않는다.
+        """
+        me = self.get("profile", "/api/auth/me")
+        if not me or not me.get("is_advertiser"):
+            return
+        mine = self.get("promotions", "/api/ads/campaigns")
+        if mine is None or any(row["state"] not in ("ended", "rejected") for row in mine["items"]):
+            return
+        copy = words.BOOK.ad(self.rng, self.visit["trade"])
+        if copy is None:
+            return
+        self.wait(self.rng.randrange(20_000, 90_000))
+        wrote = self.say("write", "/api/posts", {k: copy[k] for k in ("title", "content", "tags")})
+        if wrote is None:
+            return
+        self.wait(self.rng.randrange(10_000, 40_000))
+        body = {
+            "post_id": wrote["id"],
+            "headline": copy["headline"],
+            "body": copy["body"],
+            "audience": "interest" if copy["tags"] else "all",
+            "days": 7,
+        }
+        status, answer = self.client.call("promote", "POST", "/api/ads/campaigns", body)
+        if status == 201:
+            self.log.row("said.csv", self.visit["id"], "promote", wrote["id"], answer["id"])
+
+    def watch(self, post: dict) -> dict:
+        """API가 동영상 길이를 주지 않아 글마다 8~60초로 정해 쓴다."""
+        rng = self.rng
+        duration = random.Random(f"video-{post['id']}").randrange(8_000, 60_000)
+        done = rng.random() < self.habit.finish
+        covered = max(
+            300, int(duration * (rng.uniform(0.95, 1) if done else rng.betavariate(1.5, 3)))
+        )
+        replays = int(done and rng.random() < 0.1)
+        seeks = 0 if done else rng.choices((0, 1, 2), (85, 12, 3))[0]
+        # 건너뛰면 본 구간보다 멀리 간다.
+        reach = min(duration, covered + int(seeks and (duration - covered) * rng.random()))
+        pauses = rng.choices((0, 1, 2), (7, 2, 1))[0]
+        return {
+            "duration_ms": duration,
+            "watched_ms": covered * (1 + replays),
+            "covered_ms": covered,
+            "max_progress_pct": reach * 100 // duration,
+            "play_count": 1 + pauses + replays,
+            "pause_count": pauses,
+            "seek_count": seeks,
+            "replay_count": replays,
+            "autoplay": False,
+            "completed": covered >= duration * 0.95,
+        }
+
+    def detail(self, post: dict, says: bool = False) -> None:
+        full = self.get("post", f"/api/posts/{post['id']}")
+        if full is None:
+            return
+        comments = self.get("comments", f"/api/posts/{post['id']}/comments")
+        impression = new_id(self.rng)
+        self.emit("post.viewed", {"impression_id": impression, "post_id": post["id"]})
+        ms = self.dwell(post, 1.5, DETAIL_MS)
+        self.exposed(full, impression, "post_detail", None, ms, "navigate")
+        save = BOOKMARK.get(self.visit["type"], BOOKMARK_OTHER)
+        if self.rng.random() < (max(save, rules.ASSUMED["save"]) if self.social else save):
+            self.touch("bookmark", full)
+        if says and not full.get("is_mine"):
+            self.write_comment(full, comments)
+        if self.social:
+            self.follow(full)
+
+    # ---- 글과 댓글 (visit에 social이 있을 때만) ----
+
+    @property
+    def hour(self) -> int:
+        return self.clock.now().astimezone(plan_day.KST).hour
+
+    def wants_to_comment(self, post: dict) -> bool:
+        """댓글이 몰리는 글은 모두에게 같고, 오래된 글에는 잘 달리지 않는다."""
+        if not self.social or self.comments >= rules.ASSUMED["comments_a_visit"]:
+            return False
+        pull = rules.lognormal(random.Random(f"talk-{post['id']}"), rules.MEASURED["post_spread"])
+        hours = (self.clock.now() - when(post["created_at"])).total_seconds() / 3600
+        age = max(rules.freshness(max(0, hours)), rules.ASSUMED["old_post"])
+        chance = self.social["comments"] / max(1, self.visit["views"]) * 3
+        return self.rng.random() < min(0.6, chance * pull * age * self.warmth(post))
+
+    def warmth(self, post: dict) -> float:
+        """전에 주고받은 사이일수록 더 반응한다."""
+        if not self.who:
+            return 1.0
+        return memory.MEMORY.warmth(self.who, (post.get("author") or {}).get("handle"))
+
+    def say(self, name: str, path: str, body: dict) -> dict | None:
+        status, answer = self.client.call(name, "POST", path, body)
+        if status == 201:
+            self.log.row(
+                "said.csv",
+                self.visit["id"],
+                name,
+                path.split("/")[3] if "posts/" in path else "",
+                answer["id"],
+            )
+            return answer
+        return None
+
+    def write_post(self) -> None:
+        story = None
+        # 뜨는 주제로 쓰기로 했으면 그것을 쓴다.
+        if self.who and not self.social.get("trend") and self.rng.random() < memory.TELL:
+            story = memory.MEMORY.next_story(self.who, self.rng, self.clock.now(), self.hour)
+        body = story and {key: story[key] for key in ("title", "content", "tags")}
+        # 가상 회사는 준비한 글을 쓴다.
+        body = self.visit.get("say") or body or self.usual_post()
+        if body is None:
+            return
+        self.wait(self.rng.randrange(20_000, 90_000))
+        wrote = self.say("write", "/api/posts", body)
+        if wrote and self.who:
+            memory.MEMORY.wrote(self.who, wrote["id"], body, self.clock.now(), story)
+
+    def usual_post(self) -> dict | None:
+        tags = [
+            word for word in self.rng.sample(self.words, min(2, len(self.words))) if " " not in word
+        ]
+        return words.BOOK.post(
+            self.rng, self.social["topic"], self.social["casual"], tags, self.hour
+        )
+
+    def write_comment(self, post: dict, page: dict | None) -> None:
+        rng = self.rng
+        others = [
+            c for c in (page or {}).get("items", []) if c["status"] == "active" and not c["is_mine"]
+        ]
+        reply = bool(others) and rng.random() < rules.ASSUMED["reply_share"]
+        casual = self.social["casual"]
+        body = {
+            "content": words.BOOK.reply(rng, casual, self.hour)
+            if reply
+            else words.BOOK.comment(rng, casual, post.get("content") or "", self.hour)
+        }
+        if reply:
+            body["reply_to_id"] = rng.choice(others)["id"]
+        self.wait(rng.randrange(4_000, 20_000))
+        self.comments += 1
+        said = self.say("reply" if reply else "comment", f"/api/posts/{post['id']}/comments", body)
+        if said and self.who and not reply:
+            memory.MEMORY.met(self.who, (post.get("author") or {}).get("handle"))
+
+    def answer_comments(self) -> None:
+        """내 최근 글에 달린 댓글에 답한다. 답글이 이미 있는 댓글은 지나친다."""
+        me = self.get("profile", "/api/auth/me")
+        if me and self.who:
+            memory.MEMORY.know(me["handle"])
+        mine = me and self.get("my_posts", f"/api/users/{me['handle']}/posts", limit=5)
+        for post in (mine or {}).get("items", []):
+            if not post["comment_count"]:
+                continue
+            page = self.get("comments", f"/api/posts/{post['id']}/comments")
+            for comment in (page or {}).get("items", [])[:5]:
+                if comment["is_mine"] or comment["status"] != "active" or comment["reply_count"]:
+                    continue
+                ready, later = None, False
+                if self.who:
+                    ready, later = memory.MEMORY.answer(
+                        self.who, post, comment, self.rng, self.clock.now()
+                    )
+                if ready or not later and self.rng.random() < self.social["answer"]:
+                    self.wait(self.rng.randrange(3_000, 12_000))
+                    thanks = words.BOOK.thanks(self.rng, self.social["casual"], self.hour)
+                    body = {
+                        "content": ready or thanks,
+                        "reply_to_id": comment["id"],
+                    }
+                    self.say("reply", f"/api/posts/{post['id']}/comments", body)
+
+    def follow(self, post: dict) -> None:
+        author = post.get("author")
+        if not author or post.get("is_mine") or self.follows >= rules.ASSUMED["follows_a_visit"]:
+            return
+        if self.rng.random() < rules.ASSUMED["follow"]:
+            self.follows += 1
+            status, _ = self.client.call("follow", "PUT", f"/api/users/{author['handle']}/follow")
+            if status == 204:
+                self.log.row("said.csv", self.visit["id"], "follow", post["id"], author["handle"])
+                if self.who:
+                    memory.MEMORY.met(self.who, author["handle"])
+
+    def results(self, query: str, scope: str, before: dict | None = None, **params) -> dict | None:
+        """검색 결과 한 쪽. before가 있으면 그 결과에서 탭이나 정렬을 바꾼 것이다."""
+        path = "/api/search?" + urlencode({"q": query, "scope": scope} | params)
+        if "search_click" not in self.can:
+            status, body = self.client.call("search", "GET", path)
+            return body if status == 200 else None
+        headers = {"X-Search-Visit": self.session}
+        if before:
+            headers["X-Search-Context"] = (before.get("tracking") or {}).get("context") or "-"
+        status, body = self.client.call("search", "GET", path, None, headers)
+        return body if status == 200 else None
+
+    def search(self, query: str, again: bool = True) -> None:
+        rng = self.rng
+        self.wait(rng.randrange(2_000, 6_000))  # 검색어를 적는 시간
+        scope = rng.choices(list(SCOPES), list(SCOPES.values()))[0]
+        body = self.results(query, scope)
+        if body is None:
+            return
+        if "search_click" in self.can and rng.random() < REFINE:
+            self.wait(rng.randrange(1_000, 5_000))
+            changed, params = ("posts", {}) if scope != "posts" else (scope, {"sort": "popular"})
+            if newer := self.results(query, changed, body, **params):
+                body, scope = newer, changed
+        found = body["sections"]["posts"] if scope == "all" else body["items"]
+        found = found if scope != "tags" else []
+        self.wait(rng.randrange(1_000, 5_000))  # 결과를 훑는 시간
+        opened = 0
+        if found and rng.random() < OPEN_RESULT:
+            place = min(len(found) - 1, int(rng.expovariate(0.6)))  # 위쪽 결과를 더 누른다
+            tokens = (body.get("tracking") or {}).get("posts") or []
+            if "search_click" in self.can and place < len(tokens):
+                self.emit("search.result_clicked", {"result_token": tokens[place]})
+            self.detail(found[place])
+            opened = place + 1
+        self.log.search(self.visit, scope, len(found), opened)
+        if not found and scope != "tags" and again and rng.random() < RETRY_SEARCH:
+            self.search(rng.choice(plan_day.COMMON_TERMS), again=False)
+
+    def touch(self, what: str, post: dict) -> None:
+        """좋아요나 저장. 이미 되어 있으면 건드리지 않아, 기록만 보고 되돌릴 수 있다."""
+        mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
+        if post.get(mark) or (what, post["id"]) in self.touched:
+            return
+        self.touched.add((what, post["id"]))
+        status, _ = self.client.call(what, "PUT", f"/api/posts/{post['id']}/{what}")
+        if status == 204:
+            self.log.touch(self.visit, what, post["id"])
+
+
+class VirtualClock:
+    """기다리지 않고 시각만 옮긴다. 전송 없는 시험에서 쓴다."""
+
+    def __init__(self, start: float) -> None:
+        self._now = datetime.fromtimestamp(start, UTC)
+
+    def now(self) -> datetime:
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        self._now += timedelta(seconds=max(0.0, seconds))

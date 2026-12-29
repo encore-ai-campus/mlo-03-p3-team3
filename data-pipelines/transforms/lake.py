@@ -6,9 +6,11 @@
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-RAW = "raw/events"
+RAW_ROOT = "raw"
+RAW = f"{RAW_ROOT}/events"
 CLEAN = "clean"
 MART = "mart"
+AI = "ai"
 TOPICS = (
     "tmi.activity.recorded.v1",
     "tmi.posts.changed.v1",
@@ -17,8 +19,11 @@ TOPICS = (
 )
 KEEP_DAYS = {"raw": 30, "clean": 180, "mart": 365}  # 기획서 DE02
 # 화면이 보내는 이벤트와 서버가 바로 보내는 이벤트. 나머지는 Outbox를 거쳐 순번(event_seq)이 있다.
-BROWSER = ("post.exposed", "post.viewed", "video.watched", "ad.viewed", "ad.exposed", "ad.clicked")
-SERVER = ("search.completed", "ad.served", "ad.hidden")
+BROWSER = (
+    "post.exposed", "post.viewed", "video.watched",
+    "ad.viewed", "ad.exposed", "ad.clicked", "search.result_clicked",
+)
+SERVER = ("search.completed", "search.refined", "ad.served", "ad.hidden")
 
 EXPOSED = "nth visible_ms max_continuous_ms primary_ms max_ratio surface exit_reason".split()
 POST = "post_id author_id status version tags created_at updated_at".split()
@@ -34,6 +39,8 @@ KNOWN: dict[tuple[str, int], list[str]] = {
         "play_count pause_count seek_count replay_count autoplay completed"
     ).split(),
     ("search.completed", 1): "search_id keyword_id scope result_count latency_ms".split(),
+    ("search.refined", 1): "search_id keyword_id scope result_count latency_ms change sort".split(),
+    ("search.result_clicked", 1): "search_id scope sort object_type object_id rank".split(),
     ("ad.served", 1): [*AD, "placement"],
     ("ad.viewed", 1): [*AD, "visible_ms"],
     ("ad.exposed", 1): [*AD, *EXPOSED],
@@ -72,19 +79,19 @@ PAYLOAD = {
     "BIGINT": (
         "user_id post_id author_id comment_id parent_id keyword_id creative_id campaign_id "
         "follower_id followee_id blocker_id blocked_id report_id reporter_id target_id action_id "
-        "appeal_id"
+        "appeal_id object_id"
     ),
     "INT": (
         "position nth visible_ms max_continuous_ms primary_ms duration_ms watched_ms covered_ms "
         "max_progress_pct play_count pause_count seek_count replay_count result_count latency_ms "
-        "version"
+        "version rank slot_index"
     ),
     "STRING": (
         "impression_id content_type surface exit_reason search_id scope placement status title "
-        "content target_type reason_code type"
+        "content target_type reason_code type change sort object_type match_reason"
     ),
     "DOUBLE": "max_ratio",
-    "BOOLEAN": "autoplay completed",
+    "BOOLEAN": "autoplay completed is_personalized",
     "TIMESTAMP": "created_at updated_at",
     "ARRAY<STRING>": "tags",
 }
@@ -138,11 +145,23 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         + ["p.scope AS search_scope", "p.result_count", "p.result_count = 0 AS is_zero_result"]
         + ["p.latency_ms"],
     ),
+    # 첫 검색은 search_id당 하나, 탭 전환과 클릭은 같은 검색에서 여러 번 가능하다.
+    "search_refinements": (
+        ("search.refined",),
+        ["event_id", "occurred_at", "p.user_id", "p.search_id", "p.keyword_id"]
+        + ["p.scope AS search_scope", "p.sort", "p.change", "p.result_count", "p.latency_ms"],
+    ),
+    "search_clicks": (
+        ("search.result_clicked",),
+        [*SEEN, "p.search_id", "p.scope AS search_scope", "p.sort", "p.object_type"]
+        + ["p.object_id", "p.rank"],
+    ),
     "ad_events": (
         ("ad.served", "ad.viewed", "ad.exposed", "ad.clicked", "ad.hidden"),
         ["event_type", *SEEN, "p.impression_id", "p.creative_id", "p.campaign_id", "p.placement"]
         + ["p.surface", "p.position AS feed_position", "p.nth AS exposure_nth"]
-        + ON_SCREEN,
+        + ON_SCREEN
+        + ["p.slot_index", "p.match_reason", "p.is_personalized"],
     ),
     "reactions": (
         ("like.added", "like.removed", "bookmark.added", "bookmark.removed"),
@@ -206,10 +225,11 @@ class Lake:
     def write(self, frame, table: str, day: date, *by: str) -> None:
         frame.coalesce(1).write.mode("overwrite").partitionBy(*by).parquet(self.path(table, day))
 
-    def read(self, table: str, days: Iterable[date]):
-        """다 쓴 날만 읽고 dt 열을 붙인다."""
+    def read(self, table: str, days: Iterable[date], merge: bool = False):
+        """다 쓴 날만 읽고 dt 열을 붙인다. merge면 나중에 더한 열이 없는 날은 비워서 읽는다."""
         paths = [self.path(table, day) for day in days if self.has(table, day)]
-        return self.spark.read.option("basePath", self.path(table)).parquet(*paths)
+        reader = self.spark.read.option("basePath", self.path(table))
+        return reader.option("mergeSchema", merge).parquet(*paths)
 
     def prune(self, table: str, day: date) -> list[date]:
         """보존 기간이 지난 날의 폴더만 지운다."""

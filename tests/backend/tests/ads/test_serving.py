@@ -22,6 +22,7 @@ from tmi_sns.modules.ads.models import (
     AdUserFrequency,
     Advertiser,
 )
+from tmi_sns.modules.events.payloads import AdServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post
 
 
@@ -443,3 +444,27 @@ def test_screen_without_ad_cards_does_not_spend(auth_client, make_ad, engine):
     with Session(engine) as db:
         assert db.scalars(select(AdDailyDelivery)).all() == []
         assert db.scalars(select(AdUserFrequency)).all() == []
+
+
+def test_served_event_says_why_and_where(auth_client, other_client, make_ad, engine, monkeypatch):
+    """성과 분석이 쓰는 이유와 자리. 맞춤형 광고를 껐는지도 내보낸 그때의 값으로 남긴다."""
+    sent = []
+    monkeypatch.setattr(serving, "log_event", lambda *args, **more: sent.append(args))
+    body = {"title": "사진", "content": "본문", "tags": ["사진"]}
+    post_id = other_client.post("/api/posts", json=body).json()["id"]
+    make_ad(tag="사진", cap=9)
+    auth_client.put(f"/api/posts/{post_id}/like")
+    ads(auth_client)
+    make_ad(cap=9)
+    set_user(engine, "tester1", personalized_ads=False)
+    ads(auth_client)
+
+    names = ("match_reason", "is_personalized", "slot_index")
+    payloads = [args[3] for args in sent if args[0] == "ad.served"]
+    assert [tuple(payload[name] for name in names) for payload in payloads] == [
+        ("interest", True, 5),
+        ("general", False, 5),
+    ]
+    for payload in payloads:
+        assert set(payload) == set(AdServedPayload.model_fields)
+        AdServedPayload.model_validate(payload)

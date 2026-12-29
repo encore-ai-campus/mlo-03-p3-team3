@@ -76,7 +76,7 @@ class ChatMessageReaction(Base):
     __tablename__ = "chat_message_reactions"
     __table_args__ = (
         CheckConstraint(
-            "reaction IN ('heart', 'like', 'laugh', 'wow', 'sad', 'angry')",
+            "reaction IN ('heart', 'like', 'laugh', 'wow', 'sad', 'angry', 'question')",
             name="ck_chat_message_reactions_reaction",
         ),
         Index("idx_chat_message_reactions_user_id", "user_id"),

@@ -61,12 +61,21 @@ class SearchPayload(Payload):
     latency_ms: int
 
 
+class SearchRefinedPayload(SearchPayload):
+    change: Literal["scope", "sort"]
+    sort: Literal["latest", "popular"]
+
+
 class AdServedPayload(Payload):
     user_id: int | None
     impression_id: UUID
     creative_id: int
     campaign_id: int
     placement: Literal["feed"]
+    # 2026-12-29에 더했다. 그 전의 이벤트에는 없다.
+    slot_index: int | None = None  # 그 쪽에서 몇 번째 글 뒤인지
+    match_reason: Literal["interest", "general"] | None = None
+    is_personalized: bool | None = None  # 내보낼 때 맞춤형 광고를 켜 두었는지
 
 
 class AdHiddenPayload(Payload):

@@ -29,6 +29,15 @@ class Suggestions(BaseModel):
     tags: list[str]
 
 
+class SearchTracking(BaseModel):
+    """각 배열은 응답의 해당 유형과 같은 순서다. 화면은 토큰만 돌려준다."""
+
+    context: str
+    posts: list[str]
+    users: list[str]
+    tags: list[str]
+
+
 class SearchResponse(BaseModel):
     """scope가 posts·users·tags이면 items(커서 목록), all이면 sections를 준다.
 
@@ -40,6 +49,7 @@ class SearchResponse(BaseModel):
     q: str
     scope: str
     counts: SearchCounts
+    tracking: SearchTracking | None = None
     # 100건을 넘어 다 세지 않은 범위. 화면은 "100+"로 보여 준다.
     counts_capped: list[str] = []
     items: list[PostSummary] | list[UserSummary] | list[TagResult] = []

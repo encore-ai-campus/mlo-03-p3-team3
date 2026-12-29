@@ -1,0 +1,29 @@
+"""지금 배포된 서비스에 있는 기능만 켠다. 서비스가 공개하는 API 목록(/openapi.json)을 보고 정한다.
+
+아직 배포되지 않은 기능의 행동도 미리 넣어 둘 수 있다. 배포되면 다음 실행부터 스스로 켜진다.
+새 행동을 더할 때는 KNOWN에 이름과 알아보는 방법을 적고, 그 행동을 하는 곳에서 이름이 있는지 본다.
+config.json의 "off"에 이름을 적으면 배포돼 있어도 하지 않는다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+# 이름: API 목록의 (주소, 형식)을 보고 그 기능이 있는지
+KNOWN: dict[str, Callable[[dict, dict], bool]] = {
+    # 검색 결과를 누른 것과 탭·정렬을 바꾼 것
+    "search_click": lambda paths, shapes: "SearchTracking" in shapes,
+    # 채팅의 물음표 공감
+    "question": lambda paths, shapes: "question" in str(shapes.get("ReactionSet")),
+}
+
+
+def find(api: dict | None, off: list[str] = ()) -> list[str]:
+    """켤 기능. 목록을 읽지 못했으면 아무것도 켜지 않는다."""
+    if unknown := set(off) - KNOWN.keys():
+        raise SystemExit(
+            f"config.json의 off에 모르는 이름이 있습니다: {', '.join(sorted(unknown))}"
+        )
+    paths = (api or {}).get("paths") or {}
+    shapes = ((api or {}).get("components") or {}).get("schemas") or {}
+    return [name for name, has in KNOWN.items() if name not in off and has(paths, shapes)]

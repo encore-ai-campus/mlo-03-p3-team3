@@ -23,6 +23,7 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 | --- | --- | --- |
 | `members_daily`, `content_hourly`, `trend_daily`, `usage_daily` | 최근 5일 | Kafka |
 | `lake_daily` | 최근 30일. Kafka에서 지워졌으면 HDFS의 `raw`로 정리와 분석 표만 다시 만듭니다 | Kafka, HDFS |
+| `ad_mart` | 최근 180일. 그날부터 앞의 9일을 함께 만듭니다. 소재 정보는 복사해 둔 것을 씁니다 | HDFS의 `clean`, 거래 기록은 DB |
 | `post_dwell`, `ad_performance` | 최근 29일 | MongoDB. 실행은 [하루 단위 집계](../transforms/README.md#서버에서-켜기) |
 | `usage_hourly`, `post_surge` | 날짜를 지정하지 않습니다. 지난 이용은 `usage_daily`로 고칩니다 | 멈춘 곳부터 이어서 읽습니다 |
 

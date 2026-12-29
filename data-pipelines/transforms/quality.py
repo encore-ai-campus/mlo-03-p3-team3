@@ -37,8 +37,20 @@ CODES: dict[str, dict[str, tuple[str, ...]]] = {
     "post_views": {"device": DEVICE},
     "video_watches": {"surface": SURFACE, "device": DEVICE},
     "searches": {"search_scope": ("all", "posts", "users", "tags")},
+    "search_refinements": {
+        "search_scope": ("all", "posts", "users", "tags"),
+        "sort": ("latest", "popular"),
+        "change": ("scope", "sort"),
+    },
+    "search_clicks": {
+        "search_scope": ("all", "posts", "users", "tags"),
+        "sort": ("latest", "popular"),
+        "object_type": ("post", "user", "tag"),
+        "device": DEVICE,
+    },
     "ad_events": {
         "placement": ("feed", "search", "tag"),
+        "match_reason": ("interest", "general"),
         "surface": SURFACE,
         "exit_reason": EXIT,
         "device": DEVICE,
@@ -84,6 +96,7 @@ REFERENCES = [
         if any(name.removeprefix("p.").split(" AS ")[-1] == column for name in columns)
     ),
     ("DQ-R05", "tmi.search_keywords", "searches", "keyword_id"),
+    ("DQ-R05", "tmi.search_keywords", "search_refinements", "keyword_id"),
 ]
 
 

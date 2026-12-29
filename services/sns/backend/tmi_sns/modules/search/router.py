@@ -1,6 +1,7 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Header, Query, Request
 
 from tmi_sns.common.deps import Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
@@ -29,14 +30,30 @@ def search(
     cursor: str | None = None,
     sort: Literal["latest", "popular"] = "latest",
     suggest: bool = False,
+    x_search_visit: Annotated[str | None, Header()] = None,
+    x_search_context: Annotated[str | None, Header()] = None,
 ) -> SearchResponse:
-    """suggest는 @ 자동 완성용 회원 찾기다. 검색 통계에 남기지 않고 횟수도 따로 센다(#196)."""
+    """suggest는 멘션·채팅 상대 찾기에 쓴다. 검색 통계에 남기지 않고 횟수도 따로 센다(#196)."""
     suggest = suggest and scope == "users"
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     bucket = "suggest" if suggest else "search"
     limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+    try:
+        visit = UUID(x_search_visit) if x_search_visit and not suggest else None
+    except ValueError:
+        # 브라우저의 이용 단위가 손상되어도 검색 결과는 보여 준다.
+        visit = None
     response, record = service.search(
-        db, q, scope, viewer, limit, cursor, sort, es=getattr(request.state, "post_search", None)
+        db,
+        q,
+        scope,
+        viewer,
+        limit,
+        cursor,
+        sort,
+        es=getattr(request.state, "post_search", None),
+        visit=visit,
+        context=x_search_context,
     )
     if record is not None and not suggest:
         bind = db.get_bind()
