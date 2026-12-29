@@ -3,8 +3,10 @@
 값은 각 모듈이 이벤트를 남기는 곳에서 바로 만든다. 실제 이벤트가 여기와 다르면 테스트가 실패한다.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
+
+from pydantic import Field, PositiveInt
 
 from tmi_sns.modules.posts.events import Payload
 
@@ -68,6 +70,18 @@ class SearchPayload(Payload):
 class SearchRefinedPayload(SearchPayload):
     change: Literal["scope", "sort"]
     sort: Literal["latest", "popular"]
+
+
+class SearchServedPayload(Payload):
+    """검색 응답 한 쪽. 회원 번호 대신 검색 번호와 결과 안의 순위로 클릭을 연결한다."""
+
+    user_id: None
+    search_id: UUID
+    scope: Literal["all", "posts", "users", "tags"]
+    sort: Literal["latest", "popular"]
+    rank_basis: Literal["search", "page"]
+    first_position: PositiveInt
+    post_ids: list[Annotated[int, Field(gt=0, lt=2**63)]] = Field(max_length=50)
 
 
 class AdServedPayload(Payload):

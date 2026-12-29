@@ -49,7 +49,7 @@
   "clean.follows": {"row": "지금 맺은 팔로우 한 쌍의 하루", "job": "db_daily", "status": "built", "key": ["dt", "follower_id", "followee_id"], "source": "raw.db_follows"},
   "clean.feed_served": {"row": "추천 목록에 담긴 글 하나", "job": "lake_daily", "status": "built", "key": ["event_id", "post_id"]},
   "clean.post_feedback": {"row": "관심 없음을 한 번 누르거나 취소한 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
-  "clean.search_results": {"row": "검색 결과로 보여 준 글 하나", "job": "lake_daily", "status": "planned", "request": 2},
+  "clean.search_results": {"row": "검색 응답 한 쪽에서 반환한 글 한 순위", "job": "lake_daily", "status": "built", "key": ["event_id", "rank"], "request": 2},
   "clean.post_bodies": {"row": "글 하나의 가린 본문", "job": null, "status": "planned", "request": 2},
   "clean.comment_bodies": {"row": "댓글 하나의 가린 본문", "job": null, "status": "planned", "request": 3},
   "clean.safety_cases_db": {"row": "안전 사건 한 건의 하루", "job": null, "status": "planned", "source": "raw.db_moderation_incidents", "request": 3},

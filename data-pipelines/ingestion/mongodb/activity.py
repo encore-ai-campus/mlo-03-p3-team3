@@ -44,6 +44,7 @@ EVENT_TYPES = (
     "search.completed",
     "search.refined",
     "search.result_clicked",
+    "search.served",
     "video.watched",
 )
 FOLLOW_TYPES = {"follow.created", "follow.removed"}
@@ -57,6 +58,8 @@ def load_contracts() -> dict:
 
 
 def bson_payload_value(name, value):
+    if name == "post_ids":
+        return [bson_id(post_id) for post_id in value]
     if name.endswith("_id") and value is not None:
         return bson_id(value) if type(value) is int else str(UUID(value))
     if type(value) is int and not -(2**63) <= value < 2**63:
@@ -108,6 +111,9 @@ def activity_document(message, contracts) -> dict | None:
 
 
 def identity(document: dict) -> tuple:
+    if document["event_type"] == "search.served":
+        # 같은 검색에서도 목록과 순위가 바뀌면 다른 응답이다.
+        return (*(document[name] for name in IDENTITY_FIELDS), document["payload"])
     targets = {name: value for name, value in document["payload"].items() if name.endswith("_id")}
     return (*(document[name] for name in IDENTITY_FIELDS), targets)
 
