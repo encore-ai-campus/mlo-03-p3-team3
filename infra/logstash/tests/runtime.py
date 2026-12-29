@@ -84,12 +84,13 @@ def local_input(bootstrap):
         f'    bootstrap_servers => "{bootstrap}"',
         conf,
     ).replace('group_id => "tmi-es-posts"', f'group_id => "{TEST_GROUP}"')
-    conf = re.sub(r"(?m)^    (?:security_protocol|sasl_\w+|ssl_\w+) => .*\n", "", conf)
     if (
         conf.count("bootstrap_servers") != 1
         or f'bootstrap_servers => "{bootstrap}"' not in conf
         or conf.count("group_id") != 1
         or f'group_id => "{TEST_GROUP}"' not in conf
+        or conf.count('security_protocol => "PLAINTEXT"') != 1
+        or re.search(r"\b(?:sasl|ssl)_\w+\s*=>", conf)
         or "TMI_KAFKA_" in conf
     ):
         raise RuntimeError("Kafka 시험 입력 확인 필요")
@@ -130,6 +131,7 @@ def logstash(
     )
     config = root / "test.conf"
     if check:
+        local_input("127.0.0.1:9092")
         conf = "\n".join(file.read_text() for file in sorted(PIPE.glob("*.conf")))
         assert not any(c in conf for c in "\u200b\ufeff")
         for field in (
@@ -175,9 +177,6 @@ def logstash(
         "TMI_FILTER_PATH": str(PIPE / "post.rb"),
         "TMI_FAILURE_FILE": str(root / "failed.jsonl"),
         "TMI_RESULT_FILE": str(root / "results.jsonl"),
-        "TMI_KAFKA_JAAS": "syntax-only",
-        "TMI_KAFKA_TRUSTSTORE": str(config),
-        "TMI_KAFKA_TRUSTSTORE_PASSWORD": secrets.token_hex(),
         "TMI_ES_CA": str(ca or config),
         "TMI_ES_URL": url or "https://127.0.0.1:1",
         "TMI_ES_PASSWORD": password or secrets.token_hex(),
