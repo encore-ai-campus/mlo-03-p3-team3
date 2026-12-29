@@ -13,12 +13,13 @@ TMI 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계,
 ├── tests/backend/         # 서비스별 API와 교차 서비스·데이터 파이프라인 회귀 검증
 ├── database/              # 신규 설치 및 마이그레이션 SQL
 ├── contracts/events/      # 서비스 간 이벤트 스키마
+├── contracts/lake/        # 데이터 레이크의 표 목록(tables.json)
 ├── data-pipelines/        # Kafka·Spark 수집·집계·탐지
 ├── simulation/            # 가상 페르소나·가상 사용자 실행기·부하 테스트 도구(서비스 배포 대상 아님)
 ├── infra/                 # 서버·프록시·배포·모니터링 설정(비밀값 제외)
 ├── docs/                  # 기획·팀 규칙·기능 문서
 ├── meetings/              # 데일리 회의록
-└── scripts/               # 검증 스크립트(verify.py, verify_team_skills.py)
+└── scripts/               # 검증 스크립트(verify.py, verify_team_skills.py, verify_lake_tables.py)
 ```
 
 ## 배포 프로젝트
@@ -68,7 +69,7 @@ docs/
 ├── project-structure.md    # 이 문서
 ├── team-skills.md          # 팀 공용 스킬 사용 예시
 ├── post-create.md          # 게시글 작성·수정·삭제 API 사용법
-├── data/                   # 데이터 레이크의 메타데이터 규칙(metadata.md), Hive 버전과 설치 계획(hive.md), 골드·AI-ready 데이터 사전(gold-dictionary.md) 초안
+├── data/                   # 데이터 레이크의 메타데이터 규칙(metadata.md), 표가 겹치지 않게 하는 규칙(table-rules.md), Hive 버전과 설치 계획(hive.md), 골드·AI-ready 데이터 사전(gold-dictionary.md) 초안
 ├── design/                 # ERD(erd.md)·API 명세서(api-spec.md 공통, api-spec-user.md 사용자, api-spec-admin.md 관리자)·SNS 백엔드 기능 분할(sns-backend-features.md) 초안, 검색 성능·부하 테스트 계획(search-performance-plan.md), 추천 알고리즘 참고 기록(recommendation-reference.md)
 ├── handoff/                # 담당 서비스에 넘길 후속 작업(backend-media.md: 사진 업로드 백엔드, debezium-outbox-cutover.md: Debezium 전환 런북)
 ├── planning/               # 기획서(tmi-service-spec.md가 기준), 검토 결과, 예시 대시보드, 데이터 요청서 5개(data-requests/)

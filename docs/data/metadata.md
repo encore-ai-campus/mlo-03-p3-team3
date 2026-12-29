@@ -7,6 +7,7 @@ HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게
 | [표준화 규칙](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/standardization.md) S01~S12 (초안 브랜치) | 열 이름, 시각, 코드값 |
 | [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 15개 가운데 13개는 지금 코드와 열이 모두 같고, 새로 생긴 `search_refinements`, `search_clicks`는 아직 없음 |
 | [골드와 AI-ready 데이터 사전](gold-dictionary.md) | 골드와 학습 자료 열의 뜻 |
+| [표와 기능이 겹치지 않게 하는 규칙](table-rules.md) | 활용할지 새로 만들지, 표마다 만드는 작업, 명세서와 PR 순서 |
 | [Hive로 표 목록 관리하기](hive.md) | 버전, 설치 계획, 시험할 것 |
 | [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md) | 저장 순서, 보존 기간, 품질 검사 |
 
@@ -116,8 +117,9 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 지표 계산식 | `metric_definitions`에 새 버전 추가 |
 | 이벤트 형식 | [이벤트 명세](../design/kafka-event-spec.md)에 따라 버전을 올린 뒤 실버를 고침 |
 
-**새 표를 더하는 PR에는 네 가지가 함께 있어야 합니다.**
+**새 표를 더하는 PR에는 다섯 가지가 함께 있어야 합니다.**
 
+- [ ] [표 목록](../../contracts/lake/tables.json) 등록: 한 행의 뜻, 만드는 작업, 원천
 - [ ] 데이터 사전: 한 행의 뜻, 겹치지 않아야 할 열, 열마다 뜻
 - [ ] 표 정의: `lake.py`와 거기서 나온 `CREATE TABLE`
 - [ ] `data_assets` 등록: 맡은 서비스, 개인정보 등급, 보존 기간, 볼 수 있는 역할
