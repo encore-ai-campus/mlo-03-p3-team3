@@ -386,13 +386,13 @@ Connect 오프셋과 스키마 이력은 지우거나 초기화하지 않는다.
 
 | 시각(UTC) | 단계 | 결과 |
 | --- | --- | --- |
-| 07:20 | 사전 확인 | Connect `tmi-kafka-connect.service`(.208), plugin `/opt/tmi-kafka-connect/plugins/debezium-connector-mariadb`, 1.0.0, `minimum.id=64144` RUNNING. v0.24.0 백엔드·발행기 코드는 .204(fastapi-01)에 설치됨. 두 슬롯 모두 `ACTIVITY_OUTBOX_ENABLED` 미설정(0). 보낼 행 24건(post.created 4, post.updated 5, post.deleted 3, report.created 1, block.created 1, account.created 10), 확인할 행 49건, 64144 전 미발행 0건 |
-| 07:22 | 2. JAR 1.1.0 | SHA-256 일치, 1.0.0은 `/root/tmi-cutover-20261229/`로 이동, Connect 재시작 후 RUNNING, ERROR 0건 |
-| 07:27 | 5–6. 경계 B | **쓰기 차단(503) 없이** B = 다음 AUTO_INCREMENT 64217 + 50 = **64267**. PUT 직전 MAX(id) 64216 확인, `all.minimum.id=64267` 적용, RUNNING |
-| 07:28 | 7. 발행기 | .204에서 `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=64267`로 시작, enable. .205 발행기는 inactive·disabled 유지 |
-| 07:29 | 7. 밀린 행 | 보낼 24건 모두 발행, 남은 0건 |
-| 07:50 | 7. 확인 | 확인 그룹이 행동 토픽을 다 읽은 뒤 `id >= 64144` 미확인 0건, 모든 소비 그룹 LAG 0(`tmi-es-posts` 포함) |
-| 07:50 | 바이트 검사 | `verify_wire.py --since-id 64144`: 표본 48건 실패 0건(Python이 보낸 글·신고·차단·계정 19건 포함) |
+| 약 07:20 | 사전 확인 | Connect `tmi-kafka-connect.service`(.208), plugin `/opt/tmi-kafka-connect/plugins/debezium-connector-mariadb`, 1.0.0, `minimum.id=64144` RUNNING. v0.24.0 백엔드·발행기 코드는 .204(fastapi-01)에 설치됨. 두 슬롯 모두 `ACTIVITY_OUTBOX_ENABLED` 미설정(0). 보낼 행 24건(post.created 4, post.updated 5, post.deleted 3, report.created 1, block.created 1, account.created 10), 확인할 행 49건, 64144 전 미발행 0건 |
+| 약 07:22 | 2. JAR 1.1.0 | SHA-256 일치, 1.0.0은 `/root/tmi-cutover-20261229/`로 이동, Connect 재시작 후 RUNNING, ERROR 0건 |
+| 약 07:27 | 5–6. 경계 B | **쓰기 차단(503) 없이** B = 다음 AUTO_INCREMENT 64217 + 50 = **64267**. PUT 직전 MAX(id) 64216 확인, `all.minimum.id=64267` 적용, RUNNING |
+| 07:28:47 | 7. 발행기 | .204에서 `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=64267`로 시작, enable. .205 발행기는 inactive·disabled 유지 |
+| 약 07:29 | 7. 밀린 행 | 보낼 24건 모두 발행, 남은 0건 |
+| 약 07:50 | 7. 확인 | 확인 그룹이 행동 토픽을 다 읽은 뒤 `id >= 64144` 미확인 0건, 모든 소비 그룹 LAG 0(`tmi-es-posts` 포함) |
+| 약 07:50 | 바이트 검사 | `verify_wire.py --since-id 64144`: 표본 48건 실패 0건(Python이 보낸 글·신고·차단·계정 19건 포함) |
 
 **3단계 503 창을 쓰지 않은 이유.** B를 현재 다음 id보다 크게 잡으면 B 전의 모든 비지정 유형은 Python이 보내고, B부터는 커넥터가 보낸다. 커넥터 설정은 id가 B에 닿기 전에만 바꾸면 되므로 쓰기 차단 없이 같은 소유 경계가 된다. 대신 B 전에 생긴 글 이벤트는 Python이, B 이후는 Debezium이 보내므로 경계 근처에서 같은 글의 이벤트 순서가 뒤바뀔 수 있다. Logstash는 `event_seq` 기준 `external_gte`로 막는다.
 
