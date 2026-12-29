@@ -47,10 +47,10 @@
 
 **메워야 할 빈 곳**
 
-- **글과 작성자를 잇는 표가 오래가지 않습니다.** `post_changes`는 Silver에 180일, Bronze에는 30일만 있습니다. 그보다 오래된 글은 처음 옮긴 기록(`post.captured`)도 지워져 작성자를 찾을 수 없습니다. 그런데 Spark 계정은 `tmi.posts`의 `author_id`를 읽을 권한이 없습니다(지금은 `id, status, created_at, updated_at, deleted_at`만).
-- **팔로워가 줄어든 것을 다 셀 수 없습니다.** 차단하면 양쪽 팔로우를, 탈퇴하면 그 회원의 팔로우를 DB에서 지우지만 `follow.removed`를 남기지 않습니다. `block.created`와 `account.withdrawn`은 있지만, 그때 팔로우였는지는 이벤트만으로 알 수 없습니다.
-- **자기 글에 한 반응이 섞입니다.** 자기 글에 좋아요를 누를 수 있고, 자기 글에 댓글도 답니다. 작성자를 붙인 뒤 빼야 합니다.
-- **가상 회원을 아직 구분하지 못합니다.** 가상 회원이 본 노출과 누른 좋아요가 실제 회원의 것과 섞입니다. 구분 방법은 [데이터 사전 1장](../../data/gold-dictionary.md#1-모든-표에-같은-열)에서 정해야 할 것으로 남아 있습니다.
+- **글과 작성자를 잇는 표가 오래가지 않습니다.** `post_changes`는 Silver에 180일, Bronze에는 30일만 있습니다. 그보다 오래된 글은 처음 옮긴 기록(`post.captured`)도 지워져 작성자를 찾을 수 없습니다. 그래서 [요청서 1](01-feed-personalization.md)이 만들 글의 하루 사본 `clean.posts`(`author_id`, `post_status`)를 함께 씁니다. 사본을 뜨려면 Spark 계정에 `tmi.posts.author_id` 읽기 권한이 더 필요합니다.
+- **팔로워가 줄어든 것을 다 셀 수 없습니다.** 차단하면 양쪽 팔로우를, 탈퇴하면 그 회원의 팔로우를 DB에서 지우지만 `follow.removed`를 남기지 않습니다. `block.created`와 `account.withdrawn`은 있지만, 그때 팔로우였는지는 이벤트만으로 알 수 없습니다. 그래서 요청서 1의 팔로우 하루 사본 `clean.follows`로 주말의 팔로워 수를 재고, 잃은 팔로워는 지난주 팔로워 + 새 팔로워 − 이번 주 팔로워로 셉니다.
+- **자기 글에 한 반응이 섞입니다.** 자기 글에 좋아요를 누를 수 있고, 자기 글에 댓글도 답니다. 작성자를 붙인 뒤 뺍니다. [요청서 5](05-member-retention.md)의 받은 반응도 같은 함수로 세고 똑같이 뺍니다.
+- **가상 회원은 실제 회원처럼 셉니다(2026-12-29 결정).** 작성자로도, 반응한 회원으로도 빼지 않습니다. 요청서 5의 `clean.users`에 있는 `is_virtual`은 참고용 열로만 둡니다.
 - MongoDB의 `user_activities`는 30일 뒤 지워지므로 이 리포트의 원천으로 쓰지 않습니다. HDFS의 `/clean`을 씁니다.
 
 ## 4. 데이터 요구사항
@@ -59,20 +59,22 @@
 | --- | --- | --- | --- |
 | CRG-D1 | 작성자 한 명의 한 주(월요일~일요일, 한국 시간)를 한 행으로 만든다. 그 주에 글을 썼거나 받은 활동이 있는 회원만 | `dt`, `author_id` 중복 0건 | P0 |
 | CRG-D2 | 노출, 열람, 좋아요, 북마크, 받은 댓글을 글의 작성자에 붙인다. **자기 글에 한 것은 뺀다** | 자기 활동을 빼기 전 합계가 그 주 `post_daily`의 합과 같음 | P0 |
-| CRG-D3 | 새 팔로워와 잃은 팔로워, 주말의 팔로워 수를 붙인다 | 작성자 20명을 골라 DB의 `follows` 수와 차이 0. CRG-F1 전에는 차이를 따로 적음 | P0 |
-| CRG-D4 | 반응률과 성장 지표를 낸다: 지난 4주 대비 변화, 최근 8주 중 글을 쓴 주 수 | 노출이 100번보다 적은 주는 반응률을 비움(제안) | P0 |
+| CRG-D3 | 새 팔로워와 잃은 팔로워, 주말의 팔로워 수를 붙인다 | 작성자 20명을 골라 같은 날 `clean.follows` 사본의 수와 차이 0 | P0 |
+| CRG-D4 | 반응률과 성장 지표를 낸다: 지난 4주 대비 변화, 반응률이 연속으로 오른 주 수, 최근 8주 중 글을 쓴 주 수 | 회원에게 받은 노출이 100번보다 적은 주는 반응률을 비움 | P0 |
 | CRG-D5 | 작성자 성장 학습 자료를 만든다 | [6장](#6-저장-위치와-ai가-쓸-데이터)의 조건을 모두 지킴 | P1 |
 
 - **노출**은 피드 화면 세 곳(`home_recommended`, `home_latest`, `home_following`)의 `post.exposed`만 셉니다. 상세 화면은 **열람**(`post.viewed`)으로 셉니다. 섞으면 상세를 연 글의 노출이 두 배가 됩니다([행동 이벤트 명세 9.1](../../design/behavior-events.md#91-게시물)). `post_daily`는 상세 화면의 노출도 세므로 대조할 때 맞춥니다.
-- **반응률**은 (좋아요 + 북마크 + 받은 댓글) ÷ 노출입니다(제안). 본 사람 수는 [`post_daily`의 `viewers`](../../data/gold-dictionary.md#martpost_daily)처럼 날짜끼리 더하면 안 되므로 한 주를 한 번에 셉니다.
+- **노출과 본 사람은 회원의 것만 셉니다.** 비회원은 같은 사람이 여러 번 셀 수 있어 뺍니다.
+- **좋아요와 북마크는 (회원, 글) 쌍마다 한 번만 셉니다.** 껐다 켜기를 되풀이해 늘리는 것을 막습니다.
+- **반응률**은 (좋아요 + 북마크 + 받은 댓글) ÷ 회원에게 받은 노출입니다. 본 사람 수는 [`post_daily`의 `viewers`](../../data/gold-dictionary.md#martpost_daily)처럼 날짜끼리 더하면 안 되므로 한 주를 한 번에 셉니다.
 - 취소한 좋아요와 북마크는 세지 않고, 처음 옮긴 글과 댓글(`*.captured`)도 세지 않습니다. [`user_daily`](../../../data-pipelines/transforms/LAKE_DAILY.md#분석-표)와 같은 규칙입니다.
-- 운영자와 광고 글(`status = 'ad'`)은 뺍니다.
+- 운영자와 광고 글(`status = 'ad'`)은 뺍니다. 광고주 프로필(`business_profiles`)이 쓴 일반 글은 셉니다.
 
 ## 5. 함께 개발할 기능
 
 | 번호 | 기능 | 만들 것 | 맡을 영역 |
 | --- | --- | --- | --- |
-| CRG-F1 | 지워진 팔로우 기록 | 차단과 탈퇴로 팔로우를 지울 때도 `follow.removed`를 남김. 이유(`unfollow`, `block`, `withdraw`)를 더하고 이벤트 버전을 올림 | 계정·관계 |
+| CRG-F1 | 지워진 팔로우 기록(선택) | 차단과 탈퇴로 팔로우를 지울 때도 `follow.removed`를 남김. 이유(`unfollow`, `block`, `withdraw`)를 더하고 이벤트 버전을 올림. 잃은 팔로워 수는 사본으로 셀 수 있어, **이유별로 나눠 볼 때만** 필요 | 계정·관계 |
 | CRG-F2 | 작성자 성장 화면 | 관리자 통계에 주간 작성자 목록. 반응률, 꾸준함, 팔로워 증감으로 정렬. 그 주에 숨겨진 글 수와 제재 여부를 함께 표시 | 데이터·통계 |
 | CRG-F3 | 보상 후보 심사 | 운영자가 후보를 승인하거나 보류. **자동으로 보상하지 않음** | 안전·운영, 데이터·통계 |
 
@@ -82,8 +84,8 @@
 
 ```mermaid
 flowchart LR
-    B1["Bronze · HDFS /raw<br/>글, 댓글, 행동, 운영 이벤트"] --> S["Silver · HDFS /clean<br/>기존 표 15개<br/>post_authors"]
-    B2["Bronze · HDFS /raw<br/>글 표의 하루 사본"] --> S
+    B1["Bronze · HDFS /raw<br/>글, 댓글, 행동, 운영 이벤트"] --> S["Silver · HDFS /clean<br/>기존 표 15개"]
+    B2["요청서 1·5의 DB 사본<br/>clean.posts, follows, users"] --> S
     S --> G["Gold · HDFS /mart<br/>fact_creator_week"]
     P["Gold · HDFS /mart<br/>post_daily"] -.->|"대조"| G
     G --> A["AI-ready · HDFS /ai<br/>creator_growth_training"]
@@ -92,18 +94,33 @@ flowchart LR
 
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
-| Bronze | HDFS `/raw` | 글 표의 하루 사본(번호, 작성자, 상태, 만든 시각만) | 토픽 4개 저장 |
-| Silver | HDFS `/clean` | `post_authors`: 글 번호와 작성자. 글 이벤트와 하루 사본을 합침 | `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes`, `account_events`, `safety_events` |
+| Bronze | HDFS `/raw` | 없음 | 토픽 4개 저장. 요청서 1의 `raw.db_posts`, `db_follows`, 5의 `raw.db_users`, 3의 `raw.db_moderation_actions` |
+| Silver | HDFS `/clean` | 없음 | 요청서 1의 `clean.posts`, `follows`, 5의 `clean.users`, `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes`, `account_events`, `safety_events` |
 | Gold | HDFS `/mart` | `fact_creator_week` | `post_daily`, `user_daily` |
 | AI-ready | HDFS `/ai` | `creator_growth_training`: 작성자의 8주와 그 뒤 4주의 결과 | 없음 |
 | 모델(추후) | MinIO `tmi-models/creator_growth/` | 추후 학습한 모델을 버전별로 저장 | 없음 |
 
 이 요청서의 데이터는 모두 표라서 HDFS에만 둡니다. 글의 사진은 쓰지 않습니다. 나누는 이유는 [요청서 1](01-feed-personalization.md#6-저장-위치와-ai가-쓸-데이터)에 있습니다.
 
+**표 결정** · `python scripts/verify_lake_tables.py --find`로 `posts`, `follows`, `users`, `authors`, `moderation`, `creator`, `virtual`, `received`를 찾았습니다(2026-12-29).
+
+| 단계 | 표 | 결정 | 만드는 작업 | 이유 |
+| --- | --- | --- | --- | --- |
+| Bronze | `raw.db_posts`, `raw.db_follows` | 활용 | `db_daily`(요청서 1) | 같은 DB 표의 사본은 하나(T1) |
+| Bronze | `raw.db_users` | 활용 | `member_retention`(요청서 5) | |
+| Bronze | `raw.db_moderation_actions` | 활용 | 요청서 3(작업 미정) | 조치 이벤트에 대상 종류(`target_type`)가 없어 사본으로 앎 |
+| Silver | `clean.posts`, `clean.follows` | 활용 | `db_daily` | `author_id`, `post_status`(광고 글 포함), 팔로우한 시각 |
+| Silver | `clean.users` | 활용 | `member_retention` | 운영자를 빼고, `is_virtual`은 참고용 |
+| Silver | `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes` | 활용 | `lake_daily` | |
+| Gold | `mart.fact_creator_week` | 신규(`planned` 등록됨) | `creator_weekly` | 작성자의 주는 다른 표와 기간·기준이 다름(T3) |
+| AI-ready | `ai.creator_growth_training` | 신규(`planned` 등록됨) | `creator_weekly` | |
+| MariaDB | `tmi_admin.creator_weekly`, `creator_reviews` | 신규 | `creator_weekly`, 관리자 앱 | ERD 승인 뒤. 초안은 [설계](../../design/creator-growth-pipeline.md) |
+| 이벤트 | `follow.removed` | CRG-F1을 할 때만 값 추가(`reason`) | | 새 이벤트를 만들지 않음(T8) |
+
 **만드는 방법**
 
-- 새 Spark 작업(`creator_weekly.py`)을 [데이터 레이크](../../../data-pipelines/transforms/LAKE_DAILY.md)와 같은 방식으로 YARN에서 돌립니다. **매주 월요일, 데이터 레이크(05:20)가 끝난 뒤** 지난주를 만듭니다(제안).
-- 활동을 모으는 부분은 `mart.py`의 `acts()`를 그대로 쓰고, `post_authors`로 작성자를 붙입니다. 같은 계산을 두 번 만들지 않습니다.
+- 새 Spark 작업(`creator_weekly.py`)을 [데이터 레이크](../../../data-pipelines/transforms/LAKE_DAILY.md)와 같은 방식으로 YARN에서 돌립니다. **매주 월요일, 데이터 레이크(05:20)와 DB 사본(`db_daily`, 05:50)이 끝난 뒤** 지난주를 만듭니다(제안).
+- 활동을 모으는 부분은 `mart.py`의 `acts()`를 그대로 쓰고, `clean.posts`로 작성자를 붙입니다. 받은 반응은 요청서 5와 함께 쓰는 함수 하나로 셉니다. 같은 계산을 두 번 만들지 않습니다.
 - 데이터 레이크는 늦게 온 기록이 있으면 일주일 안의 날을 다시 만듭니다. 그래서 **월요일에 만든 주는 잠정이고, 다음 월요일에 다시 만들어 확정합니다**(`is_final`). 한 주를 통째로 바꾸므로 다시 돌려도 결과가 같습니다.
 - 관리자 화면이 읽으려면 `tmi_admin`에 주간 요약 표가 필요합니다. DB 구조를 바꾸는 일이라 [ERD](../../design/erd.md)를 먼저 고치고 승인을 받습니다.
 
@@ -113,7 +130,7 @@ flowchart LR
 - **특징:** 기준 주까지 8주의 주별 쓴 글, 노출, 반응률, 받은 댓글, 팔로워 증감, 글을 쓴 주 수, 가입한 지 지난 주.
 - **8주를 보고 4주를 기다려야 하므로, 12주가 쌓여야 첫 자료가 나옵니다.** 그동안은 CRG-D4의 규칙으로 후보를 고릅니다.
 - **기준 주 뒤의 값을 특징에 넣지 않습니다.** 확정(`is_final`)된 주만 씁니다.
-- **가상 회원인 작성자는 뺍니다.** 가상 회원이 한 노출과 반응도 구분할 수 있게 된 뒤에 빼고 다시 만듭니다.
+- **가상 회원도 빼지 않습니다.** `is_virtual`을 고르는 데만 쓸 수 있게 남기고, 가상 회원의 비율을 `_card.json`에 적습니다.
 - 같은 작성자는 학습과 평가 가운데 한쪽에만 넣습니다. 앞의 주로 배우고 뒤의 주로 확인합니다.
 - 글 제목, 본문, 별명, 자기소개는 넣지 않습니다. 탈퇴한 회원의 행은 지웁니다.
 - 자료를 만들 때마다 기간, 행 수, 정답 비율, 뺀 조건을 적은 설명 파일(`_card.json`)을 같은 폴더에 둡니다. 폴더는 `/ai/<이름>/v=<만든 날짜>`로 나눕니다. 나중에 어떤 자료로 학습했는지 되짚을 수 있습니다.
@@ -122,10 +139,10 @@ flowchart LR
 
 **`fact_creator_week`** · 한 행은 작성자 한 명의 한 주 · 주별 폴더(`dt`는 그 주의 월요일) · 365일 보관
 
-- **담는 것:** 쓴 글 수, 받은 노출과 열람, 본 사람 수, 받은 좋아요, 북마크, 댓글, 새 팔로워와 잃은 팔로워, 반응률, 지난 4주 대비 변화, 최근 8주의 꾸준함, 그 주에 숨겨진 글 수.
+- **담는 것:** 쓴 글 수, 회원에게 받은 노출과 열람, 본 회원 수, 받은 좋아요, 북마크, 댓글, 새 팔로워와 잃은 팔로워, 반응률, 지난 4주 대비 변화, 반응률이 오른 연속 주 수, 최근 8주의 꾸준함, 그 주에 숨겨진 글 수, 제재 수와 정지 여부.
 - 열 이름과 타입은 [데이터 사전](../../data/gold-dictionary.md#martfact_creator_week)에 있습니다.
 - 함께 쓰는 차원: 회원(작성자), 날짜.
-- **통합 가능성:** [요청서 5](05-member-retention.md)의 `fact_member_day`에도 받은 좋아요, 댓글, 새 팔로워가 있습니다. 받은 반응을 작성자에 붙이는 계산은 한 곳에서 하고, 두 표가 함께 씁니다. 자기 글에 한 반응을 빼는 규칙도 같게 맞춥니다.
+- **통합 가능성:** [요청서 5](05-member-retention.md)의 `fact_member_day`에도 받은 좋아요, 댓글, 새 팔로워가 있습니다. 받은 반응을 작성자에 붙이는 계산은 한 곳에서 하고, 두 표가 함께 씁니다. **자기 글에 한 반응은 두 표 모두 뺍니다(2026-12-29 결정).**
 
 ## 8. 확인 방법과 정할 것
 
@@ -135,14 +152,15 @@ flowchart LR
 
 | 먼저 풀려야 할 것 | 이유 |
 | --- | --- |
-| Spark 계정의 `tmi.posts.author_id` 읽기 권한 | 180일보다 오래된 글의 작성자를 찾으려면 글 표의 사본이 필요함 |
+| 요청서 1의 `clean.posts`, `clean.follows`(#429)와 Spark 계정의 `tmi.posts.author_id` 읽기 권한 | 180일보다 오래된 글의 작성자와 주말의 팔로워 수를 사본으로 찾음 |
+| 요청서 5의 `clean.users`(#430)와 받은 반응을 세는 공용 함수 | 운영자를 빼고, 두 표가 같은 규칙으로 셈 |
 | 데이터 레이크의 첫 실행(12월 30일 05:20) | `/clean`이 쌓여야 첫 주를 만들 수 있음. 학습 자료는 12주 뒤 |
 
 글, 댓글, 팔로우 이벤트는 운영 전환이 끝나 Kafka로 옵니다([12월 29일 전환 기록](../../handoff/debezium-outbox-cutover.md#14-실행-기록-2026-12-29)). 그 전에 쓴 글이 있어 글 표의 사본은 그대로 필요합니다.
 
 - [ ] 꾸준함의 기준. "최근 8주 중 6주"가 알맞은지
-- [ ] 반응률의 분모를 노출로 할지, 본 사람 수로 할지
-- [ ] 비회원의 노출을 넣을지. 넣으면 도달은 커지지만 같은 사람이 여러 번 셀 수 있음
+- [x] 반응률의 분모: 회원에게 받은 노출(2026-12-29 결정)
+- [x] 비회원의 노출: 넣지 않음(2026-12-29 결정)
 - [ ] 후보 목록을 작성자 본인에게도 보여 줄지. 보여 주면 숫자를 부풀리려는 시도가 생길 수 있음
 
 ## 9. 추후 단계: MLOps
