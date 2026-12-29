@@ -10,7 +10,7 @@ from argparse import ArgumentParser
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
-from daily import KST, SIMULATED, bounds, insert, recorded, utcnow
+from daily import KST, bounds, fake, insert, recorded, utcnow
 from members_daily import readable
 from post_surge import kafka_options
 from sqlalchemy import bindparam, create_engine, text
@@ -73,7 +73,7 @@ def events_in(messages, start: datetime, end: datetime):
 
     schema = (
         "event_id STRING, event_type STRING, occurred_at TIMESTAMP, session_id STRING, "
-        "payload STRUCT<post_id: BIGINT>"
+        "payload STRUCT<post_id: BIGINT, user_id: BIGINT>"
     )
     event = F.from_json(F.col("value").cast("string"), schema).alias("e")
     first, last = (F.lit(str(at)).cast("timestamp") for at in (start, end))
@@ -81,7 +81,7 @@ def events_in(messages, start: datetime, end: datetime):
         messages.select(event)
         .where(F.col("e.event_type").isin(*COUNTS))
         .where((F.col("e.occurred_at") >= first) & (F.col("e.occurred_at") < last))
-        .where(~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED))
+        .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
         .where(F.col("e.payload.post_id").isNotNull())
         .select(
             "e.event_id",

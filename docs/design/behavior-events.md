@@ -279,7 +279,7 @@ composables/exposure.js   게시물 카드의 useExposure(), 가리는 창의 us
 - 서버에서는 [systemd 타이머](../../data-pipelines/transforms/README.md)가 매일 새벽 4시에 전날 것을 계산합니다.
 - **피드에서 본 것과 상세에서 본 것을 따로 셉니다.** 관심 등급, 건너뜀, 대표 체류 시간은 피드 노출만 씁니다. 섞으면 상세를 연 글의 노출이 두 배가 됩니다.
 - 동영상 시청 비율도 재생이 50번보다 적으면 비워 둡니다.
-- 시뮬레이터 이벤트(`session_id`가 `feed0257`로 시작)는 빼고 계산합니다.
+- 가입해서 쓰는 가상 회원은 실제 회원처럼 셉니다. 시뮬레이터 이벤트(`session_id`가 `feed0257`로 시작) 중 DB에 없는 회원(90억번대)의 것만 뺍니다. 광고 집계(9.2)는 시뮬레이터 이벤트를 모두 뺍니다.
 - MongoDB의 `user_activities`에서 그날의 이벤트를 읽습니다(`--mongo`). 파일로도 계산할 수 있습니다(`--file`). 광고 집계(9.2)도 같습니다.
 - MongoDB의 원본은 30일 뒤 지워집니다. 시작한 지 30일이 지난 날은 줄어든 숫자로 덮어쓰지 않도록 계산을 거절합니다.
 - 유형별 열람 수(`content_hourly.views`)는 [시간별 Spark 배치](../../data-pipelines/transforms/CONTENT_HOURLY.md)가 채웁니다. 글별 열람 수는 `detail_views`에 있습니다.

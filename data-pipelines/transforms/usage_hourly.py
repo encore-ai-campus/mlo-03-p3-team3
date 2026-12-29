@@ -13,13 +13,14 @@
 import os
 from datetime import UTC, datetime, timedelta
 
-from post_surge import SIMULATED, kafka_options
+from daily import fake
+from post_surge import kafka_options
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 JOB = "usage_hourly"
 GROUP = "tmi-spark-usage"
-CHECKPOINT = "usage-hourly-v2"  # 세는 방식을 바꾸면 번호를 올린다.
+CHECKPOINT = "usage-hourly-v3"  # 세는 방식을 바꾸면 번호를 올린다.
 FEED = "feed_views"
 METRICS = ("active_users", "sessions", "dau", FEED)
 SEARCH = "search"
@@ -113,12 +114,11 @@ def count(messages):
         "payload STRUCT<user_id: BIGINT, keyword_id: BIGINT, result_count: BIGINT, surface: STRING>"
     )
     event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    session = F.coalesce(F.col("e.session_id"), F.lit(""))
     # 시계가 빠른 서버의 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
     received = F.least("timestamp", F.current_timestamp())
     valid = messages.select(received.alias("received"), event).where(
         F.col("e.event_id").isNotNull()
-        & ~session.startswith(SIMULATED)
+        & ~F.expr(fake("e.session_id", "e.payload.user_id"))
         & (F.col("e.occurred_at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
     )
     events = (
