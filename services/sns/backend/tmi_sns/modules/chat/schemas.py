@@ -84,7 +84,7 @@ class ReadMark(BaseModel):
     seq: int = Field(ge=0)
 
 
-ReactionKind = Literal["heart", "like", "laugh", "wow", "sad", "angry"]
+ReactionKind = Literal["heart", "like", "laugh", "wow", "sad", "angry", "question"]
 
 
 class ReactionSet(BaseModel):

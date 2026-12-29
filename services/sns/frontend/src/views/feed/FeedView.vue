@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onUnmounted, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
+import { bindResults, searchHeaders, trackResult } from '../../tracking/search'
 import { beginPageLoad } from '../../stores/pageLoad'
 import { session, search } from '../../stores/session'
 import { cameBack, postOrigin } from '../../stores/postOrigin'
@@ -31,6 +32,7 @@ const loading = ref(false)
 const error = ref('')
 const fresh = ref(0)
 const result = ref(null)
+let searchContext = null
 const trending = ref([])
 const isTag = props.param.startsWith('#')
 // 탭이나 정렬을 바꾼 뒤 늦게 도착한 이전 응답은 버린다.
@@ -58,15 +60,18 @@ async function load(more = false) {
     if (mine === ticket) loading.value = false
   }
 }
-async function runSearch(more = false) {
+async function runSearch(more = false, refinement = false) {
   if (!more) beginPageLoad()
   const mine = ++ticket
   loading.value = true
   error.value = ''
   try {
     const page = await discovery.search(props.param, SCOPES[scope.value], more ? cursor.value : undefined,
-      scope.value === '게시글' ? SORTS[sort.value] : undefined)
+      scope.value === '게시글' ? SORTS[sort.value] : undefined,
+      searchHeaders(more || refinement ? searchContext : undefined))
     if (mine !== ticket) return
+    bindResults(page)
+    searchContext = page.tracking?.context ?? null
     // 개수는 첫 쪽에만 오므로 이어 받을 때는 항목만 붙인다.
     result.value = more ? { ...result.value, items: appendNew(result.value.items, page.items) } : page
     cursor.value = page.next_cursor
@@ -87,6 +92,15 @@ function switchTab(label) {
 }
 function switchScope(label) {
   scope.value = label
+  result.value = null
+  cursor.value = null
+  runSearch(false, true)
+}
+function repeatSearch() {
+  if (isTag || loading.value) return
+  scope.value = '전체'
+  sort.value = '최신순'
+  searchContext = null
   result.value = null
   cursor.value = null
   runSearch()
@@ -123,14 +137,14 @@ function removed(id, blocked) {
 const single = ref(null)
 const owner = session.user?.handle
 const origin = postOrigin()
-// 검색 결과는 검색어마다 따로 보관하고, 게시물을 닫고 돌아왔을 때만 되살린다.
+// 게시물에서 돌아오면 목록을 복원하고 프로필·태그에서 뒤로 가면 같은 검색으로 다시 조회한다.
 const keepKey = props.page === 'search' ? 'search/' + props.param : props.page
 const entered = enterPage(props.page, owner)
 const kept = props.page === 'search' ? cameBack() ? recall(keepKey, owner) : null : entered
 useKeepPlace(kept, top => {
   if (props.page === 'post' || !list.value.length && !result.value) return
   rememberFeed(keepKey, {
-    tab: tab.value, scope: scope.value, sort: sort.value, list: list.value, ads: ads.value, result: result.value, cursor: cursor.value, top, owner,
+    tab: tab.value, scope: scope.value, sort: sort.value, list: list.value, ads: ads.value, result: result.value, searchContext, cursor: cursor.value, top, owner,
   })
 })
 if (kept) {
@@ -140,13 +154,23 @@ if (kept) {
   list.value = kept.list
   ads.value = kept.ads
   result.value = kept.result
+  searchContext = kept.searchContext ?? null
   cursor.value = kept.cursor
   if (props.page === 'home') loadTrending()
 } else if (props.page === 'post') {
   posts.get(props.param).then(post => { single.value = post }).catch(err => { error.value = err.message })
 } else if (props.page === 'search') {
   if (isTag) load()
-  else runSearch()
+  else {
+    const id = history.state?.searchId
+    const previous = id && recall(keepKey, owner)
+    if (previous && previous.result?.search_id === id) {
+      scope.value = previous.scope
+      sort.value = previous.sort
+      searchContext = previous.searchContext
+      runSearch(false, true)
+    } else runSearch()
+  }
 } else if (props.page === 'explore') {
   load()
 } else {
@@ -209,20 +233,20 @@ function removedHere(id, blocked) {
     </div>
   </section>
   <section v-else-if="page === 'search'" class="explore stack results">
-    <SearchBar :value="param" />
+    <SearchBar :value="param" @repeat="repeatSearch" />
     <h1>{{ param }}</h1>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else class="muted">{{ !isTag && !result || isTag && loading && !list.length ? '찾는 중…' : '검색 결과 ' + resultCount + '건' }}</p>
     <div v-if="!isTag" class="tabs">
-      <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" @click="switchScope(label)">{{ label }}</button>
+      <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" :disabled="loading && !result && !searchContext" @click="switchScope(label)">{{ label }}</button>
     </div>
     <template v-if="foundUsers.length">
       <h2>사용자</h2>
-      <a v-for="user in foundUsers" :key="user.handle" :href="'#/profile/' + user.handle" class="row"><UserAvatar :handle="user.handle" :name="user.nickname" :src="user.avatar_url || ''" /><span><b>{{ user.handle }}</b><template v-if="otherName(user)"><br><small>{{ otherName(user) }}</small></template></span></a>
+      <a v-for="user in foundUsers" @click="trackResult(user, result.search_id)" @auxclick.middle="trackResult(user)" :key="user.handle" :href="'#/profile/' + user.handle" class="row"><UserAvatar :handle="user.handle" :name="user.nickname" :src="user.avatar_url || ''" /><span><b>{{ user.handle }}</b><template v-if="otherName(user)"><br><small>{{ otherName(user) }}</small></template></span></a>
     </template>
     <template v-if="foundTags.length">
       <h2>해시태그</h2>
-      <button v-for="tag in foundTags" :key="tag.name" class="row" @click="search('#' + tag.name)">#{{ tag.name }} · 게시물 {{ tag.post_count }}</button>
+      <button v-for="tag in foundTags" :key="tag.name" class="row" @click="trackResult(tag, result.search_id); search('#' + tag.name)">#{{ tag.name }} · 게시물 {{ tag.post_count }}</button>
     </template>
     <template v-if="foundPosts.length">
       <div class="row"><h2 class="grow">게시글</h2>
@@ -231,7 +255,7 @@ function removedHere(id, blocked) {
         </div>
       </div>
       <div class="grid">
-        <a v-for="item in foundPosts" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
+        <a v-for="item in foundPosts" @click="trackResult(item)" @auxclick.middle="trackResult(item)" :key="item.id" class="tile" :href="'#/post/' + item.id" :aria-label="item.title">
           <PostMedia :post="item" thumbnail />
           <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
         </a>

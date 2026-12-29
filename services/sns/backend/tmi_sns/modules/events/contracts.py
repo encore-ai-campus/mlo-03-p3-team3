@@ -24,6 +24,7 @@ from tmi_sns.modules.events.payloads import (
     LikePayload,
     ReportPayload,
     SearchPayload,
+    SearchRefinedPayload,
 )
 from tmi_sns.modules.events.schemas import EVENT_TYPES, Strict, contract
 from tmi_sns.modules.posts.events import (
@@ -58,6 +59,7 @@ OUTBOX_EVENTS = (
 # 서버가 Outbox를 거치지 않고 바로 보내는 이벤트(common/event_log.py)
 LOGGED_EVENTS = (
     ("search.completed", 1, "search_keyword", SearchPayload),
+    ("search.refined", 1, "search_keyword", SearchRefinedPayload),
     ("ad.served", 1, "ad_creative", AdServedPayload),
     ("ad.hidden", 1, "ad_creative", AdHiddenPayload),
 )

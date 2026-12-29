@@ -319,6 +319,8 @@ Logstash가 새 글을 색인하는지 Elasticsearch 검색 화면에서 B 이�
 
 ## 10. 되돌리기
 
+2026-12-29 전환 기준으로 발행기는 **.204에서만** 돈다(.205 발행기는 disabled). 아래 `tmi-outbox-publisher` 명령은 .204에서 실행한다. Connect 백업은 .208의 `/root/tmi-cutover-20261229/`에 있다(아래 `~/cutover/`).
+
 ### 10.1 2단계에서 실패(JAR 로드 실패, 태스크 FAILED)
 
 ```sh
@@ -333,7 +335,9 @@ curl -fsS "$CONNECT_URL/connectors/tmi-outbox-cdc/status" | jq -r '.tasks[].stat
 ### 10.2 6–7단계에서 실패(쓰기 차단 중)
 
 ```sh
+# .204
 sudo systemctl stop tmi-outbox-publisher
+# .208
 curl --fail-with-body -sS -X PUT -H 'Content-Type: application/json' \
   --data-binary @"$HOME/cutover/config.before.json" "$CONNECT_URL/connectors/tmi-outbox-cdc/config"
 ```
@@ -345,11 +349,20 @@ curl --fail-with-body -sS -X PUT -H 'Content-Type: application/json' \
 1. 3단계로 쓰기를 다시 막고 4단계로 멈춘 것을 확인한다.
 2. `curl -X PUT "$CONNECT_URL/connectors/tmi-outbox-cdc/stop"`으로 커넥터를 멈추고 다섯 토픽의 끝 위치를 기록한다.
 3. `tmi-outbox-cdc-ack` LAG이 0이 될 때까지 기다린다(9.④). 0이 되기 전에 넘어가면 Debezium이 보낸 행을 Python이 다시 보낸다.
-4. 발행기 환경을 `OUTBOX_CDC_ALL_MIN_ID=0`으로 바꾸고 `systemctl restart tmi-outbox-publisher`. B 이후 미발행 글·운영 행을 Python이 보낸다.
+4. .204 발행기 환경을 `OUTBOX_CDC_ALL_MIN_ID=0`으로 바꾸고 .204에서 `systemctl restart tmi-outbox-publisher`. .205 발행기는 켜지 않는다. B 이후 미발행 글·운영 행을 Python이 보낸다.
 5. `config.before.json`으로 PUT한 뒤 `curl -X PUT "$CONNECT_URL/connectors/tmi-outbox-cdc/resume"`. 지정 유형은 계속 Debezium이 보낸다.
 6. 8단계로 쓰기를 연다.
 
 Connect 오프셋과 스키마 이력은 지우거나 초기화하지 않는다.
+
+### 10.4 .204 MongoDB 소비자 되돌리기
+
+.204에 추가한 소비자만 끈다. .205 소비자는 그대로 두므로 그룹마다 멤버 1개로 돌아간다.
+
+```sh
+# .204
+sudo systemctl disable --now tmi-mongo@activity tmi-mongo@chat tmi-mongo@comments
+```
 
 ## 11. 전환 후 관찰(첫 7일)
 
@@ -381,3 +394,27 @@ Connect 오프셋과 스키마 이력은 지우거나 초기화하지 않는다.
 ## 13. 기록할 것
 
 전환 후 이 문서 아래나 이슈 #385에 남긴다: 작업 시각(UTC), B 값, 1.3과 7단계의 SQL 결과, `verify_wire.py` 두 번의 출력 요약(건수·실패 수), 9.② 건수 대조, 되돌리기 여부.
+
+## 14. 실행 기록 (2026-12-29)
+
+검증된 운영 상태(TMI DevOps 확인) 기준이다. 3단계 HAProxy 쓰기 차단 창은 쓰지 않았다.
+
+| 시각(UTC) | 단계 | 결과 |
+| --- | --- | --- |
+| 07:26–07:29 | 2. JAR 1.1.0 | .208에 OutboxWire 1.1.0 설치(SHA-256 `63f79772dad9711d6ca6d9a660082198da22ee9bedd4139b2ebe508d76395755`). Connect 재시작 07:27:42 |
+| 07:26–07:29 | 5–6. 경계 B | **쓰기 차단 없이** `minimum.id=64144`, `all.minimum.id=64267`(B) 적용. B는 적용 시점 MAX(id)+1보다 컸다 |
+| 07:28:44 | 7. 발행기 | **.204에서만** 발행기 enable, 환경 `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=64267` |
+| 07:28:44 이후 | 7. 밀린 행 | 밀린 24건을 한 번씩 발행(account.created 10, post.updated 5, post.created 4, post.deleted 3, block.created 1, report.created 1). 이후로는 확인·정리만 한다 |
+| 07:37 | 7. .205 발행기 | .205 발행기는 disabled 유지. 환경에 같은 두 키를 추가(백업 `/etc/tmi/outbox-publisher.env.before-cdc-all-20261229`). `GET_LOCK`이 두 발행기의 동시 발송을 막는다 |
+| 07:42:59 | 7. 확인 | 확인 소비자가 따라잡음. `published_at` NULL 0건 |
+| 07:51:22 | 소비자 | MongoDB 소비자 `tmi-mongo@activity`·`tmi-mongo@chat`·`tmi-mongo@comments`를 .205에 더해 .204에서도 enable. 그룹마다 멤버 2개 |
+| 07:59–08:01 | 슬롯 전환 | .205(v0.25.0, Jenkins #82)로 슬롯 전환 확인 |
+| 08:06–08:08 | 경계 검증 | 시험 계정으로 만든 id 64267–64272(post.created·post.updated·post.deleted, report.created, block.created·block.removed)를 Debezium이 한 번씩 보냈고 바이트가 같다. Python은 보내지 않았다 |
+
+- 64144–64246 범위에서 빈 구간과 중복 발행은 없었다.
+- 행동 이벤트는 FastAPI 직접 발행을 유지한다(`ACTIVITY_OUTBOX_ENABLED` 미설정).
+- .208 백업: `/root/tmi-cutover-20261229/`(`config.before.json`, `offsets.before.json`, `plugin-backup/`, `outbox-wire-1.0.0.jar`). 10절의 `~/cutover/`는 이 경로로 읽는다.
+
+**3단계 503 창을 쓰지 않은 이유.** B를 현재 다음 id보다 크게 잡으면 B 전의 모든 비지정 유형은 Python이 보내고, B부터는 커넥터가 보낸다. 커넥터 설정은 id가 B에 닿기 전에만 바꾸면 되므로 쓰기 차단 없이 같은 소유 경계가 된다. 대신 B 전에 생긴 글 이벤트는 Python이, B 이후는 Debezium이 보내므로 경계 근처에서 같은 글의 이벤트 순서가 뒤바뀔 수 있다. Logstash는 `event_seq` 기준 `external_gte`로 막는다.
+
+**검사 스크립트 수정.** Python 발행기는 `outbox_id` 헤더를 붙이지 않아, 처음 실행에서 Python이 보낸 레코드를 찾지 못했다. 헤더가 없는 레코드는 값의 `event_seq`로 찾도록 고쳤다.

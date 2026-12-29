@@ -50,7 +50,7 @@ class ActivityTests(unittest.TestCase):
         return activity_document(record(event, **kwargs), self.contracts)
 
     def test_every_activity_contract_example(self):
-        self.assertEqual(len(self.contracts), 15)
+        self.assertEqual(len(self.contracts), 17)
         for event_type in self.contracts:
             with self.subTest(event_type=event_type):
                 document = self.parse(example(event_type))
@@ -110,9 +110,21 @@ class ActivityTests(unittest.TestCase):
                 message.value.return_value = value
                 activity_document(message, self.contracts)
 
+    def test_search_click_keeps_link_and_uses_the_click_as_its_own_key(self):
+        start, change, click = [
+            self.parse(example(name))
+            for name in ("search.completed", "search.refined", "search.result_clicked")
+        ]
+        self.assertEqual(len({row["_id"] for row in (start, change, click)}), 3)
+        self.assertEqual(len({row["payload"]["search_id"] for row in (start, change, click)}), 1)
+        self.assertEqual(click["payload"]["object_id"], click["aggregate_id"])
+        self.assertEqual(click["payload"]["rank"], 3)
+        with self.assertRaisesRegex(InvalidEvent, "^invalid_contract$"):
+            self.parse(example("search.completed") | {"event_type": "search.result_clicked"})
+
     def test_event_without_an_activity_contract_is_ignored(self):
         self.assertIsNone(
-            self.parse(example("search.completed") | {"event_type": "search.result_clicked"})
+            self.parse(example("search.completed") | {"event_type": "search.unknown"})
         )
         self.assertIsNone(
             self.parse(example("search.completed") | {"event_type": "comment.created"})
