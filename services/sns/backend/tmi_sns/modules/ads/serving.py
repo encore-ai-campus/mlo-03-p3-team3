@@ -459,25 +459,25 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
         chosen, tag_id = picked
         _count_delivery(db, chosen, local.date(), local.hour)
         reactions = _reactions(db, viewer, chosen)
-        db.commit()
+        signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
+        log_event(
+            "ad.served",
+            "ad_creative",
+            chosen.creative_id,
+            {
+                "user_id": viewer_id,
+                "impression_id": seen.id,
+                "creative_id": chosen.creative_id,
+                "campaign_id": chosen.campaign_id,
+                "placement": "feed",
+            },
+            db=db,
+        )
     except SQLAlchemyError as error:
         db.rollback()
         logger.error("광고를 넣지 못함: %s", type(error).__name__)
         return []
 
-    signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
-    log_event(
-        "ad.served",
-        "ad_creative",
-        chosen.creative_id,
-        {
-            "user_id": viewer_id,
-            "impression_id": seen.id,
-            "creative_id": chosen.creative_id,
-            "campaign_id": chosen.campaign_id,
-            "placement": "feed",
-        },
-    )
     return [
         AdSlot(
             slot_index=SLOT_INDEX,
@@ -593,12 +593,16 @@ def hide(db: Session, user: User, creative_id: int) -> None:
         return
     db.add(AdHiddenCreative(user_id=user_id, creative_id=creative_id))
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
         return
     log_event(
-        "ad.hidden", "ad_creative", creative_id, {"user_id": user_id, "creative_id": creative_id}
+        "ad.hidden",
+        "ad_creative",
+        creative_id,
+        {"user_id": user_id, "creative_id": creative_id},
+        db=db,
     )
 
 

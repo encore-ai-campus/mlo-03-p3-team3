@@ -7,15 +7,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import event as sa_event
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from tests.contracts import FOLDER, problems
 from tmi_sns.common import event_log
+from tmi_sns.common.outbox import ACTIVITY_ENVELOPE
 from tmi_sns.core.config import settings
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.ads import token
 from tmi_sns.modules.events import contracts
 from tmi_sns.modules.events import service as events_service
+from tmi_sns.modules.events.models import EventOutbox
 from tmi_sns.modules.events.router import BATCH_LIMIT
 
 NOW = datetime(2026, 12, 23, 3, 0, tzinfo=UTC)
@@ -191,6 +194,35 @@ def test_full_queue_returns_503_so_client_resends(client, sent, monkeypatch):
     monkeypatch.setattr(events_service, "publish", lambda *args: False)
     response = client.post("/api/events", json=batch(one(exposed())))
     assert (response.status_code, response.json()["code"]) == (503, "SERVICE_UNAVAILABLE")
+
+
+def test_cdc_acceptance_waits_for_commit_and_preserves_browser_message(
+    client, sent, engine, monkeypatch
+):
+    monkeypatch.setattr(settings, "activity_outbox_enabled", True)
+    event = one(exposed())
+    body = batch(event)
+    for _ in range(2):
+        response = client.post("/api/events", json=body)
+        assert response.status_code == 202 and response.json() == {"accepted": 1, "rejected": 0}
+    with Session(engine) as db:
+        [row] = db.scalars(select(EventOutbox)).all()
+        message = row.payload[ACTIVITY_ENVELOPE]
+        assert message["event_id"] == row.event_id == event["event_id"]
+        assert message["session_id"] == body["session_id"] and message["device"] == body["device"]
+        assert message["payload"]["user_id"] is None and "event_seq" not in message
+    assert sent == []
+
+
+def test_cdc_db_failure_returns_503_for_retry(client, sent, monkeypatch):
+    monkeypatch.setattr(settings, "activity_outbox_enabled", True)
+
+    def unavailable(*_):
+        raise OperationalError(None, None, Exception())
+
+    monkeypatch.setattr(events_service, "accept_activity", unavailable)
+    assert client.post("/api/events", json=batch(one(exposed()))).status_code == 503
+    assert sent == []
 
 
 def test_events_do_not_add_queries(auth_client, sent, engine):
