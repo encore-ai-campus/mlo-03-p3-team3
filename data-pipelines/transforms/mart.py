@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from functools import reduce
 
-from daily import SIMULATED, bounds, utcnow
+from daily import bounds, fake, utcnow
 from lake import CLEAN, MART, Lake
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -42,7 +42,7 @@ JOINED = text(
 
 
 def acts(lake: Lake, days: list[date]):
-    """활동 하나에 한 행: act, user_id, session_id, post_id, occurred_at, dt. 가상 이벤트는 뺀다."""
+    """활동 하나에 한 행: act, user_id, session_id, post_id, occurred_at, dt."""
     parts = []
     for name, (table, condition, user) in ACTS.items():
         found = lake.read(f"{CLEAN}/{table}", days)
@@ -58,7 +58,7 @@ def acts(lake: Lake, days: list[date]):
                 "occurred_at",
                 "dt",
             )
-            .where(f"coalesce(session_id, '') NOT LIKE '{SIMULATED}%'")
+            .where(f"NOT {fake()}")
         )
     return reduce(lambda left, right: left.unionByName(right), parts)
 
