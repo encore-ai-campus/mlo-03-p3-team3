@@ -93,6 +93,4 @@ SELECT partition_dt, check_id, observed, expected FROM tmi_admin.dq_check_runs W
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-3. Kafka 계정에 `tmi.activity.recorded.v1`, `tmi.posts.changed.v1`, `tmi.comments.changed.v1`, `tmi.ops.recorded.v1`의 읽기와 `tmi-spark-lake` 그룹의 읽기 권한을 더합니다.
-
 값이 이상할 때 찾는 순서와 다시 계산하는 방법은 [재처리 안내](../workflows/README.md)에 있습니다.

@@ -33,6 +33,4 @@
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.posts.changed.v1`, `tmi.activity.recorded.v1`의 읽기와 `tmi-spark-trend` 그룹의 읽기 권한을 더합니다.
-
 실행 기록은 `tmi_admin.pipeline_runs`에 `trend_daily`로 남습니다. [지난 날짜를 다시 계산](../workflows/README.md)할 수 있지만, 며칠 지나면 비교할 앞의 날이 Kafka에서 지워져 증가율과 점수가 달라집니다. 건수와 회원 수는 그 뒤에 숨기거나 지운 글만큼만 줄어듭니다.

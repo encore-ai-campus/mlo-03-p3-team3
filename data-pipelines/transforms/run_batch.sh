@@ -9,7 +9,7 @@ shift
 export HADOOP_CONF_DIR=/etc/hadoop JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PYSPARK_DRIVER_PYTHON=/opt/tmi-spark/.venv/bin/python PYSPARK_PYTHON=python3
 export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-export KAFKA_CA_FILE=/etc/tmi-spark/kafka-ca.pem MEMBER_DAYS_DIR=hdfs:///clean/member_days
+export MEMBER_DAYS_DIR=hdfs:///clean/member_days
 export LAKE_DIR=hdfs:///
 # 날짜를 주면 다시 계산하는 것이다. pipeline_runs에 그렇게 남긴다.
 [ $# = 0 ] || export IS_BACKFILL=1

@@ -40,7 +40,6 @@
    GRANT SELECT, INSERT, DELETE ON tmi_admin.aggregation_freshness TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.comments.changed.v1`, `tmi.posts.changed.v1`, `tmi.activity.recorded.v1`, `tmi.ops.recorded.v1`의 읽기와 `tmi-spark-abuse` 그룹의 읽기 권한을 더합니다.
-3. 관리자 화면에서 정책을 켭니다. **N03과 N07은 아직 화면에서 만들 수 없습니다.** 정책 API가 M02, M03, N01, N02만 받습니다.
+2. 관리자 화면에서 정책을 켭니다. **N03과 N07은 아직 화면에서 만들 수 없습니다.** 정책 API가 M02, M03, N01, N02만 받습니다.
 
 로그인 실패(N05)는 `auth.login_failed` 이벤트를 만드는 코드가 없어 찾지 못합니다.

@@ -32,6 +32,4 @@
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.posts.changed.v1`, `tmi.comments.changed.v1`, `tmi.activity.recorded.v1`의 읽기와 `tmi-spark-content` 그룹의 읽기 권한을 더합니다.
-
 실행 기록은 `tmi_admin.pipeline_runs`에 `content_hourly`로 남습니다. 하루 넘게 멈췄으면 빠진 날짜를 [직접 계산합니다](../workflows/README.md). Kafka가 기록을 7일만 두므로 `--date`는 최근 5일까지만 받습니다.

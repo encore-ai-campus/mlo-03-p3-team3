@@ -92,12 +92,9 @@ if [ ! -e "$settings/spark.env" ]; then
     install -m 600 /dev/null "$settings/spark.env"
     cat > "$settings/spark.env" <<'ENV'
 KAFKA_BOOTSTRAP_SERVERS=
-KAFKA_SECURITY_PROTOCOL=SASL_SSL
-KAFKA_SASL_MECHANISM=PLAIN
-KAFKA_USERNAME=
-KAFKA_PASSWORD=''
+KAFKA_SECURITY_PROTOCOL=PLAINTEXT
 ANALYTICS_DATABASE_URL='mysql+pymysql://tmi_spark:<비밀번호>@<MariaDB 주소>:3306/tmi_admin?charset=utf8mb4'
 ENV
 fi
 echo "$name ready: CPU $cpus, memory ${memory}MB, free disk ${disk}GB, $(java -version 2>&1 | head -1), $spark"
-echo "Next: fill in $settings/spark.env and copy the Kafka CA to $settings/kafka-ca.pem"
+echo "Next: fill in $settings/spark.env"

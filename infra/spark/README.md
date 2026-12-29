@@ -41,8 +41,8 @@
    sudo bash prepare_vm.sh spark-01
    ```
 
-5. `/etc/tmi-spark/spark.env`에 접속 정보를 채우고, Kafka CA 파일을 `/etc/tmi-spark/kafka-ca.pem`에 권한 644로 둡니다. 비밀번호는 작은따옴표로 감싸고, DB 주소 안의 비밀번호는 URL 인코딩합니다.
-6. DB와 Kafka 계정을 준비합니다. [필요한 권한](../../data-pipelines/transforms/POST_SURGE.md#켜기)
+5. `/etc/tmi-spark/spark.env`에 Kafka와 DB 주소를 채웁니다. DB 주소는 작은따옴표로 감싸고, 그 안의 비밀번호는 URL 인코딩합니다. **Kafka는 계정과 인증서 없이 접속합니다(`PLAINTEXT`).** 로그인이나 암호화를 쓰는 Kafka라면 [나머지 `KAFKA_*` 값](../../docs/design/kafka-event-spec.md)도 이 파일에 적습니다.
+6. DB 계정을 준비합니다. [필요한 권한](../../data-pipelines/transforms/POST_SURGE.md#켜기)
 
 ## 배포
 
@@ -97,7 +97,7 @@ journalctl -u tmi-spark@post_surge -n 20
 1. `gateway`가 클러스터에 붙어 있어야 합니다. `/etc/hadoop`, `/opt/hadoop`, `/opt/spark`와 작업 크기를 적은 `/opt/spark/conf/yarn.conf`를 씁니다. 지금은 관리자 384MB, 실행기 768MB입니다.
 2. **YARN의 `yarn.scheduler.capacity.maximum-am-resource-percent`를 0.5로 올립니다.** 기본값 0.1이면 항상 켜 둔 작업 하나로 관리자 몫이 다 차서 두 번째 작업과 배치가 시작하지 못하고 계속 기다립니다.
 3. `gateway`에서 `sudo bash prepare_vm.sh gateway`를 실행합니다. Kafka 연결 파일과 Python 패키지를 더하고, 작업을 보낼 때마다 올리지 않도록 Spark 파일을 HDFS에 한 번 둡니다.
-4. `/etc/tmi-spark/spark.env`와 `/etc/tmi-spark/kafka-ca.pem`을 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한은 작업마다 안내에 있습니다. CA 파일은 `gateway`에만 둡니다.
+4. `/etc/tmi-spark/spark.env`를 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한은 작업마다 안내에 있습니다.
 5. [배포](#배포)와 같은 방법으로 설치합니다. 배치는 항상 켜 두는 작업이 Kafka와 DB에 닿은 것을 확인한 뒤에 예약됩니다.
 
 읽은 위치와 세던 값은 HDFS의 `/user/tmi-spark/checkpoints`에 있습니다. 배치는 한 번에 하나만 돌고, 겹치면 앞의 것이 끝날 때까지 기다립니다.

@@ -33,8 +33,7 @@ VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-members` 그룹의 읽기 권한을 더합니다.
-3. 회원 번호는 HDFS의 `/clean/member_days`에 남깁니다. `tmi-spark` 계정이 쓸 수 있어야 합니다.
+2. 회원 번호는 HDFS의 `/clean/member_days`에 남깁니다. `tmi-spark` 계정이 쓸 수 있어야 합니다.
 
 ## 확인과 다시 계산
 

@@ -12,7 +12,6 @@ WorkingDirectory=/opt/tmi-spark/current
 Environment=HADOOP_CONF_DIR=/etc/hadoop JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 Environment=PYSPARK_DRIVER_PYTHON=/opt/tmi-spark/.venv/bin/python PYSPARK_PYTHON=python3
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-Environment=KAFKA_CA_FILE=/etc/tmi-spark/kafka-ca.pem
 # 읽은 위치와 세던 값. 어느 워커에서 돌아도 이어지도록 HDFS에 둔다.
 # hdfs:///로 적으면 Spark가 체크포인트 주소로 받지 않는다. HADOOP_CONF_DIR의 기본 저장소가 HDFS다.
 Environment=CHECKPOINT_DIR=/user/tmi-spark/checkpoints
