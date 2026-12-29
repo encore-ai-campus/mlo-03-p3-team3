@@ -17,6 +17,12 @@ export function groupAlerts(items, now = new Date()) {
   return groups.filter(group => group.items.length)
 }
 
+// 이미 팔로우한 사람의 팔로우 알림은 더 할 일이 없으므로 읽은 것으로 바꿀 알림 번호를 고른다.
+export function settledFollows(items, followed) {
+  return items.filter(item => !item.read && item.type === 'follow' && item.group_count === 1 && followed.has(item.actor?.handle))
+    .map(item => item.id)
+}
+
 const TEXT = {
   like: '회원님의 게시물을 좋아합니다.',
   comment: '회원님의 게시물에 댓글을 남겼어요.',

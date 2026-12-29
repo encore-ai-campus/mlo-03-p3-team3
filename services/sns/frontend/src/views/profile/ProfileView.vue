@@ -125,34 +125,33 @@ loadProfile()
       <component :is="user.avatar_url ? 'button' : 'div'" class="portrait" :aria-label="user.avatar_url ? handle + '님의 프로필 사진 크게 보기' : undefined" @click="zoomed = !!user.avatar_url">
         <UserAvatar :handle="handle" :name="user.nickname" :src="user.avatar_url || ''" />
       </component>
-      <div class="stack">
-        <div class="row">
+      <div class="about">
+        <div class="row name">
           <h1>{{ handle }}</h1>
-          <template v-if="mine">
-            <a class="secondary" href="#/settings/profile">프로필 편집</a>
-            <a class="mobile" href="#/settings" aria-label="설정"><UserIcon name="settings" /></a>
-          </template>
-          <template v-else-if="user.blocked_by_me">
-            <button class="secondary" @click="block(false)">차단 해제</button>
-          </template>
-          <template v-else>
-            <button :class="user.followed_by_me ? 'secondary' : 'primary'" @click="follow">{{ user.followed_by_me ? '팔로잉' : '팔로우' }}</button>
-            <a class="secondary" :href="'#/messages/' + handle">메시지</a>
-            <button aria-label="프로필 옵션" @click="panel = '계정 차단'">•••</button>
-          </template>
+          <a v-if="mine" href="#/settings" aria-label="설정"><UserIcon name="settings" /></a>
+          <button v-else-if="!user.blocked_by_me" aria-label="프로필 옵션" @click="panel = '계정 차단'">•••</button>
         </div>
+        <p v-if="otherName(user)">{{ otherName(user) }}</p>
         <div class="row counts">
           <span>게시물 <b>{{ user.post_count }}</b></span>
           <button @click="openList('팔로워')">팔로워 <b>{{ user.follower_count }}</b></button>
           <button @click="openList('팔로우')">팔로우 <b>{{ user.following_count }}</b></button>
         </div>
-        <p v-if="otherName(user) || user.bio"><b v-if="otherName(user)">{{ otherName(user) }}</b><br v-if="otherName(user) && user.bio"><LinkedText :text="user.bio" /></p>
+        <p v-if="user.bio" class="bio"><LinkedText :text="user.bio" /></p>
+      </div>
+      <div class="row buttons">
+        <a v-if="mine" class="secondary" href="#/settings/profile">프로필 편집</a>
+        <button v-else-if="user.blocked_by_me" class="secondary" @click="block(false)">차단 해제</button>
+        <template v-else>
+          <button :class="user.followed_by_me ? 'secondary' : 'primary'" @click="follow">{{ user.followed_by_me ? '팔로잉' : '팔로우' }}</button>
+          <a class="secondary" :href="'#/messages/' + handle">메시지</a>
+        </template>
       </div>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="filters">
-      <button :aria-pressed="!saved" @click="show(false)"><UserIcon name="grid" />게시물</button>
-      <button v-if="mine" :aria-pressed="saved" @click="show(true)"><UserIcon name="saved" />저장됨</button>
+      <button :aria-pressed="!saved" aria-label="게시물" title="게시물" @click="show(false)"><UserIcon name="grid" /></button>
+      <button v-if="mine" :aria-pressed="saved" aria-label="저장됨" title="저장됨" @click="show(true)"><UserIcon name="saved" /></button>
     </div>
     <div v-if="loading && !list.length" class="tiles loading" role="status" aria-label="게시물을 불러오는 중"><i v-for="n in 9" :key="n" class="tile skeleton"></i></div>
     <div v-else class="tiles">
@@ -166,7 +165,15 @@ loadProfile()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     <p v-if="failed && !list.length" class="empty"><button class="secondary" @click="loadPosts()">다시 시도</button></p>
-    <p v-if="!list.length && !loading && !failed" class="empty">{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
+    <div v-if="!list.length && !loading && !failed" class="nothing">
+      <i><UserIcon :name="user.blocked_by_me ? 'block' : saved ? 'saved' : 'photo'" /></i>
+      <template v-if="mine && !saved">
+        <h2>사진 공유</h2>
+        <p>사진을 공유하면 회원님의 프로필에 표시돼요.</p>
+        <a class="blue" href="#/create">첫 게시물 만들기</a>
+      </template>
+      <p v-else>{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
+    </div>
     <AvatarViewer v-if="zoomed" :handle="handle" :src="user.avatar_url" :detail="user.avatar_detail_url || ''" @close="zoomed = false" />
     <div v-if="panel" class="shade" @click.self="panel = ''">
       <section class="dialog" role="dialog" :aria-label="panel">
@@ -195,19 +202,23 @@ loadProfile()
 </template>
 <style scoped>
 .profile { max-width: 935px; margin: 12px auto 0; }
-header { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 80px; padding: 8px 40px 44px; }
-.portrait { --size: 150px; font-size: 56px; justify-self: center; border-radius: 50%; }
-.stack { gap: 18px; }
-.row { flex-wrap: wrap; }
-h1 { font-size: 20px; font-weight: 400; margin-right: 12px; }
-.counts { gap: 40px; font-size: 16px; }
-header p { white-space: pre-line; }
-header .mobile { display: none; }
-header .secondary, header .primary { min-height: 32px; padding-block: 4px; }
-.filters { display: flex; justify-content: center; gap: 40px; border-top: 1px solid var(--line); }
-.filters button { display: flex; align-items: center; gap: 6px; height: 52px; margin-top: -1px; color: var(--muted); font-size: 13px; font-weight: 700; }
-.filters svg { width: 14px; }
-.filters [aria-pressed=true] { border-top: 1px solid; color: black; }
+header { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 24px 32px; width: min(100%, 600px); margin: 0 auto; padding: 16px 0 40px; }
+.portrait { --size: 150px; border-radius: 50%; }
+.about { display: grid; gap: 6px; min-width: 0; font-size: 15px; }
+.name { gap: 4px; min-height: 40px; }
+h1 { min-width: 0; font-size: 22px; }
+.counts { flex-wrap: wrap; gap: 4px 18px; }
+.bio { margin-top: 8px; white-space: pre-line; }
+.buttons { grid-column: 1 / -1; gap: 8px; }
+.buttons > * { flex: 1; min-height: 44px; border-radius: 12px; font-size: 15px; }
+.filters { display: flex; justify-content: center; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.filters button { position: relative; width: min(50%, 300px); height: 52px; color: #8e8e8e; }
+.filters [aria-pressed=true] { color: black; }
+.filters [aria-pressed=true]::after { content: ''; position: absolute; bottom: -1px; left: 50%; width: 72px; height: 2px; background: black; transform: translateX(-50%); }
+.nothing { display: grid; justify-items: center; gap: 12px; padding: 64px 16px; text-align: center; }
+.nothing i { display: grid; place-items: center; width: 72px; height: 72px; border: 2px solid; border-radius: 50%; }
+.nothing svg { width: 32px; height: 32px; stroke-width: 1.5; }
+.nothing h2 { font-size: 24px; }
 .tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
 .tiles a[aria-label] { display: block; position: relative; opacity: 1; aspect-ratio: 1; }
 .tile { aspect-ratio: 1; border-radius: 0; }
@@ -215,10 +226,10 @@ header .secondary, header .primary { min-height: 32px; padding-block: 4px; }
 .tiles span { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 6px; background: #0006; color: white; font-weight: 700; }
 .tiles a:is(:hover,:focus-visible) span { display: flex; }
 @media(max-width:720px) {
-  header { grid-template-columns: 76px 1fr; align-items: start; gap: 12px; padding: 0 0 20px; }
-  .portrait { --size: 72px; font-size: 26px; }
-  header .mobile { display: inline-flex; align-items: center; }
-  .counts { gap: 10px; font-size: 13px; }
-  .stack { gap: 12px; }
+  header { grid-template-columns: 88px 1fr; gap: 16px; padding: 4px 0 20px; }
+  .portrait { --size: 88px; }
+  .about { gap: 4px; font-size: 14px; }
+  h1 { font-size: 20px; }
+  .counts { gap: 4px 12px; }
 }
 </style>

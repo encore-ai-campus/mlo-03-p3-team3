@@ -9,7 +9,7 @@ const paths = {
   send: 'M3 3l18 3-8 15-3-9z M10 12L21 6',
   settings: 'M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4.9a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.5a7 7 0 0 0-2 1.2l-2.4-.9-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-.9a7 7 0 0 0 2 1.2L10 21h4l.5-2.5a7 7 0 0 0 2-1.2l2.4.9 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
   compose: 'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13q2 0 2-2v-7 M9 15l1-4 9-9 3 3-9 9z',
-  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6M12 7v.4',
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
   close: 'M6 6l12 12M18 6 6 18',
   back: 'M20 12H4m7-7-7 7 7 7',
   grid: 'M3 3h18v18H3z M9 3v18M15 3v18M3 9h18M3 15h18',
@@ -33,11 +33,13 @@ const paths = {
   bell: 'M5 17V11a7 7 0 0 1 14 0v6l2 2H3z M10 22h4',
   logout: 'M10 3H4v18h6 M9 12h12m-5-5 5 5-5 5',
   leave: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M3 21v-1a6 6 0 0 1 6-6h4 M16 16l5 5M21 16l-5 5',
+  check: 'M4 12.5l5 5L20 6.5',
+  bellOff: 'M9 4.7A7 7 0 0 1 19 11v5 M5.6 8.5A7 7 0 0 0 5 11v6l-2 2h14 M10 22h4 M3 3l18 18',
   chevron: 'M6 9l6 6 6-6',
   flag: 'M5 21V4h13l-3 4.5 3 4.5H5',
 }
 // 아이콘 안쪽 무늬. 선택돼 몸통이 검게 채워지면 흰색으로 바꿔 모양이 남게 한다.
-const marks = { create: 'M12 8v8M8 12h8', safety: 'M9 12l2 2 4-4' }
+const marks = { create: 'M12 8v8M8 12h8', safety: 'M9 12l2 2 4-4', info: 'M12 11v6M12 7v.4' }
 </script>
 <template>
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">

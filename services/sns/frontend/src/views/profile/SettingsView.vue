@@ -281,11 +281,6 @@ h1:focus { outline: none; }
 .card { border: 1px solid var(--line); border-radius: 16px; }
 .card .row { min-height: 60px; padding: 8px 20px; font-size: 15px; cursor: pointer; }
 .card .row + .row { border-top: 1px solid #efefef; }
-.switch { flex: none; appearance: none; width: 44px; height: 26px; margin: 0; padding: 3px; border-radius: 13px; background: #c7c7c7; cursor: pointer; transition: background-color .15s ease; }
-.switch::before { content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform .15s var(--ease-out); }
-.switch:checked { background: #000; }
-.switch:checked::before { transform: translateX(18px); }
-.switch:disabled { cursor: default; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
 .photo-card .photo { display: flex; --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
@@ -331,5 +326,4 @@ h1:focus { outline: none; }
   .leave { width: 100%; min-height: 44px; }
   .pane h1 { margin: 8px 0 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
 </style>
