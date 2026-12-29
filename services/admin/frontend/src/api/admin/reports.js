@@ -1,7 +1,11 @@
 import { useResource } from './resource'
-import { query, refreshVersion } from './filters'
+import { query, searchQuery, refreshVersion } from './filters'
 
-export const useReport = (route, { refreshOnSameQuery = false } = {}) => useResource(
-  () => query.value ? 'admin/'+route+'?'+query.value : '',
-  (route === 'dashboard' || refreshOnSameQuery) ? refreshVersion : undefined,
-)
+export function useReport(route, { refreshOnSameQuery = false } = {}) {
+  const params = route === 'keywords' ? searchQuery : query
+  const refresh = route === 'dashboard' || route === 'keywords' || refreshOnSameQuery
+  return useResource(
+    () => params.value ? 'admin/'+route+'?'+params.value : '',
+    refresh ? refreshVersion : undefined,
+  )
+}
