@@ -1,0 +1,11 @@
+# 실제 설정, 가입 명단, 실행 기록, 사진은 올리지 않는다
+config*.json
+!config.example.json
+state/
+ad-images/
+trends.json
+phrases/answers.json
+STOP
+heartbeat
+run.lock
+*.log

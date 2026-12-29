@@ -1,0 +1,6 @@
+# 가상 사용자. 서버 시간대가 Asia/Seoul이어야 한다. config.json의 days와 until 밖에서는 불러도 아무것도 하지 않는다.
+# 톡방에 쓰는 websockets는 ~/tmi-sim/lib에 넣는다: python3 -m pip install --target ~/tmi-sim/lib websockets==17.4
+PYTHONPATH=/home/사용자/tmi-sim/lib
+* * * * *    cd ~/tmi-sim && python3 app/simulation/live/live.py --root data run --send >> run.log 2>&1
+*/10 * * * * cd ~/tmi-sim && python3 app/simulation/live/live.py --root data watch >> watch.log 2>&1
+10 9 * * *   cd ~/tmi-sim && python3 app/simulation/live/live.py --root data report $(date -d yesterday +\%F) >> report.log 2>&1

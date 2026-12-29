@@ -32,10 +32,12 @@
 | [install_frontend.sh](install_frontend.sh) | 대기 Nginx 서버에 세 화면을 설치하고 주소별 응답을 확인합니다. 실패하면 이전 화면으로 되돌립니다. |
 | [install_data_pipelines.sh](install_data_pipelines.sh) | FastAPI 서버에 발행기와 컨슈머의 새 코드를 설치합니다. 켜져 있던 서비스만 새 코드로 다시 켜고, 계속 켜져 있지 않으면 이전 코드로 되돌립니다. |
 | [install_spark.sh](install_spark.sh) | [Spark VM](../spark/README.md)에 새 코드를 설치하고 켭니다. Kafka와 DB에 닿지 못하면 이전 코드로 되돌립니다. |
+| [install_simulator.py](install_simulator.py) | 시뮬레이션 PC의 [가상 사용자 실행기](../../simulation/live/README.md)를 잠깐 멈추고 새 코드로 바꿉니다. 다시 돌지 못하면 이전 코드로 되돌립니다. root가 필요 없고, 동시 접속을 재는 시간에는 설치하지 않습니다. |
 
 - 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
 - 발행기와 컨슈머를 배포하는 묶음에는 [하루 집계](../../data-pipelines/transforms/README.md) 폴더 `data-pipelines/transforms`도 넣습니다. 없으면 설치가 서비스를 바꾸기 전에 멈춥니다.
 - 발행기와 컨슈머는 blue/green과 관계없이 동작하므로 두 서버에 모두 설치합니다. 코드를 바꾸는 몇 초 동안 생긴 이벤트는 DB와 Kafka에 남아 있다가 이어서 처리됩니다. 세 백엔드 배포와 따로 실행합니다.
+- 가상 사용자 실행기의 묶음은 `git archive --format=tar.gz -o <묶음>.tar.gz <커밋> simulation data-pipelines/ingestion/trends`로 만듭니다. 사람이 처음 한 번 `~/tmi-sim/data/config.json`과 crontab([예시](../../simulation/live/crontab.example))을 준비합니다. 병합할 때마다 돌리지 않고 필요할 때 직접 실행합니다. 재는 도중에 코드가 바뀌면 결과를 비교할 수 없습니다.
 - 서버 주소는 저장소에 두지 않고 Jenkins 작업에서 넘깁니다.
 
 ### HAProxy와 Nginx에 필요한 설정
