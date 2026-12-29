@@ -423,6 +423,18 @@ def run(kafka_home, plugin, work, cleanup) -> int:
     print(f"건너뛴 행 {len(ids) - len(expected)}건, 경계 전 행·UPDATE·DELETE 발행 0건")
     for topic, count in sorted(per_topic.items()):
         print(f"  {topic}: {count}건")
+
+    # 운영 표본 검사 스크립트(verify_wire.py)도 같은 결과를 내는지 본다.
+    spec = importlib.util.spec_from_file_location(
+        "verify_wire", ROOT / "infra/debezium/verify_wire.py"
+    )
+    verify = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verify)
+    with engine.connect() as db:
+        picked = verify.sample(db, publisher, boundary, 3)
+    lines = verify.compare(picked, verify.fetch({"bootstrap.servers": bootstrap}, picked, 60))
+    assert len(lines) == len(ids) and not [line for line in lines if line.startswith("FAIL")], lines
+    print(f"verify_wire.py 표본 {len(lines)}건 OK")
     return 0
 
 

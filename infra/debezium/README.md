@@ -2,6 +2,8 @@
 
 MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환기 `tmi.OutboxWire`가 각 행을 기존 Python 발행기·FastAPI 직접 발행과 **같은 토픽, 키, 값 바이트**로 바꿉니다. MongoDB Python 컨슈머, Logstash, Spark는 기존 Kafka 계약을 그대로 사용합니다.
 
+> **운영 결정(2026-12-29)**: DB 상태 변경 이벤트(글·댓글·채팅·좋아요·북마크·팔로우·계정·차단·신고·관리 조치)는 Outbox와 Debezium으로 보냅니다. 양이 많은 행동 이벤트(조회·노출·동영상·검색·광고 노출/숨김/클릭)는 **FastAPI 직접 발행을 유지**하며 `ACTIVITY_OUTBOX_ENABLED=0`을 바꾸지 않습니다([부하 추정](#부하-추정)). 밀린 행은 A안, `published_at`·보관 정리는 확인 전용 Python 발행기로 처리합니다. 운영 절차는 [전환 런북](../../docs/handoff/debezium-outbox-cutover.md)을 따릅니다.
+
 발행 범위는 두 경계로 정합니다. 둘 다 Outbox `id`이며 경계보다 작은 행은 보내지 않습니다.
 
 | 설정 | 범위 | 기본값 |
@@ -22,7 +24,7 @@ MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환
 
 **같은 바이트로 만드는 방법.** 세 백엔드는 payload를 `json.dumps(ensure_ascii=False, separators=(",", ":"))`로 저장합니다. 변환기는 JSON을 다시 직렬화하지 않고 토큰을 옮기며 Python 규칙(제어 문자 `\u001f` 소문자, 이모지와 한글은 UTF-8 그대로, 숫자는 저장된 표기 그대로)을 적용합니다. 1.0.0은 Jackson으로 다시 직렬화해 `max_ratio` 0.0005가 `5.0E-4`로 나가는 등 실수 표기가 Python과 달랐습니다(값은 같음). 헤더는 Python의 `event_type`, `schema_version`에 전달 확인용 `outbox_id`, `outbox_event_id`를 더합니다. 받는 쪽은 앞의 두 헤더만 읽습니다.
 
-`ACTIVITY_OUTBOX_ENABLED=1`일 때 수집 API는 커밋된 이벤트를 받아들인 것으로 응답합니다. 기본값 0이면 FastAPI가 Kafka로 바로 보냅니다. 브라우저 재전송에는 같은 UUID를 사용합니다. 검색은 응답 전에 기록을 커밋하고 실패 시 503을 반환합니다. 광고 노출 및 숨김 기록은 해당 업무 변경과 함께 커밋합니다. 게시물 피드는 광고 기록이 실패해도 일반 게시물을 반환합니다. 검색 지연, DB 쓰기량과 활성 슬롯별 설정을 전환 시 확인합니다.
+행동 이벤트 표의 첫 행은 `ACTIVITY_OUTBOX_ENABLED=1`일 때만 Outbox를 거칩니다. 운영은 0이므로 FastAPI가 바로 보내며 Debezium에 해당 행이 없습니다. `ACTIVITY_OUTBOX_ENABLED=1`일 때 수집 API는 커밋된 이벤트를 받아들인 것으로 응답합니다. 기본값 0이면 FastAPI가 Kafka로 바로 보냅니다. 브라우저 재전송에는 같은 UUID를 사용합니다. 검색은 응답 전에 기록을 커밋하고 실패 시 503을 반환합니다. 광고 노출 및 숨김 기록은 해당 업무 변경과 함께 커밋합니다. 게시물 피드는 광고 기록이 실패해도 일반 게시물을 반환합니다. 검색 지연, DB 쓰기량과 활성 슬롯별 설정을 전환 시 확인합니다.
 
 ## Connect 배포와 등록
 
@@ -91,6 +93,8 @@ curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/offsets"
 
 ## 전환 순서
 
+아래는 #373(지정 유형) 최초 전환 기록입니다. 5단계의 `ACTIVITY_OUTBOX_ENABLED=1`은 운영 결정에 따라 적용하지 않습니다.
+
 1. 새 백엔드와 Python 발행기를 배포하고 플래그는 기본값(`ACTIVITY_OUTBOX_ENABLED=0`, `OUTBOX_CDC_MIN_ID=0`)으로 둡니다. 양쪽 발행기 슬롯에 같은 코드와 환경을 적용할 수 있는지 확인합니다. Kafka 토픽과 소비 그룹이 기존 브로커와 동일한 데이터 경로인지 확인합니다.
 2. 짧은 전환 창을 잡고 SNS·관리자·기타 배치의 Outbox 쓰기 요청을 차단합니다. 검색 GET과 광고를 끼우는 피드 GET도 포함합니다. 이미 실행 중인 트랜잭션 및 배경 작업의 종료를 확인합니다. 기존 발행기의 잔량을 비우고, 구형 검색·댓글의 스킵 건수는 발행 성공과 구분합니다. 이 구간에서 요청이 재시도 가능한 점검 응답을 받도록 운영 라우팅을 구성합니다.
 3. 쓰기가 멈춘 상태에서 `information_schema.TABLES`의 `tmi.event_outbox` 다음 `AUTO_INCREMENT`를 기록합니다. 이 값을 Connect의 `TMI_CDC_MIN_ID`와 모든 발행기 슬롯의 `OUTBOX_CDC_MIN_ID`에 같은 값으로 적용합니다. 경계보다 작은 ID는 Python의 소유이고, 경계부터 지정된 이벤트 타입은 Debezium의 소유입니다. 기타 이벤트는 ID와 관계없이 Python이 발행합니다.
@@ -99,16 +103,10 @@ curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/offsets"
 
 ## 전체 발행 전환 (`all.minimum.id`)
 
-2026-12-29 02:19Z 이후 운영 커넥터(경계 64144)는 지정 유형만 보내고 Python 발행기는 멈춰 있습니다. 그래서 `id >= 64144`인 글 v2·계정·차단·신고·관리 조치 행은 아무도 보내지 않은 상태입니다. 아래 순서로 1.1.0 JAR과 새 경계를 적용합니다.
-
-1. 1.1.0 JAR만 먼저 배포하고 커넥터 설정은 그대로 둡니다. `all.minimum.id`가 없으므로 출력은 1.0.0과 같은 범위입니다(행동 실수 표기만 Python과 같아짐).
-2. 쓰기 차단 창에서 `information_schema.TABLES`의 `tmi.event_outbox` 다음 `AUTO_INCREMENT`를 기록합니다. 이 값이 새 경계 B입니다.
-3. 같은 창에서 이 브랜치의 Python 발행기를 `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=B`로 한 번 실행해 밀린 행(아래 A안)을 보내고, 아래 SQL이 0건이 될 때까지 기다린 뒤 멈춥니다.
-4. Connect 자격 증명에 `TMI_CDC_ALL_MIN_ID=B`를 추가하고 커넥터 설정에 `transforms.outbox.all.minimum.id`를 넣어 다시 등록합니다. 같은 이름이라 오프셋은 그대로 이어집니다. 태스크 `RUNNING`을 확인하고 쓰기를 엽니다.
-5. `tmi.posts.changed.v1`(Logstash 그룹 `tmi-es-posts`), `tmi.ops.recorded.v1`의 새 레코드와 위 표의 키를 확인합니다.
+2026-12-29 02:19Z 이후 운영 커넥터(경계 64144)는 지정 유형만 보내고 Python 발행기는 멈춰 있습니다. 그래서 `id >= 64144`인 글 v2·계정·차단·신고·관리 조치 행은 아무도 보내지 않은 상태입니다. 순서는 [전환 런북](../../docs/handoff/debezium-outbox-cutover.md)에 있습니다. 요약하면 1.1.0 JAR을 설정 변경 없이 먼저 설치하고, 쓰기를 막은 창에서 경계 B를 정해 커넥터에 `all.minimum.id=B`를 넣고, `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=B`인 Python 발행기로 밀린 행을 보낸 뒤 그대로 확인 전용으로 둡니다.
 
 ```sql
--- 경계 사이에서 아직 아무도 보내지 않은 행(3단계 전후로 확인)
+-- 경계 사이에서 아직 아무도 보내지 않은 행(런북 5·7단계에서 확인)
 SELECT event_type, schema_version, COUNT(*), MIN(id), MAX(id) FROM event_outbox
 WHERE id >= 64144 AND published_at IS NULL
 GROUP BY event_type, schema_version;
@@ -120,7 +118,7 @@ GROUP BY event_type, schema_version;
 
 | 안 | 방법 | 중복 위험 | 순서 위험 |
 | --- | --- | --- | --- |
-| **A. Python 발행기 1회 실행(권장)** | 위 3단계. `published_at IS NULL`이고 지정 유형이 아닌 행만 번호순으로 보냄. 같은 코드라 바이트가 같음 | 보낸 뒤 `published_at` 기록 전에 꺼지면 같은 `event_id`·`event_seq`로 재전송. 기존과 같은 수준 | 쓰기 차단 중 B 전에 끝내면 같은 글의 이벤트는 번호순. 다른 토픽의 지정 유형과의 상대 순서는 원래도 보장하지 않음 |
+| **A. Python 발행기 1회 실행(채택)** | 런북 7단계. `published_at IS NULL`이고 지정 유형이 아닌 행만 번호순으로 보냄. 같은 코드라 바이트가 같음 | 보낸 뒤 `published_at` 기록 전에 꺼지면 같은 `event_id`·`event_seq`로 재전송. 기존과 같은 수준 | 쓰기 차단 중 B 전에 끝내면 같은 글의 이벤트는 번호순. 다른 토픽의 지정 유형과의 상대 순서는 원래도 보장하지 않음 |
 | B. Debezium 증분 스냅샷 | 신호 테이블에 `execute-snapshot`(`additional-conditions`로 id·유형 제한) | 스냅샷 창과 스트리밍이 겹치면 중복 | 스냅샷 행이 이후 스트리밍보다 늦게 나올 수 있음 |
 | C. 오프셋 되감기 | Connect `PATCH /offsets`로 02:19Z binlog 위치로 이동 | 그 뒤의 지정 유형을 **모두 다시 보냄**. MongoDB는 `event_id`·`event_seq`로 거르지만 Spark 원본·집계는 중복 | binlog 순서는 유지 |
 
@@ -132,13 +130,13 @@ Debezium은 `published_at`을 쓰지 않으며 `UPDATE`·`DELETE`를 보내지 �
 
 | 안 | 내용 | 위험 |
 | --- | --- | --- |
-| **1. 확인 전용으로 Python 발행기 재가동(권장)** | `OUTBOX_CDC_ALL_MIN_ID=B`이면 B 이후 행은 보내지 않고, 다섯 토픽의 `outbox_id`·`outbox_event_id` 헤더로 `published_at`을 기록한 뒤 7일(채팅 1일) 지난 행을 지웁니다 | 확인 소비자는 값을 읽지 않음. 새 토픽 두 개의 `READ` 권한 필요 |
+| **1. 확인 전용으로 Python 발행기 재가동(채택)** | `OUTBOX_CDC_ALL_MIN_ID=B`이면 B 이후 행은 보내지 않고, 다섯 토픽의 `outbox_id`·`outbox_event_id` 헤더로 `published_at`을 기록한 뒤 7일(채팅 1일) 지난 행을 지웁니다 | 확인 소비자는 값을 읽지 않음. 새 토픽 두 개의 `READ` 권한 필요 |
 | 2. 시간 기준 정리만 | `occurred_at`이 7일 지난 행을 별도 작업으로 삭제 | 커넥터가 7일 넘게 멈추면 보내지 않은 행을 지움 |
 | 3. 정리하지 않음 | 그대로 둠 | 아래 증가량만큼 계속 늘어남 |
 
 ## 부하 추정
 
-`tests/binlog_load.py`로 MariaDB 10.11.14(ROW, FULL)에서 잰 값입니다(이 PC, 2026-12-29, 5,000건). 행동 이벤트 `post.exposed` 예시(payload 588바이트)를 수집 API처럼 한 건씩 커밋했습니다.
+행동 이벤트를 Outbox로 옮길 경우의 추정입니다. 이 양 때문에 행동 이벤트는 직접 발행을 유지합니다. `tests/binlog_load.py`로 MariaDB 10.11.14(ROW, FULL)에서 잰 값입니다(이 PC, 2026-12-29, 5,000건). 행동 이벤트 `post.exposed` 예시(payload 588바이트)를 수집 API처럼 한 건씩 커밋했습니다.
 
 | 동작 | binlog/건 | 테이블/건 |
 | --- | ---: | ---: |
@@ -178,3 +176,5 @@ KAFKA_HOME=<kafka_2.13-3.9.2> DEBEZIUM_PLUGIN=<debezium-connector-mariadb 3.2.7.
 ```
 
 기준 바이트는 `src/test/resources/tmi/wire-cases.json`입니다. `mvn package`의 `OutboxWireTest`가 Java 출력과, `tests/backend/tests/events/test_outbox_wire_cases.py`가 Python 발행기·FastAPI 직접 발행 출력과 비교합니다.
+
+운영 표본 검사는 `verify_wire.py`(읽기 전용)를 씁니다. 격리 검증에서 같은 31건이 모두 OK였습니다. 사용법은 [전환 런북](../../docs/handoff/debezium-outbox-cutover.md) 7·9단계에 있습니다.
