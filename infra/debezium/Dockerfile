@@ -11,4 +11,4 @@ RUN set -eu; \
     rm -r /kafka/connect/debezium-connector-mariadb; \
     tar -xzf /tmp/mariadb.tar.gz -C /kafka/connect; \
     rm /tmp/mariadb.tar.gz
-COPY --from=build /src/target/outbox-wire-1.0.0.jar /kafka/connect/debezium-connector-mariadb/
+COPY --from=build /src/target/outbox-wire-1.1.0.jar /kafka/connect/debezium-connector-mariadb/

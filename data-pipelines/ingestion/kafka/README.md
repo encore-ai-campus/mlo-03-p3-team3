@@ -1,6 +1,6 @@
 # Outbox 발행기
 
-MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. 동작 기준은 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)입니다. 기본값에서 조회·검색 같은 행동 이벤트는 FastAPI가 바로 보냅니다. [Debezium을 적용](../../../infra/debezium/README.md)하면 지정 경계 이후의 행동·댓글·채팅은 Debezium이 발행하며, Python은 나머지 이벤트와 Kafka에 도착한 행의 DB 완료 처리를 담당합니다.
+MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. 동작 기준은 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)입니다. 기본값에서 조회·검색 같은 행동 이벤트는 FastAPI가 바로 보냅니다. [Debezium을 적용](../../../infra/debezium/README.md)하면 `OUTBOX_CDC_MIN_ID` 이후의 행동·댓글·채팅은 Debezium이 발행하며, Python은 나머지 이벤트와 Kafka에 도착한 행의 DB 완료 처리를 담당합니다. `OUTBOX_CDC_ALL_MIN_ID`를 정하면 그 번호부터는 모든 유형을 Debezium이 보내고, Python은 그 전의 잔량만 보내며 다섯 토픽의 도착 확인과 보관 정리를 합니다.
 
 ## 보내는 곳
 
@@ -21,6 +21,7 @@ MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. �
 - 여러 대에서 켜도 하나만 보냅니다. 나머지는 기다리다가 앞의 것이 꺼지면 이어받습니다.
 - 내용이 없는 버전 1 글·댓글 이벤트는 보내지 않습니다. `published_at`을 채우고 `last_error`에 `skipped: schema_version 1`을 남깁니다.
 - 예전에 `event_outbox`에 쌓인 검색 기록(`search.completed`)도 보내지 않습니다. 지금은 FastAPI가 바로 보냅니다(#147).
+- `activity_event`로 저장한 행동(`ACTIVITY_OUTBOX_ENABLED=1`)은 버전 1 글 종류(`post.viewed` 등)여도 건너뛰지 않고 원래 메시지를 보냅니다.
 - 권한이나 토픽이 없어 거절되면 이유를 `last_error`에 남기고 5초마다 다시 보냅니다.
 - 보낸 행은 7일, 채팅은 1일 뒤에 지웁니다. 보내지 않은 행은 지우지 않습니다.
 
