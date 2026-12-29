@@ -157,7 +157,13 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
         "headline": "겨울 공모전",
         "body": "참여해 보세요",
         "image_url": None,
-        "landing": {"type": "profile", "handle": "brand1", "post_id": None, "url": None},
+        "landing": {
+            "type": "profile",
+            "handle": "brand1",
+            "post_id": None,
+            "url": None,
+            "link_type": None,
+        },
     }
     [delivery] = rows(engine, AdDailyDelivery)
     assert (delivery.served, delivery.spend) == (1, 1)
@@ -291,6 +297,7 @@ def test_post_landing_must_be_visible_and_owned(client, brand, other_client, mak
         "handle": "brand1",
         "post_id": mine,
         "url": None,
+        "link_type": None,
     }
     with Session(engine) as db:
         db.get(Post, mine).status = "hidden"

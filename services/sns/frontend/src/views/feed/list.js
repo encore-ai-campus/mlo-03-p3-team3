@@ -14,8 +14,11 @@ export function placeAds(list, page) {
   })
 }
 
-export function adLink({ type, handle, post_id, url }) {
-  if (type === 'url') return { href: url, label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
+// 외부 주소 광고의 유형별 버튼 글자. 광고주 사이트의 campaign.js와 같아야 한다.
+const LINK_LABELS = { shop: '구매하러 가기', recruit: '지원하기', event: '신청하기' }
+
+export function adLink({ type, handle, post_id, url, link_type }) {
+  if (type === 'url') return { href: url, label: LINK_LABELS[link_type] ?? '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
   return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
 }
 

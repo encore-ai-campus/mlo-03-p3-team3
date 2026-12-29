@@ -75,6 +75,13 @@ def _fit(image: Image.Image, max_width: int) -> Image.Image:
     return image.resize(size, Image.Resampling.LANCZOS)
 
 
+def _pad(image: Image.Image) -> Image.Image:
+    """가로로 긴 사진의 위아래를 왼쪽 위 색으로 채운다. 정사각형 화면에서 양옆이 잘리지 않는다."""
+    if image.width <= image.height:
+        return image
+    return ImageOps.pad(image, (image.width, image.width), color=image.getpixel((0, 0)))
+
+
 def _encode(image: Image.Image) -> Variant:
     buffer = io.BytesIO()
     # exif·xmp를 넘기지 않으므로 저장본에 메타데이터가 없다.
@@ -82,7 +89,7 @@ def _encode(image: Image.Image) -> Variant:
     return Variant(buffer.getvalue(), image.width, image.height)
 
 
-def process(data: bytes) -> Processed:
+def process(data: bytes, square: bool = False) -> Processed:
     if len(data) > MAX_BYTES:
         raise too_large()
     expected = sniff(data[:16])
@@ -105,6 +112,8 @@ def process(data: bytes) -> Processed:
             image = image.convert("RGBA" if has_alpha else "RGB")
             image.info.clear()
             detail = _fit(image, DETAIL_WIDTH)
+            if square:
+                detail = _pad(detail)
             thumb = _fit(detail, THUMB_WIDTH)
             return Processed(_encode(detail), _encode(thumb))
     except AppError:

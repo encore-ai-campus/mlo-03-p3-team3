@@ -8,6 +8,7 @@ import ReviewForm from './ReviewForm.vue'
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['done'])
 const steps = computed(() => decisions(props.item.review_status))
+const LINKS = { site: '사이트·프로젝트', shop: '쇼핑', recruit: '채용', event: '이벤트·예약' }
 const RULES = { M02: '금칙어', M03: '링크' }
 
 const review = (decision, reason) => api(`admin/ad-creatives/${props.item.id}/review`, {
@@ -22,6 +23,7 @@ const review = (decision, reason) => api(`admin/ad-creatives/${props.item.id}/re
   </figure>
   <dl>
     <div><dt>상태</dt><dd><span class="tag" :class="tone(item.review_status)">{{ REVIEW[item.review_status] }}</span></dd></div>
+    <div v-if="item.link_type"><dt>유형</dt><dd>{{ LINKS[item.link_type] ?? item.link_type }}</dd></div>
     <div><dt>누르면</dt><dd v-if="item.landing_url"><a :href="item.landing_url" target="_blank" rel="noopener noreferrer">{{ item.landing_url }}</a></dd><dd v-else>{{ item.post_title ? `게시글 #${item.landing_post_id} ${item.post_title}` : '광고주 프로필' }}</dd></div>
     <div><dt>대상</dt><dd>{{ item.use_interest ? '관심사를 고른 회원' : '모든 회원' }}</dd></div>
     <div><dt>기간</dt><dd>{{ item.days }}일</dd></div>

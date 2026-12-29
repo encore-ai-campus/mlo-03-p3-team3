@@ -269,6 +269,10 @@ def test_wrong_campaign_is_refused(site, wrong):
         {"landing_url": "https://user:pw@example.com"},
         {"landing_url": "https://exa mple.com"},
         {"landing_url": "https://example.com/" + "a" * 500},
+        {"landing_url": None},
+        {"landing_type": "profile"},
+        {"landing_type": "post"},
+        {"link_type": "game"},
         {"headline": "가" * 41},
         {"media_id": 999},
     ],
@@ -443,6 +447,50 @@ def test_reactions_do_not_look_like_a_linked_post(site, operator, auth_client, l
     ok(site.post(f"{SITE}/campaigns/{live[0]}/submit"))
     ok(approve_creative(operator, live[2], 2))
     assert shown(auth_client)[0]["post"]["id"] == post_id
+
+
+# ---- 광고 유형 ----
+
+
+def test_type_reaches_the_feed_and_needs_review(site, operator, auth_client, live):  # noqa: F811
+    """유형은 피드까지 가고, 바꾸면 다시 심사받는다. 기존 광고는 site다."""
+    path = f"{SITE}/ad-creatives/{live[2]}"
+    landing = shown(auth_client)[0]["creative"]["landing"]
+    assert (landing["type"], landing["url"], landing["link_type"]) == ("url", LINK, "site")
+    row = ok(site.patch(path, json={"link_type": "recruit"}))
+    assert (row["link_type"], row["landing_url"], row["review_status"]) == (
+        "recruit",
+        LINK,
+        "DRAFT",
+    )
+    assert shown(auth_client) == []
+    ok(site.post(f"{SITE}/campaigns/{live[0]}/submit"))
+    assert ok(operator.get(f"{BASE}/ad-creatives/{live[2]}"))["link_type"] == "recruit"
+    ok(approve_creative(operator, live[2], 2))
+    assert shown(auth_client)[0]["creative"]["landing"]["link_type"] == "recruit"
+
+
+def test_link_and_profile_can_be_switched(site, operator, auth_client, live):  # noqa: F811
+    path = f"{SITE}/ad-creatives/{live[2]}"
+    row = ok(site.patch(path, json={"landing_type": "profile"}))
+    assert (row["landing_type"], row["landing_url"]) == ("profile", None)
+    ok(site.post(f"{SITE}/campaigns/{live[0]}/submit"))
+    ok(approve_creative(operator, live[2], 2))
+    landing = shown(auth_client)[0]["creative"]["landing"]
+    assert (landing["type"], landing["url"], landing["link_type"]) == ("profile", None, None)
+    # 외부 링크로 되돌리려면 주소가 있어야 한다.
+    assert site.patch(path, json={"landing_type": "url"}).status_code == 422
+    both = {"landing_type": "profile", "landing_url": LINK}
+    assert site.patch(path, json=both).status_code == 422
+    row = ok(site.patch(path, json={"landing_type": "url", "landing_url": LINK}))
+    assert (row["landing_type"], row["landing_url"]) == ("url", LINK)
+
+
+def test_profile_ad_needs_no_link(site, made):
+    body = copy(landing_type="profile")
+    del body["landing_url"]
+    row = ok(site.post(f"{SITE}/ad-groups/{made[1]}/creatives", json=body), 201)
+    assert (row["landing_type"], row["landing_url"]) == ("profile", None)
 
 
 # ---- 이미지 ----

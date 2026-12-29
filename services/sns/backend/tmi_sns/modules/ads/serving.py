@@ -64,6 +64,7 @@ class Candidate(NamedTuple):
     landing_type: str
     landing_post_id: int | None
     landing_url: str | None
+    link_type: str
     advertiser_id: int
     advertiser_user_id: int
     handle: str
@@ -185,6 +186,7 @@ def _load_candidates(db: Session) -> list[Candidate]:
                 landing_type=creative.landing_type,
                 landing_post_id=creative.landing_post_id,
                 landing_url=creative.landing_url,
+                link_type=creative.link_type,
                 advertiser_id=campaign.advertiser_id,
                 advertiser_user_id=owner_id,
                 handle=handle,
@@ -390,6 +392,7 @@ def _view(c: Candidate) -> AdCreativeView:
             handle=c.handle,
             post_id=c.landing_post_id if c.landing_type == "post" else None,
             url=c.landing_url if c.landing_type == "url" else None,
+            link_type=c.link_type if c.landing_type == "url" else None,
         ),
     )
 

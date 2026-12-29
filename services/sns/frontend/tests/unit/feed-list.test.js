@@ -78,4 +78,6 @@ it('광고를 누르면 게시물·프로필·외부 주소로 연결하고 외�
   expect(list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a' })).toEqual({
     href: 'https://cafe.example/a', label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer',
   })
+  const label = link_type => list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a', link_type }).label
+  expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(['자세히 보기', '구매하러 가기', '지원하기', '신청하기', '자세히 보기'])
 })

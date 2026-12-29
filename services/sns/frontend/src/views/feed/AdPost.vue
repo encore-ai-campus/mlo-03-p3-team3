@@ -124,10 +124,10 @@ watch(menu, (now, before) => {
       </div>
       <b>좋아요 {{ post.like_count }}개</b>
     </div>
-    <div class="copy">
+    <a class="copy" :href="link.href" :target="link.target" :rel="link.rel" @click="click">
       <strong>{{ creative.headline }}</strong>
       <p>{{ creative.body }}</p>
-    </div>
+    </a>
     <a v-if="post" class="muted" :href="'#/post/' + post.id">{{ post.comment_count ? `댓글 ${post.comment_count}개 모두 보기` : '댓글 달기' }}</a>
     <p v-if="postError" role="alert">{{ postError }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.stop.prevent="menu = ''">
@@ -177,6 +177,7 @@ article { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px;
 .actions button:last-child { margin-left: auto; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
+.copy { display: block; }
 .copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog { text-align: center; }
 .dialog:focus { outline: none; }
