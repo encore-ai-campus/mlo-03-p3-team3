@@ -122,12 +122,13 @@ def test_blocked_or_withdrawn_sender_in_reply(auth_client, other_client, new_cli
     auth_client.put("/api/users/tester3/block")
     seen = auth_client.get(f"/api/rooms/{room}/messages")
     assert "셋째의 말" not in seen.text and "tester3" not in seen.text
-    [reply] = seen.json()["items"]
+    [reply] = [item for item in seen.json()["items"] if item["message_type"] == "text"]
     assert reply["reply_to"]["message_type"] == "hidden" and reply["reply_to"]["sender"] is None
     assert send(auth_client, room, "답", "r-3", reply_to_id=original["id"]).status_code == 404
 
     set_user(engine, "tester3", status="withdrawn")
-    assert items(other_client, room)[1]["reply_to"]["sender"] is None
+    [_, reply] = [item for item in items(other_client, room) if item["message_type"] == "text"]
+    assert reply["reply_to"]["sender"] is None
 
 
 def test_reading_replies_does_not_query_per_message(auth_client, other_client, room_id, engine):

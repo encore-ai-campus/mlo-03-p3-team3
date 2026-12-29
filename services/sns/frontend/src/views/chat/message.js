@@ -31,3 +31,24 @@ export function sentAt(iso) {
   const weekday = date.toLocaleDateString('ko-KR', { weekday: 'short' })
   return `(${weekday}) ${date.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`
 }
+
+// 서버가 남기는 그룹 대화 안내. backend chat/service.py의 NOTICE_TYPES와 같다.
+export const isNotice = message => ['invited', 'joined', 'left'].includes(message.message_type)
+
+const GAP = 60 * 60 * 1000
+const dayStart = value => new Date(value).setHours(0, 0, 0, 0)
+
+// 앞 메시지와 날짜가 다르거나 한 시간 넘게 벌어졌으면 사이에 시각을 보여 준다.
+export function needsStamp(before, iso) {
+  return !before || dayStart(before) !== dayStart(iso) || new Date(iso) - new Date(before) >= GAP
+}
+
+export function stamp(iso, now = new Date()) {
+  const date = new Date(iso)
+  const time = date.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
+  const days = Math.round((dayStart(now) - dayStart(date)) / (24 * GAP))
+  if (days <= 0) return time
+  if (days < 7) return sentAt(iso)
+  const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+  return `${date.toLocaleDateString('ko-KR', { year, month: 'long', day: 'numeric' })} ${time}`
+}
