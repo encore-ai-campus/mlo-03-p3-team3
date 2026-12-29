@@ -128,10 +128,12 @@ load()
     </div>
 
     <template v-else-if="isActions">
-      <div class="blank summary">
-        <span class="ring" :class="suspended ? 'bad' : 'care'"><UserIcon :name="suspended ? 'block' : 'warn'" /></span>
-        <h2>{{ suspended ? '계정 이용이 정지됐어요' : '조치를 받은 내역이 있어요' }}</h2>
-        <p>이유를 확인해 주세요. 잘못된 조치라고 생각하면 이의제기할 수 있어요.</p>
+      <div class="summary" :class="{ bad: suspended }">
+        <UserIcon :name="suspended ? 'block' : 'warn'" />
+        <div>
+          <h2>{{ suspended ? '계정 이용이 정지됐어요' : '조치를 받은 내역이 있어요' }}</h2>
+          <p>아래에서 이유를 확인해 주세요. 잘못된 조치라고 생각하면 이의제기할 수 있어요.</p>
+        </div>
       </div>
       <ul class="card">
         <li v-for="action in list.items" :key="action.action_id">
@@ -144,14 +146,16 @@ load()
             <UserIcon name="chevron" class="chevron" />
           </button>
           <div v-if="opened === action.action_id" :id="'action-' + action.action_id" class="detail">
-            <a v-if="action.target_type === 'post'" class="preview" :href="'#/post/' + action.target_id">
-              <span v-if="previews[action.target_id]" class="thumb"><PostMedia :post="previews[action.target_id]" thumbnail /></span>
-              <span class="grow"><b v-if="previews[action.target_id]">{{ previews[action.target_id].title }}</b><span class="meta">게시물 보기</span></span>
-            </a>
-            <dl>
-              <div><dt>사유</dt><dd>{{ action.reason }}</dd></div>
-              <div v-if="action.expires_at"><dt>정지 기간</dt><dd>{{ formatDate(action.expires_at) }}까지</dd></div>
-            </dl>
+            <div class="why">
+              <a v-if="action.target_type === 'post'" class="preview" :href="'#/post/' + action.target_id">
+                <span v-if="previews[action.target_id]" class="thumb"><PostMedia :post="previews[action.target_id]" thumbnail /></span>
+                <span class="grow"><b v-if="previews[action.target_id]">{{ previews[action.target_id].title }}</b><span class="meta">게시물 보기</span></span>
+              </a>
+              <dl>
+                <div><dt>사유</dt><dd>{{ action.reason }}</dd></div>
+                <div v-if="action.expires_at"><dt>정지 기간</dt><dd>{{ formatDate(action.expires_at) }}까지</dd></div>
+              </dl>
+            </div>
 
             <ol v-if="action.appeal_status" class="steps" aria-label="처리 과정">
               <li v-for="step in actionSteps(action, appeals[action.action_id])" :key="step.label" :class="{ done: step.done }">
@@ -171,7 +175,7 @@ load()
                 <button class="primary" :disabled="!reason.trim() || busy">{{ busy ? '보내는 중…' : '이의제기 보내기' }}</button>
               </div>
             </form>
-            <button v-else-if="action.appealable" type="button" class="primary wide" @click="startAppeal(action.action_id)">이의제기</button>
+            <button v-else-if="action.appealable" type="button" class="primary appeal" @click="startAppeal(action.action_id)">이의제기</button>
           </div>
         </li>
       </ul>
@@ -226,7 +230,10 @@ h2 { font-size: 15px; }
 .head b { font-size: 15px; }
 .chevron { flex: none; width: 20px; height: 20px; color: var(--muted); transition: transform .2s var(--ease-out); }
 [aria-expanded=true] > .chevron { transform: rotate(180deg); }
-.detail { display: grid; gap: 20px; padding: 4px 16px 20px 72px; }
+/* 넓으면 왼쪽에 이유, 오른쪽에 처리 과정을 나란히 둔다. */
+.detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 40px; align-items: start; padding: 4px 24px 24px 72px; }
+.detail > form { grid-column: 1 / -1; }
+.why { display: grid; gap: 16px; min-width: 0; }
 .preview { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: #f7f7f7; }
 .preview b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thumb { flex: none; width: 48px; height: 48px; overflow: hidden; border-radius: 8px; }
@@ -251,19 +258,21 @@ form label { font-weight: 700; }
 form textarea { border-radius: 12px; }
 .help { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; }
-.wide { width: 100%; min-height: 44px; }
+.appeal { justify-self: end; align-self: end; }
 
 .blank { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; text-align: center; }
-.blank.summary { padding: 8px 24px 32px; }
 .blank h2 { font-size: 20px; }
 .blank p { color: var(--muted); max-width: 320px; word-break: keep-all; text-wrap: balance; }
 .ring { width: 80px; height: 80px; margin-bottom: 8px; border: 2px solid; border-radius: 50%; display: grid; place-items: center; }
 .ring svg { width: 36px; height: 36px; stroke-width: 1.5; }
 .ring.good { color: #13714e; }
-.ring.care { color: #834f0e; }
-.ring.bad { color: #9f1239; }
+.summary { display: flex; gap: 14px; margin-bottom: 24px; padding: 18px 20px; border-radius: 16px; background: #fff7e8; color: #834f0e; }
+.summary.bad { background: #fdeff1; color: #9f1239; }
+.summary svg { flex: none; }
+.summary h2 { font-size: 16px; }
+.summary p { color: #444; word-break: keep-all; text-wrap: pretty; }
 .line { width: 60%; height: 12px; margin: 6px 0; }
 .short { width: 32%; }
-@media (max-width: 720px) { .detail { padding-left: 16px; } }
+@media (max-width: 720px) { .detail { padding: 4px 16px 20px; } .appeal { justify-self: stretch; min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 </style>

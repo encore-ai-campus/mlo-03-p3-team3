@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { REACTIONS, isNotice, messageActions, needsStamp, replyText, sentAt, stamp } from '../../src/views/chat/message'
+import { REACTIONS, isNotice, messageActions, needsStamp, replyText, sameTurn, sentAt, stamp } from '../../src/views/chat/message'
 
 const ids = (message, mine) => messageActions(message, mine).map(action => action.id)
 
@@ -64,4 +64,16 @@ it('시각은 오늘, 최근 7일, 그 전, 지난해에 따라 필요한 만큼
 it('초대·참여·나가기는 안내로 보여 준다', () => {
   expect(['invited', 'joined', 'left'].every(type => isNotice({ message_type: type }))).toBe(true)
   expect(['text', 'image', 'deleted'].some(type => isNotice({ message_type: type }))).toBe(false)
+})
+
+it('같은 사람이 이어 보낸 메시지만 한 묶음으로 본다', () => {
+  const at = minute => new Date(2026, 11, 29, 9, minute).toISOString()
+  const say = (handle, minute, type = 'text') => ({ message_type: type, sender: handle && { handle }, created_at: at(minute) })
+  expect(sameTurn(say('minji', 0), say('minji', 5))).toBe(true)
+  expect(sameTurn(say('minji', 0), say('doyun', 1))).toBe(false)
+  // 사이에 시각이나 안내가 끼면 새 묶음이고, 누구인지 모르는 회원끼리는 묶지 않는다.
+  expect(sameTurn(say('minji', 0), { ...say('minji', 0), created_at: new Date(2026, 11, 29, 11).toISOString() })).toBe(false)
+  expect(sameTurn(say('minji', 0, 'invited'), say('minji', 1))).toBe(false)
+  expect(sameTurn(say(null, 0), say(null, 1))).toBe(false)
+  expect(sameTurn(undefined, say('minji', 1))).toBe(false)
 })

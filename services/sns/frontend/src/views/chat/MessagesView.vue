@@ -10,7 +10,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
 import { openConnection } from './connection'
-import { REACTIONS, isNotice, needsStamp, replyText, stamp } from './message'
+import { REACTIONS, isNotice, needsStamp, replyText, sameTurn, stamp } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
@@ -660,7 +660,6 @@ onUnmounted(() => {
           <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" />
           <div><b>{{ title(room) }}</b><p>{{ subtitle(room) }}</p></div>
         </a>
-        <a v-if="room.kind === 'direct'" class="secondary small" :href="'#/profile/' + lead(room).handle">프로필 보기</a>
         <button aria-label="대화방 정보" :aria-expanded="info" @click="info = !info"><UserIcon name="info" /></button>
       </header>
       <div v-if="room.state === 'invited'" class="identity">
@@ -675,14 +674,15 @@ onUnmounted(() => {
           <span v-else class="spinner" role="status" aria-label="이전 메시지를 불러오는 중"></span>
         </div>
         <span v-if="opening" class="spinner opening" role="status" aria-label="대화를 불러오는 중"></span>
-        <div v-else-if="!messages.length && !sending.length" class="identity">
+        <div v-else-if="!hasMore" class="identity">
           <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" /><h2>{{ title(room) }}</h2>
-          <p>첫 메시지를 보내 보세요.</p>
+          <p>{{ messages.length || sending.length ? subtitle(room) : '첫 메시지를 보내 보세요.' }}</p>
+          <a v-if="room.kind === 'direct'" class="secondary small" :href="'#/profile/' + lead(room).handle">프로필 보기</a>
         </div>
         <template v-for="(item, index) in messages" :key="item.seq">
           <time v-if="needsStamp(messages[index - 1]?.created_at, item.created_at)" class="stamp" :datetime="item.created_at">{{ stamp(item.created_at) }}</time>
           <p v-if="isNotice(item)" class="notice">{{ noticeText(item) }}</p>
-          <div v-else :id="'message-' + item.id" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted', active: active === item.id }" :title="time(item.created_at)" @click="active = item.id">
+          <div v-else :id="'message-' + item.id" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted', active: active === item.id, joined: sameTurn(messages[index - 1], item), follows: sameTurn(item, messages[index + 1]) }" :title="time(item.created_at)" @click="active = item.id">
             <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" :src="item.sender.avatar_url || ''" /></a>
             <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
               <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="2" required />
@@ -693,6 +693,7 @@ onUnmounted(() => {
             </form>
             <template v-else>
               <div class="said">
+                <small v-if="room.kind === 'group' && !mine(item) && !sameTurn(messages[index - 1], item)" class="sender">{{ nameOf(item) }}</small>
                 <component :is="loaded(item.reply_to.id) ? 'button' : 'div'" v-if="item.reply_to" :type="loaded(item.reply_to.id) ? 'button' : null" class="quoted"
                   @click="loaded(item.reply_to.id) && showOriginal(item.reply_to.id)">
                   <small>{{ replyTitle(item) }}</small><span>{{ replyText(item.reply_to) }}</span>
@@ -858,12 +859,22 @@ aside header { font-size: 19px; }
 .notice { margin: 10px auto; padding: 0 16px; overflow-wrap: anywhere; }
 .chat { position: relative; }
 .copied { position: absolute; z-index: 2; bottom: 84px; left: 50%; translate: -50% 0; padding: 8px 16px; border-radius: 10px; background: #202623; color: white; font-size: 13px; }
-.bubble { position: relative; display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
+.bubble { position: relative; display: flex; align-items: end; gap: 8px; margin-bottom: 14px; --size: 28px; }
+/* 이어 보낸 메시지는 붙여 두고, 프로필 사진은 묶음의 마지막에만 보여 준다. */
+.bubble.follows { margin-bottom: 2px; }
+.bubble > a { min-width: 0; min-height: 0; }
+.bubble.follows > a { visibility: hidden; }
+.bubble:has(.chips) > a { margin-bottom: 20px; }
+.sender { padding: 0 12px; }
 .bubble.out { flex-direction: row-reverse; }
-.said { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 72%; }
+.said { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: min(72%, 560px); }
 .out .said { align-items: flex-end; }
-.bubble .text { max-width: 100%; padding: 10px 16px; background: #efefef; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble .text { max-width: 100%; padding: 8px 14px; background: #efefef; border-radius: 20px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .out .text { background: var(--blue); color: white; }
+.bubble:not(.out).joined .said > .text { border-top-left-radius: 5px; }
+.bubble:not(.out).follows .said > .text { border-bottom-left-radius: 5px; }
+.out.joined .said > .text { border-top-right-radius: 5px; }
+.out.follows .said > .text { border-bottom-right-radius: 5px; }
 .unsent .text { opacity: .6; }
 .unsent .error { margin: 0; }
 .deleted .text { background: #efefef; color: var(--muted); }

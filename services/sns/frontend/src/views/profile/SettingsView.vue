@@ -176,7 +176,7 @@ async function leave() {
       </nav>
       <p v-if="!groups.length" class="none" role="status">찾는 설정이 없어요.</p>
     </section>
-    <section v-if="section" class="pane">
+    <section v-if="section" class="pane" :class="{ broad: ['actions', 'withdraw'].includes(section) }">
       <a v-if="!wide" class="back-link" href="#/settings"><UserIcon name="back" />설정</a>
       <h1 ref="heading" tabindex="-1">{{ labelOf(section) }}</h1>
       <SafetyView v-if="SAFETY[section]" :key="section" :only="SAFETY[section]" />
@@ -231,17 +231,20 @@ async function leave() {
           <button class="danger" @click="emit('logout')">현재 기기 로그아웃</button>
         </template>
         <template v-else-if="section === 'withdraw'">
-          <div class="goodbye">
-            <UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
-            <h2>{{ session.user.handle }}</h2>
-            <p class="muted">탈퇴하기 전에 확인해 주세요.</p>
+          <div class="row photo-card">
+            <span class="photo"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" /></span>
+            <span class="grow who"><b>{{ session.user.handle }}</b><small>이 계정을 탈퇴해요</small></span>
           </div>
-          <ul class="card effects">
+          <h2 class="ask">탈퇴하면 이렇게 돼요</h2>
+          <ul class="effects">
             <li><UserIcon name="logout" /><p><b>다시 로그인할 수 없어요</b>탈퇴하면 모든 기기에서 바로 로그아웃돼요.</p></li>
             <li><UserIcon name="user" /><p><b>프로필과 팔로우 관계가 사라져요</b>팔로워와 팔로잉이 모두 끊기고 되돌릴 수 없어요.</p></li>
             <li><UserIcon name="photo" /><p><b>올린 게시물은 남아 있어요</b>남기고 싶지 않은 게시물은 먼저 삭제해 주세요. <a class="blue" href="#/profile">내 게시물 보기</a></p></li>
           </ul>
-          <button class="leave" type="button" :disabled="busy" @click="leaveMenu.showModal()">{{ busy ? '탈퇴하는 중…' : '계정 탈퇴' }}</button>
+          <div class="ending">
+            <p>탈퇴는 되돌릴 수 없으니 한 번 더 확인해 주세요.</p>
+            <button class="leave" type="button" :disabled="busy" @click="leaveMenu.showModal()">{{ busy ? '탈퇴하는 중…' : '계정 탈퇴' }}</button>
+          </div>
           <dialog ref="leaveMenu" class="photo-menu" aria-labelledby="leave-title" aria-describedby="leave-text" @click.self="leaveMenu.close()">
             <h2 id="leave-title">계정을 탈퇴할까요?</h2>
             <p id="leave-text">{{ session.user.handle }} 계정은 되돌릴 수 없어요.</p>
@@ -281,7 +284,7 @@ h1:focus { outline: none; }
 .switch:checked::before { transform: translateX(18px); }
 .switch:disabled { cursor: default; }
 .photo-card { padding: 16px; border-radius: 20px; background: #f3f5f7; }
-.photo-card .photo { --size: 56px; font-size: 20px; border-radius: 50%; }
+.photo-card .photo { display: flex; --size: 56px; font-size: 20px; border-radius: 50%; }
 .photo-card .primary { flex: none; min-height: 36px; }
 .who { display: grid; line-height: 1.35; }
 .who b { font-size: 16px; }
@@ -302,16 +305,16 @@ h1:focus { outline: none; }
 .photo-menu .danger { font-weight: 700; }
 .photo-menu h2:has(+ p) { padding-bottom: 4px; }
 .photo-menu p { padding: 0 24px 24px; color: var(--muted); }
-.goodbye { display: grid; justify-items: center; gap: 4px; padding: 8px 0; text-align: center; --size: 88px; }
-.goodbye h2 { margin-top: 8px; font-size: 20px; }
-.goodbye .muted { font-size: 14px; }
-.effects { margin: 0; padding: 0 20px; list-style: none; }
-.effects li { display: flex; gap: 16px; padding: 18px 0; }
-.effects li + li { border-top: 1px solid #efefef; }
-.effects svg { flex: none; stroke-width: 1.8; }
+.pane.broad { width: min(100%, 848px); }
+.ask { margin-top: 16px; font-size: 16px; }
+.effects { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
+.effects li { display: grid; gap: 10px; align-content: start; }
+.effects svg { stroke-width: 1.8; }
 .effects p { color: #555; word-break: keep-all; text-wrap: pretty; }
 .effects b { display: block; color: #000; font-size: 15px; }
-.leave { min-height: 44px; border-radius: 8px; background: #d9263a; color: white; font-weight: 700; }
+.ending { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
+.ending p { color: var(--muted); }
+.leave { min-height: 40px; padding: 0 20px; border-radius: 8px; background: #d9263a; color: white; font-weight: 700; }
 .session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .session span { color: #13714e; }
 .danger { justify-self: start; font-weight: bold; }
@@ -320,6 +323,9 @@ h1:focus { outline: none; }
   .settings-page { display: block; min-height: 0; padding-bottom: 80px; }
   .list { position: static; height: auto; padding: 20px 8px; border-right: 0; }
   .pane { padding: 8px 16px 24px; }
+  .effects { gap: 20px; }
+  .effects li { grid-template-columns: 24px 1fr; gap: 14px; }
+  .leave { width: 100%; min-height: 44px; }
   .pane h1 { margin: 8px 0 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
