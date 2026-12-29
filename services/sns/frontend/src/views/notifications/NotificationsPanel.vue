@@ -133,7 +133,7 @@ loadFollowing()
 
 <style scoped>
 header { position: sticky; z-index: 1; top: 0; min-height: 80px; padding: 20px 16px 12px 24px; background: white; }
-.read-all { min-height: 40px; padding: 0 4px; font-size: 14px; font-weight: 500; }
+.read-all { min-height: 40px; padding: 0 4px; color: var(--blue); font-size: 14px; font-weight: 500; }
 h1 { font-size: 24px; }
 h2 { font-size: 16px; padding: 12px 24px 8px; }
 .list { flex: 1; }
