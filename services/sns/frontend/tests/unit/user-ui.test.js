@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { collectPages, media, otherName } from '../../src/api/user'
-import { recentSearches, saveRecent, session } from '../../src/stores/session'
-import { alertLink, alertText, groupAlerts } from '../../src/views/notifications/group'
+import { countUnread, isMuted, muteRoom, recentSearches, saveRecent, session } from '../../src/stores/session'
+import { alertLink, alertText, groupAlerts, settledFollows } from '../../src/views/notifications/group'
 import { MAX_BYTES, pickImages } from '../../src/views/posts/images'
 import { actionSteps, actionTitle, appealView } from '../../src/views/safety/text'
 
@@ -33,6 +33,8 @@ it('알림 문구는 묶음 인원을 표시하고 대상에 맞는 화면으로
   const actor = { handle: 'friend' }
   expect(alertText({ type: 'like', actor, group_count: 3 }).who).toBe('friend님 외 2명')
   expect(alertText({ type: 'follow', actor, group_count: 1 }).who).toBe('friend님')
+  // 같은 사람이 팔로우를 취소했다 다시 해도 수가 오른다. 다른 사람이 아니다.
+  expect(alertText({ type: 'follow', actor, group_count: 2 }).who).toBe('friend님')
   expect(alertLink({ target_type: 'post', target_id: 7 })).toBe('#/post/7')
   expect(alertLink({ target_type: 'room', target_id: 3 })).toBe('#/messages/room-3')
   expect(alertLink({ target_type: 'user', actor })).toBe('#/profile/friend')
@@ -115,4 +117,31 @@ it('내 조치는 받은 날부터 이의제기 결과까지 순서대로 보여
   expect(decided[2]).toMatchObject({ label: '조치 취소됨', done: true, at: '2026-12-23T01:00:00Z', note: '확인했어요' })
   // 이의제기 목록을 못 불러와도 단계는 그대로 보인다.
   expect(actionSteps({ ...action, appeal_status: 'in_review' })).toHaveLength(3)
+})
+
+it('이미 팔로우한 사람의 팔로우 알림은 확인한 것으로 본다', () => {
+  const follow = (id, handle, more = {}) => ({ id, type: 'follow', read: false, group_count: 1, actor: { handle }, ...more })
+  const items = [
+    follow(1, 'minji'), follow(2, 'doyun'), follow(3, 'minji', { read: true }), follow(4, 'minji', { type: 'like' }),
+    // 팔로우 알림은 사람마다 하나라 다시 팔로우해 수가 올라도 같은 사람이다.
+    follow(5, 'minji', { group_count: 3 }), follow(6, 'x', { actor: null }),
+  ]
+  expect(settledFollows(items, new Set(['minji']))).toEqual([1, 5])
+})
+
+it('알림을 끈 대화방은 메뉴의 읽지 않은 수에서 빼고 계정마다 따로 기억한다', () => {
+  const store = new Map()
+  vi.stubGlobal('localStorage', { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) })
+  const rooms = [{ id: 1, unread_count: 2 }, { id: 2, unread_count: 3 }]
+  session.user = { handle: 'alpha' }
+  expect(countUnread(rooms)).toBe(5)
+  muteRoom(2, true)
+  expect(isMuted(2)).toBe(true)
+  expect(countUnread(rooms)).toBe(2)
+  session.user = { handle: 'beta' }
+  expect(countUnread(rooms)).toBe(5)
+  session.user = { handle: 'alpha' }
+  muteRoom(2, false)
+  expect(countUnread(rooms)).toBe(5)
+  session.user = null
 })

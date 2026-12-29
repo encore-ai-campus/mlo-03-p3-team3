@@ -20,11 +20,40 @@ export async function loadSession() {
   }
 }
 
+// 알림을 끈 대화방. 서버에 저장할 자리가 없어 이 브라우저에 계정별로 둔다.
+const muted = reactive({})
+const mutedKey = () => 'tmi.muted-rooms.v1:' + session.user?.handle
+function mutedRooms() {
+  const key = mutedKey()
+  if (!muted[key]) {
+    let list = []
+    try {
+      list = JSON.parse(localStorage.getItem(key) || '[]')
+    } catch {
+      // 읽지 못하면 끈 대화방이 없는 것으로 본다.
+    }
+    muted[key] = Array.isArray(list) ? list : []
+  }
+  return muted[key]
+}
+export const isMuted = id => mutedRooms().includes(id)
+export function muteRoom(id, on) {
+  const list = mutedRooms().filter(item => item !== id)
+  if (on) list.push(id)
+  muted[mutedKey()] = list
+  try {
+    localStorage.setItem(mutedKey(), JSON.stringify(list))
+  } catch {
+    // 저장하지 못해도 이 화면에서는 꺼 둔다.
+  }
+}
+export const countUnread = rooms => rooms.reduce((sum, room) => sum + (isMuted(room.id) ? 0 : room.unread_count), 0)
+
 export async function refreshCounts() {
   if (!session.user) return
   const [rooms, alerts] = await Promise.allSettled([chat.rooms(), discovery.notifications()])
   if (rooms.status === 'fulfilled') {
-    session.unreadMessages = rooms.value.items.reduce((sum, room) => sum + room.unread_count, 0)
+    session.unreadMessages = countUnread(rooms.value.items)
   }
   if (alerts.status === 'fulfilled') session.unreadAlerts = alerts.value.unread_count
 }
