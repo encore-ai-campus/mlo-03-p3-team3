@@ -66,6 +66,11 @@ def _message_event(message: MessageResponse) -> dict:
     return {"type": "message", **message.model_dump(mode="json")}
 
 
+async def _send_notice(notice: MessageResponse | None) -> None:
+    if notice is not None:
+        await hub.broadcast(notice.room_id, _message_event(notice))
+
+
 @router.get("", response_model=RoomList)
 def list_rooms(user: CurrentUser, db: Db) -> RoomList:
     return service.list_rooms(db, user)
@@ -92,19 +97,19 @@ async def delete_room(room_id: int, user: ActiveUser, db: Db) -> None:
 
 
 @router.post("/{room_id}/invites", **NO_CONTENT)
-def invite(room_id: int, payload: Invite, user: ActiveUser, db: Db) -> None:
+async def invite(room_id: int, payload: Invite, user: ActiveUser, db: Db) -> None:
     limiter.consume(f"room-create:{user.id}", ROOM_LIMIT, ROOM_WINDOW)
-    service.invite(db, room_id, user, payload)
+    await _send_notice(await run_in_threadpool(service.invite, db, room_id, user, payload))
 
 
 @router.post("/{room_id}/accept", **NO_CONTENT)
-def accept(room_id: int, user: CurrentUser, db: Db) -> None:
-    service.accept(db, room_id, user)
+async def accept(room_id: int, user: CurrentUser, db: Db) -> None:
+    await _send_notice(await run_in_threadpool(service.accept, db, room_id, user))
 
 
 @router.post("/{room_id}/leave", **NO_CONTENT)
-def leave(room_id: int, user: CurrentUser, db: Db) -> None:
-    service.leave(db, room_id, user)
+async def leave(room_id: int, user: CurrentUser, db: Db) -> None:
+    await _send_notice(await run_in_threadpool(service.leave, db, room_id, user))
 
 
 @router.get("/{room_id}/messages", response_model=MessageList)

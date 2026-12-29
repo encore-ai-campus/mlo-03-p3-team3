@@ -11,7 +11,8 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from daily import KST, bounds, fake, insert, recorded, utcnow
-from members_daily import readable
+from late import oldest
+from members_daily import IN_KAFKA, readable
 from post_surge import kafka_options
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
@@ -20,6 +21,7 @@ JOB = "content_hourly"
 GROUP = "tmi-spark-content"
 TOPICS = "tmi.posts.changed.v1,tmi.comments.changed.v1,tmi.activity.recorded.v1"
 RECENT = timedelta(hours=24)  # 이보다 짧게 멈췄다 켜지면 빠진 시간이 저절로 채워진다.
+HOUR = timedelta(hours=1)
 COUNTS = {
     "post.created": "posts_created",
     "post.deleted": "posts_deleted",
@@ -43,6 +45,14 @@ def hours(day: date | None, now: datetime) -> tuple[datetime, datetime]:
         return ended - RECENT, ended
     start, end = (at.replace(tzinfo=None) for at in bounds(day))
     return start, min(end, ended)
+
+
+def reach(start: datetime, first: datetime | None, now: datetime) -> datetime:
+    """지난 24시간보다 먼저 일어난 기록이 늦게 왔으면 그 시간부터 센다. Kafka에 남은 만큼만 간다."""
+    if first is None or first >= start:
+        return start
+    kept = (now - IN_KAFKA).replace(minute=0, second=0, microsecond=0) + HOUR
+    return min(start, max(first.replace(minute=0, second=0, microsecond=0), kept))
 
 
 def types_of(engine: Engine, posts: Iterable[int]) -> dict[int, str]:
@@ -138,6 +148,8 @@ def main() -> None:
             .getOrCreate()
         )
         spark.sparkContext.setLogLevel("WARN")
+        if asked is None:
+            start = reach(start, oldest(spark, GROUP, TOPICS, now - RECENT), now)
         # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
         options = kafka_options(os.environ, GROUP) | {
             "subscribe": TOPICS,

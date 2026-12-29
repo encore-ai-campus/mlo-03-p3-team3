@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { REACTIONS, messageActions, replyText, sentAt } from '../../src/views/chat/message'
+import { REACTIONS, isNotice, messageActions, needsStamp, replyText, sentAt, stamp } from '../../src/views/chat/message'
 
 const ids = (message, mine) => messageActions(message, mine).map(action => action.id)
 
@@ -40,4 +40,28 @@ it('답장의 원본을 종류에 맞게 한 줄로 보여 준다', () => {
 it('전송 취소했거나 볼 수 없는 원본은 내용을 보여 주지 않는다', () => {
   expect(replyText({ message_type: 'deleted', body: '비밀' })).toBe('전송을 취소한 메시지예요.')
   expect(replyText({ message_type: 'hidden', body: '비밀' })).toBe('볼 수 없는 메시지예요.')
+})
+
+const at = (...parts) => new Date(...parts).toISOString()
+
+it('첫 메시지, 날짜가 바뀐 때, 한 시간 넘게 벌어진 때에만 시각을 보여 준다', () => {
+  expect(needsStamp(undefined, at(2026, 11, 29, 10, 0))).toBe(true)
+  expect(needsStamp(at(2026, 11, 28, 23, 59), at(2026, 11, 29, 0, 1))).toBe(true)
+  expect(needsStamp(at(2026, 11, 29, 10, 0), at(2026, 11, 29, 11, 0))).toBe(true)
+  expect(needsStamp(at(2026, 11, 29, 10, 0), at(2026, 11, 29, 10, 59))).toBe(false)
+})
+
+it('시각은 오늘, 최근 7일, 그 전, 지난해에 따라 필요한 만큼만 보여 준다', () => {
+  const now = new Date(2026, 11, 29, 23, 0)
+  expect(stamp(at(2026, 11, 29, 0, 5), now)).toBe('오전 12:05')
+  expect(stamp(at(2026, 11, 28, 22, 16), now)).toBe('(월) 오후 10:16')
+  expect(stamp(at(2026, 11, 23, 9, 0), now)).toBe('(수) 오전 9:00')
+  // 일주일 전은 오늘과 요일이 같아 날짜로 적는다.
+  expect(stamp(at(2026, 11, 22, 9, 0), now)).toBe('12월 22일 오전 9:00')
+  expect(stamp(at(2025, 11, 31, 9, 0), now)).toBe('2025년 12월 31일 오전 9:00')
+})
+
+it('초대·참여·나가기는 안내로 보여 준다', () => {
+  expect(['invited', 'joined', 'left'].every(type => isNotice({ message_type: type }))).toBe(true)
+  expect(['text', 'image', 'deleted'].some(type => isNotice({ message_type: type }))).toBe(false)
 })

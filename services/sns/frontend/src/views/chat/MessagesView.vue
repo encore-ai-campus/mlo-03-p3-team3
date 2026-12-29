@@ -9,7 +9,7 @@ import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
 import { openConnection } from './connection'
-import { REACTIONS, replyText } from './message'
+import { REACTIONS, isNotice, needsStamp, replyText, stamp } from './message'
 
 // contact: "room-12"(대화방) 또는 handle(그 사람과 1:1 대화 열기)
 const props = defineProps({ contact: { type: String, default: '' } })
@@ -92,6 +92,7 @@ function preview(item) {
   if (unsent(item.id).some(entry => entry.state === 'failed')) return '보내지 못한 메시지가 있어요'
   if (item.state === 'invited') return `‘${title(item)}’ 그룹에 초대했어요 · ${item.members.length}명`
   if (!item.last_message) return '새 대화'
+  if (isNotice(item.last_message)) return noticeText(item.last_message)
   const mineText = item.last_message.sender?.handle === me.value ? '나: ' : item.kind === 'group' && item.last_message.sender ? item.last_message.sender.handle + ': ' : ''
   const message = item.last_message
   const label = { post_share: '게시물을 공유했어요', image: '사진', video: '동영상' }[message.message_type]
@@ -157,6 +158,7 @@ function closeStickers() {
 }
 
 const nameOf = message => message.sender?.nickname || '알 수 없는 회원'
+const noticeText = message => `${nameOf(message)}님이 ${message.body}`
 const replyTitle = item => `${item.reply_to.sender?.handle === me.value ? '나' : nameOf(item.reply_to)}에게 답장`
 const loaded = id => messages.value.some(message => message.id === id)
 
@@ -245,7 +247,10 @@ async function loadRooms() {
   try {
     rooms.value = (await chat.rooms()).items
     const listed = rooms.value.find(item => item.id === room.value?.id)
-    if (listed) room.value.can_delete = listed.can_delete
+    if (listed) {
+      room.value.can_delete = listed.can_delete
+      room.value.members = listed.members
+    }
     session.unreadMessages = rooms.value.reduce((sum, item) => sum + item.unread_count, 0)
   } catch (err) {
     error.value = err.message
@@ -289,7 +294,6 @@ async function syncMessages(id) {
       const page = await chat.messages(id, { after_seq: after, limit: 50 })
       if (version !== refreshVersion || room.value?.id !== id) return
       end ??= page.last_seq
-      if (page.last_seq) room.value.can_delete = false
       for (const message of page.items) {
         received ||= message.seq > (messages.value.at(-1)?.seq ?? 0)
         applyMessage(message)
@@ -337,7 +341,7 @@ function connect(id) {
 function receive(id, data) {
   if (data.type === 'message' && data.room_id === id) {
     add(data)
-    room.value.can_delete = false
+    if (!isNotice(data)) room.value.can_delete = false
     if (data.sender?.handle !== me.value) markRead()
     loadRooms()
   } else if (data.type === 'message_changed' && data.room_id === id) {
@@ -559,7 +563,6 @@ async function deleteRoom() {
 }
 
 const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
-const day = value => new Date(value).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
 const mine = message => message.sender?.handle === me.value
 
 watch(() => props.contact, contact => route(contact))
@@ -587,8 +590,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="messenger">
-    <aside v-show="!room" class="room-list">
+  <section class="messenger" :class="{ open: room }">
+    <aside class="room-list">
       <header class="row">
         <a href="#/profile" class="row grow"><b>{{ me }}</b></a>
         <button aria-label="새 메시지" @click="modal = 'new'"><UserIcon name="compose" /></button>
@@ -601,7 +604,7 @@ onUnmounted(() => {
         <button role="tab" :aria-selected="tab === 'requests'" :aria-pressed="tab === 'requests'" @click="tab = 'requests'">요청<b v-if="requests.length" class="badge">{{ requests.length }}</b></button>
       </div>
       <p v-if="tab === 'requests' && requests.length" class="hint">그룹 대화 초대예요. 수락하기 전에는 상대가 회원님이 메시지를 읽었는지 알 수 없어요.</p>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <p v-if="error && !room" role="alert" class="error">{{ error }}</p>
       <div class="contacts">
         <template v-if="tab === 'requests'">
           <div v-for="item in filtered" :key="item.id" class="request">
@@ -652,8 +655,9 @@ onUnmounted(() => {
           <p>첫 메시지를 보내 보세요.</p>
         </div>
         <template v-for="(item, index) in messages" :key="item.seq">
-          <small v-if="!index || day(messages[index - 1].created_at) !== day(item.created_at)" class="stamp">{{ day(item.created_at) }}</small>
-          <div :id="'message-' + item.id" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted', active: active === item.id }" :title="time(item.created_at)" @click="active = item.id">
+          <time v-if="needsStamp(messages[index - 1]?.created_at, item.created_at)" class="stamp" :datetime="item.created_at">{{ stamp(item.created_at) }}</time>
+          <p v-if="isNotice(item)" class="notice">{{ noticeText(item) }}</p>
+          <div v-else :id="'message-' + item.id" class="bubble" :class="{ out: mine(item), deleted: item.message_type === 'deleted', active: active === item.id }" :title="time(item.created_at)" @click="active = item.id">
             <a v-if="!mine(item) && item.sender" :href="'#/profile/' + item.sender.handle" :aria-label="item.sender.handle + ' 프로필'"><UserAvatar :handle="item.sender.handle" :name="item.sender.nickname" :src="item.sender.avatar_url || ''" /></a>
             <form v-if="editing === item.id && item.message_type === 'text'" class="message-edit" @submit.prevent="changeMessage(item)" @keydown.esc.prevent="cancelEdit">
               <textarea :ref="element => { editInput = element }" v-model="editText" aria-label="메시지 수정" maxlength="1000" rows="2" required />
@@ -752,6 +756,12 @@ onUnmounted(() => {
       <button v-if="room.can_delete" class="danger leave" :disabled="pending" @click="deleteRoom">대화방 삭제</button>
       <button class="danger leave" @click="leave">대화방 나가기</button>
     </section>
+    <div v-if="!room && !contact" class="blank">
+      <i><UserIcon name="messages" /></i>
+      <h2>내 메시지</h2>
+      <p>친구나 그룹에 사진과 메시지를 보내 보세요.</p>
+      <button class="primary" @click="modal = 'new'">메시지 보내기</button>
+    </div>
     <NewMessageModal v-if="modal" :mode="modal" :room="modal === 'invite' ? room : null" :suggestions="suggestions" @close="modal = ''" @done="created" />
   </section>
 </template>
@@ -781,6 +791,7 @@ onUnmounted(() => {
 .leave { margin-top: auto; text-align: left; font-weight: 700; padding: 12px 0; }
 .room-list, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .room-list, .details { width: min(100%, 720px); margin-inline: auto; }
+.open .room-list, .blank { display: none; }
 .room-list .error { margin: 0 24px 8px; }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
 aside header { font-size: 19px; }
@@ -815,7 +826,9 @@ aside header { font-size: 19px; }
 .attachment-preview button { min-height: 44px; flex: none; padding: 0 8px; font-size: 13px; }
 .attachment-status { margin: 0 16px 8px; color: var(--muted); font-size: 13px; }
 .identity .row { justify-content: center; --size: 28px; }
-.stamp { display: block; text-align: center; margin: 18px auto; }
+.stamp, .notice { display: block; text-align: center; color: var(--muted); font-size: 12px; }
+.stamp { margin: 20px auto 12px; }
+.notice { margin: 10px auto; padding: 0 16px; overflow-wrap: anywhere; }
 .chat { position: relative; }
 .copied { position: absolute; z-index: 2; bottom: 84px; left: 50%; translate: -50% 0; padding: 8px 16px; border-radius: 10px; background: #202623; color: white; font-size: 13px; }
 .bubble { position: relative; display: flex; align-items: end; gap: 6px; margin-bottom: 5px; --size: 32px; }
@@ -864,6 +877,17 @@ form button svg { width: 19px; }
 .message-edit button { font-size: 13px; }
 .message-edit button[type=button] { color: var(--muted); }
 .chat .back { display: grid; place-items: center; width: 44px; height: 44px; flex: none; }
+/* 넓은 화면에서는 목록과 대화를 나란히 둔다. */
+@media (min-width: 960px) {
+  .messenger { grid-template-columns: 360px minmax(0,1fr); }
+  .room-list, .open .room-list { display: flex; width: 100%; border-right: 1px solid var(--edge); }
+  .chat .back { display: none; }
+  .blank { display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
+  .blank i { display: grid; place-items: center; width: 96px; height: 96px; margin-bottom: 8px; border: 2px solid; border-radius: 50%; }
+  .blank i svg { width: 44px; height: 44px; }
+  .blank h2 { font-size: 20px; }
+  .blank p { margin-bottom: 8px; color: var(--muted); }
+}
 @media(max-width: 720px) {
   .messenger { height: calc(100dvh - 57px - env(safe-area-inset-bottom)); }
   header { padding: 8px; }

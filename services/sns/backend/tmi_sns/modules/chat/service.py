@@ -3,7 +3,8 @@
 채팅 본문은 채팅 이벤트(events.py)에만 담고 로그에는 남기지 않는다.
 """
 
-from typing import BinaryIO
+from typing import BinaryIO, Literal
+from uuid import uuid4
 
 from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -47,6 +48,10 @@ ROOM_LIST_LIMIT = 100
 DELETED_MESSAGE = "deleted"
 HIDDEN_MESSAGE = "hidden"
 REPLY_PREVIEW_LENGTH = 100
+NoticeKind = Literal["invited", "joined", "left"]
+# 그룹 대화의 안내. 회원이 쓴 글이 아니므로 읽지 않은 수·채팅 이벤트에 넣지 않고 바꿀 수도 없다.
+NOTICE_TYPES = ("invited", "joined", "left")
+NOTICE_NAMES = 3
 
 
 def room_not_found() -> AppError:
@@ -109,6 +114,89 @@ def _invite_notice(db: Session, room: ChatRoom, inviter: User, target: User) -> 
     )
 
 
+# ---- 그룹 대화 안내 ----
+
+
+def _add_notice(
+    db: Session, room: ChatRoom, actor: User, kind: NoticeKind, targets: list[User] = ()
+) -> ChatMessage:
+    """방을 잠근 뒤에 부른다. 이름은 바뀔 수 있어 초대받은 회원의 번호만 본문에 저장한다."""
+    room.last_seq += 1
+    notice = ChatMessage(
+        room_id=room.id,
+        seq=room.last_seq,
+        sender_id=actor.id,
+        client_request_id=str(uuid4()),
+        message_type=kind,
+        body=",".join(str(target.id) for target in targets) or None,
+    )
+    db.add(notice)
+    return notice
+
+
+def _invited_ids(message: ChatMessage) -> list[int]:
+    if message.message_type != "invited" or not message.body:
+        return []
+    return [int(user_id) for user_id in message.body.split(",")]
+
+
+def _invited_names(
+    db: Session, messages: list[ChatMessage], hidden: set[int] = frozenset()
+) -> dict[int, str]:
+    """차단 관계이거나 탈퇴한 회원의 이름은 넣지 않는다."""
+    ids = {user_id for message in messages for user_id in _invited_ids(message)} - hidden
+    if not ids:
+        return {}
+    users = db.scalars(select(User).where(User.id.in_(ids), User.status != "withdrawn"))
+    return {user.id: summary(user).nickname for user in users}
+
+
+def _notice_text(message: ChatMessage, names: dict[int, str]) -> str:
+    """화면에서 '보낸 회원의 이름 + 님이' 뒤에 붙인다."""
+    if message.message_type == "joined":
+        return "대화에 참여했어요."
+    if message.message_type == "left":
+        return "대화에서 나갔어요."
+    invited = [names.get(user_id, "알 수 없는 회원") + "님" for user_id in _invited_ids(message)]
+    rest = len(invited) - NOTICE_NAMES
+    more = f" 외 {rest}명" if rest > 0 else ""
+    return ", ".join(invited[:NOTICE_NAMES]) + more + "을 초대했어요."
+
+
+def _unread_notices(db: Session, user: User, rooms: list[ChatRoom]) -> dict[int, int]:
+    ids = [room.id for room in rooms if room.kind == "group"]
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(ChatMessage.room_id, func.count())
+        .join(
+            ChatRoomMember,
+            and_(
+                ChatRoomMember.room_id == ChatMessage.room_id,
+                ChatRoomMember.user_id == user.id,
+                ChatMessage.seq > ChatRoomMember.last_read_seq,
+            ),
+        )
+        .where(ChatMessage.room_id.in_(ids), ChatMessage.message_type.in_(NOTICE_TYPES))
+        .group_by(ChatMessage.room_id)
+    )
+    return {room_id: count for room_id, count in rows}
+
+
+def _rooms_with_talk(db: Session, rooms: list[ChatRoom]) -> set[int]:
+    """안내가 아닌 메시지를 한 번이라도 보낸 방."""
+    if not rooms:
+        return set()
+    talk = (
+        select(ChatMessage.id)
+        .where(ChatMessage.room_id == ChatRoom.id, ChatMessage.message_type.notin_(NOTICE_TYPES))
+        .exists()
+    )
+    return set(
+        db.scalars(select(ChatRoom.id).where(ChatRoom.id.in_([room.id for room in rooms]), talk))
+    )
+
+
 # ---- 응답 변환 ----
 
 
@@ -137,7 +225,17 @@ def _reply_preview(message: ChatMessage, hidden: set[int]) -> ReplyPreview | Non
     )
 
 
-def to_message(message: ChatMessage, hidden: set[int] = frozenset()) -> MessageResponse:
+def _body(message: ChatMessage, names: dict[int, str]) -> str:
+    if message.message_type == DELETED_MESSAGE:
+        return "삭제된 메시지예요."
+    if message.message_type in NOTICE_TYPES:
+        return _notice_text(message, names)
+    return message.body or ""
+
+
+def to_message(
+    message: ChatMessage, hidden: set[int] = frozenset(), names: dict[int, str] | None = None
+) -> MessageResponse:
     sender = message.sender
     return MessageResponse(
         id=message.id,
@@ -146,9 +244,7 @@ def to_message(message: ChatMessage, hidden: set[int] = frozenset()) -> MessageR
         seq=message.seq,
         sender=summary(sender) if sender.status != "withdrawn" else None,
         message_type=message.message_type,
-        body="삭제된 메시지예요."
-        if message.message_type == DELETED_MESSAGE
-        else message.body or "",
+        body=_body(message, names or {}),
         ref_id=message.ref_id,
         # 전송을 취소한 답장은 무엇에 답했는지도 보이지 않는다.
         reply_to=None
@@ -158,14 +254,22 @@ def to_message(message: ChatMessage, hidden: set[int] = frozenset()) -> MessageR
     )
 
 
-def _room_response(room: ChatRoom, user: User, last: ChatMessage | None) -> RoomResponse:
+def _room_response(
+    room: ChatRoom,
+    user: User,
+    last: ChatMessage | None,
+    names: dict[int, str],
+    unread_notices: int,
+    talked: bool,
+) -> RoomResponse:
     mine = next(member for member in room.members if member.user_id == user.id)
     members = [
         MemberResponse(user=summary(member.user), state=member.state)
         for member in room.members
         if member.state != "left" and member.user.status != "withdrawn"
     ]
-    unread = room.last_seq - mine.last_read_seq if mine.state == "joined" else 0
+    joined = mine.state == "joined"
+    unread = room.last_seq - mine.last_read_seq - unread_notices if joined else 0
     return RoomResponse(
         id=room.id,
         kind=room.kind,
@@ -174,10 +278,25 @@ def _room_response(room: ChatRoom, user: User, last: ChatMessage | None) -> Room
         members=members,
         last_seq=room.last_seq,
         unread_count=max(unread, 0),
-        last_message=to_message(last) if last is not None and mine.state == "joined" else None,
+        last_message=to_message(last, names=names) if last is not None and joined else None,
         last_activity_at=last.created_at if last is not None else room.created_at,
-        can_delete=room.created_by == user.id and room.last_seq == 0 and mine.state == "joined",
+        can_delete=room.created_by == user.id and not talked and joined,
     )
+
+
+def _room_responses(
+    db: Session, rooms: list[ChatRoom], user: User, hidden: set[int]
+) -> list[RoomResponse]:
+    last = _last_messages(db, rooms)
+    names = _invited_names(db, list(last.values()), hidden)
+    notices = _unread_notices(db, user, rooms)
+    talked = _rooms_with_talk(db, [room for room in rooms if room.created_by == user.id])
+    return [
+        _room_response(
+            room, user, last.get(room.id), names, notices.get(room.id, 0), room.id in talked
+        )
+        for room in rooms
+    ]
 
 
 def _last_messages(db: Session, rooms: list[ChatRoom]) -> dict[int, ChatMessage]:
@@ -191,7 +310,7 @@ def _last_messages(db: Session, rooms: list[ChatRoom]) -> dict[int, ChatMessage]
 
 
 def room_detail(db: Session, room: ChatRoom, user: User) -> RoomResponse:
-    return _room_response(room, user, _last_messages(db, [room]).get(room.id))
+    return _room_responses(db, [room], user, blocked_user_ids(db, user.id))[0]
 
 
 # ---- 대화방 (BE-CHAT-01) ----
@@ -242,6 +361,7 @@ def create_room(db: Session, user: User, payload: RoomCreate) -> tuple[ChatRoom,
         for target in targets:
             db.add(ChatRoomMember(room_id=room.id, user_id=target.id, state="invited"))
             _invite_notice(db, room, user, target)
+        _add_notice(db, room, user, "invited", targets)
     db.commit()
     db.refresh(room)
     return room, True
@@ -267,8 +387,7 @@ def list_rooms(db: Session, user: User) -> RoomList:
         for room in rooms
         if room.kind != "direct" or not any(member.user_id in hidden for member in room.members)
     ]
-    last = _last_messages(db, rooms)
-    items = [_room_response(room, user, last.get(room.id)) for room in rooms]
+    items = _room_responses(db, rooms, user, hidden)
     items.sort(key=lambda item: (item.last_activity_at, item.id), reverse=True)
     return RoomList(items=items)
 
@@ -278,12 +397,21 @@ def get_room(db: Session, room_id: int, user: User) -> RoomResponse:
     return room_detail(db, room, user)
 
 
-def invite(db: Session, room_id: int, user: User, payload: Invite) -> None:
+def _commit_notice(db: Session, notice: ChatMessage) -> MessageResponse:
+    db.flush()
+    result = to_message(notice, names=_invited_names(db, [notice]))
+    db.commit()
+    return result
+
+
+def invite(db: Session, room_id: int, user: User, payload: Invite) -> MessageResponse | None:
+    """새로 초대한 회원이 있으면 대화에 남긴 안내를 돌려준다."""
     room, _ = joined_room(db, room_id, user, lock=True)
     if room.kind != "group":
         raise invalid_state("1:1 대화방에는 초대할 수 없습니다.")
     targets = _targets(db, user, payload.handles)
     count = sum(1 for member in room.members if member.state in OPEN_STATES)
+    invited = []
     for target in targets:
         existing = db.get(ChatRoomMember, (room.id, target.id))
         if existing is not None and existing.state in OPEN_STATES:
@@ -296,35 +424,45 @@ def invite(db: Session, room_id: int, user: User, payload: Invite) -> None:
         else:
             existing.state, existing.left_at = "invited", None
         _invite_notice(db, room, user, target)
-    db.commit()
+        invited.append(target)
+    if not invited:
+        return None
+    return _commit_notice(db, _add_notice(db, room, user, "invited", invited))
 
 
-def accept(db: Session, room_id: int, user: User) -> None:
+def accept(db: Session, room_id: int, user: User) -> MessageResponse | None:
     room, member = _membership(db, room_id, user, lock=True)
     if member.state == "joined":
-        return
+        return None
+    notice = _add_notice(db, room, user, "joined")
     member.state, member.joined_at = "joined", utcnow()
     member.last_read_seq = room.last_seq
-    db.commit()
+    return _commit_notice(db, notice)
 
 
-def leave(db: Session, room_id: int, user: User) -> None:
-    _, member = _membership(db, room_id, user, lock=True)
+def leave(db: Session, room_id: int, user: User) -> MessageResponse | None:
+    room, member = _membership(db, room_id, user, lock=True)
+    was_joined = member.state == "joined"
     member.state, member.left_at = "left", utcnow()
-    db.commit()
+    if room.kind != "group" or not was_joined:
+        # 초대를 거절했거나 1:1 대화를 나간 것은 상대에게 알리지 않는다.
+        db.commit()
+        return None
+    return _commit_notice(db, _add_notice(db, room, user, "left"))
 
 
 def delete_room(db: Session, room_id: int, user: User) -> None:
     room, _ = joined_room(db, room_id, user, lock=True)
     if room.created_by != user.id:
         raise forbidden("대화방을 만든 회원만 삭제할 수 있습니다.")
-    if room.last_seq:
+    if _rooms_with_talk(db, [room]):
         raise invalid_state("메시지를 보낸 대화방은 삭제할 수 없습니다.")
     db.execute(
         delete(Notification).where(
             Notification.target_type == "room", Notification.target_id == room.id
         )
     )
+    db.execute(delete(ChatMessage).where(ChatMessage.room_id == room.id))
     db.execute(delete(ChatRoomMember).where(ChatRoomMember.room_id == room.id))
     db.execute(delete(ChatRoom).where(ChatRoom.id == room.id))
     db.commit()
@@ -347,7 +485,7 @@ def _lock_message(db: Session, room_id: int, message_id: int, user: User) -> Cha
         .where(ChatMessage.id == message_id, ChatMessage.room_id == room_id)
         .with_for_update()
     )
-    if message is None:
+    if message is None or message.message_type in NOTICE_TYPES:
         raise not_found("메시지를 찾을 수 없습니다.")
     return message
 
@@ -545,9 +683,10 @@ def list_messages(
     reactions = _reaction_counts(
         db, user, [row.id for row in rows if row.message_type != DELETED_MESSAGE], hidden
     )
+    names = _invited_names(db, rows, hidden)
     items = []
     for row in rows:
-        item = to_message(row, hidden)
+        item = to_message(row, hidden, names)
         summary = reactions.get(row.id)
         if summary is not None:
             item.reactions, item.my_reaction = summary.reactions, summary.my_reaction
@@ -582,7 +721,11 @@ def _reply_target(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if original is None or original.sender_id in blocked_user_ids(db, user.id):
+    if (
+        original is None
+        or original.message_type in NOTICE_TYPES
+        or original.sender_id in blocked_user_ids(db, user.id)
+    ):
         raise not_found("답장할 메시지를 찾을 수 없습니다.")
     if original.message_type == DELETED_MESSAGE:
         raise invalid_state("전송을 취소한 메시지에는 답장할 수 없습니다.")
