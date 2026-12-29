@@ -12,6 +12,7 @@ import unicodedata
 import uuid
 from datetime import timedelta
 from typing import NamedTuple
+from uuid import UUID
 
 import httpx2
 from sqlalchemy import case, func, or_, select, union
@@ -27,7 +28,7 @@ from tmi_sns.modules.accounts.models import Profile, User
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from tmi_sns.modules.posts.tags import normalize_tag
-from tmi_sns.modules.search import es_repository
+from tmi_sns.modules.search import es_repository, tracking
 from tmi_sns.modules.search.models import SearchKeyword
 from tmi_sns.modules.search.schemas import (
     SearchCounts,
@@ -117,7 +118,7 @@ def _tags_stmt(q: str):
     """태그는 접두 일치. 반려된 태그는 검색에도 내보내지 않는다."""
     name = normalize_tag(q) or q
     return (
-        select(Hashtag.name, func.count(Post.id).label("post_count"))
+        select(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
         .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
         .join(Post, (Post.id == PostHashtag.post_id) & (Post.status == "active"))
         .where(
@@ -153,16 +154,22 @@ def _page_ids(
 
 def _users(db: Session, ids: list[int]):
     if not ids:
-        return []
+        return [], []
     found = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids))).unique()}
-    return [summary(found[i]) for i in ids if i in found]
+    returned = [i for i in ids if i in found]
+    return [summary(found[i]) for i in returned], returned
 
 
-def _tag_rows(db: Session, stmt, limit: int) -> tuple[list[TagResult], int]:
+def _tag_rows(db: Session, stmt, limit: int) -> tuple[list[TagResult], int, list[int]]:
     rows = db.execute(
         stmt.order_by(func.count(Post.id).desc(), Hashtag.name).limit(max(limit, COUNT_CAP) + 1)
     ).all()
-    return [TagResult(name=name, post_count=count) for name, count in rows[:limit]], len(rows)
+    page = rows[:limit]
+    return (
+        [TagResult(name=name, post_count=count) for _, name, count in page],
+        len(rows),
+        [number for number, _, _ in page],
+    )
 
 
 def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int], es) -> list[int]:
@@ -233,6 +240,8 @@ class SearchRecord(NamedTuple):
     result_count: int
     latency_ms: int
     user_id: int | None
+    action: str
+    sort: str
 
 
 def search(
@@ -245,6 +254,8 @@ def search(
     sort: str = "latest",
     *,
     es: httpx2.Client | None = None,
+    visit: UUID | None = None,
+    context: str | None = None,
 ) -> tuple[SearchResponse, SearchRecord | None]:
     """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
     started = time.perf_counter()
@@ -254,6 +265,9 @@ def search(
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
     response = SearchResponse(search_id=str(uuid.uuid4()), q=q, scope=scope, counts=SearchCounts())
     counts: dict[str, int | None] = {}
+    user_id = viewer.id if viewer else None
+    user_ids: list[int] = []
+    tag_ids: list[int] = []
 
     if scope == "all":
         post_ids, _, counts["posts"] = _page_ids(
@@ -262,10 +276,11 @@ def search(
         user_ids, _, counts["users"] = _page_ids(
             db, _users_stmt(hidden, q), User, SECTION_SIZE, None
         )
-        tags, counts["tags"] = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
+        users, user_ids = _users(db, user_ids)
+        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
         response.sections = SearchSections(
             posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
-            users=_users(db, user_ids),
+            users=users,
             tags=tags,
         )
         cursor = None
@@ -290,12 +305,14 @@ def search(
         ids, response.next_cursor, counts["users"] = _page_ids(
             db, _users_stmt(hidden, q), User, limit, cursor
         )
-        response.items = _users(db, ids)
+        response.items, user_ids = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
-        response.items, counts["tags"] = _tag_rows(db, _tags_stmt(q), limit)
+        response.items, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), limit)
         cursor = None
 
+    sort = sort if scope == "posts" else "latest"
+    action = tracking.track(response, user_id, visit, context, sort, cursor, user_ids, tag_ids)
     if cursor:
         # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
         return response, None
@@ -309,30 +326,32 @@ def search(
         response.suggestions = Suggestions(tags=approved_tag_names(db))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
-    user_id = viewer.id if viewer else None
-    record = SearchRecord(response.search_id, q, scope, result_count, latency_ms, user_id)
+    if action is None:
+        return response, None
+    record = SearchRecord(
+        response.search_id, q, scope, result_count, latency_ms, user_id, action, sort
+    )
     return response, record
 
 
 def record_search(bind, record: SearchRecord) -> None:
-    """검색어 사전과 search.completed를 기록한다."""
+    """첫 검색과 같은 검색에서 범위·정렬을 바꾼 요청을 구분한다."""
     try:
         with Session(bind) as db:
             keyword_id = _keyword_id(db, record.normalized)
-            log_event(
-                "search.completed",
-                "search_keyword",
-                keyword_id,
-                {
-                    "user_id": record.user_id,
-                    "search_id": record.search_id,
-                    "keyword_id": keyword_id,
-                    "scope": record.scope,
-                    "result_count": record.result_count,
-                    "latency_ms": record.latency_ms,
-                },
-                db=db,
-            )
+            payload = {
+                "user_id": record.user_id,
+                "search_id": record.search_id,
+                "keyword_id": keyword_id,
+                "scope": record.scope,
+                "result_count": record.result_count,
+                "latency_ms": record.latency_ms,
+            }
+            kind = "search.completed"
+            if record.action != "start":
+                kind = "search.refined"
+                payload.update(change=record.action, sort=record.sort)
+            log_event(kind, "search_keyword", keyword_id, payload, db=db)
     except Exception as error:
         # 예외 메시지에 검색어가 들어갈 수 있어 종류만 남긴다.
         logger.error("search record failed: %s", type(error).__name__)

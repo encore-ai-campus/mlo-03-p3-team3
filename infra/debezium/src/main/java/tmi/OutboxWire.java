@@ -39,7 +39,8 @@ public final class OutboxWire implements Transformation<SourceRecord> {
         .appendInstant(3).toFormatter();
     private static final Set<String> DIRECT_TYPES = Set.of(
         "ad.clicked", "ad.exposed", "ad.hidden", "ad.served", "ad.viewed",
-        "post.exposed", "post.viewed", "search.completed", "video.watched"
+        "post.exposed", "post.viewed", "search.completed", "search.refined",
+        "search.result_clicked", "video.watched"
     );
     private static final Set<String> COMMENT_TYPES = Set.of(
         "comment.created", "comment.updated", "comment.deleted", "comment.hidden", "comment.restored"
