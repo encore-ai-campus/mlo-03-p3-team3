@@ -19,7 +19,7 @@ Spark 작업은 모두 [HDFS·YARN 클러스터](#클러스터yarn에서-돌리�
 
 - `gateway`에서는 작업마다 메모리를 1.2GB까지 씁니다. 항상 켜 두는 작업 3개와 배치 1개가 한도까지 써도 4.8GB입니다.
 - **`gateway`가 꺼지면 Spark 작업이 모두 멈춥니다.** 다시 켜면 항상 켜 두는 작업은 멈춘 곳부터 이어서 읽습니다.
-- 밀린 기록은 1분에 1만 건씩 나눠 읽습니다. 한 번에 모두 읽으면 메모리가 넘쳐 작업이 꺼집니다.
+- 밀린 기록은 한 번에 모두 읽습니다. 나눠 읽으면 파티션마다 시각이 달라 뒤처진 기록이 버려집니다. 5일치 30만 건으로 시험했고, 이보다 훨씬 많이 밀리면 실행기 메모리부터 확인합니다.
 - VM이 있는 PC는 항상 켜 두고 절전을 끕니다. 멈춘 동안의 기록은 Kafka 보존 기간(7일) 안이면 다시 켰을 때 이어서 읽습니다.
 
 ## 처음 한 번 준비
@@ -88,11 +88,11 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 | `tmi-spark-batch@<작업>.timer` | 배치를 실행할 시각 |
 | [run_batch.sh](../../data-pipelines/transforms/run_batch.sh) | 배치 하나를 YARN으로 보냅니다. 다시 계산할 때도 씁니다 |
 
-작업 하나가 1,152MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내주므로 계산상 작업 6개가 함께 들어갑니다. 지금은 항상 켜 두는 작업 3개와 배치 1개(4,608MB)입니다.
+작업 하나가 1,152MB를 쓰고, 밀린 기록에서 기억할 것이 많은 `post_surge`만 1,536MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내줍니다. 지금은 항상 켜 두는 작업 3개와 배치 1개로 4,992MB입니다.
 
 ### 준비
 
-1. `gateway`가 클러스터에 붙어 있어야 합니다. `/etc/hadoop`, `/opt/hadoop`, `/opt/spark`와 작업 크기를 적은 `/opt/spark/conf/yarn.conf`를 씁니다. 지금은 관리자 384MB, 실행기 768MB입니다.
+1. `gateway`가 클러스터에 붙어 있어야 합니다. `/etc/hadoop`, `/opt/hadoop`, `/opt/spark`와 작업 크기를 적은 `/opt/spark/conf/yarn.conf`를 씁니다. 지금은 관리자 384MB, 실행기 768MB입니다. `post_surge`는 코드에서 실행기를 1,152MB로 늘립니다.
 2. **YARN의 `yarn.scheduler.capacity.maximum-am-resource-percent`를 0.5로 올립니다.** 기본값 0.1이면 항상 켜 둔 작업 하나로 관리자 몫이 다 차서 두 번째 작업과 배치가 시작하지 못하고 계속 기다립니다.
 3. `gateway`에서 `sudo bash prepare_vm.sh gateway`를 실행합니다. Kafka 연결 파일과 Python 패키지를 더하고, 작업을 보낼 때마다 올리지 않도록 Spark 파일을 HDFS에 한 번 둡니다.
 4. `/etc/tmi-spark/spark.env`를 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한은 작업마다 안내에 있습니다.

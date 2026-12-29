@@ -20,7 +20,7 @@ TOPIC = "tmi.activity.recorded.v1"
 GROUP = "tmi-spark-surge"
 # 읽은 위치와 세던 값을 두는 폴더. count()에서 세는 방식을 바꾸면 번호를 올린다.
 # 새 번호는 Kafka에 남은 기록을 처음부터 다시 세고, 이전 코드로 되돌리면 이전 번호에서 이어진다.
-CHECKPOINT = "post-surge-v2"
+CHECKPOINT = "post-surge-v3"
 INTEREST_MS, SKIP_MS = 5_000, 500  # 체류 시간 집계의 관심 등급과 같다(post_dwell.py).
 
 WINDOW = timedelta(minutes=5)
@@ -114,8 +114,8 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
         # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
         "startingOffsets": "earliest",
         "failOnDataLoss": "false",
-        # 처음 켜거나 오래 멈췄다 켜면 밀린 기록이 많다. 나눠 읽어야 2GB VM에서 메모리가 넘치지 않는다.
-        "maxOffsetsPerTrigger": "10000",
+        # maxOffsetsPerTrigger로 나눠 읽지 않는다. 밀린 기록은 파티션마다 시각이 몇 시간씩 달라서,
+        # 앞선 파티션을 읽고 나면 뒤처진 파티션의 기록이 늦게 온 것으로 보여 버려진다.
     }
     protocol = env.get("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT")
     options["kafka.security.protocol"] = protocol
@@ -163,8 +163,10 @@ def count(messages):
         .groupBy(F.window("at", "5 minutes", "1 minute"), "post_id")
         .agg(
             F.count("*").alias("exposures"),
-            F.approx_count_distinct(viewer, 0.02).alias("viewers"),
-            F.approx_count_distinct(F.when(ms >= INTEREST_MS, viewer), 0.02).alias("interested"),
+            # 어림해서 세면(approx_count_distinct) 한 명만 봐도 글마다 6KB를 쓴다. 밀린 기록을
+            # 한 번에 읽을 때 메모리가 넘치므로 회원 번호를 모아 센다. 값도 정확하다.
+            F.size(F.collect_set(viewer)).alias("viewers"),
+            F.size(F.collect_set(F.when(ms >= INTEREST_MS, viewer))).alias("interested"),
             F.count(F.when(ms < SKIP_MS, 1)).alias("skipped"),
         )
         .where(F.col("viewers") >= STORED_VIEWERS)
@@ -189,6 +191,10 @@ def main() -> None:
         SparkSession.builder.appName("tmi-post-surge")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", "4")
+        # 5일치 30만 건을 한 번에 읽으면 실행기가 기본 한도(768MB)를 넘어 YARN이 끈다.
+        # 합쳐서 1152MB. YARN이 컨테이너 하나에 허용하는 최대다.
+        .config("spark.executor.memory", "768m")
+        .config("spark.executor.memoryOverhead", "384m")
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
@@ -214,7 +220,7 @@ def main() -> None:
     ready = False
     while not query.awaitTermination(5):  # 작업이 실패하면 여기서 예외가 난다.
         if not ready and query.status["message"].startswith("Waiting"):
-            # 첫 묶음을 읽고 저장까지 했다. 밀린 기록은 1분마다 이어서 읽는다. 설치 스크립트(install_spark.sh)가 이 줄을 기다린다.
+            # 첫 묶음을 읽고 저장까지 했다. 설치 스크립트(install_spark.sh)가 이 줄을 기다린다.
             ready = True
             print("ready", flush=True)
 

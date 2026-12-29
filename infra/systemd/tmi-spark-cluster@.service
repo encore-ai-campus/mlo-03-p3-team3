@@ -16,7 +16,7 @@ Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # hdfs:///로 적으면 Spark가 체크포인트 주소로 받지 않는다. HADOOP_CONF_DIR의 기본 저장소가 HDFS다.
 Environment=CHECKPOINT_DIR=/user/tmi-spark/checkpoints
 EnvironmentFile=/etc/tmi-spark/spark.env
-# 작업 하나가 워커 한 대만큼(관리자 384MB, 실행기 768MB) 쓴다. 나머지는 배치에 남긴다.
+# 작업 하나가 관리자 384MB, 실행기 768MB를 쓴다(post_surge는 코드에서 1152MB). 나머지는 배치에 남긴다.
 ExecStart=/opt/spark/bin/spark-submit --properties-file /opt/spark/conf/yarn.conf \
     --conf spark.yarn.jars=hdfs:///user/tmi-spark/spark-3.5.8/*.jar \
     --conf spark.dynamicAllocation.maxExecutors=1 \
