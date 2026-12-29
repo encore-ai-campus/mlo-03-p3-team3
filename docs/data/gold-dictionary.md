@@ -14,8 +14,9 @@
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
 | [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 코드 있음, 배포 전 |
 | [`mart.fact_member_day`](#martfact_member_day) | 회원 한 명의 하루. 활동이 없어도 있음 | `dt`, `user_id` | 만들 것 |
+| [`mart.fact_creator_week`](#martfact_creator_week) | 작성자 한 명의 한 주 | `dt`, `author_id` | 만들 것 |
 
-"만들 것"의 근거는 [요청서 5개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
+"만들 것"의 근거는 [요청서 6개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
 
 ## 1. 모든 표에 같은 열
 
@@ -194,6 +195,24 @@
 | `segment` | STRING | 신규, 일반, 헤비, 휴면, 식어 가는 회원 가운데 하나 |
 | `is_active` | BOOLEAN | 그날 활동했는지 |
 
+### `mart.fact_creator_week`
+
+[요청서 6](../planning/data-requests/06-creator-growth.md) · 원천 `clean.post_authors`, `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes` · `dt`는 **그 주의 월요일**. 다음 주에 다시 만들어 확정함. 자기 글에 한 활동은 세지 않음
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `author_id` | BIGINT | 작성자 |
+| `post_count`, `hidden_post_count` | BIGINT | 그 주에 쓴 글, 운영자가 숨긴 글 수 |
+| `exposure_count`, `view_count`, `viewer_count` | BIGINT | 받은 피드 노출, 상세 열람, 본 사람 수. 본 사람 수는 **주끼리 더하지 않음** |
+| `received_like_count`, `received_bookmark_count`, `received_comment_count` | BIGINT | 받은 좋아요, 북마크, 댓글 수 |
+| `gained_follower_count`, `lost_follower_count`, `follower_count` | BIGINT | 새 팔로워, 잃은 팔로워, 주말의 팔로워 수 |
+| `engagement_rate` | DECIMAL(7,4) | (좋아요 + 북마크 + 받은 댓글) ÷ 노출. 노출이 100번보다 적으면 NULL |
+| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 그 전 4주의 반응률. 분모가 0이거나 NULL이면 NULL |
+| `active_week_count_8w` | INT | 최근 8주에 글을 쓴 주 수 |
+| `is_final` | BOOLEAN | 더 바뀌지 않는지 |
+
+이 표의 `user_id`는 쓰지 않습니다. 작성자는 `author_id`입니다.
+
 ### 함께 쓰는 기준 표
 
 | 표 | 한 행 | 쓰는 팩트 |
@@ -218,8 +237,9 @@
 | `ai.moderation_labels` | 판정이 끝난 글이나 댓글 | 사람의 마지막 판정 | 3 |
 | `ai.ad_click_training` | 광고 유효 노출 한 번 | 유효 클릭인지 | 4 |
 | `ai.churn_training` | 회원 한 명과 기준일 | 14일 동안 활동이 없는지 | 5 |
+| `ai.creator_growth_training` | 작성자 한 명과 기준 주 | 뒤 4주 동안 꾸준히 쓰고 팔로워가 늘었는지 | 6 |
 
-정답이 있는 다섯 표에는 아래 열이 똑같이 있습니다.
+정답이 있는 여섯 표에는 아래 열이 똑같이 있습니다.
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |

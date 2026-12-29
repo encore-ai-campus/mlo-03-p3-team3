@@ -72,6 +72,6 @@ docs/
 ├── data/                   # 데이터 레이크의 메타데이터 규칙(metadata.md), 표가 겹치지 않게 하는 규칙(table-rules.md), Hive 버전과 설치 계획(hive.md), 골드·AI-ready 데이터 사전(gold-dictionary.md) 초안
 ├── design/                 # ERD(erd.md)·API 명세서(api-spec.md 공통, api-spec-user.md 사용자, api-spec-admin.md 관리자)·SNS 백엔드 기능 분할(sns-backend-features.md) 초안, 검색 성능·부하 테스트 계획(search-performance-plan.md), 추천 알고리즘 참고 기록(recommendation-reference.md)
 ├── handoff/                # 담당 서비스에 넘길 후속 작업(backend-media.md: 사진 업로드 백엔드, debezium-outbox-cutover.md: Debezium 전환 런북)
-├── planning/               # 기획서(tmi-service-spec.md가 기준), 검토 결과, 예시 대시보드, 데이터 요청서 5개(data-requests/)
+├── planning/               # 기획서(tmi-service-spec.md가 기준), 검토 결과, 예시 대시보드, 데이터 요청서 6개(data-requests/)
 └── team/                   # 서비스 분담, 팀 추가 가이드라인
 ```
