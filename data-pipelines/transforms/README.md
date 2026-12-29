@@ -6,6 +6,7 @@
 
 | 작업 | 결과 | 실행 |
 | --- | --- | --- |
+| [검색 품질](SEARCH_QUALITY_HOURLY.md) | 검색을 시작한 시간과 검색어별 무결과·클릭·반응 | Spark, 검색별 Gold 완료 후 수동 실행 |
 | [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
 | [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
 | [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |

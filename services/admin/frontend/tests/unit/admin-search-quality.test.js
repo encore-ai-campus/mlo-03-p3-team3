@@ -65,3 +65,9 @@ it('전체 미집계와 조회 실패를 구분한다', async () => {
   expect(html).toContain('다시 시도')
   expect(html).not.toContain('검색어 순위')
 })
+
+it('일부 시간만 집계한 경우 확정 표시 없이 실제로 측정한 수치를 제공한다', async () => {
+  const html = await show({ ...quality, quality_state: 'partial' })
+  expect(cells(html).slice(-4)).toEqual(['5','50%','25%','일부 집계'])
+  expect(html).toContain('클릭 5회 · 일부 집계')
+})

@@ -6,7 +6,7 @@ from io import BytesIO, StringIO
 
 from fastapi import Response
 
-from tmi_admin.modules.analytics import keywords
+from tmi_admin.modules.analytics import keywords, quality_alert, search_freshness
 
 HEADERS = [
     "순위",
@@ -26,8 +26,32 @@ HEADERS = [
     "클릭한 검색",
     "반응한 검색",
     "증가율",
+    "검색량 집계",
+    "기간 품질 집계",
+    "검색량 비교",
+    "품질 비교",
+    "품질 검사",
+    "경고 대상",
+    "비교 시작(KST)",
+    "비교 종료 미포함(KST)",
 ]
-STATUS = {"final": "확정", "provisional": "잠정", "missing": "미집계", "error": "조회 오류"}
+CHECKS = {
+    "unchecked": "검사 기록 없음",
+    "partial": "일부 검사 미실행",
+    "error": "검사 상태 확인 실패",
+    "fail": "품질 경고",
+    "pass": "검사 통과",
+}
+METRICS = {"volume": "검색량", "quality": "검색 품질", "comparison": "기간 비교"}
+STATUS = {
+    "delayed": "지연",
+    "demo": "시연 자료",
+    "partial": "일부 집계",
+    "final": "확정",
+    "provisional": "잠정",
+    "missing": "미집계",
+    "error": "조회 오류",
+}
 RANKING = {"popular": "인기", "rising": "급상승", "new": "신규"}
 PERCENT = {5, 6, 7, 16}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -41,9 +65,19 @@ def rows(db, w, role, ranking):
         items = [r for r in items if r["before"] == 0]
     end = w.end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=9)
     start = end - (w.end - w.start)
+    if not items:
+        return
+    jobs = search_freshness.report(db, w)["jobs"]
+    checks = quality_alert.summary(db, w)
+    warnings = (checks["quality_warning"] or {}).get("affected", [])
+    affected = sorted(
+        {f"{warning['day']} {METRICS[m]}" for warning in warnings for m in warning["metrics"]}
+    )
+    previous_end = w.previous_end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=9)
     for rank, r in enumerate(items, 1):
         state = r.get("quality_state", "missing")
-        measured = state in ("final", "provisional")
+        measured = state in ("final", "partial", "provisional")
+        volume_ok = jobs["volume"]["comparable"] and r["before"] is not None
         yield [
             rank,
             r["volume"],
@@ -62,6 +96,14 @@ def rows(db, w, role, ranking):
             r.get("clicked_searches"),
             r.get("reacted_searches"),
             r["growth"],
+            STATUS[jobs["volume"]["state"]],
+            STATUS[jobs["quality"]["state"]],
+            "비교 가능" if volume_ok else "확정 비교 보류",
+            "비교 가능" if jobs["quality"]["comparable"] and state == "final" else "확정 비교 보류",
+            CHECKS[checks["quality_checks"]],
+            ", ".join(affected) or None,
+            previous_end - (w.previous_end - w.previous_start),
+            previous_end,
         ]
 
 
@@ -89,7 +131,9 @@ def spreadsheet(records):
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="234457")
-        sheet.column_dimensions[cell.column_letter].width = 23 if cell.column in (10, 11) else 18
+        sheet.column_dimensions[cell.column_letter].width = (
+            23 if cell.column in (10, 11, 24, 25) else 36 if cell.column == 23 else 18
+        )
     for i, record in enumerate(records, 2):
         for j, value in enumerate(record):
             if value is None:

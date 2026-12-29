@@ -1,4 +1,5 @@
 <script setup>
+import SearchWarning from "../../../components/admin/SearchWarning.vue"
 defineOptions({name:"ConsoleKeywords"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
@@ -16,8 +17,8 @@ const items=computed(()=>{
   return tab.value==='신규'?rows.filter(x=>x.before===0):rows
 })
 const selected=computed(()=>items.value.find(x=>x.word===chosen.value)||items.value[0])
-const states = { final:'확정', provisional:'잠정', missing:'미집계', error:'조회 오류' }
-const hasQuality = row => row.quality_state==='final' || row.quality_state==='provisional'
+const states = { partial:'일부 집계', final:'확정', provisional:'잠정', missing:'미집계', error:'조회 오류' }
+const hasQuality = row => ['final','partial','provisional'].includes(row.quality_state)
 const rate = value => value==null ? '분모 없음' : display(value)+'%'
 // 구버전 응답의 clicks는 집계 전에도 0이므로 품질 상태를 먼저 확인한다.
 const columns = [
@@ -41,6 +42,7 @@ const detail = computed(() => {
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <section v-if="data" class="stack">
+    <SearchWarning :report="data" />
     <MetricCards :items="[{name:'공개 검색어',value:data.available?data.items.length:null,hint:'상위 100개 이내'},
       {name:'급상승',value:data.available?data.items.filter(x=>x.rising).length:null},
       {name:'신규',value:data.available?data.items.filter(x=>x.before===0).length:null},
@@ -61,7 +63,7 @@ const detail = computed(() => {
         <tbody><tr v-for="row in items" :key="row.word">
           <td><button :class="{primary:selected.word===row.word}" :aria-pressed="selected.word===row.word" @click="chosen=row.word">{{ row.word }}</button></td>
           <td v-for="[title,value] in columns" :key="title" class="number" :data-title="title">{{ value(row) }}</td>
-          <td><span class="tag" :class="{ok:row.quality_state==='final',warn:row.quality_state==='error'}">{{ states[row.quality_state] || '미집계' }}</span></td>
+          <td><span class="tag" :class="{ok:row.quality_state==='final',warn:['error','partial'].includes(row.quality_state)}">{{ states[row.quality_state] || '미집계' }}</span></td>
         </tr></tbody>
       </table></div>
       <small>승인된 검색어 중 한 시간에 고유 검색자가 5명 이상인 항목만 표시합니다.

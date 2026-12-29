@@ -15,7 +15,9 @@ from tmi_admin.modules.analytics import (
     search_export,
     surge,
 )
+from tmi_admin.modules.analytics.quality_alert import summary as search_warnings
 from tmi_admin.modules.analytics.repository import freshness
+from tmi_admin.modules.analytics.search_freshness import report as search_status
 from tmi_admin.modules.analytics.service import overview, trend
 from tmi_admin.modules.analytics.window import Window
 
@@ -40,6 +42,11 @@ def statistics(
 @router.get("/freshness")
 def get_freshness(user: Staff, db: Db) -> dict:
     return freshness(db)
+
+
+@router.get("/freshness/search")
+def get_search_freshness(user: Analyst, db: Db, window: Window) -> dict:
+    return search_status(db, window)
 
 
 @router.get("/dashboard")
@@ -69,7 +76,7 @@ def console_surge(db: Db, user: Analyst) -> dict:
 
 @router.get("/keywords")
 def console_keywords(db: Db, user: Analyst, window: Window) -> dict:
-    return keywords.report(db, window, user.role)
+    return keywords.report(db, window, user.role) | search_warnings(db, window)
 
 
 @router.get("/retention")
