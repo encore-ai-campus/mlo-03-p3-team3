@@ -28,12 +28,20 @@ def read_feed(
 
     광고는 그릴 수 있는 화면이 ads=true로 요청할 때만 넣는다. 넣는 순간 노출 수와 예산을 쓴다.
     """
+    served = None
     if tab == "recommended":
-        page = recommend.recommended(db, viewer, limit, cursor)
+        page, served = recommend.recommended(db, viewer, limit, cursor)
     else:
         page = service.feed(db, tab, viewer, limit, cursor)
     slots = feed_ads(db, viewer, page.items) if ads else []
-    return FeedPage(items=page.items, next_cursor=page.next_cursor, ads=slots)
+    if served:
+        recommend.log_served(db, served)
+    return FeedPage(
+        items=page.items,
+        next_cursor=page.next_cursor,
+        ads=slots,
+        feed_request_id=served["feed_request_id"] if served else None,
+    )
 
 
 @router.get("/new-count", response_model=NewCount)

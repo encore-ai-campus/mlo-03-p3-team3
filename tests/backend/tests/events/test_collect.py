@@ -123,6 +123,52 @@ def test_member_events_get_user_and_times_from_server(auth_client, sent):
     assert [m["event_type"] for m, _ in sent] == ["post.exposed", "video.watched", "post.viewed"]
 
 
+def test_feed_request_id_is_sent_only_when_the_screen_has_one(client, sent):
+    """옛 컨슈머는 모르는 필드를 격리하므로, 번호가 없으면 빈 값도 보내지 않는다."""
+    request_id = str(uuid.uuid4())
+    events = [exposed(feed_request_id=request_id), exposed(), exposed(feed_request_id=None)]
+    response = client.post("/api/events", json=batch(*(one(event) for event in events)))
+
+    assert response.json() == {"accepted": 3, "rejected": 0}
+    assert [m["payload"].get("feed_request_id", "없음") for m, _ in sent] == [
+        request_id,
+        "없음",
+        "없음",
+    ]
+
+
+def test_exposure_start_uses_the_corrected_clock(client, sent):
+    """시작 시각도 사라진 시각과 같은 만큼 옮긴다. 말이 안 되는 값은 그 값만 버린다."""
+    slow = NOW - timedelta(hours=9)
+    end = slow - timedelta(seconds=5)
+    starts = [end - timedelta(seconds=30), end + timedelta(seconds=1), end - timedelta(days=2)]
+    events = [one(exposed(started_at=at.isoformat()), at=end) for at in starts]
+    events.append(one(exposed(), at=end))
+    response = client.post("/api/events", json=batch(*events, sent_at=slow.isoformat()))
+
+    assert response.json() == {"accepted": 4, "rejected": 0}
+    assert [m["payload"].get("started_at") for m, _ in sent] == [
+        "2026-12-23T02:59:25.000Z",
+        None,
+        None,
+        None,
+    ]
+    assert all("started_at" not in m["payload"] for m, _ in sent[1:])
+
+
+def test_detail_view_tells_which_impression_it_came_from(client, sent):
+    came = str(uuid.uuid4())
+    views = [
+        {"impression_id": str(uuid.uuid4()), "post_id": 7, "from_impression_id": came},
+        {"impression_id": str(uuid.uuid4()), "post_id": 7},
+    ]
+    response = client.post("/api/events", json=batch(*(one(v, "post.viewed") for v in views)))
+
+    assert response.json() == {"accepted": 2, "rejected": 0}
+    assert sent[0][0]["payload"]["from_impression_id"] == came
+    assert "from_impression_id" not in sent[1][0]["payload"]
+
+
 def test_guest_events_have_no_user(client, sent):
     assert client.post("/api/events", json=batch(one(exposed()))).status_code == 202
     [(message, key)] = sent

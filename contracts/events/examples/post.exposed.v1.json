@@ -20,6 +20,8 @@
     "impression_id": "5b0c2c0e-6f0e-4a52-9f3c-0d1f1c7a9e11",
     "post_id": 50605,
     "content_type": "image",
-    "user_id": 16301
+    "user_id": 16301,
+    "feed_request_id": "5b1f7c52-6a0e-4e0b-9c39-2f6b1f0d8a11",
+    "started_at": "2026-12-23T02:05:01.413Z"
   }
 }

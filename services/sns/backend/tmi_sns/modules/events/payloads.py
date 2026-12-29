@@ -14,6 +14,10 @@ class LikePayload(Payload):
     post_id: int
 
 
+class LikeAddedPayload(LikePayload):
+    impression_id: UUID | None = None
+
+
 class FollowPayload(Payload):
     follower_id: int
     followee_id: int
@@ -78,6 +82,28 @@ class AdServedPayload(Payload):
     is_personalized: bool | None = None  # 내보낼 때 맞춤형 광고를 켜 두었는지
 
 
+class FeedServedPayload(Payload):
+    """추천 피드 한 쪽. 두 목록은 길이와 순서가 같다."""
+
+    user_id: int | None
+    feed_request_id: UUID
+    ranker_version: str
+    first_position: int
+    post_ids: list[int]
+    candidate_sources: list[Literal["popular", "following", "discovery"]]
+
+
 class AdHiddenPayload(Payload):
     user_id: int
     creative_id: int
+
+
+class InterestRestoredPayload(Payload):
+    user_id: int
+    post_id: int
+
+
+class NotInterestedPayload(InterestRestoredPayload):
+    """impression_id는 누를 때 보이던 노출. 화면이 보낸 값이라 확인하고 쓴다."""
+
+    impression_id: UUID | None = None

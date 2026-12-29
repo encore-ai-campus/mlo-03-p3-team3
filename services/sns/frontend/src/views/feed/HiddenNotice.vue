@@ -1,9 +1,13 @@
 <script setup>
 import { ref } from 'vue'
-import { ads } from '../../api/user'
 import UserIcon from '../../components/common/UserIcon.vue'
 
-const props = defineProps({ creativeId: { type: Number, required: true }, reported: Boolean })
+// 숨긴 광고나 게시물의 자리에 남는 안내
+const props = defineProps({
+  title: { type: String, required: true },
+  note: { type: String, required: true },
+  restore: { type: Function, required: true },
+})
 const emit = defineEmits(['undo'])
 const busy = ref(false)
 const error = ref('')
@@ -12,7 +16,7 @@ async function undo() {
   busy.value = true
   error.value = ''
   try {
-    await ads.hide(props.creativeId, false)
+    await props.restore()
     emit('undo')
   } catch (err) {
     error.value = err.message
@@ -25,9 +29,9 @@ async function undo() {
   <div class="notice" role="status">
     <UserIcon name="hide" />
     <span>
-      <b>이 광고를 숨겼어요</b>
+      <b>{{ title }}</b>
       <span v-if="error" class="danger">{{ error }}</span>
-      <span v-else class="muted">{{ reported ? '신고 결과는 설정의 신고 내역에서 볼 수 있어요.' : '이 광고는 다시 보이지 않아요.' }}</span>
+      <span v-else class="muted">{{ note }}</span>
     </span>
     <button :disabled="busy" @click="undo">되돌리기</button>
   </div>

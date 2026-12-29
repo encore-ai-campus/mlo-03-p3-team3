@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.27.1](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.27.1) 기준 · 2026-12-29
-> 채팅 상세 정보를 대화 옆에서 보고, 받은 사진을 눌러 크게 볼 수 있습니다. 프로필 소개글의 @아이디, #해시태그, 웹 주소가 링크로 열립니다. 알림과 프로필 화면도 다듬었습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.28.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.28.0) 기준 · 2026-12-29
+> 추천 피드의 글 메뉴에서 관심 없음을 누르면 그 글이 내 추천에서 빠지고, 되돌릴 수도 있습니다. 추천한 이유와 반응을 함께 기록해 회원별 추천에 쓸 자료를 모읍니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 

@@ -205,7 +205,8 @@ def test_every_rule_that_is_measured_is_described():
 def test_rules_look_only_at_columns_of_the_clean_tables():
     def known(table):
         columns_ = lake.EVENTS if table == "events" else lake.TABLES[table][1]
-        return {re.split(r"\.| AS ", column)[-1] for column in columns_}
+        last = (re.split(r"\.| AS ", column)[-1] for column in columns_)
+        return {name for names in last for name in names.strip("()").split(", ")}
 
     for rule, table, column, condition in quality.MARKS:
         used = set(re.findall(r"[a-z_]{4,}", re.sub(r"'[^']*'", "", condition)))
@@ -219,7 +220,11 @@ def test_rules_look_only_at_columns_of_the_clean_tables():
 
 def test_known_codes_are_the_ones_in_the_contracts():
     """화면이나 서버가 새 값을 보내기 시작하면 여기서 먼저 안다."""
-    names = {"scope": "search_scope", "type": "action_type"}
+    names = {
+        "scope": "search_scope",
+        "type": "action_type",
+        "candidate_sources": "candidate_source",
+    }
     allowed: dict[str, set[str]] = {}
     for table in quality.CODES.values():
         for column, values in table.items():
@@ -232,10 +237,12 @@ def test_known_codes_are_the_ones_in_the_contracts():
                 for option in [value, *value.get("anyOf", [])]:
                     if "$ref" in option:
                         option = contract["$defs"][option["$ref"].split("/")[-1]]
-                    sent.setdefault(names.get(name, name), set()).update(option.get("enum", ()))
+                    codes = option.get("items", option).get("enum", ())
+                    sent.setdefault(names.get(name, name), set()).update(codes)
     for column, values in sent.items():
         if values and column in allowed:
             assert values <= allowed[column], column
+    assert sent["candidate_source"] == allowed["candidate_source"]
     assert sent["surface"] == allowed["surface"] and sent["exit_reason"] == allowed["exit_reason"]
 
 

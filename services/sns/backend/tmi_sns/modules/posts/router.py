@@ -4,7 +4,7 @@ from tmi_sns.common.deps import ActiveUser, CurrentUser, Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
-from tmi_sns.modules.posts import bookmarks, comments, service
+from tmi_sns.modules.posts import bookmarks, comments, hidden, service
 from tmi_sns.modules.posts.schemas import (
     CommentCreate,
     CommentPage,
@@ -15,6 +15,7 @@ from tmi_sns.modules.posts.schemas import (
     PostDetail,
     PostPage,
     PostUpdate,
+    Reaction,
 )
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
@@ -68,8 +69,8 @@ def remove_post(post_id: int, user: ActiveUser, db: Db) -> None:
 
 
 @router.put("/{post_id}/like", **NO_CONTENT)
-def like_post(post_id: int, user: ActiveUser, db: Db) -> None:
-    service.like(db, post_id, user)
+def like_post(post_id: int, user: ActiveUser, db: Db, seen: Reaction | None = None) -> None:
+    service.like(db, post_id, user, seen and seen.impression_id)
 
 
 @router.delete("/{post_id}/like", **NO_CONTENT)
@@ -82,13 +83,26 @@ def unlike_post(post_id: int, user: CurrentUser, db: Db) -> None:
 
 
 @router.put("/{post_id}/bookmark", **NO_CONTENT)
-def bookmark_post(post_id: int, user: CurrentUser, db: Db) -> None:
-    bookmarks.add(db, post_id, user)
+def bookmark_post(post_id: int, user: CurrentUser, db: Db, seen: Reaction | None = None) -> None:
+    bookmarks.add(db, post_id, user, seen and seen.impression_id)
 
 
 @router.delete("/{post_id}/bookmark", **NO_CONTENT)
 def unbookmark_post(post_id: int, user: CurrentUser, db: Db) -> None:
     bookmarks.remove(db, post_id, user)
+
+
+# ---- 관심 없음 (REC-F3) ----
+
+
+@router.put("/{post_id}/hide", **NO_CONTENT)
+def hide_post(post_id: int, user: CurrentUser, db: Db, seen: Reaction | None = None) -> None:
+    hidden.hide(db, post_id, user, seen and seen.impression_id)
+
+
+@router.delete("/{post_id}/hide", **NO_CONTENT)
+def restore_post(post_id: int, user: CurrentUser, db: Db) -> None:
+    hidden.restore(db, post_id, user)
 
 
 @bookmarks_router.get("/bookmarks", response_model=PostPage)
@@ -106,7 +120,9 @@ def list_my_bookmarks(
 )
 def write_comment(post_id: int, payload: CommentCreate, user: ActiveUser, db: Db):
     limiter.consume(f"comment-create:{user.id}", COMMENT_CREATE_LIMIT, CREATE_WINDOW)
-    comment = comments.create_comment(db, post_id, user, payload.content, payload.reply_to_id)
+    comment = comments.create_comment(
+        db, post_id, user, payload.content, payload.reply_to_id, payload.impression_id
+    )
     return comments.to_response(comment, user)
 
 

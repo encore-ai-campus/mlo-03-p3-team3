@@ -8,6 +8,7 @@
 | [`mart.post_daily`](#martpost_daily) | 활동이 있던 글 하나의 하루 | `dt`, `post_id` | 있음 |
 | [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
+| [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
 | [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 만들 것 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
 | [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
@@ -87,6 +88,19 @@
 | `max_visible_ratio`, `video_covered_ratio` | DECIMAL(5,4) | 가장 많이 보인 비율, 동영상에서 본 비율. 0~1 |
 | `is_interested`, `is_skipped` | BOOLEAN | 5초 이상 봤는지, 0.5초보다 짧은지 |
 | `is_detail_opened`, `is_liked`, `is_bookmarked`, `is_commented`, `is_author_followed`, `is_not_interested` | BOOLEAN | 노출 뒤 30분 안에 한 행동 |
+
+### `mart.user_interest_daily`
+
+[요청서 1](../planning/data-requests/01-feed-personalization.md) · 원천 `mart.fact_feed_impression`, `clean.post_hashtags` · `dt`까지 최근 28일의 피드 노출. 겹치지 않아야 할 열은 `dt`, `user_id`, `interest_type`, `interest_id`입니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `interest_type` | STRING | `tag` 태그, `author` 글쓴이 |
+| `interest_id` | BIGINT | 태그 번호 또는 글쓴이의 회원 번호 |
+| `impression_count` | BIGINT | 피드에서 본 수 |
+| `interested_count` | BIGINT | 그중 5초 이상 봤거나 반응한 수. 관심 없음을 누른 것은 뺌 |
+| `skipped_count` | BIGINT | 그중 0.5초보다 짧게 본 수 |
+| `last_exposed_at` | TIMESTAMP | 마지막으로 본 시각(UTC) |
 
 ### `mart.fact_search`
 
@@ -300,6 +314,21 @@ erDiagram
 | `f_…` | 표마다 다름 | 특징. 이름을 `f_`로 시작해 정답이나 번호와 섞이지 않게 함 |
 | `split` | STRING | `train` 학습, `valid` 조정, `test` 평가 |
 | `v` | STRING | 자료의 버전. 만든 날짜. 파티션 |
+
+### `ai.feed_ranking`의 특징
+
+추천 피드의 노출 한 번이 한 행입니다. 관심은 전날까지, 글의 값은 보이기 전에 뜬 가장 새 사본에서 가져옵니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `f_matched_tag_count` | INT | 글의 태그 중 회원이 관심을 보인 적 있는 태그 수 |
+| `f_tag_impression_count`, `f_tag_interested_count` | BIGINT | 글의 태그들을 본 수와 관심을 보인 수의 합 |
+| `f_author_impression_count`, `f_author_interested_count` | BIGINT | 이 글쓴이의 글을 본 수와 관심을 보인 수 |
+| `f_post_age_hours` | DOUBLE | 글이 올라온 뒤 지난 시간 |
+| `f_like_count`, `f_comment_count` | INT | 사본을 뜬 시점의 좋아요와 댓글 수 |
+| `f_title_length`, `f_content_length` | INT | 제목과 본문의 글자 수 |
+| `f_content_type`, `f_candidate_source` | STRING | 글의 종류, 뽑힌 이유 |
+| `f_feed_position` | INT | 본 자리 |
 
 ### `ai.ad_click_training`의 특징
 

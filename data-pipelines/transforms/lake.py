@@ -23,7 +23,10 @@ BROWSER = (
     "post.exposed", "post.viewed", "video.watched",
     "ad.viewed", "ad.exposed", "ad.clicked", "search.result_clicked",
 )
-SERVER = ("search.completed", "search.refined", "ad.served", "ad.hidden")
+SERVER = (
+    "search.completed", "search.refined", "ad.served", "ad.hidden", "feed.served",
+    "post.not_interested", "post.interest_restored",
+)
 
 EXPOSED = "nth visible_ms max_continuous_ms primary_ms max_ratio surface exit_reason".split()
 POST = "post_id author_id status version tags created_at updated_at".split()
@@ -46,6 +49,11 @@ KNOWN: dict[tuple[str, int], list[str]] = {
     ("ad.exposed", 1): [*AD, *EXPOSED],
     ("ad.clicked", 1): AD,
     ("ad.hidden", 1): ["user_id", "creative_id"],
+    ("feed.served", 1): (
+        "feed_request_id ranker_version first_position post_ids candidate_sources"
+    ).split(),
+    ("post.not_interested", 1): ["user_id", "post_id"],
+    ("post.interest_restored", 1): ["user_id", "post_id"],
     **{
         (f"{kind}.{change}", 1): ["user_id", "post_id"]
         for kind in ("like", "bookmark")
@@ -84,16 +92,18 @@ PAYLOAD = {
     "INT": (
         "position nth visible_ms max_continuous_ms primary_ms duration_ms watched_ms covered_ms "
         "max_progress_pct play_count pause_count seek_count replay_count result_count latency_ms "
-        "version rank slot_index"
+        "version rank slot_index first_position"
     ),
     "STRING": (
         "impression_id content_type surface exit_reason search_id scope placement status title "
-        "content target_type reason_code type change sort object_type match_reason"
+        "content target_type reason_code type change sort object_type match_reason "
+        "feed_request_id ranker_version from_impression_id"
     ),
     "DOUBLE": "max_ratio",
     "BOOLEAN": "autoplay completed is_personalized",
-    "TIMESTAMP": "created_at updated_at",
-    "ARRAY<STRING>": "tags",
+    "TIMESTAMP": "created_at updated_at started_at",
+    "ARRAY<STRING>": "tags candidate_sources",
+    "ARRAY<BIGINT>": "post_ids",
 }
 PAYLOAD_SCHEMA = ", ".join(
     f"{name}: {kind}" for kind, names in PAYLOAD.items() for name in names.split()
@@ -128,9 +138,19 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         SEEN
         + ["p.impression_id", "p.post_id", "p.content_type", "p.surface"]
         + ["p.position AS feed_position", "p.nth AS exposure_nth"]
-        + ON_SCREEN,
+        + ON_SCREEN
+        + ["p.feed_request_id", "p.started_at AS exposed_at"],
     ),
-    "post_views": (("post.viewed",), SEEN + ["p.impression_id", "p.post_id"]),
+    # 이벤트 하나가 추천 피드 한 쪽이다. 글마다 한 행으로 펼친다.
+    "feed_served": (
+        ("feed.served",),
+        ["event_id", "occurred_at", "p.user_id", "p.feed_request_id", "p.ranker_version"]
+        + [
+            "inline(transform(p.post_ids, (post, i) -> struct(post, p.first_position + i, "
+            "get(p.candidate_sources, i)))) AS (post_id, served_position, candidate_source)"
+        ],
+    ),
+    "post_views": (("post.viewed",), SEEN + ["p.impression_id", "p.post_id", "p.from_impression_id"]),
     "video_watches": (
         ("video.watched",),
         SEEN
@@ -167,7 +187,12 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         ("like.added", "like.removed", "bookmark.added", "bookmark.removed"),
         ["event_id", "event_seq", "occurred_at"]
         + ["split(event_type, '[.]')[0] AS reaction_type"]
-        + ["event_type LIKE '%.added' AS is_added", "p.user_id", "p.post_id"],
+        + ["event_type LIKE '%.added' AS is_added", "p.user_id", "p.post_id", "p.impression_id"],
+    ),
+    "post_feedback": (
+        ("post.not_interested", "post.interest_restored"),
+        ["event_id", "occurred_at", "event_type = 'post.not_interested' AS is_not_interested"]
+        + ["p.user_id", "p.post_id", "p.impression_id"],
     ),
     "relations": (
         ("follow.created", "follow.removed", "block.created", "block.removed"),
@@ -195,7 +220,8 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         [*OUTBOX, "event_type = 'comment.captured' AS is_captured", "p.comment_id", "p.post_id"]
         + ["p.parent_id", "p.author_id", "p.status AS comment_status"]
         + ["p.version AS content_version", "length(p.content) AS content_length"]
-        + ["p.created_at AS comment_created_at", "p.updated_at AS comment_updated_at"],
+        + ["p.created_at AS comment_created_at", "p.updated_at AS comment_updated_at"]
+        + ["p.impression_id"],
     ),
     "account_events": (("account.created", "account.withdrawn"), [*OUTBOX, "p.user_id"]),
     "safety_events": (
@@ -222,7 +248,8 @@ class Lake:
     def has(self, table: str, day: date) -> bool:
         return self.fs.exists(self.hadoop.Path(self.path(table, day) + "/_SUCCESS"))
 
-    def write(self, frame, table: str, day: date, *by: str) -> None:
+    def write(self, frame, table: str, day: date | None, *by: str) -> None:
+        """day가 없으면 날짜로 나누지 않는 표(dim_)를 통째로 바꾼다."""
         frame.coalesce(1).write.mode("overwrite").partitionBy(*by).parquet(self.path(table, day))
 
     def read(self, table: str, days: Iterable[date], merge: bool = False):
