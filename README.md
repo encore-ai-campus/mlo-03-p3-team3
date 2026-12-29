@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.25.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.25.0) 기준 · 2026-12-29
-> 새 회원에게도 피드 광고를 보이고 글 10개마다 하나씩 넣습니다. 안전 센터를 설정으로 합치고 채팅 화면과 로딩 표시를 다듬었습니다. 발행기, Debezium, 컨슈머가 멈추거나 밀리면 디스코드로 알리는 [경보 규칙](infra/monitoring/README.md)을 추가했습니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.26.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.26.0) 기준 · 2026-12-29
+> 채팅 메시지에 물음표(❓) 공감을 추가했습니다. 검색어를 입력한 뒤 탭이나 정렬을 바꾸고 결과를 여는 과정을 하나의 검색으로 연결해 기록합니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
 
 ## 주요 기능
 
