@@ -12,5 +12,5 @@ const parts = computed(() => splitMentions(props.text))
 </template>
 
 <style scoped>
-.mention { color: #00376b; }
+.mention { color: var(--blue); }
 </style>

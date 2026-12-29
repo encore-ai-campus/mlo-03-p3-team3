@@ -5,6 +5,7 @@ import { session } from '../../stores/session'
 import { useEscape } from '../../composables/escape'
 import MentionMenu from '../../components/common/MentionMenu.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
+import { splitMentions } from '../../components/common/mention'
 import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -16,6 +17,7 @@ const blocked = ref(false)
 const title = ref('')
 const content = ref('')
 const contentField = ref(null)
+const contentParts = computed(() => splitMentions(content.value))
 const labels = ref(props.edit ? '' : props.param)
 const tags = computed(() => [...new Set([
   ...labels.value.split(/[\s,#]+/),
@@ -193,7 +195,12 @@ async function publish(confirmed = false) {
         <div class="stack fields" @input="warning = false">
           <div class="row"><UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" /><b>{{ session.user.handle }}</b></div>
           <label><input v-model="title" aria-label="제목" placeholder="제목" maxlength="100"><small>{{ title.length }}/100</small></label>
-          <label><textarea ref="contentField" v-model="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" rows="8"></textarea><small>{{ content.length }}/2,000</small></label>
+          <label>
+            <!-- 글자는 뒤에 깐 사본이 보여 주고 @태그만 파랗게 칠한다. 한글을 조합하는 중에도 보이도록 v-model 대신 input을 바로 받는다. -->
+            <span class="written">
+              <span class="copy" aria-hidden="true"><template v-for="(part, i) in contentParts" :key="i"><span v-if="part.handle" class="mention">{{ part.text }}</span><template v-else>{{ part.text }}</template></template>&#8203;</span>
+              <textarea ref="contentField" :value="content" aria-label="본문" placeholder="문구를 입력하세요…" maxlength="2000" @input="content = $event.target.value"></textarea>
+            </span><small>{{ content.length }}/2,000</small></label>
           <MentionMenu v-model="content" :field="contentField" />
           <small v-if="edit" class="muted">사진은 수정할 수 없어요. {{ showColors ? '글, 태그, 배경색을 바꿀 수 있어요.' : '글과 태그만 바꿀 수 있어요.' }}</small>
           <button v-else-if="!photos.length" class="blue photo-link" @click="picker.click()">사진 추가하기</button>
@@ -224,7 +231,9 @@ header h2 { font-size: 16px; text-align: center; }
 .editor { display: grid; grid-template-columns: minmax(0,720px) minmax(320px,1fr); align-items: start; }
 /* 창이 낮아도 미리보기와 색 선택이 스크롤 없이 함께 보이도록 높이에도 맞춘다. */
 .preview-media { width: min(100% - 24px, 90dvh - 120px); margin: 12px auto; border-radius: 16px; transition: background-color .15s ease, color .15s ease; }
-.thumbs { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
+/* 아래 사진 목록까지 스크롤 없이 보이도록 그만큼 미리보기를 줄인다. */
+.preview:has(.thumbs) .preview-media { width: min(100% - 24px, 90dvh - 170px); }
+.thumbs { display: flex; justify-content: center; gap: 8px; padding: 8px 8px 16px; flex-wrap: wrap; }
 .thumbs span { position: relative; width: 64px; height: 64px; }
 .thumbs img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
 .thumbs span button { position: absolute; top: -6px; right: -6px; min-width: 22px; min-height: 22px; width: 22px; height: 22px; border-radius: 50%; background: #000c; color: white; font-size: 14px; }
@@ -233,6 +242,12 @@ header h2 { font-size: 16px; text-align: center; }
 .fields { padding: 16px; max-height: min(720px, 82dvh); overflow: auto; }
 .fields input, .fields textarea { padding: 6px 0; background: white; border: none; font-size: 15px; }
 .fields input[aria-label] { font-size: 17px; font-weight: bold; }
+.written { display: grid; min-height: 192px; }
+.written > * { grid-area: 1 / 1; min-width: 0; }
+.written .copy, .written textarea { padding: 6px 0; font-size: 15px; line-height: 1.5; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.written textarea { width: 100%; height: 100%; overflow: hidden; resize: none; background: transparent; color: transparent; caret-color: black; }
+.written textarea::placeholder { color: var(--muted); }
+.mention { color: var(--blue); }
 .fields small { float: right; }
 .fields label { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 /* 미리보기 아래 색 동그라미 한 줄. 동그라미는 28px이고 누르는 영역은 40px이다. */
