@@ -9,7 +9,7 @@
 | [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
 | [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
-| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 만들 것 |
+| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
 | [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
@@ -104,7 +104,7 @@
 
 ### `mart.fact_search`
 
-[요청서 2](../planning/data-requests/02-search-content-gap.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · [search_daily 실행 및 관찰 구간](../../data-pipelines/transforms/SEARCH_DAILY.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -112,17 +112,17 @@
 | `keyword_id` | BIGINT | 검색어 번호. 원문은 넣지 않음 |
 | `searched_at` | TIMESTAMP | 검색한 시각(UTC) |
 | `search_scope` | STRING | 처음 찾은 범위 |
-| `refinement_count` | INT | 탭이나 정렬을 바꾼 수 |
+| `refinement_count` | INT | 검색 후 30분 안에 탭이나 정렬을 바꾼 수 |
 | `result_count`, `latency_ms` | INT | 결과 수, 걸린 시간 |
 | `is_zero_result` | BOOLEAN | 결과가 없었는지 |
 | `click_count`, `first_click_rank` | BIGINT, INT | 10분 안에 누른 수, 처음 누른 결과의 순위. 전체 탭에서는 종류마다 1부터 셈 |
 | `first_click_object_type` | STRING | 처음 누른 것의 종류(`post`, `user`, `tag`) |
 | `first_click_object_id` | BIGINT | 처음 누른 것의 번호 |
 | `first_click_ms` | BIGINT | 검색부터 첫 클릭까지 걸린 시간 |
-| `clicked_visible_ms` | BIGINT | 누른 글을 본 시간. 글을 누르지 않았으면 NULL |
+| `clicked_visible_ms` | BIGINT | 누른 글의 같은 탭 상세 노출 시간 합계. 연결한 노출이 없으면 NULL |
 | `is_reacted` | BOOLEAN | 클릭 뒤 30분 안에 그 글에 반응했는지 |
 | `requery_keyword_id` | BIGINT | 5분 안에 바꿔 찾은 검색어 |
-| `is_abandoned`, `is_final` | BOOLEAN | 아무것도 누르지 않고 끝났는지, 관찰이 끝났는지 |
+| `is_abandoned`, `is_final` | BOOLEAN | 10분 동안 유효 클릭이 없었는지, 40분 관찰 구간의 자료가 있는지 |
 
 ### `mart.fact_safety_case`
 

@@ -64,7 +64,7 @@
   "mart.fact_member_day": {"row": "회원 한 명의 하루. 활동이 없어도 있음", "job": "member_retention", "status": "built", "key": ["dt", "user_id"]},
   "mart.fact_feed_impression": {"row": "글이 화면에 한 번 보인 것", "job": "feed_daily", "status": "built", "key": ["impression_id"]},
   "mart.user_interest_daily": {"row": "회원 한 명의 28일 관심", "job": "feed_daily", "status": "built", "key": ["dt", "user_id", "interest_type", "interest_id"]},
-  "mart.fact_search": {"row": "첫 페이지를 받은 검색 한 번", "job": null, "status": "planned", "key": ["search_id"], "request": 2},
+  "mart.fact_search": {"row": "첫 페이지를 받은 검색 한 번", "job": "search_daily", "source": "clean.searches", "status": "built", "key": ["search_id"], "request": 2},
   "mart.keyword_gap_daily": {"row": "많이 찾지만 글이 적은 검색어의 하루", "job": null, "status": "planned", "request": 2},
   "mart.fact_safety_case": {"row": "안전 사건 한 건", "job": null, "status": "planned", "key": ["incident_id"], "request": 3},
   "mart.experiment_daily": {"row": "실험 하나의 하루 결과", "job": null, "status": "planned", "request": 5},
