@@ -625,8 +625,10 @@ erDiagram
     varchar headline "40"
     varchar body "200"
     bigint media_id FK "NULL 가능"
-    varchar landing_type "profile/post"
+    varchar landing_type "profile/post/url"
     bigint landing_post_id FK "NULL 가능"
+    varchar landing_url "500, https만"
+    varchar link_type "site/shop/recruit/event"
     varchar review_status "pending/approved/rejected/suspended"
     bigint reviewed_by FK
     varchar review_note "300"

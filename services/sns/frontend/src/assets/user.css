@@ -108,3 +108,11 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
   .center { margin: 12px auto; }
   input:not([type=checkbox]), textarea { font-size: 16px; }
 }
+
+.page-status {
+  position: fixed; top: max(18px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  border: 1px solid var(--line); border-radius: 24px; background: white; color: #14171a;
+  box-shadow: 0 4px 16px #0002; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.page-status .spinner { width: 18px; height: 18px; border-top-color: var(--blue); }

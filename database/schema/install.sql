@@ -425,6 +425,7 @@ CREATE TABLE `ad_creatives` (
     `landing_type` VARCHAR(20) NOT NULL COMMENT 'profile/post/url',
     `landing_post_id` BIGINT UNSIGNED NULL COMMENT 'post면 연결한 글, 나머지는 반응을 모으는 광고용 글(posts.status=ad)',
     `landing_url` VARCHAR(500) NULL COMMENT 'landing_type=url일 때, https만',
+    `link_type` VARCHAR(20) NOT NULL DEFAULT 'site' COMMENT 'landing_type=url일 때, site/shop/recruit/event',
     `enabled` BOOLEAN NOT NULL DEFAULT 1 COMMENT '광고주가 켜고 끄는 값',
     `review_status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'draft/pending/approved/rejected/suspended',
     `reviewed_by` BIGINT UNSIGNED NULL,
@@ -436,7 +437,8 @@ CREATE TABLE `ad_creatives` (
     PRIMARY KEY (`id`),
     KEY `idx_ad_creatives_1` (`ad_group_id`, `review_status`),
     CONSTRAINT `ck_ad_creatives_1` CHECK (`landing_url` IS NULL OR `landing_url` LIKE 'https://%'),
-    CONSTRAINT `ck_ad_creatives_2` CHECK (`landing_type` <> 'url' OR `landing_url` IS NOT NULL)
+    CONSTRAINT `ck_ad_creatives_2` CHECK (`landing_type` <> 'url' OR `landing_url` IS NOT NULL),
+    CONSTRAINT `ck_ad_creatives_3` CHECK (`link_type` IN ('site','shop','recruit','event'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `ad_daily_delivery` (

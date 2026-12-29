@@ -10,6 +10,7 @@ from tmi_advertiser.modules.accounts.router import auth_router
 from tmi_advertiser.modules.ads.advertiser import router as advertiser_router
 from tmi_advertiser.modules.ads.billing import router as billing_router
 from tmi_advertiser.modules.ads.editing import router as editing_router
+from tmi_advertiser.modules.ads.link_preview import router as link_preview_router
 
 
 class PublicFiles(StaticFiles):
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     # 심사 제출 주소가 /campaigns/{id}/{step}보다 먼저 맞아야 한다.
     app.include_router(editing_router)
+    app.include_router(link_preview_router)
     app.include_router(billing_router)
     app.include_router(advertiser_router)
 

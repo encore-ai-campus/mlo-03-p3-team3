@@ -244,6 +244,7 @@ def creative_data(db: Session, row: AdCreative) -> dict:
         # 게시글로 연결하지 않은 광고의 값은 반응을 모으는 광고용 글이라 보여 주지 않는다.
         "landing_post_id": row.landing_post_id if row.landing_type == "post" else None,
         "landing_url": row.landing_url,
+        "link_type": row.link_type if row.landing_type == "url" else None,
         "enabled": row.enabled,
         "review_status": row.review_status,
         "review_note": row.review_note,

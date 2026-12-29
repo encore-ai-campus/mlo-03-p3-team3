@@ -217,3 +217,109 @@ def test_clean_removes_only_published_rows_past_their_time(engine):
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
         assert publisher.clean(db, now) == 2
     assert [kept[r.id] for r in rows(engine)] == ["채팅 방금", "글 이틀", "미발행"]
+
+
+def test_cdc_all_boundary_leaves_every_later_row_for_connector(engine, kafka, monkeypatch):
+    first = add(engine, "like.added", {"post_id": 1, "user_id": 2})
+    backlog = add(engine, "account.created", {"user_id": 2}, aggregate_type="user")
+    every = add(engine, "post.updated", {"post_id": 7, "author_id": 3}, version=2)
+    add(engine, "report.created", {"report_id": 1}, aggregate_type="report")
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", first)
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_all_min_id", every)
+    # 첫 경계부터 지정 유형은 이미 Debezium이 보냈고, 그 밖의 잔량만 Python이 보낸다.
+    assert send(engine, kafka) == (1, 0)
+    [record] = kafka.received
+    assert json.loads(record["value"])["event_seq"] == backlog
+    assert record["topic"] == "tmi.ops.recorded.v1"
+    assert [r.id for r in rows(engine) if r.published_at is None] == [first, every, every + 1]
+
+
+def test_rollback_sends_stored_post_activity_instead_of_skipping_it(engine, kafka):
+    message = json.loads(
+        (ROOT / "contracts/events/examples/post.viewed.v1.json").read_text(encoding="utf-8")
+    )
+    with Session(engine) as db:
+        write_activity(db, message)
+        db.commit()
+    assert send(engine, kafka) == (1, 0)
+    [record] = kafka.received
+    assert json.loads(record["value"]) == message
+    assert record["topic"] == "tmi.activity.recorded.v1"
+
+
+class Delivered:
+    """Debezium이 Kafka에 이미 보낸 레코드. 확인 소비자는 헤더만 읽는다."""
+
+    def __init__(self, row_id, event_id, offset):
+        self._headers = [
+            ("outbox_id", str(row_id).encode()),
+            ("outbox_event_id", event_id.encode()),
+        ]
+        self._offset = offset
+
+    def error(self):
+        return None
+
+    def headers(self):
+        return self._headers
+
+    def topic(self):
+        return "tmi.posts.changed.v1"
+
+    def partition(self):
+        return 0
+
+    def offset(self):
+        return self._offset
+
+
+class AckConsumer:
+    def __init__(self, records):
+        self.records, self.committed = records, []
+
+    def consume(self, num_messages, timeout):
+        batch, self.records = self.records, []
+        return batch
+
+    def commit(self, offsets, asynchronous):
+        self.committed += offsets
+        return offsets
+
+
+def test_cdc_rows_already_delivered_are_confirmed_not_resent(engine, kafka, monkeypatch):
+    """운영 잔량(id >= 64144): Debezium이 보낸 유형은 다시 보내지 않고 헤더로 완료만 기록한다."""
+    post = {"post_id": 7, "author_id": 3}
+    minimum = add(engine, "comment.created", {"comment_id": 1, "post_id": 7}, version=2)
+    delivered = [
+        minimum,
+        add(engine, "message.created", {"room_id": 1}, aggregate_type="message"),
+        add(engine, "like.added", {"post_id": 7, "user_id": 2}),
+        add(engine, "bookmark.added", {"post_id": 7, "user_id": 2}),
+        add(engine, "follow.created", {"follower_id": 2, "followee_id": 3}, aggregate_type="user"),
+    ]
+    dropped = [
+        add(engine, "post.created", post, version=2),
+        add(engine, "post.updated", post, version=2),
+        add(engine, "post.deleted", post, version=2),
+        add(engine, "report.created", {"report_id": 1}, aggregate_type="report"),
+        add(engine, "block.created", {"blocker_id": 2, "blocked_id": 3}, aggregate_type="user"),
+    ]
+    every = dropped[-1] + 1
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_min_id", minimum)
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_all_min_id", every)
+    while send(engine, kafka) != (0, 0):
+        pass
+    sent = [json.loads(m["value"])["event_seq"] for m in kafka.received]
+    assert sent == dropped
+    by_id = {r.id: r for r in rows(engine)}
+    assert all(by_id[i].published_at is None for i in delivered)
+
+    consumer = AckConsumer(
+        [Delivered(i, by_id[i].event_id, n) for n, i in enumerate(delivered)]
+        + [Delivered(delivered[0], "00000000-0000-4000-8000-000000000000", 99)]  # 다른 UUID
+    )
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+        publisher.mark_cdc_delivered(db, consumer)
+    assert all(r.published_at is not None for r in rows(engine))
+    assert len(kafka.received) == len(dropped)  # 완료 기록은 다시 보내지 않는다.
+    assert consumer.committed[0].offset == 100
