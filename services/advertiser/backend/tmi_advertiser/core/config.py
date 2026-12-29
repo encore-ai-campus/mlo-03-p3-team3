@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from os import getenv
 
+from tmi_advertiser.core.s3 import S3, validate_template
+
 
 def _bool(name: str, default: bool) -> bool:
     value = getenv(name)
@@ -36,6 +38,8 @@ class Settings:
     session_ttl_days: int = 14
     cookie_secure: bool = True
     allowed_origins: list[str] = field(default_factory=list)
+    storage_backend: str = "local"
+    s3: S3 | None = field(default=None, repr=False)
     media_root: str | None = None
     media_url_prefix: str = "/media/"
     media_serve_local: bool = False
@@ -49,6 +53,7 @@ def load_settings() -> Settings:
         session_cookie_name=getenv("SESSION_COOKIE_NAME", "tmi_session"),
         cookie_secure=_bool("COOKIE_SECURE", True),
         allowed_origins=_list("ALLOWED_ORIGINS"),
+        storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
         media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
@@ -58,6 +63,13 @@ def load_settings() -> Settings:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
     if not settings.media_url_prefix.endswith("/"):
         settings.media_url_prefix += "/"
+    if settings.storage_backend == "s3":
+        if settings.media_url_prefix != "/media/":
+            raise RuntimeError("S3 공개 경로는 /media/를 사용하세요.")
+        validate_template(settings.post_media_path, "posts/")
+        settings.s3 = S3.from_env()
+    elif settings.storage_backend != "local":
+        raise RuntimeError("STORAGE_BACKEND는 local 또는 s3여야 합니다.")
     return settings
 
 

@@ -52,7 +52,7 @@ async def db_slot() -> AsyncIterator[None]:
 hold_db_slot = asynccontextmanager(db_slot)
 
 
-def get_db(_slot: Annotated[None, Depends(db_slot)] = None) -> Iterator[Session]:
+def get_db(_slot: Annotated[None, Depends(db_slot, scope="function")] = None) -> Iterator[Session]:
     """요청 하나에 세션 하나. 서비스 함수가 commit하고, 커밋하지 않은 변경은 닫을 때 되돌린다."""
     if engine is None:
         raise service_unavailable()

@@ -200,7 +200,7 @@
 - 오류: 형식·손상·움직이는 사진 422, 5MB 초과 413, 해상도 초과(4천만 화소) 422, 미인증 401, 정지 회원 403, 저장소 미준비 503. 회원별 1분 20장.
 - 쿼리 `purpose=profile`을 보내면 프로필 사진용 경로에 저장합니다. 기본값 `post`는 게시물 사진용 경로를 사용합니다.
 - `DELETE /api/media/{id}` → `204`. 업로더 본인의 첨부 전 미디어만 지웁니다. 남의 것은 404, 이미 첨부된 것은 409입니다.
-- 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 작은 사진이 없는 기존 사진과 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
+- 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 로컬에서 작은 사진이 없으면 상세 URL을 사용합니다. [MinIO 모드](../minio-media.md)는 썸네일 요청 시 파생본이 없으면 상세본을 제공합니다. 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
 24시간 안에 글에 붙지 않은 미디어는 정리 작업이 지웁니다(미구현, BE-MED-03). 영상(U22)은 P1이며 `kind=video`와 처리 상태 조회 API를 추가합니다.
 
 ## 3. 탐색·소통 (discovery)
@@ -277,7 +277,7 @@
 - 답장: 보낼 때 `reply_to_id`(선택)에 원본 메시지 번호를 넣습니다. REST, 첨부, WebSocket이 같습니다. 같은 방의 메시지가 아니거나 차단 관계인 회원의 메시지면 404, 전송을 취소한 메시지면 409 `INVALID_STATE`입니다.
 - `MessageResponse.reply_to`: 답장이 아니면 `null`, 답장이면 `{ id, seq, sender, message_type, body, ref_id }`입니다. `body`는 앞 100자입니다. 원본이 전송 취소되면 `message_type: "deleted"`, 차단 관계인 회원의 원본이면 `message_type: "hidden"`이고 둘 다 내용이 비어 있습니다.
 - `POST /api/rooms/{id}/messages/attachment` → `201`과 메시지. `multipart/form-data`로 `file` 한 개, `client_request_id`, 선택 본문 `body`(1000자 이하), 선택 `reply_to_id`를 받습니다. JPEG·PNG·WebP 사진 최대 5 MiB, MP4 동영상 최대 20 MiB이며 파일 형식은 내용 기준으로 확인합니다. 동영상 재생은 브라우저가 지원하는 코덱에 따릅니다. 응답의 `message_type`은 `image` 또는 `video`, `ref_id`는 미디어 ID입니다. 같은 요청 번호를 다시 보내면 `200`과 저장된 메시지의 현재 상태를 돌려줍니다. 회원별 분당 최대 10건입니다.
-- `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. 서버는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
+- `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. S3에서는 비공개 `chat/` 키로 저장합니다. 로컬에서는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
 - `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
 - `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.

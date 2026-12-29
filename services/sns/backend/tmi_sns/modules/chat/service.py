@@ -6,7 +6,7 @@
 from typing import BinaryIO
 
 from sqlalchemy import and_, case, delete, func, or_, select, update
-from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from tmi_sns.core.errors import AppError, forbidden, not_found
@@ -378,6 +378,21 @@ def delete_message(db: Session, room_id: int, message_id: int, user: User) -> Me
             raise
     asset = _message_asset(db, message)
     base = None
+    if (
+        asset is not None
+        and db.scalar(
+            select(ChatMessage.id)
+            .where(
+                ChatMessage.id != message.id,
+                ChatMessage.ref_id == asset.id,
+                ChatMessage.message_type.in_(attachments.MEDIA_TYPES),
+            )
+            .limit(1)
+            .with_for_update()
+        )
+        is not None
+    ):
+        asset = None
     if asset is not None:
         asset.status = "deleted"
         try:
@@ -391,8 +406,11 @@ def delete_message(db: Session, room_id: int, message_id: int, user: User) -> Me
         record_message(db, "message.deleted", message)
     result = to_message(message)
     db.commit()
-    if key and base is not None:
-        storage.remove([key], base=base)
+    if key:
+        if base is not None or storage.settings.storage_backend == "s3":
+            storage.remove([key], base=base)
+        else:
+            storage.logger.warning("채팅 첨부 삭제 재시도 key=%r", key)
     return result
 
 
@@ -646,7 +664,7 @@ def send_attachment(
             reply_to=original,
         )
         return _save_message(db, room, member, message), True
-    except SQLAlchemyError as error:
+    except Exception as error:
         db.rollback()
         storage.remove([key], base=base)
         if isinstance(error, IntegrityError):

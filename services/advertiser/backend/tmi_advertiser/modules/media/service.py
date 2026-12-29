@@ -51,10 +51,12 @@ def upload(db: Session, owner: User, data: bytes) -> MediaUploaded:
         )
         db.add(asset)
         db.commit()
-    except (OSError, SQLAlchemyError) as error:
+    except Exception as error:
         db.rollback()
         storage.remove(written)
-        raise storage.storage_unavailable() from error
+        if not isinstance(error, (OSError, SQLAlchemyError)):
+            raise
+        raise storage.storage_unavailable() from None
     return MediaUploaded(
         media_id=asset.id,
         url=storage.url_for(key),

@@ -149,6 +149,7 @@ def replace_avatar(db: Session, profile: Profile, media_id: int | None) -> str |
         and previous.owner_id == profile.user_id
         and previous.status == "attached"
         and previous.post_id is None
+        and not media_storage.referenced(db, previous.id)
     ):
         previous.status = "deleted"
         return previous.storage_key

@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from os import getenv
 
+from tmi_sns.core.s3 import S3, validate_template
+
 
 def _bool(name: str, default: bool) -> bool:
     value = getenv(name)
@@ -64,6 +66,7 @@ class Settings:
     # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
     # Blue/Green 두 서버가 같은 사진을 보려면 MEDIA_ROOT는 NFS 같은 공용 디렉터리여야 한다.
     storage_backend: str = "local"
+    s3: S3 | None = field(default=None, repr=False)
     media_root: str | None = None
     chat_media_root: str | None = None
     media_url_prefix: str = "/media/"
@@ -139,10 +142,16 @@ def load_settings() -> Settings:
     if 0 < len(settings.impression_signing_key) < 32:
         raise RuntimeError("IMPRESSION_SIGNING_KEY는 32자 이상이어야 합니다.")
     _check_kafka(settings)
-    if settings.storage_backend != "local":
-        raise RuntimeError(f"STORAGE_BACKEND는 local만 지원합니다: {settings.storage_backend!r}")
     if not settings.media_url_prefix.endswith("/"):
         settings.media_url_prefix += "/"
+    if settings.storage_backend == "s3":
+        if settings.media_url_prefix != "/media/":
+            raise RuntimeError("S3 공개 경로는 /media/를 사용하세요.")
+        validate_template(settings.post_media_path, "posts/")
+        validate_template(settings.profile_media_path, "profiles/")
+        settings.s3 = S3.from_env()
+    elif settings.storage_backend != "local":
+        raise RuntimeError("STORAGE_BACKEND는 local 또는 s3여야 합니다.")
     return settings
 
 
