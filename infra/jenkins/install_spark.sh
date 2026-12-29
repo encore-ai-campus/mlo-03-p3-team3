@@ -1,5 +1,5 @@
 #!/bin/bash
-# Spark VM에 새 코드를 설치하고 켠다.
+# gateway VM에 Spark 작업의 새 코드를 설치하고 켠다. 계산은 클러스터의 워커가 한다.
 # Jenkins가 서버로 보내 root로 실행한다: install_spark.sh <묶음.tar.gz> <이 서버의 IP>
 # 작업이 Kafka와 DB에 닿지 못하면 이전 코드로 되돌린다. Java와 Spark는 prepare_vm.sh가 먼저 설치한다.
 set -Eeuo pipefail
@@ -13,22 +13,20 @@ python=$root/.venv/bin/python
 settings=/etc/tmi-spark
 # data-pipelines/transforms의 파일 이름. 작업을 더하면 여기에 적는다.
 # streams는 항상 켜 두고, batches는 tmi-spark-batch@<작업>.timer가 정해진 시각에 실행한다.
-case ${VM_NAME:-$(hostname)} in
-    gateway) unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch) batches=(members_daily content_hourly trend_daily lake_daily) ;;
-    *) unit=tmi-spark@.service streams=(post_surge) batches=() ;;
-esac
+unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch post_surge) batches=(members_daily content_hourly trend_daily lake_daily)
 # 이 VM에 넣을 systemd 파일
-units=("$unit")
+units=("$unit" tmi-spark-batch@.service)
 timers=()
 for job in "${batches[@]}"; do timers+=("tmi-spark-batch@$job.timer"); done
-[ "${#batches[@]}" = 0 ] || units+=(tmi-spark-batch@.service "${timers[@]}")
-service() { echo "${unit%.service}$1"; } # 작업의 서비스 이름: tmi-spark@post_surge
+units+=("${timers[@]}")
+service() { echo "${unit%.service}$1"; } # 작업의 서비스 이름: tmi-spark-cluster@post_surge
 # 첫 묶음을 읽어 저장하면 준비가 끝난다. Spark가 켜지는 시간까지 넉넉히 기다린다.
 ready_seconds=${READY_SECONDS:-900}
 # RestartSec(10초)보다 길게 봐야 꺼졌다가 다시 켜지는 것을 잡는다.
 watch_seconds=15
 
 if [ "$(id -u)" != 0 ]; then echo "Run as root" >&2; exit 1; fi
+if [ "${VM_NAME:-$(hostname)}" != gateway ]; then echo "This VM is $(hostname), not gateway" >&2; exit 1; fi
 if ! hostname -I | tr ' ' '\n' | grep -Fxq "$host"; then
     echo "SSH target does not match $host" >&2
     exit 1
@@ -59,9 +57,14 @@ for job in "${streams[@]}" "${batches[@]}"; do
         "$release/data-pipelines/transforms/$job.py"
 done
 
-# 2. 바꿔 켠다. 체크포인트는 /var/lib/tmi-spark에 그대로라 멈춘 곳부터 이어서 읽는다.
+# 2. 바꿔 켠다. 체크포인트는 HDFS에 그대로라 멈춘 곳부터 이어서 읽는다.
 # 처음 설치할 때는 current가 없다. -f는 없는 경로도 돌려주므로 -e를 쓴다.
 previous=$(readlink -e "$current" || true)
+# 되돌릴 때는 전에 켜 두던 작업만 다시 켠다. 이번에 더한 작업이 실패해도 나머지는 돌아온다.
+before=()
+for job in "${streams[@]}"; do
+    if systemctl is-enabled --quiet "$(service "$job")" 2>/dev/null; then before+=("$job"); fi
+done
 
 # 돌고 있는 배치는 끝까지 둔다. 이미 읽은 코드로 끝나고, 다음부터 새 코드를 쓴다.
 stop() { for job in "${streams[@]}"; do systemctl stop "$(service "$job")" 2>/dev/null || true; done; }
@@ -124,6 +127,10 @@ rollback() {
         exit 1
     fi
     echo "Restoring $previous" >&2
+    for job in "${streams[@]}"; do
+        [[ " ${before[*]} " = *" $job "* ]] || systemctl disable --quiet "$(service "$job")"
+    done
+    streams=("${before[@]}")
     use "$previous"
     # 폴더를 지워야 접속 정보를 고친 뒤 같은 커밋을 다시 설치할 수 있다.
     rm -rf -- "${release:?}"

@@ -1,9 +1,8 @@
 #!/bin/bash
-# 새 Ubuntu VM에 Java와 Spark를 설치한다. 다시 실행해도 된다: sudo bash prepare_vm.sh <VM 이름>
-# 클러스터에 작업을 보내는 gateway에서는 이미 있는 Spark에 필요한 것만 더한다: sudo bash prepare_vm.sh gateway
-# IP와 디스크 크기는 먼저 정해 둔다(README.md). 접속 정보를 채운 뒤 install_spark.sh로 작업을 설치한다.
+# 클러스터에 작업을 보내는 gateway에 필요한 것을 더한다. 다시 실행해도 된다: sudo bash prepare_vm.sh gateway
+# 먼저 클러스터에 붙이고 디스크 크기를 정해 둔다(README.md). 접속 정보를 채운 뒤 install_spark.sh로 작업을 설치한다.
 set -Eeuo pipefail
-name=${1:?VM name, e.g. spark-01}
+name=${1:-gateway}
 settings=/etc/tmi-spark
 root=/opt/tmi-spark
 # 버전을 올릴 때는 아래 해시와 Kafka 커넥터를 함께 바꾼다. 커넥터는 Spark가 정한 버전이다.
@@ -17,26 +16,17 @@ jars=(
 )
 
 if [ "$(id -u)" != 0 ]; then echo "Run as root" >&2; exit 1; fi
-if [[ ! $name =~ ^(spark-[0-9]{2}|gateway)$ ]]; then echo "Use a name like spark-01, or gateway" >&2; exit 1; fi
-if [ "$name" = gateway ]; then
-    [ "$(hostname)" = gateway ] || { echo "This VM is $(hostname), not gateway" >&2; exit 1; }
-    for file in /opt/hadoop/bin/hdfs /opt/spark/conf/yarn.conf /etc/hadoop/core-site.xml; do
-        [ -e "$file" ] || { echo "$file is missing. Join this VM to the cluster first" >&2; exit 1; }
-    done
-fi
+if [ "$name" != gateway ] || [ "$(hostname)" != gateway ]; then echo "This VM is $(hostname), not gateway" >&2; exit 1; fi
+for file in /opt/hadoop/bin/hdfs /opt/spark/conf/yarn.conf /etc/hadoop/core-site.xml; do
+    [ -e "$file" ] || { echo "$file is missing. Join this VM to the cluster first" >&2; exit 1; }
+done
 cpus=$(nproc)
 memory=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
 disk=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-# 2GB를 주면 1,950MB쯤으로 보인다. 작업 하나에 CPU 1개와 1.5GB를 쓴다.
-if [ "$cpus" -lt 1 ] || [ "$memory" -lt 1800 ] || [ "$disk" -lt 10 ]; then
-    echo "Too small: CPU $cpus, memory ${memory}MB, free disk ${disk}GB (needs 1, 1800MB, 10GB)" >&2
+# 항상 켜 두는 작업 3개와 배치 1개가 이 VM에서 1.2GB씩까지 쓴다. 6GB를 주면 5,870MB쯤으로 보인다.
+if [ "$cpus" -lt 2 ] || [ "$memory" -lt 5500 ] || [ "$disk" -lt 10 ]; then
+    echo "Too small: CPU $cpus, memory ${memory}MB, free disk ${disk}GB (needs 2, 5500MB, 10GB)" >&2
     exit 1
-fi
-
-if [ "$name" != gateway ]; then # gateway의 이름과 주소는 클러스터 설정이 정한다.
-    hostnamectl set-hostname "$name"
-    sed -i '/^127\.0\.1\.1[[:space:]]/d' /etc/hosts
-    echo "127.0.1.1 $name" >> /etc/hosts
 fi
 
 export DEBIAN_FRONTEND=noninteractive
@@ -70,22 +60,20 @@ install -d -m 755 "$root" "$settings"
 [ -x "$root/.venv/bin/python" ] || python3 -m venv "$root/.venv"
 "$root/.venv/bin/pip" install -q --disable-pip-version-check sqlalchemy==2.0.59 pymysql==1.2.4
 
-if [ "$name" = gateway ]; then
-    # 작업을 보낼 때마다 Spark 파일 300MB를 올리지 않게 HDFS에 한 번만 둔다. 서비스 파일의 spark.yarn.jars와 같은 곳이다.
-    shared=/user/tmi-spark/spark-3.5.8
-    lake() { runuser -u tmi-spark -- env HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs "$@"; }
-    if [ "$(lake -ls "$shared" 2>/dev/null | grep -c '\.jar$')" != "$(ls /opt/spark/jars/*.jar | wc -l)" ]; then
-        echo "Copying Spark to HDFS $shared"
-        lake -mkdir -p "$shared"
-        lake -put -f /opt/spark/jars/*.jar "$shared/"
-    fi
-    # 원본에는 글과 댓글의 본문이 있어 작업 계정만 읽는다. 맨 위 폴더는 HDFS 관리 계정(hadoop)만 만들 수 있다.
-    if ! lake -ls /raw >/dev/null 2>&1; then
-        admin() { env HADOOP_USER_NAME=hadoop HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs "$@"; }
-        admin -mkdir -p /raw
-        admin -chmod 700 /raw
-        admin -chown tmi-spark /raw
-    fi
+# 작업을 보낼 때마다 Spark 파일 300MB를 올리지 않게 HDFS에 한 번만 둔다. 서비스 파일의 spark.yarn.jars와 같은 곳이다.
+shared=/user/tmi-spark/spark-3.5.8
+lake() { runuser -u tmi-spark -- env HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs "$@"; }
+if [ "$(lake -ls "$shared" 2>/dev/null | grep -c '\.jar$')" != "$(ls /opt/spark/jars/*.jar | wc -l)" ]; then
+    echo "Copying Spark to HDFS $shared"
+    lake -mkdir -p "$shared"
+    lake -put -f /opt/spark/jars/*.jar "$shared/"
+fi
+# 원본에는 글과 댓글의 본문이 있어 작업 계정만 읽는다. 맨 위 폴더는 HDFS 관리 계정(hadoop)만 만들 수 있다.
+if ! lake -ls /raw >/dev/null 2>&1; then
+    admin() { env HADOOP_USER_NAME=hadoop HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs "$@"; }
+    admin -mkdir -p /raw
+    admin -chmod 700 /raw
+    admin -chown tmi-spark /raw
 fi
 
 if [ ! -e "$settings/spark.env" ]; then

@@ -136,7 +136,7 @@ def test_service_and_installer_find_what_they_need():
     systemd = ROOT / "infra/systemd"
     install = (ROOT / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
     places = re.findall(r"unit=(\S+) streams=\((.*?)\) batches=\((.*?)\)", install)
-    assert len(places) == 2
+    assert len(places) == 1
     assert "grep -cx ready" in install
 
     def needs(unit: str, name: str) -> str:

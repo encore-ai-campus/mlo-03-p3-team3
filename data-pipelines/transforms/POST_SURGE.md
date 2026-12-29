@@ -27,7 +27,7 @@ flowchart LR
 
 ## 켜기
 
-**전용 VM 한 대에서만 켭니다.** 서비스가 도는 FastAPI와 MariaDB 서버에는 켜지 않습니다. VM 준비와 배포는 [Spark VM 안내](../../infra/spark/README.md)를 따르고, 먼저 아래 권한을 준비합니다.
+**한 곳에서만 켭니다.** 둘을 켜면 같은 표를 서로 덮어씁니다. 준비와 설치는 [클러스터에서 돌리기](../../infra/spark/README.md#클러스터yarn에서-돌리기)를 따르고, 먼저 아래 권한을 준비합니다.
 
 1. [020_post_surge_5m.sql](../../database/migrations/020_post_surge_5m.sql)을 적용하고 계정을 만듭니다.
 
@@ -38,7 +38,7 @@ flowchart LR
 
 켜지면 `ready`가 한 번 나오고, 새 기록이 있을 때 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
 
-서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 VM의 `/var/lib/tmi-spark`에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
+서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 HDFS에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
 
 개발 PC(WSL이나 Linux)에서 켜 볼 때는 Java 17을 설치하고 저장소의 최상위 폴더에서 실행합니다. 접속 정보는 환경 변수로 넘기고 커밋하지 않습니다.
 
