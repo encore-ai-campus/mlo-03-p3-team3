@@ -314,8 +314,6 @@ def main() -> None:
         "startingTimestamp": str(int(start.replace(tzinfo=UTC).timestamp() * 1000)),
         "startingOffsetsByTimestampStrategy": "latest",
     }
-    # 나눠 읽으면 먼저 읽은 토픽의 시각 때문에 다른 토픽의 앞 기록이 버려진다. 한 번에 읽는다.
-    del options["maxOffsetsPerTrigger"]
     query = (
         acts(spark.readStream.format("kafka").options(**options).load())
         .writeStream.outputMode("append")
