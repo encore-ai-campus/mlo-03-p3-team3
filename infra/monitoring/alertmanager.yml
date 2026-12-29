@@ -1,0 +1,23 @@
+# 경보를 디스코드로 보낸다 (#252). 설치 방법: infra/monitoring/README.md
+# 웹훅 주소는 비밀값이다. 서버에 둔 사본에만 적고 저장소에는 넣지 않는다.
+route:
+  receiver: discord
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+# Kafka가 멈추면 나머지는 모두 따라서 울린다. 원인 하나만 보낸다.
+inhibit_rules:
+  - source_matchers: [alertname = KafkaDown]
+    target_matchers: [alertname =~ "DebeziumStopped|Consumer.*"]
+
+receivers:
+  - name: discord
+    discord_configs:
+      - webhook_url: "<디스코드 웹훅 주소>"
+        send_resolved: true
+        title: 'TMI | {{ if eq .Status "firing" }}경보{{ else }}해결{{ end }}'
+        message: |-
+          {{ range .Alerts }}{{ .Annotations.summary }}
+          {{ end }}

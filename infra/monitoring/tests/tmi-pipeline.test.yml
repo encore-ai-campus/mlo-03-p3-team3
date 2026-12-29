@@ -1,0 +1,78 @@
+# promtool test rules infra/monitoring/tests/tmi-pipeline.test.yml
+rule_files: [../tmi-pipeline.rules.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: 모두 정상이면 울리지 않는다
+    interval: 30s
+    input_series:
+      - {series: 'up{job="tmi-node", host="a"}', values: '1x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="a"}', values: '1x60'}
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.tmi-outbox-cdc", partition="0"}', values: '0+3x60'}
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1", partition="0"}', values: '0+1000x60'}
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.chat.changed.v1", partition="0"}', values: '5x60'}
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.dlq.quarantined.v1", partition="0"}', values: '0x60'}
+      - {series: 'kafka_consumergroup_members{consumergroup="tmi-mongo-activity"}', values: '1x60'}
+      # 많이 들어와 1,000건이 남아 있지만 따라가고 있다.
+      - {series: 'kafka_consumergroup_current_offset{consumergroup="tmi-mongo-activity", topic="tmi.activity.recorded.v1", partition="0"}', values: '0 0+1000x59'}
+      # 한 번도 읽지 않은 파티션
+      - {series: 'kafka_consumergroup_current_offset{consumergroup="tmi-mongo-chat", topic="tmi.chat.changed.v1", partition="0"}', values: '-1x60'}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: OutboxPublisherDown}
+      - {eval_time: 3m, alertname: OutboxPublisherDown}
+      - {eval_time: 25m, alertname: OutboxPublisherDown}
+      - {eval_time: 25m, alertname: KafkaDown}
+      - {eval_time: 25m, alertname: DebeziumStopped}
+      - {eval_time: 25m, alertname: ConsumerDown}
+      - {eval_time: 25m, alertname: ConsumerDelayed}
+      - {eval_time: 25m, alertname: EventsQuarantined}
+
+  - name: 10분에 모두 멈추면 5분 안에 울린다
+    interval: 30s
+    input_series:
+      - {series: 'up{job="tmi-node", host="a"}', values: '1x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="a"}', values: '1x20 stale'}
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.tmi-outbox-cdc", partition="0"}', values: '0+3x20 60x40'}
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1", partition="0"}', values: '0+10x60'}
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.dlq.quarantined.v1", partition="0"}', values: '0x20 1x40'}
+      - {series: 'kafka_consumergroup_members{consumergroup="tmi-mongo-activity"}', values: '1x20 0x40'}
+      - {series: 'kafka_consumergroup_current_offset{consumergroup="tmi-mongo-activity", topic="tmi.activity.recorded.v1", partition="0"}', values: '0+10x20 200x40'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: OutboxPublisherDown}
+      - eval_time: 15m
+        alertname: OutboxPublisherDown
+        exp_alerts: [{exp_labels: {severity: critical}, exp_annotations: {summary: "Outbox 발행기가 꺼졌거나 계속 다시 켜짐. 완료 표시와 채팅 정리가 멈춤"}}]
+      - eval_time: 15m
+        alertname: DebeziumStopped
+        exp_alerts: [{exp_labels: {severity: critical, topic: __debezium-heartbeat.tmi-outbox-cdc, partition: "0"}, exp_annotations: {summary: "Debezium이 멈춤. 글, 댓글, 채팅, 좋아요가 Kafka로 가지 않음"}}]
+      - eval_time: 15m
+        alertname: ConsumerDown
+        exp_alerts: [{exp_labels: {severity: critical, consumergroup: tmi-mongo-activity}, exp_annotations: {summary: "컨슈머가 꺼짐: tmi-mongo-activity"}}]
+      - eval_time: 17m
+        alertname: ConsumerDelayed
+        exp_alerts: [{exp_labels: {severity: warning, consumergroup: tmi-mongo-activity}, exp_annotations: {summary: "컨슈머가 5분 넘게 밀림: tmi-mongo-activity"}}]
+      - eval_time: 12m
+        alertname: EventsQuarantined
+        exp_alerts: [{exp_labels: {severity: warning, topic: tmi.dlq.quarantined.v1, partition: "0"}, exp_annotations: {summary: "처리하지 못해 격리한 이벤트가 있음. tmi.dlq.quarantined.v1 확인"}}]
+
+  - name: 발행기가 켜졌다 꺼지기를 되풀이하면 울린다
+    interval: 30s
+    input_series:
+      - {series: 'up{job="tmi-node", host="a"}', values: '1x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="a"}', values: '1 0 0 1 0 0 1 0 0 1 0 0 1 0 0 1 0 0 1 0 0 1 0 0'}
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OutboxPublisherDown
+        exp_alerts: [{exp_labels: {severity: critical}, exp_annotations: {summary: "Outbox 발행기가 꺼졌거나 계속 다시 켜짐. 완료 표시와 채팅 정리가 멈춤"}}]
+      - eval_time: 10m
+        alertname: KafkaDown
+        exp_alerts: [{exp_labels: {severity: critical, topic: tmi.activity.recorded.v1}, exp_annotations: {summary: "Kafka 상태를 읽지 못함. Kafka나 kafka_exporter가 꺼짐"}}]
+
+  - name: 발행기를 다른 서버로 옮기면 울리지 않는다
+    interval: 30s
+    input_series:
+      - {series: 'up{job="tmi-node", host="a"}', values: '1x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="a"}', values: '1x20 stale'}
+      - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="b"}', values: '_x20 1x40'}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: OutboxPublisherDown}
