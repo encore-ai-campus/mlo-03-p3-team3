@@ -22,8 +22,9 @@ it('전송 취소한 메시지에는 메뉴가 없다', () => {
   expect(ids({ message_type: 'deleted', body: '삭제된 메시지예요.' }, true)).toEqual([])
 })
 
-it('공감은 서버가 받는 여섯 가지를 정해진 순서로 보여 준다', () => {
-  expect(Object.keys(REACTIONS)).toEqual(['heart', 'laugh', 'wow', 'sad', 'angry', 'like'])
+it('공감은 서버가 받는 일곱 가지를 정해진 순서로 보여 준다', () => {
+  expect(Object.keys(REACTIONS)).toEqual(['heart', 'laugh', 'wow', 'sad', 'angry', 'like', 'question'])
+  expect(REACTIONS.question).toEqual({ symbol: '❓', label: '물음표' })
 })
 
 it('메뉴 위에 요일과 보낸 시각을 보여 준다', () => {

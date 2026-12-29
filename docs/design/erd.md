@@ -326,7 +326,7 @@ erDiagram
   chat_message_reactions {
     bigint message_id PK, FK
     bigint user_id PK, FK
-    varchar reaction "12, heart/like/laugh/wow/sad/angry"
+    varchar reaction "12, heart/like/laugh/wow/sad/angry/question"
   }
 ```
 
