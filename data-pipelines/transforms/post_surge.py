@@ -109,7 +109,7 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
     """다른 파이프라인과 같은 환경 변수를 Spark의 Kafka 옵션으로 바꾼다."""
     options = {
         "kafka.bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
-        "kafka.group.id": group,  # 작업마다 정해 둔 그룹에만 권한을 준다.
+        "kafka.group.id": group,  # 작업마다 그룹을 따로 쓴다.
         "subscribe": TOPIC,
         # 처음 켤 때 남아 있는 기록부터 읽어야 "평소"를 알 수 있다.
         "startingOffsets": "earliest",
@@ -129,7 +129,8 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
             "org.apache.kafka.common.security.plain.PlainLoginModule required "
             f'username="{user}" password="{password}";'
         )
-    if env.get("KAFKA_CA_FILE"):
+    # 암호화하지 않는 Kafka에는 인증서가 필요 없다. 경로만 남아 있어도 파일을 찾지 않는다.
+    if protocol.endswith("SSL") and env.get("KAFKA_CA_FILE"):
         options["kafka.ssl.truststore.type"] = "PEM"
         # 경로가 아니라 내용을 넘긴다. 클러스터에서는 이 파일이 없는 워커도 Kafka에 접속한다.
         options["kafka.ssl.truststore.certificates"] = Path(env["KAFKA_CA_FILE"]).read_text("ascii")

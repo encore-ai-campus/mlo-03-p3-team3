@@ -37,9 +37,10 @@ exec 9> /run/tmi-spark-install.lock
 if ! flock -n 9; then echo "Another install is running" >&2; exit 1; fi
 test -s "$archive"
 if [ ! -x /opt/spark/bin/spark-submit ] || [ ! -x "$python" ]; then echo "Run prepare_vm.sh first" >&2; exit 1; fi
-for file in spark.env kafka-ca.pem; do
-    if [ ! -s "$settings/$file" ]; then echo "$settings/$file is missing" >&2; exit 1; fi
-done
+if [ ! -s "$settings/spark.env" ]; then echo "$settings/spark.env is missing" >&2; exit 1; fi
+# 인증서를 쓰는 Kafka일 때만 spark.env에 경로가 있다.
+ca=$(sed -n 's/^KAFKA_CA_FILE=//p' "$settings/spark.env" | tail -n 1 | tr -d "\"'\r")
+if [ -n "$ca" ] && [ ! -s "$ca" ]; then echo "$ca is missing" >&2; exit 1; fi
 release=$releases/$(basename "$archive" .tar.gz)
 if [ -e "$release" ]; then echo "$release already exists" >&2; exit 1; fi
 

@@ -37,7 +37,6 @@ VM 준비, 접속 정보, 배포는 [Spark VM 안내](../../infra/spark/README.m
    GRANT SELECT, INSERT, DELETE ON tmi_admin.aggregation_freshness TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi-spark-usage` 그룹의 읽기 권한을 더합니다. 토픽은 급증 탐지와 같은 `tmi.activity.recorded.v1`입니다.
-3. 클러스터의 `gateway`에 설치합니다: [클러스터에서 돌리기](../../infra/spark/README.md#클러스터yarn에서-돌리기)
+2. 클러스터의 `gateway`에 설치합니다: [클러스터에서 돌리기](../../infra/spark/README.md#클러스터yarn에서-돌리기)
 
 켜지면 `ready`가 한 번 나오고, 1분마다 `batch 번호: rows 저장한 행 수`가 나옵니다. 세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.

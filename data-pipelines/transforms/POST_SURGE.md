@@ -36,8 +36,6 @@ flowchart LR
    GRANT SELECT, INSERT, DELETE ON tmi_admin.post_surge_5m TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. Kafka 계정에 `tmi.activity.recorded.v1` 토픽과 `tmi-spark-surge` 그룹의 읽기 권한을 줍니다. MongoDB 컨슈머와 계정을 나눠 씁니다.
-
 켜지면 `ready`가 한 번 나오고, 새 기록이 있을 때 1분마다 `batch 번호: windows 구간 수, surges 급증 수`가 나옵니다.
 
 서버를 다시 켜면 자동으로 켜지고, 멈춘 곳부터 이어서 읽습니다. 읽은 위치는 Kafka가 아니라 VM의 `/var/lib/tmi-spark`에 있어 Kafbat의 컨슈머 밀림에는 나오지 않습니다. **세는 방식을 바꾸면 코드의 `CHECKPOINT` 번호를 올립니다.** Kafka에 남은 7일치를 처음부터 다시 셉니다.
