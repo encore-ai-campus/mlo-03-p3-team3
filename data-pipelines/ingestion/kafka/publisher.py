@@ -105,10 +105,23 @@ CDC_TOPICS = (
     "tmi.comments.changed.v1",
     "tmi.chat.changed.v1",
 )
+# OUTBOX_CDC_ALL_MIN_ID부터는 글·운영 이벤트도 Debezium이 보낸다.
+CDC_ALL_TOPICS = (*CDC_TOPICS, "tmi.posts.changed.v1", "tmi.ops.recorded.v1")
 
 
 def kind(event_type: str) -> str:
     return event_type.split(".", 1)[0]
+
+
+def skipped(row) -> str | None:
+    """보내지 않고 끝낼 행의 이유. Debezium(infra/debezium)도 같은 행을 보내지 않는다."""
+    if row.event_type in CDC_ACTIVITY_TYPES and ACTIVITY_ENVELOPE in row.payload:
+        return None
+    if row.event_type == MOVED:
+        return SKIPPED_MOVED
+    if row.schema_version == 1 and kind(row.event_type) in CONTENT:
+        return SKIPPED
+    return None
 
 
 def message(row) -> dict[str, Any]:
@@ -179,14 +192,13 @@ def publish_batch(
             ),
         )
         query = query.where(not_(and_(table.c.id >= minimum, cdc_events)))
+    if every := settings.outbox_cdc_all_min_id:
+        query = query.where(table.c.id < every)
     rows = db.execute(query.order_by(table.c.id).limit(BATCH)).all()
-    skipped, moved, sent, failed = [], [], [], {}
+    ignored, moved, sent, failed = [], [], [], {}
     for row in rows:
-        if row.event_type == MOVED and ACTIVITY_ENVELOPE not in row.payload:
-            moved.append(row.id)
-            continue
-        if row.schema_version == 1 and kind(row.event_type) in CONTENT:
-            skipped.append(row.id)
+        if reason := skipped(row):
+            (moved if reason == SKIPPED_MOVED else ignored).append(row.id)
             continue
 
         def delivered(error, _message, row_id=row.id):
@@ -211,13 +223,13 @@ def publish_batch(
 
     attempts = EventOutbox.attempts + 1
     mark(db, sent, published_at=utcnow(), attempts=attempts, last_error=None)
-    mark(db, skipped, published_at=utcnow(), last_error=SKIPPED)
+    mark(db, ignored, published_at=utcnow(), last_error=SKIPPED)
     mark(db, moved, published_at=utcnow(), last_error=SKIPPED_MOVED)
     for reason, ids in failed.items():
         # 권한이나 토픽이 없을 때다. 설정을 고치면 이어서 보낸다.
         mark(db, ids, attempts=attempts, last_error=reason)
         logger.error("Kafka가 거절함: %d건, 이유 %s", len(ids), reason)
-    return len(sent) + len(skipped) + len(moved), sum(map(len, failed.values()))
+    return len(sent) + len(ignored) + len(moved), sum(map(len, failed.values()))
 
 
 def clean(db: Connection, now: datetime) -> int:
@@ -247,7 +259,8 @@ def connect_cdc_ack() -> Consumer:
             "auto.offset.reset": "earliest",
         }
     )
-    consumer.subscribe(list(CDC_TOPICS))
+    topics = CDC_ALL_TOPICS if settings.outbox_cdc_all_min_id else CDC_TOPICS
+    consumer.subscribe(list(topics))
     return consumer
 
 

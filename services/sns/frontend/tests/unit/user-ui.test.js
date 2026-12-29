@@ -3,7 +3,7 @@ import { collectPages, media, otherName } from '../../src/api/user'
 import { recentSearches, saveRecent, session } from '../../src/stores/session'
 import { alertLink, alertText, groupAlerts } from '../../src/views/notifications/group'
 import { MAX_BYTES, pickImages } from '../../src/views/posts/images'
-import { actionTitle, appealView } from '../../src/views/safety/text'
+import { actionSteps, actionTitle, appealView } from '../../src/views/safety/text'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -36,6 +36,7 @@ it('알림 문구는 묶음 인원을 표시하고 대상에 맞는 화면으로
   expect(alertLink({ target_type: 'post', target_id: 7 })).toBe('#/post/7')
   expect(alertLink({ target_type: 'room', target_id: 3 })).toBe('#/messages/room-3')
   expect(alertLink({ target_type: 'user', actor })).toBe('#/profile/friend')
+  expect(alertLink({ target_type: 'action', target_id: 5 })).toBe('#/settings/actions')
 })
 
 it('사진은 형식·크기·장수를 먼저 거른다', () => {
@@ -94,7 +95,7 @@ it('커서 목록을 끝까지 모으되 쪽 수 상한을 지킨다', async () 
   await expect(collectPages(load, 2)).resolves.toEqual([1, 2, 3])
 })
 
-it('안전 센터는 조치와 이의제기 상태를 문장으로 바꾸고 모르는 값에도 깨지지 않는다', () => {
+it('내 조치는 조치와 이의제기 상태를 문장으로 바꾸고 모르는 값에도 깨지지 않는다', () => {
   expect(actionTitle({ action_type: 'warn', target_type: 'post' })).toBe('내 게시물에 경고를 받았어요')
   expect(actionTitle({ action_type: 'warn', target_type: 'user' })).toBe('계정에 경고를 받았어요')
   expect(actionTitle({ action_type: 'hide', target_type: 'comment' })).toBe('내 댓글이 숨겨졌어요')
@@ -102,4 +103,16 @@ it('안전 센터는 조치와 이의제기 상태를 문장으로 바꾸고 모
   expect(appealView('received')).toMatchObject({ label: '이의제기 접수됨', open: true })
   expect(appealView('upheld')).toMatchObject({ label: '원래 조치 유지', open: false })
   expect(appealView('unknown')).toMatchObject({ label: '이의제기 처리 중', open: true })
+})
+
+it('내 조치는 받은 날부터 이의제기 결과까지 순서대로 보여 준다', () => {
+  const action = { created_at: '2026-12-21T08:13:00Z', appeal_status: null }
+  expect(actionSteps(action)).toEqual([])
+  const received = actionSteps({ ...action, appeal_status: 'received' }, { created_at: '2026-12-22T01:00:00Z', decided_at: null })
+  expect(received.map(step => [step.label, step.done])).toEqual([['조치를 받았어요', true], ['이의제기를 보냈어요', true], ['이의제기 접수됨', false]])
+  expect(received[1].at).toBe('2026-12-22T01:00:00Z')
+  const decided = actionSteps({ ...action, appeal_status: 'reversed' }, { created_at: '2026-12-22T01:00:00Z', decided_at: '2026-12-23T01:00:00Z', decision_note: '확인했어요' })
+  expect(decided[2]).toMatchObject({ label: '조치 취소됨', done: true, at: '2026-12-23T01:00:00Z', note: '확인했어요' })
+  // 이의제기 목록을 못 불러와도 단계는 그대로 보인다.
+  expect(actionSteps({ ...action, appeal_status: 'in_review' })).toHaveLength(3)
 })

@@ -129,7 +129,6 @@ loadProfile()
           <h1>{{ handle }}</h1>
           <template v-if="mine">
             <a class="secondary" href="#/settings/profile">프로필 편집</a>
-            <a class="mobile" href="#/safety">안전 센터</a>
             <a class="mobile" href="#/settings" aria-label="설정"><UserIcon name="settings" /></a>
           </template>
           <template v-else-if="user.blocked_by_me">

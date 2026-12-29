@@ -1,6 +1,6 @@
 # TMI 운영 DB 신규 설치
 
-[확정 ERD v0.2](../../docs/design/erd.md)와 022번까지의 마이그레이션을 반영해 MariaDB 10.11.14에 SNS·공용 DB `tmi`, 광고 DB `tmi_ads`, 관제·집계 DB `tmi_admin`을 생성한다. **이 세 DB나 이전 분석 DB `tmi_analytics` 중 하나라도 이미 있으면 설치가 중단된다.**
+[확정 ERD v0.2](../../docs/design/erd.md)와 024번까지의 마이그레이션을 반영해 MariaDB 10.11.14에 SNS·공용 DB `tmi`, 광고 DB `tmi_ads`, 관제·집계 DB `tmi_admin`을 생성한다. **이 세 DB나 이전 분석 DB `tmi_analytics` 중 하나라도 이미 있으면 설치가 중단된다.**
 
 기존 번호 SQL 11개는 Git 이력(`c58645a`)에 보존했다. 이후 변경은 `database/migrations/`에 새 번호로 추가하고 이 설치본과 동기화한다. 기존 DB는 적용 이력을 확인한 뒤 누락된 마이그레이션을 번호순으로 실행한다.
 
@@ -26,7 +26,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 | DB | 테이블 | 컬럼 | PK가 있는 테이블 | 외래 키 |
 | --- | ---: | ---: | ---: | ---: |
 | `tmi` | 24 | 170 | 24 | 38 |
-| `tmi_ads` | 14 | 109 | 14 | 29 |
+| `tmi_ads` | 14 | 110 | 14 | 29 |
 | `tmi_admin` | 28 | 232 | 28 | 11 |
 
 `matches_production`이 1이면 운영 기준 버전과 일치한다. 스키마 조회에 표의 세 DB가 모두 `utf8mb4` / `utf8mb4_unicode_ci`로 표시되어야 한다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.

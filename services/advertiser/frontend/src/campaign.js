@@ -11,6 +11,27 @@ export const STATES = {
   ended: { label: '끝남', tone: 'end' },
 }
 
+// 광고 유형. button은 피드 광고의 버튼 글자로, SNS의 views/feed/list.js와 같아야 한다.
+export const AD_TYPES = [
+  { id: 'site', label: '사이트·프로젝트', button: '자세히 보기' },
+  { id: 'shop', label: '쇼핑', button: '구매하러 가기' },
+  { id: 'recruit', label: '채용', button: '지원하기' },
+  { id: 'event', label: '이벤트·예약', button: '신청하기' },
+  { id: 'profile', label: '내 계정 알리기', button: '프로필 보기' },
+]
+export const buttonOf = id => AD_TYPES.find(type => type.id === id).button
+export const adType = row => AD_TYPES.find(type => type.id === (row.landing_type === 'profile' ? 'profile' : row.link_type)) ?? AD_TYPES[0]
+
+export const creativeForm = row => ({
+  type: row ? adType(row).id : 'site', headline: row?.headline ?? '', body: row?.body ?? '',
+  landing_url: row?.landing_url ?? '', media_id: row?.media_id ?? null, image_url: row?.image_url ?? '',
+})
+// 화면에서 고른 유형을 서버가 받는 모양으로 바꾼다. 내 계정이면 주소를 보내지 않는다.
+export function creativeOf({ type, headline, body, landing_url, media_id }) {
+  const landing = type === 'profile' ? { landing_type: 'profile' } : { landing_type: 'url', landing_url, link_type: type }
+  return { headline, body, media_id, ...landing }
+}
+
 const DAY = 86400000
 const END = ['end', '끝내기']
 const ACTIONS = {

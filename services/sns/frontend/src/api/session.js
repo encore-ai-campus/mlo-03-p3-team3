@@ -1,9 +1,19 @@
+import { trackPageRead } from '../stores/pageLoad'
+
 export function loginEmail(value, dev = import.meta.env.DEV) {
   const id = value.trim()
   return dev && id === 'admin' ? 'admin@demo.test' : id
 }
 
-export async function api(path, { method = 'GET', body, key, signal } = {}) {
+export function api(path, options = {}) {
+  if (options.method && options.method !== 'GET') return send(path, options)
+  return trackPageRead(timeout => {
+    const signal = timeout && options.signal ? AbortSignal.any([timeout, options.signal]) : timeout || options.signal
+    return send(path, { ...options, signal })
+  })
+}
+
+async function send(path, { method = 'GET', body, key, signal }) {
   const headers = {}
   const multipart = body instanceof FormData
   if (body && !multipart) headers['Content-Type'] = 'application/json'
@@ -13,6 +23,7 @@ export async function api(path, { method = 'GET', body, key, signal } = {}) {
   })
   if (response.status === 204) return null
   const data = await response.json().catch(() => null)
+  signal?.throwIfAborted()
   if (!response.ok) {
     const fallback = response.status === 422 ? '입력 내용을 확인해 주세요.' : '요청을 처리하지 못했습니다.'
     const error = new Error(typeof data?.detail === 'string' ? data.detail : fallback)

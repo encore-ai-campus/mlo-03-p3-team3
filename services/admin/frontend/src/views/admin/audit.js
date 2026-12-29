@@ -15,7 +15,7 @@ const FIELDS = {
   status: '상태', review_status: '심사', delivery_status: '송출', review_note: '심사 의견', suspend_reason: '중단 이유',
   submitted_at: '심사 요청', reviewed_at: '심사한 때', suspended_at: '중단한 때', starts_at: '시작', ends_at: '끝',
   daily_budget: '하루 예산', total_budget: '총예산', bid_amount: '단가', served: '내보낸 횟수', spend: '쓴 광고비',
-  headline: '제목', body: '설명', image_url: '사진', landing_type: '연결 종류', landing_url: '연결 주소',
+  headline: '제목', body: '설명', image_url: '사진', landing_type: '연결 종류', landing_url: '연결 주소', link_type: '광고 유형',
   landing_post_id: '연결 게시글', enabled: '사용', version: '버전', frequency_cap_daily: '하루 노출 한도', use_interest: '관심사 사용',
   campaign_id: '캠페인 번호', creative_id: '소재 번호', original_transaction_id: '취소한 거래 번호',
 }
