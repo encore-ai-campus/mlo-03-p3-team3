@@ -502,6 +502,9 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
                     "creative_id": chosen.creative_id,
                     "campaign_id": chosen.campaign_id,
                     "placement": "feed",
+                    "slot_index": slot,
+                    "match_reason": "general" if tag_id is None else "interest",
+                    "is_personalized": personalized,
                 },
                 db=db,
             )

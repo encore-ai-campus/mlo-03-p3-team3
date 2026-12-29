@@ -50,6 +50,7 @@ CODES: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "ad_events": {
         "placement": ("feed", "search", "tag"),
+        "match_reason": ("interest", "general"),
         "surface": SURFACE,
         "exit_reason": EXIT,
         "device": DEVICE,

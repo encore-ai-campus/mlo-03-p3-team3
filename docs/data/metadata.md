@@ -60,7 +60,7 @@ Hive의 데이터베이스는 지금 폴더와 [ERD 10.2](../design/erd.md#102-�
 | N2 | 실버는 일어난 일이나 대상의 복수형 | `post_views`, `reactions` |
 | N3 | 골드에서 일 하나가 한 행이면 `fact_`, 대상을 설명하면 `dim_` | `fact_search`, `dim_post` |
 | N4 | 골드에서 기간으로 묶었으면 끝에 기간 | `post_daily`, `ad_daily` |
-| N5 | DB 표를 하루 한 번 복사한 브론즈는 `db_` | `raw.db_ad_clicks` |
+| N5 | DB 표를 하루 한 번 복사한 브론즈는 `db_` | `raw.db_ad_transactions` |
 | N6 | AI-ready는 푸는 문제의 이름. 버전은 표 이름이 아니라 폴더 `v=`에 | `ai.feed_ranking` |
 | N7 | 임시와 시험 표는 네 데이터베이스에 만들지 않음 | |
 

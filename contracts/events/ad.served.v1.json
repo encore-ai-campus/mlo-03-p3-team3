@@ -32,6 +32,46 @@
           "const": "feed",
           "title": "Placement",
           "type": "string"
+        },
+        "slot_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slot Index"
+        },
+        "match_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "interest",
+                "general"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match Reason"
+        },
+        "is_personalized": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Is Personalized"
         }
       },
       "required": [

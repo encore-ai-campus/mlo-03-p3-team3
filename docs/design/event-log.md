@@ -247,7 +247,7 @@
   "payload": {"user_id": 40, "search_id": "b83255d1-b62d-4104-9bf4-760096d68ffd", "keyword_id": 1, "scope": "all", "result_count": 2, "latency_ms": 6} }
 { "event_id": "81e69660-9f9d-4c0a-bc83-8ea7edbc3453", "event_type": "ad.served", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.204Z", "received_at": "2026-12-23T03:10:17.204Z",
   "aggregate_type": "ad_creative", "aggregate_id": 1,
-  "payload": {"user_id": 41, "impression_id": "83637de2-3a07-4fef-8318-79f60736bfe8", "creative_id": 1, "campaign_id": 1, "placement": "feed"} }
+  "payload": {"user_id": 41, "impression_id": "83637de2-3a07-4fef-8318-79f60736bfe8", "creative_id": 1, "campaign_id": 1, "placement": "feed", "slot_index": 5, "match_reason": "general", "is_personalized": true} }
 { "event_id": "df2c3136-0c55-4d44-956c-5be10527ddee", "event_type": "ad.hidden", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.208Z", "received_at": "2026-12-23T03:10:17.208Z",
   "aggregate_type": "ad_creative", "aggregate_id": 1,
   "payload": {"user_id": 41, "creative_id": 1} }

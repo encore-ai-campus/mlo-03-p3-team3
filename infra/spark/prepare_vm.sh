@@ -75,6 +75,11 @@ if ! lake -ls /raw >/dev/null 2>&1; then
     admin -chmod 700 /raw
     admin -chown tmi-spark /raw
 fi
+# 모델이 배울 자료를 버전별로 둔다(data-pipelines/transforms/AD_MART.md).
+if ! lake -ls /ai >/dev/null 2>&1; then
+    env HADOOP_USER_NAME=hadoop HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs -mkdir -p /ai
+    env HADOOP_USER_NAME=hadoop HADOOP_CONF_DIR=/etc/hadoop /opt/hadoop/bin/hdfs dfs -chown tmi-spark /ai
+fi
 
 if [ ! -e "$settings/spark.env" ]; then
     install -m 600 /dev/null "$settings/spark.env"

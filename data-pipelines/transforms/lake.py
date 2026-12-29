@@ -6,9 +6,11 @@
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-RAW = "raw/events"
+RAW_ROOT = "raw"
+RAW = f"{RAW_ROOT}/events"
 CLEAN = "clean"
 MART = "mart"
+AI = "ai"
 TOPICS = (
     "tmi.activity.recorded.v1",
     "tmi.posts.changed.v1",
@@ -82,14 +84,14 @@ PAYLOAD = {
     "INT": (
         "position nth visible_ms max_continuous_ms primary_ms duration_ms watched_ms covered_ms "
         "max_progress_pct play_count pause_count seek_count replay_count result_count latency_ms "
-        "version rank"
+        "version rank slot_index"
     ),
     "STRING": (
         "impression_id content_type surface exit_reason search_id scope placement status title "
-        "content target_type reason_code type change sort object_type"
+        "content target_type reason_code type change sort object_type match_reason"
     ),
     "DOUBLE": "max_ratio",
-    "BOOLEAN": "autoplay completed",
+    "BOOLEAN": "autoplay completed is_personalized",
     "TIMESTAMP": "created_at updated_at",
     "ARRAY<STRING>": "tags",
 }
@@ -158,7 +160,8 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         ("ad.served", "ad.viewed", "ad.exposed", "ad.clicked", "ad.hidden"),
         ["event_type", *SEEN, "p.impression_id", "p.creative_id", "p.campaign_id", "p.placement"]
         + ["p.surface", "p.position AS feed_position", "p.nth AS exposure_nth"]
-        + ON_SCREEN,
+        + ON_SCREEN
+        + ["p.slot_index", "p.match_reason", "p.is_personalized"],
     ),
     "reactions": (
         ("like.added", "like.removed", "bookmark.added", "bookmark.removed"),
@@ -222,10 +225,11 @@ class Lake:
     def write(self, frame, table: str, day: date, *by: str) -> None:
         frame.coalesce(1).write.mode("overwrite").partitionBy(*by).parquet(self.path(table, day))
 
-    def read(self, table: str, days: Iterable[date]):
-        """다 쓴 날만 읽고 dt 열을 붙인다."""
+    def read(self, table: str, days: Iterable[date], merge: bool = False):
+        """다 쓴 날만 읽고 dt 열을 붙인다. merge면 나중에 더한 열이 없는 날은 비워서 읽는다."""
         paths = [self.path(table, day) for day in days if self.has(table, day)]
-        return self.spark.read.option("basePath", self.path(table)).parquet(*paths)
+        reader = self.spark.read.option("basePath", self.path(table))
+        return reader.option("mergeSchema", merge).parquet(*paths)
 
     def prune(self, table: str, day: date) -> list[date]:
         """보존 기간이 지난 날의 폴더만 지운다."""

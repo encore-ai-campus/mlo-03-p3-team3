@@ -11,6 +11,9 @@
     "creative_id": 31,
     "campaign_id": 7,
     "user_id": 16301,
-    "placement": "feed"
+    "placement": "feed",
+    "slot_index": 5,
+    "match_reason": "interest",
+    "is_personalized": true
   }
 }
