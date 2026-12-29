@@ -107,7 +107,7 @@
 
 ### `mart.fact_safety_case`
 
-[요청서 3](../planning/data-requests/03-safety-review.md) · 원천 `clean.safety_cases_db`, `safety_events`, `post_exposures` · 처리가 진행되면 같은 행을 다시 씀. `dt`는 **탐지한 날**
+[요청서 3](../planning/data-requests/03-safety-review.md) · 원천 `clean.safety_cases_db`, `safety_events`, `post_exposures` · 처리가 진행되면 [그날을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **탐지한 날**
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |

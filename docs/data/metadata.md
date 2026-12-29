@@ -1,13 +1,13 @@
-# 메타데이터 관리 규칙: Hive를 쓴다면 (초안)
+# 메타데이터 관리 규칙 (초안)
 
-HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게 하는 규칙입니다. 2026-12-29 develop 코드에서 상태를 확인했습니다. 아직 합의 전이고 Hive는 설치하지 않았습니다. [정할 것](#8-정할-것)이 끝나야 확정됩니다.
+HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게 하는 규칙입니다. 2026-12-29 develop 코드에서 상태를 확인했습니다. **표 목록은 Hive Metastore로 관리하기로 정했고, 아직 설치하지 않았습니다.** 나머지 규칙은 [정할 것](#8-정할-것)이 끝나야 확정됩니다.
 
 | 이미 있는 기준 | 이 문서에서 다루지 않는 것 |
 | --- | --- |
 | [표준화 규칙](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/standardization.md) S01~S12 (초안 브랜치) | 열 이름, 시각, 코드값 |
 | [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 이벤트 표 13개는 지금 코드와 열이 모두 같음 |
 | [골드와 AI-ready 데이터 사전](gold-dictionary.md) | 골드와 학습 자료 열의 뜻 |
-| [Hive와 Iceberg](hive-iceberg.md) | 버전, 우리 서버와의 궁합, 시험할 것 |
+| [Hive로 표 목록 관리하기](hive.md) | 버전, 설치 계획, 시험할 것 |
 | [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md) | 저장 순서, 보존 기간, 품질 검사 |
 
 ## 1. 무엇을 어디에 적나
@@ -41,7 +41,7 @@ flowchart LR
 | 저장하는 방법 | Spark가 날짜 폴더를 통째로 바꿈 | 그대로. 저장이 끝나면 날짜를 등록 |
 | 열과 뜻 확인 | 코드를 읽어야 함 | `DESCRIBE clean.searches` |
 
-**버전은 Hive Metastore 3.1.3, Iceberg 1.12.0을 제안합니다.** 이유와 어느 표에 Iceberg를 쓸지는 [Hive와 Iceberg](hive-iceberg.md)에 있습니다. 아래 4장과 5장은 그냥 Parquet 표의 규칙입니다.
+버전은 Hive Metastore 3.1.3입니다. 이유와 설치 순서는 [Hive로 표 목록 관리하기](hive.md)에 있습니다.
 
 ## 3. 데이터베이스와 표 이름
 
@@ -134,28 +134,19 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
 | 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 13개와 골드 3개의 열이 코드와 같음 |
-| 3 | 시험 환경에서 Metastore, Iceberg, Spark 연결 | 아래 네 가지와 [Iceberg 시험](hive-iceberg.md#5-시험할-것)을 모두 확인 |
+| 3 | 시험 환경에서 Metastore와 Spark 연결 | [시험할 것](hive.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |
 | 6 | `data_assets`에 HDFS 표 등록, 빠지면 실패하는 CI 검사 | 등록하지 않은 표가 0개 |
 
-3번에서 확인할 것:
-
-- [ ] `occurred_at`이 Spark로 바로 읽은 값과 같음(9시간 차이 없음)
-- [ ] `DECIMAL(5,4)`인 `max_visible_ratio`를 읽을 수 있음
-- [ ] 하루치 행 수가 폴더를 바로 읽은 것과 같음
-- [ ] 표를 지웠을 때 HDFS 파일이 남아 있음
-
 ## 8. 정할 것
+
+Hive Metastore를 쓰는 것은 정했습니다. 켤 서버와 표 정보를 둘 DB의 제안은 [설치 계획](hive.md#3-설치-계획)에 있습니다.
 
 | 번호 | 정할 것 | 제안 |
 | --- | --- | --- |
-| H1 | Hive 범위 | Metastore만 먼저. 조회 서버는 Spark 밖에서 SQL로 볼 사람이 생기면 |
-| H2 | 버전과 저장 방식 | Hive Metastore 3.1.3, 값이 바뀌는 팩트 표만 Iceberg 1.12.0 |
-| H3 | Metastore가 쓸 DB | MariaDB에 전용 데이터베이스와 계정을 새로 만듦. 업무 데이터베이스와 섞지 않음 |
-| H4 | Metastore를 켤 서버 | `gateway`. 작업을 보내는 곳과 같아 가깝지만, 꺼지면 함께 멈춤 |
-| H5 | `clean.member_days`의 보존 | 회원 번호만 있는 표인데 **지우는 코드가 없어 계속 쌓임.** 다른 실버처럼 180일 |
-| H6 | `data_assets.layer`의 값 | 설명에 `ai`를 더함 |
-| H7 | `data_assets`의 개인정보 등급 | 지금은 대부분 `identifiable`이고 검토한 날짜가 비어 있음. 맡은 서비스가 다시 확인 |
-| H8 | ERD의 광고 표 | [ERD 10.2](../design/erd.md#102-데이터-레이크-테이블-hdfs-parquet)의 `mart.ad_events`, `mart.ad_attribution`은 아직 만들지 않은 설계. `fact_ad_impression` 하나로 바꿀지 승인 필요 |
-| H9 | 단계별 MinIO 버킷으로 옮길지 | [요청서 1](../planning/data-requests/01-feed-personalization.md#8-확인-방법과-정할-것)에서 정함. 옮기면 Hive의 위치만 바뀌고 표 이름은 그대로 |
+| Q1 | `clean.member_days`의 보존 | 회원 번호만 있는 표인데 **지우는 코드가 없어 계속 쌓임.** 다른 실버처럼 180일 |
+| Q2 | `data_assets.layer`의 값 | 설명에 `ai`를 더함 |
+| Q3 | `data_assets`의 개인정보 등급 | 지금은 대부분 `identifiable`이고 검토한 날짜가 비어 있음. 맡은 서비스가 다시 확인 |
+| Q4 | ERD의 광고 표 | [ERD 10.2](../design/erd.md#102-데이터-레이크-테이블-hdfs-parquet)의 `mart.ad_events`, `mart.ad_attribution`은 아직 만들지 않은 설계. `fact_ad_impression` 하나로 바꿀지 승인 필요 |
+| Q5 | 단계별 MinIO 버킷으로 옮길지 | [요청서 1](../planning/data-requests/01-feed-personalization.md#8-확인-방법과-정할-것)에서 정함. 옮기면 Hive의 위치만 바뀌고 표 이름은 그대로 |
