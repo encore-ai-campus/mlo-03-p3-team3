@@ -1,14 +1,16 @@
 from typing import Annotated, Literal
+from urllib.parse import unquote
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Header, Query, Request, Response
 
 from tmi_sns.common.deps import Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
+from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.posts.schemas import PostPage
-from tmi_sns.modules.search import service
+from tmi_sns.modules.search import autocomplete, service
 from tmi_sns.modules.search.schemas import SearchResponse, TrendTagsResponse, TrendTopicsResponse
 
 router = APIRouter(prefix="/api", tags=["search"])
@@ -16,6 +18,11 @@ router = APIRouter(prefix="/api", tags=["search"])
 # 검색: 회원·IP별 1분에 60회 (API 공통 규칙 §1.6)
 SEARCH_LIMIT = 60
 SEARCH_WINDOW = 60
+
+
+def _limit(request: Request, viewer: OptionalUser, bucket: str) -> None:
+    who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
+    limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -35,9 +42,7 @@ def search(
 ) -> SearchResponse:
     """suggest는 멘션·채팅 상대 찾기에 쓴다. 검색 통계에 남기지 않고 횟수도 따로 센다(#196)."""
     suggest = suggest and scope == "users"
-    who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
-    bucket = "suggest" if suggest else "search"
-    limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+    _limit(request, viewer, "suggest" if suggest else "search")
     try:
         visit = UUID(x_search_visit) if x_search_visit and not suggest else None
     except ValueError:
@@ -66,6 +71,24 @@ def search(
                 background.add_task(service.record_search, bind, record)
         background.add_task(service.record_served, bind, served)
     return response
+
+
+@router.get("/search/autocomplete")
+def autocomplete_keywords(
+    request: Request,
+    response: Response,
+    viewer: OptionalUser,
+    db: Db,
+    x_search_prefix: Annotated[str, Header(min_length=1, max_length=600)],
+) -> dict[str, list[str]]:
+    _limit(request, viewer, "autocomplete")
+    # 제출 전 입력은 접근 로그의 URL에 남지 않도록 헤더로 받는다.
+    try:
+        prefix = unquote(x_search_prefix, errors="strict")
+    except UnicodeDecodeError:
+        raise AppError(422, "VALIDATION_ERROR", "검색어 인코딩을 확인해 주세요.") from None
+    response.headers["Cache-Control"] = "no-store"
+    return {"items": autocomplete.suggestions(db, prefix)}
 
 
 @router.get("/trends/tags", response_model=TrendTagsResponse)

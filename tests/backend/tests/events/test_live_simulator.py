@@ -351,9 +351,10 @@ def test_resumes_only_after_service_recovers(world, monkeypatch):
 
 def test_ends_at_the_set_time(world, monkeypatch):
     config, root = world
-    until = datetime.fromtimestamp(time.time() + 2, UTC).isoformat()
+    # 느린 CI에서도 방문이 시작된 뒤, 끝나기 전에 멈추도록 넉넉히 둔다.
+    until = datetime.fromtimestamp(time.time() + 10, UTC).isoformat()
     long = [visit(n, n, views=100_000, queries=[]) for n in range(2)]
-    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(20))
+    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(4_000))
     result, folder, stopper = go(monkeypatch, (config | {"until": until}, root), long)
     assert "종료 시각" in result and not stopper.file.exists()
     assert {row[4] for row in live.rows(folder, "visits.csv")} == {"stopped"}
@@ -362,9 +363,9 @@ def test_ends_at_the_set_time(world, monkeypatch):
 
 def test_stop_file_ends_running_visits(world, monkeypatch):
     config, root = world
-    threading.Timer(1.5, lambda: live.Stopper(root).stop("시험")).start()
+    threading.Timer(6, lambda: live.Stopper(root).stop("시험")).start()
     long = [visit(n, n, views=100_000, queries=[]) for n in range(3)]
-    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(20))
+    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(4_000))
     began = time.monotonic()
     result, folder, _ = go(monkeypatch, world, long)
     assert result == "멈춤" and time.monotonic() - began < 15
