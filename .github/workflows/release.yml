@@ -37,12 +37,18 @@ jobs:
           VERSION=$(python scripts/release_version.py next --labels "$LABELS" --tags "$(git tag -l 'v*')")
           TARGETS=$(echo "$LABELS" | jq -r '[.[] | select(. == "deploy: backend" or . == "deploy: frontend") | sub("deploy: "; "")] | join(", ")')
           SLOT=$(echo "$LABELS" | jq -r '[.[] | select(. == "deploy: blue" or . == "deploy: green") | sub("deploy: "; "")] | join("")')
+          PREVIOUS=$(git describe --tags --abbrev=0 --match 'v*' "${MERGE_SHA}^1" 2>/dev/null || true)
+          README="변경 없음"
+          if [ -n "$PREVIOUS" ] && ! git diff --quiet "$PREVIOUS" "$MERGE_SHA" -- README.md; then
+            README="수정됨 ([${PREVIOUS}과 비교](https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${VERSION}))"
+          fi
           {
             echo "## 배포 정보"
             echo "- 배포 PR: #${PR_NUMBER} ${PR_TITLE}"
             echo "- 커밋: ${MERGE_SHA}"
             echo "- 배포 대상: ${TARGETS:-없음(문서·설정만)}"
             echo "- 배포 슬롯: ${SLOT:-해당 없음}"
+            echo "- README: ${README}"
             echo "- 라벨: $(echo "$LABELS" | jq -r 'join(", ")')"
             echo
             echo "Jenkins 배포 결과(빌드 번호·헬스 체크·활성 슬롯)는 배포 확인 후 이 릴리스 설명에 덧붙인다."

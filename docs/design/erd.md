@@ -1,6 +1,6 @@
 # TMI ERD (v0.2)
 
-> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../backend/schema/README.md)를 참고한다.
+> 상태: **확정 설계 기준**. §11의 미결 사항은 별도 결정한다. [MariaDB 신규 설치 및 검증 절차](../../database/schema/README.md)를 참고한다.
 > 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3(U01–U29), §4.7–4.16, §5.2–5.8, [팀 가이드라인 §3](../team/guideline.md#3-db마이그레이션-규칙).
 > API 계약은 [API 명세서 공통 규칙](api-spec.md), [사용자 서비스 API](api-spec-user.md), [관리자 API](api-spec-admin.md)를 본다.
 >
@@ -10,10 +10,10 @@
 
 | 항목 | 확인 내용 | 근거 |
 |---|---|---|
-| DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `backend/schema/install.sql` |
-| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `backend/requirements.txt`, `backend/app/main.py` |
-| 마이그레이션 | 번호 붙인 SQL 파일(`backend/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
-| 테스트 DB | SQLite 메모리(`backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
+| DB | **MariaDB 10.11.14**, InnoDB, `utf8mb4` | `AGENTS.md` "데이터베이스는 MariaDB", `services/sns/backend/.env.example`의 `mysql+pymysql://…/tmi?charset=utf8mb4`, `database/schema/install.sql` |
+| 백엔드 | **FastAPI** 0.168 + SQLAlchemy 2.1 + PyMySQL 1.2 | `services/sns/backend/requirements.txt`, `services/sns/backend/tmi_sns/main.py` |
+| 마이그레이션 | 번호 붙인 SQL 파일(`database/migrations/NNN_*.sql`). `alembic`은 의존성에만 있고 쓰지 않음 | 가이드라인 §3 |
+| 테스트 DB | 임시 SQLite 파일(`tests/backend/tests/conftest.py`) | MariaDB 전용 문법은 로컬 MariaDB에서 따로 확인 |
 
 **맞지 않는 점**: 공유 스킬 `api-developer`의 설명이 "SQLite"로 적혀 있습니다. 운영 DB는 MariaDB이고 SQLite는 테스트 전용입니다. 스킬 설명을 고칠지 팀에서 정합니다.
 
@@ -25,7 +25,7 @@
 - **ENUM**: MariaDB `ENUM` 대신 `VARCHAR(20)`과 앱 상수(Pydantic `Literal`)를 씁니다. 그래야 값을 추가할 때 Blue/Green 중인 구버전 코드가 깨지지 않습니다. 허용 값은 아래 표에 적습니다.
 - **JSON**: MariaDB의 `JSON`은 `LONGTEXT`의 별칭이므로 `CHECK (JSON_VALID(col))`을 함께 겁니다. 근거·설정처럼 조회 조건으로 쓰지 않는 값에만 씁니다.
 - **카운터**: `posts.like_count`·`comment_count`는 목록 화면을 빠르게 하려는 비정규화 값입니다. 원장은 `post_likes`·`comments`입니다. 같은 트랜잭션에서 증감하고, 대조 작업으로 차이를 확인합니다.
-- **스키마 분리**: 업무 원장은 `tmi`, 분석 서빙은 `tmi_analytics`입니다. 처음에는 같은 MariaDB 안에서 논리적으로만 나눕니다(기획서 §5.4). 분석 테이블에는 외래 키를 걸지 않습니다.
+- **스키마 분리**: SNS와 공용 업무 원장은 `tmi`, 광고는 `tmi_ads`, 관제와 분석 서빙은 `tmi_admin`입니다. 같은 MariaDB 안에서 나눕니다([022_split_databases.sql](../../database/migrations/022_split_databases.sql)). 표마다 정확한 위치는 [install.sql](../../database/schema/install.sql)이 기준입니다. 분석 테이블에는 외래 키를 걸지 않습니다.
 - **개인정보**: 이메일·비밀번호 해시는 `users`에만 둡니다. 원시 검색어를 사용자와 묶어 저장하지 않습니다(§4.6). 비밀번호는 해시만 저장합니다(argon2 또는 bcrypt, 팀 결정).
 
 ## 2. 전체 관계 개요
@@ -58,7 +58,7 @@ flowchart LR
   end
   subgraph insight["데이터·통계 (insight)"]
     event_outbox
-    analytics[("tmi_analytics.*")]
+    analytics[("tmi_admin.*")]
     lake[("HDFS raw·clean·mart")]
   end
   subgraph ads["광고 (v0.2)"]
@@ -332,7 +332,7 @@ erDiagram
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
 |---|---|---|---|
-| search_keywords | U13·U15·S10·S11 | UK(normalized) | 검색어 사전입니다. 사용자와 연결하지 않습니다. 순위·건수는 `tmi_analytics.search_hourly`에 저장합니다. |
+| search_keywords | U13·U15·S10·S11 | UK(normalized) | 검색어 사전입니다. 사용자와 연결하지 않습니다. 순위·건수는 `tmi_admin.search_hourly`에 저장합니다. |
 | notifications | U20 (P1) | IDX(recipient_id, read_at, created_at), UK(recipient_id, group_key) | 자기 행동은 알림을 만들지 않습니다. 같은 `group_key`가 오면 `group_count`를 올립니다. |
 | notification_settings | U25 (P1) | PK(user_id, type) | 행이 없으면 기본값 `enabled=true`입니다. |
 | chat_rooms | U23 (P1) | IDX(created_by) | 그룹방은 최대 20명입니다(앱 검사). |
@@ -513,6 +513,17 @@ erDiagram
     decimal video_watch_p50
     datetime computed_at
   }
+  post_surge_5m {
+    datetime window_end PK "5분 구간의 끝"
+    bigint post_id PK
+    int exposures
+    int viewers "5명 미만은 저장 안 함"
+    int interested "5초 이상 본 회원"
+    int skipped
+    decimal usual "직전 1시간의 5분 평균"
+    boolean is_surge
+    datetime computed_at
+  }
   retention_cohort {
     date cohort_date PK
     smallint day_n PK "1/7/30"
@@ -540,9 +551,10 @@ erDiagram
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
 | event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
-| activity_hourly 외 5개 | tmi_analytics | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
-| post_dwell_daily | tmi_analytics | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
-| aggregation_freshness | tmi_analytics | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
+| activity_hourly 외 5개 | tmi_admin | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
+| post_dwell_daily | tmi_admin | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
+| post_surge_5m | tmi_admin | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
+| aggregation_freshness | tmi_admin | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 
 열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.
 
@@ -613,8 +625,10 @@ erDiagram
     varchar headline "40"
     varchar body "200"
     bigint media_id FK "NULL 가능"
-    varchar landing_type "profile/post"
+    varchar landing_type "profile/post/url"
     bigint landing_post_id FK "NULL 가능"
+    varchar landing_url "500, https만"
+    varchar link_type "site/shop/recruit/event"
     varchar review_status "pending/approved/rejected/suspended"
     bigint reviewed_by FK
     varchar review_note "300"
@@ -659,7 +673,7 @@ erDiagram
 | ad_groups | AD01·AD03 | IDX(campaign_id, status), IDX(placement, status) | 서빙은 `placement`와 상태로 후보를 고릅니다. |
 | ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
 | ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
-| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 누를 때 `POST /api/events`가 바로 반영합니다(#286). 확정 지출은 `tmi_analytics.ad_hourly` 기준입니다. |
+| ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 누를 때 `POST /api/events`가 바로 반영합니다(#286). 확정 지출은 `tmi_admin.ad_hourly` 기준입니다. |
 | ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
 | ad_clicks | AD03 페이싱 | PK(impression_id) | CPC 광고를 누른 기록입니다. 노출 하나에 비용을 한 번만 뺍니다(#286). |
 | ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
@@ -711,7 +725,7 @@ erDiagram
 
 ## 10. 트렌드·데이터 품질·지표 정의 (insight, v0.2)
 
-`metric_definitions`·`data_assets`는 업무 DB(`tmi`)에 두고, 나머지는 Spark가 쓰는 `tmi_analytics`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
+모두 `tmi_admin`에 둡니다. 레이크(HDFS) 테이블은 §10.2에 목록만 적습니다.
 
 ```mermaid
 erDiagram
@@ -846,18 +860,18 @@ erDiagram
 
 | 테이블 | 스키마 | 기능 | 비고 |
 |---|---|---|---|
-| metric_definitions | tmi | DE06·AD06 | 지표 사전의 단일 기준입니다. 통계 API는 `is_current=true` 버전을 응답에 함께 줍니다(`metric_version`). 정의를 바꾸면 새 버전 행을 추가합니다. |
-| trend_keywords_hourly | tmi_analytics | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
-| trend_topics | tmi_analytics | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
-| trend_cooccurrence_daily | tmi_analytics | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
-| ad_exposure_daily | tmi_analytics | AD06 | 소재별 하루 노출과 보인 시간의 분포입니다. 중앙값은 더할 수 없지만 분포는 더할 수 있어, 어느 기간이든 중앙값을 구합니다(#259). |
-| ad_reach_daily | tmi_analytics | AD06 | 광고를 본 회원입니다. 며칠 동안 본 사람을 한 명으로 세려고 둡니다. 리포트에는 사람 수만 나갑니다. |
-| ad_hourly | tmi_analytics | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
-| experiment_results | tmi_analytics | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
-| dq_checks·dq_check_runs | tmi_analytics | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |
-| external_trend_daily | tmi_analytics | DE09·TR08 | 외부 공식 API에서 받은 상대 지수입니다. 절대량이 아니므로 TMI 건수와 같은 축에 그리지 않고 상관·선행 비교에만 씁니다. 원본 응답은 `raw.external_<provider>`에 남깁니다. |
-| data_assets | tmi | DE08·DE10 | 데이터 카탈로그이자 거버넌스 등록부입니다. 새 마이그레이션이 테이블을 만들면 같은 PR에서 등록해야 하고, CI가 이를 확인합니다. `pii_level=identifiable`인 자산은 레이크 clean 계층으로 내려가지 않습니다. |
-| pipeline_runs | tmi_analytics | DE04·DE07 | 배치·백필 실행 기록입니다. 같은 `job`·`partition_dt`를 다시 돌리면 파티션을 덮어씁니다. |
+| metric_definitions | tmi_admin | DE06·AD06 | 지표 사전의 단일 기준입니다. 통계 API는 `is_current=true` 버전을 응답에 함께 줍니다(`metric_version`). 정의를 바꾸면 새 버전 행을 추가합니다. |
+| trend_keywords_hourly | tmi_admin | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
+| trend_topics | tmi_admin | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
+| trend_cooccurrence_daily | tmi_admin | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
+| ad_exposure_daily | tmi_admin | AD06 | 소재별 하루 노출과 보인 시간의 분포입니다. 중앙값은 더할 수 없지만 분포는 더할 수 있어, 어느 기간이든 중앙값을 구합니다(#259). |
+| ad_reach_daily | tmi_admin | AD06 | 광고를 본 회원입니다. 며칠 동안 본 사람을 한 명으로 세려고 둡니다. 리포트에는 사람 수만 나갑니다. |
+| ad_hourly | tmi_admin | AD05–AD07 | 확정 광고 지표입니다. 무효 클릭은 `clicks`에서 빼고 `invalid_clicks`에 따로 셉니다. 전환은 일 배치에서 7일 귀속으로 다시 계산하므로 7일 동안은 `is_provisional=true`입니다. |
+| experiment_results | tmi_admin | BA04 | 일 배치 결과입니다. `srm_flag`는 실제 노출 비율이 설정과 크게 다를 때(카이제곱 p < 0.001) 켜집니다. |
+| dq_checks·dq_check_runs | tmi_admin | DE05 | 실패 결과는 Grafana 경보로 나가고, 통계 API는 `affects_metrics`에 걸린 지표에 `quality_warning`을 붙입니다. |
+| external_trend_daily | tmi_admin | DE09·TR08 | 외부 공식 API에서 받은 상대 지수입니다. 절대량이 아니므로 TMI 건수와 같은 축에 그리지 않고 상관·선행 비교에만 씁니다. 원본 응답은 `raw.external_<provider>`에 남깁니다. |
+| data_assets | tmi_admin | DE08·DE10 | 데이터 카탈로그이자 거버넌스 등록부입니다. 새 마이그레이션이 테이블을 만들면 같은 PR에서 등록해야 하고, CI가 이를 확인합니다. `pii_level=identifiable`인 자산은 레이크 clean 계층으로 내려가지 않습니다. |
+| pipeline_runs | tmi_admin | DE04·DE07 | 배치·백필 실행 기록입니다. 같은 `job`·`partition_dt`를 다시 돌리면 파티션을 덮어씁니다. |
 
 ### 10.2 데이터 레이크 테이블 (HDFS, Parquet)
 
@@ -865,6 +879,8 @@ erDiagram
 |---|---|---|---|
 | raw | `raw.events`, `raw.cdc_<table>` | `dt`(수신일, KST), `event_type` | Kafka 메시지 원본. CDC는 DE03(P1) |
 | clean | `clean.events` | `dt`(발생일 `occurred_at`, KST) | `event_id` 중복 제거, 스키마 검증, 개인정보 필드 제거 |
+| clean | `clean.post_exposures` 등 주제별 표 12개 | `dt` | `clean.events`의 payload를 표로 편 것. 본문은 글자 수만. 목록은 [lake.py](../../data-pipelines/transforms/lake.py) |
+| clean | `clean.excluded_rows`, `clean.value_issues` | `dt` | 제외한 행의 위치와 이유, DB에 없는 글 |
 | clean | `clean.posts_text` | `dt` | 공개 글의 형태소 분석 결과(TR01). 숨김·삭제 글은 다음 배치에서 빠짐 |
 | mart | `mart.user_daily`, `mart.post_daily`, `mart.session` | `dt` | BA02 분석 마트 |
 | mart | `mart.ad_events`, `mart.ad_attribution` | `dt` | 광고 노출·클릭·전환 귀속(AD05) |
@@ -880,7 +896,7 @@ raw·clean·mart는 레이크하우스의 bronze·silver·gold와 같은 뜻입�
 | D-1 | MariaDB 버전 | 운영 기준은 10.11.14로 확정했습니다. 로컬 Compose도 동일한 버전을 사용합니다. |
 | D-2 | 비밀번호 해시 | argon2id(`argon2-cffi`) 또는 bcrypt 중에서 정합니다. 의존성 추가 PR이 필요합니다. |
 | D-3 | 검색 구현 | 처음에는 `LIKE`와 해시태그·핸들 접두 일치로 시작합니다. 한국어 부분 일치가 필요하면 InnoDB FULLTEXT(ngram) 지원 여부를 확인하거나 별도 색인을 씁니다. |
-| D-4 | 분석 스키마 | `tmi_analytics`를 같은 서버의 별도 DB로 만들지 정합니다. 앱 계정은 분석 DB를 읽기만 하고, Spark 계정만 씁니다. |
+| D-4 | 분석 스키마 | 같은 서버의 별도 DB `tmi_admin`으로 정했습니다. 앱 계정은 분석 DB를 읽기만 하고, Spark 계정만 씁니다. |
 | D-5 | 탈퇴 처리 | 익명화 범위(email·handle·profile)와 콘텐츠 처리(유지·숨김) 보존 기간을 A06과 함께 정합니다. |
 | D-6 | 비회원 읽기 | 기획서 §3.2 결정에 따라 피드·상세 API의 인증 요구가 달라집니다. |
 | D-7 | 트렌드 심사 결과 위치 | 앱 계정에 분석 DB 쓰기 권한을 주지 않으려면 업무 DB에 `trend_topic_reviews(topic_id, status, reviewed_by)`를 두고 Spark가 읽게 합니다. |

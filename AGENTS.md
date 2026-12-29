@@ -2,7 +2,7 @@
 
 ## 1. 프로젝트 개요
 
-- 본 프로젝트는 클린 SNS와 통합 관제 시스템 TMI를 개발한다. 기준 기획서는 [docs/planning/tmi-service-spec.md](docs/planning/tmi-service-spec.md)다.
+- 본 프로젝트는 클린 SNS와 통합 관제 시스템 TMI를 개발한다. 배포 프로젝트는 services/sns, services/admin, services/advertiser에 둔다. 기준 기획서는 [docs/planning/tmi-service-spec.md](docs/planning/tmi-service-spec.md)다.
 - 기능은 5개 서비스(계정·관계, 콘텐츠, 탐색·소통, 데이터·통계, 안전·운영)로 나누며 소유 경로는 [서비스 분담](docs/team/service-roles.md)을 따른다.
 - 프론트엔드는 Vue, 백엔드는 FastAPI를 사용한다.
 - 데이터베이스는 MariaDB를 사용한다.
@@ -30,17 +30,17 @@
 
 ## 4. 백엔드 규칙
 
-- backend/app/modules 아래 기능별로 개발한다.
+- 각 서비스의 `backend/tmi_<서비스>/modules` 아래 기능별로 개발한다.
 - router.py는 HTTP 요청과 응답을 담당한다.
 - schemas.py는 Pydantic 기반 데이터 검증을 담당한다.
 - service.py는 비즈니스 로직을 담당한다.
 - models.py는 ORM 모델을 담당한다.
 - DB 접근 로직이 커지면 repository.py로 분리한다.
-- 환경설정은 app/core에서 관리한다.
-- DB 연결은 app/db에서 관리한다.
+- 환경설정은 백엔드 패키지의 core에서 관리한다.
+- DB 연결은 백엔드 패키지의 db에서 관리한다.
 - 인증 및 권한 검증을 서버에서 수행한다.
-- 백엔드 의존성은 `backend/requirements.txt`(서버 배포), 개발·CI 도구는 `backend/requirements-dev.txt`에서 관리한다.
-- 테스트는 `backend/tests/<모듈>/test_*.py`에 둔다. 린트·포맷은 ruff, 테스트는 pytest를 사용한다(설정 `backend/pyproject.toml`).
+- 서비스별 배포·개발 의존성은 각 `backend/requirements.txt`와 `backend/requirements-dev.txt`에서 관리한다. 교차 서비스 검증 환경은 `tests/backend/requirements.txt`를 사용한다.
+- 테스트는 `tests/backend/tests/<모듈>/test_*.py`에 둔다. 린트·포맷은 ruff, 테스트는 pytest를 사용한다(설정은 각 백엔드와 테스트 경로의 `pyproject.toml`).
 - 게시글 표준 경로는 `/api/posts`다.
 
 ## 5. 프론트엔드 규칙
@@ -48,7 +48,7 @@
 - Vue Composition API와 script setup을 사용한다.
 - API 호출은 src/api에서 관리한다.
 - 공통 UI는 src/components에서 관리한다.
-- 페이지는 src/views/<도메인>/(사용자)과 src/views/admin/(통합 관제)에서 관리한다. 레이아웃은 src/layouts에 둔다.
+- 페이지는 각 서비스의 frontend/src/views/에서 관리한다. 관리자 관제 화면은 services/admin/frontend/src/views/admin에 둔다. 레이아웃은 src/layouts에 둔다.
 - 공통 상태는 src/stores에서 관리한다.
 - 기존 디자인과 컴포넌트를 우선 활용한다.
 - HAProxy가 `/api` 요청을 FastAPI로 직접 전달하므로 프론트엔드에서는 `/api`로 시작하는 상대 경로를 사용한다.
@@ -61,7 +61,7 @@
 - 컬럼명은 snake_case를 사용한다.
 - [확정 ERD](docs/design/erd.md)를 DB 설계 기준으로 삼는다. 기능 개발 전에 해당 테이블의 ERD, 적용된 SQL, ORM을 대조하고 기존 구조를 우선 사용한다.
 - 기능 요청만으로 테이블·컬럼·타입·NULL 허용 여부·기본값·키·제약·인덱스를 임의로 변경하지 않는다. 설계와 구현이 다르거나 변경이 필요하면 차이, 이유, 기존 데이터·API·배포에 미치는 영향과 대안을 보고하고 사용자 승인 후 진행한다.
-- 승인된 변경은 ERD, `backend/migrations/`의 새 번호 SQL, 관련 ORM과 테스트, [신규 설치 SQL](backend/schema/README.md)을 같은 PR에서 동기화한다. 이미 적용한 마이그레이션은 수정하거나 재사용하지 않는다.
+- 승인된 변경은 ERD, `database/migrations/`의 새 번호 SQL, 관련 ORM과 테스트, [신규 설치 SQL](database/schema/README.md)을 같은 PR에서 동기화한다. 이미 적용한 마이그레이션은 수정하거나 재사용하지 않는다.
 - 신규 설치와 기존 데이터 업그레이드를 격리된 MariaDB에서 각각 검증한다. SQL 작성 요청은 공유·운영 DB 실행 권한을 포함하지 않는다.
 - 공유 DB의 데이터를 임의로 생성하거나 삭제하지 않는다.
 - 명시적인 요청 없이 DROP, TRUNCATE 등을 실행하지 않는다.

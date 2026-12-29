@@ -3,9 +3,10 @@
   python data-pipelines/transforms/post_dwell.py --date 2026-12-22 --mongo
   python data-pipelines/transforms/post_dwell.py --date 2026-12-22 --file day.jsonl
 
-- 행동 이벤트로 tmi_analytics.post_dwell_daily의 그날 행을 모두 바꾼다. 여러 번 돌려도 같다.
-- 하루는 한국 시간 0시부터 24시까지다. 끝나지 않은 날은 계산하지 않는다.
-- 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL로 받는다. tmi.posts 읽기와 tmi_analytics 쓰기
+- 행동 이벤트로 tmi_admin.post_dwell_daily의 그날 행을 모두 바꾼다. 여러 번 돌려도 같다.
+- 하루는 한국 시간 0시부터 24시까지다. 끝나지 않은 날은 계산하지 않는다. --date가 없으면 어제다.
+- 서버에서는 tmi-daily@post_dwell.timer가 매일 새벽에 실행한다(README.md).
+- 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL로 받는다. tmi.posts 읽기와 tmi_admin 쓰기
   권한이 필요하다.
 - 입력은 MongoDB의 user_activities나, 한 줄에 메시지 하나인 파일이다. MongoDB 주소는 환경 변수
   MONGODB_URI로 받고 읽기 권한만 있으면 된다. pymongo는 ingestion/mongodb/requirements.txt에 있다.
@@ -88,7 +89,7 @@ class PostDay:
 def collect(events: Iterable[dict], day: date, simulated: bool = False) -> dict[int, PostDay]:
     """그날의 이벤트를 글별로 모은다."""
     posts: dict[int, PostDay] = {}
-    for _, event in events_of(events, day, KINDS, simulated):
+    for _, event in events_of(events, day, KINDS, simulated, virtual=True):
         kind = event["event_type"]
         payload = event["payload"]
         post = posts.setdefault(payload["post_id"], PostDay())
@@ -169,7 +170,7 @@ def post_lengths(db: Connection, ids: list[int]) -> dict[int, tuple[int, int]]:
 
 
 def replace_day(db: Connection, day: date, rows: list[dict]) -> None:
-    delete = text("DELETE FROM tmi_analytics.post_dwell_daily WHERE stat_date = :day")
+    delete = text("DELETE FROM tmi_admin.post_dwell_daily WHERE stat_date = :day")
     db.execute(delete, {"day": day})
     insert(db, "post_dwell_daily", COLUMNS, rows)
 

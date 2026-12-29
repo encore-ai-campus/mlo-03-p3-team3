@@ -115,7 +115,7 @@
 
 개발 단위(기능 ID)와 마이그레이션 순서는 [SNS 백엔드 기능 분할](sns-backend-features.md)에 있습니다.
 
-| 서비스 | 사용자 서비스 API | 관리자 API | 백엔드 모듈(`backend/app/modules/`) |
+| 서비스 | 사용자 서비스 API | 관리자 API | 백엔드 모듈(`services/<서비스>/backend/tmi_<서비스>/modules/`) |
 |---|---|---|---|
 | 계정·관계 | §1 | §2 회원 검색·역할 변경 | accounts·social |
 | 콘텐츠 | §2 | - | posts·media |

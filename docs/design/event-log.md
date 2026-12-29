@@ -4,7 +4,8 @@
 
 - 기준: 2026-12-23, #241·#242 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
 - 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
-- **아직 Kafka로 나가지는 않습니다.** 발행기(#243)와 Kafka(#238)가 준비되면 나갑니다.
+- 2026-12-24부터 [발행기](../../data-pipelines/ingestion/kafka/README.md)가 이 이벤트를 Kafka로 보냅니다.
+- 행동·댓글·채팅의 [Debezium 전환 절차](../../infra/debezium/README.md)는 기존 Kafka 키와 메시지 계약을 유지합니다.
 
 ## 1. 다른 SNS는 어떻게 남기나
 
@@ -33,7 +34,7 @@
 |---|---|---|
 | 예 | 글 작성, 댓글, 좋아요, 신고 | 검색, 광고 노출, 게시물 체류 시간 |
 | 남기는 곳 | MariaDB `event_outbox` | Kafka. 주소가 없으면 서버의 표준 출력 |
-| 코드 | [`write_event()`](../../backend/app/common/outbox.py) | [`log_event()`·`publish()`](../../backend/app/common/event_log.py) |
+| 코드 | [`write_event()`](../../services/sns/backend/tmi_sns/common/outbox.py) | [`log_event()`·`publish()`](../../services/sns/backend/tmi_sns/common/event_log.py) |
 | 잃어버릴 수 있나 | 없음. 글과 이벤트를 한 트랜잭션에 저장 | 있음. 응답을 늦추지 않는 것이 먼저 |
 
 ## 3. 공통 필드
@@ -77,7 +78,7 @@
 
 | `ad.viewed`·`exposed`·`clicked` | 광고가 1초 보임, 사라짐, 광고를 누름 | `tmi.activity.recorded.v1` | `user_id` |
 
-**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다. `ad.*`는 광고 화면이 없어 아직 생기지 않습니다.
+**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다.
 
 ## 5. 실제 이벤트
 
@@ -252,7 +253,7 @@
 
 ### 5.7 화면이 보내는 행동
 
-`POST /api/events`로 받습니다. **화면은 아직 보내지 않아**(#248·#249), 아래는 API에 시험 값을 보내 받은 결과입니다.
+`POST /api/events`로 받습니다. v0.17.0부터 화면이 보냅니다(#248·#249). 아래는 API에 시험 값을 보내 받은 결과입니다.
 
 ```json
 { "event_id": "2c3ed364-1cb1-46e7-96ec-d873911e8be6", "event_type": "post.exposed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.211Z", "received_at": "2026-12-23T03:10:17.211Z", "session_id": "b3c1d091-8c71-45fd-b2eb-5df3aaab5b82", "device": "mobile",
@@ -341,13 +342,13 @@ LIMIT 20;
 
 ## 9. 이벤트를 추가하거나 바꿀 때
 
-1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../backend/app/modules/posts/events.py), 채팅은 [`chat/events.py`](../../backend/app/modules/chat/events.py)에 있습니다. 나머지는 남기는 곳의 값과 [`events/payloads.py`](../../backend/app/modules/events/payloads.py)를 함께 고칩니다. 새 이벤트는 [`events/contracts.py`](../../backend/app/modules/events/contracts.py)의 목록에도 넣습니다.
+1. `payload`를 고칩니다. 게시글과 댓글은 [`posts/events.py`](../../services/sns/backend/tmi_sns/modules/posts/events.py), 채팅은 [`chat/events.py`](../../services/sns/backend/tmi_sns/modules/chat/events.py)에 있습니다. 나머지는 남기는 곳의 값과 [`events/payloads.py`](../../services/sns/backend/tmi_sns/modules/events/payloads.py)를 함께 고칩니다. 새 이벤트는 [`events/contracts.py`](../../services/sns/backend/tmi_sns/modules/events/contracts.py)의 목록에도 넣습니다.
 2. 대상 행을 **잠근 뒤** 같은 트랜잭션에서 기록합니다.
 3. 필드의 뜻을 바꾸거나 없애면 `schema_version`을 올립니다. 추가만 하면 올리지 않습니다.
-4. `backend`에서 형식 파일을 다시 만들고, [`examples/`](../../contracts/events/examples)에 같은 이름의 예시를 넣습니다.
+4. `services/sns/backend`에서 형식 파일을 다시 만들고, [`examples/`](../../contracts/events/examples)에 같은 이름의 예시를 넣습니다.
 
 ```bash
-python -m app.modules.events.contracts
+python -m tmi_sns.modules.events.contracts ../../../contracts/events
 ```
 
 형식 파일은 [`contracts/events/`](../../contracts/events)에 있습니다. 다음 경우에 CI가 실패합니다.

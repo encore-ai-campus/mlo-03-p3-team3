@@ -1,0 +1,11 @@
+# 매시 10분에 지난 24시간의 유형별 게시글과 반응을 다시 센다.
+[Unit]
+Description=TMI Spark batch timer (content_hourly)
+
+[Timer]
+OnCalendar=*-*-* *:10:00
+# 그 시각에 VM이 꺼져 있었으면 켜진 뒤 바로 실행한다.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

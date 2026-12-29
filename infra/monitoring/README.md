@@ -1,10 +1,43 @@
 # 통합 관제 시안의 시스템 모니터링
 
-서버·API·DB와 데이터 파이프라인은 Grafana에서 분리해 본다. 두 JSON은 대시보드 가져오기용 초안이다. 저장소에 이 파일을 추가해도 서비스나 알림이 자동으로 실행되지는 않는다.
+서버·API·DB와 데이터 파이프라인은 Grafana에서 분리해 본다. 팀 관제 서버에는 Grafana, Prometheus, Loki, Alloy가 있고 데이터 서버의 CPU·메모리·디스크, 서비스 상태와 로그를 모은다(2026-12-28). 아래 두 JSON은 그 서버에 넣지 않은 가져오기용 초안이다. 저장소에 이 파일을 추가해도 서비스나 알림이 자동으로 실행되지는 않는다.
 
 1. 개인 검증용 Grafana의 대시보드 가져오기에서 각 JSON을 선택한다. 동일 UID의 기존 대시보드를 덮어쓰지 않는다.
 2. 상단 메트릭 저장소에서 Prometheus를 선택한다. 권한은 Grafana 폴더 단위로 설정한다.
 3. 실제 수집기의 이름과 라벨을 대조한다. 서버는 node_exporter 계열, DB는 mysqld_exporter 계열, Kafka는 kafka_exporter 계열, API는 status 라벨이 있는 요청 카운터와 초 단위 지연 히스토그램을 가정한다. HAProxy는 proxy와 state 라벨을 사용한다. 전체 P95는 히스토그램 버킷을 합친 뒤 계산한다.
-4. Outbox, Kafka 소비 지연, 격리 지표는 [파이프라인 감시](../../data-pipelines/ingestion/kafka/README.md#파이프라인-감시)가 내보낸다. 경보 규칙은 [`tmi-pipeline.rules.yml`](tmi-pipeline.rules.yml)이다. Spark와 집계의 `tmi_*` 이름은 아직 생산자와 합의할 지표 후보이다. 수집기가 제공하지 않는 항목은 비어 있다. 개발 Compose에는 Grafana, Prometheus와 수집기를 포함하지 않는다.
+4. 파이프라인의 `tmi_*` 이름은 생산자와 합의할 지표 후보이다. 수집기가 제공하지 않는 항목은 비어 있다. 개발 Compose에는 Grafana, Prometheus와 수집기를 포함하지 않는다.
 
 누락 지표와 대상 중단을 구별한다. 예를 들어 `up == 0`과 `absent(up{job="api"})`를 실제 job 이름에 맞춰 별도 규칙으로 검증한다. 미수집 구간을 0으로 채우지 않는다. 운영 경보 수신처, 재알림 주기 및 재처리 승인은 운영 환경에서 별도로 정한다.
+
+## 이벤트 파이프라인 경보
+
+발행기, Debezium, 컨슈머가 멈추거나 밀리면 디스코드로 알린다(#252). 이미 수집하는 kafka_exporter와 node_exporter(systemd)의 값만 쓰므로 새로 켤 프로그램이나 DB·Kafka 계정이 없다.
+
+| 경보 | 울리는 때 | 먼저 볼 곳 |
+| --- | --- | --- |
+| `KafkaDown` | Kafka 값을 2분 동안 읽지 못함 | Kafka, kafka_exporter |
+| `DebeziumStopped` | 커넥터의 생존 신호가 약 3분 끊김 | 커넥터 상태, `tmi-kafka-connect` 로그 |
+| `OutboxPublisherDown` | 발행기가 약 2~3분 꺼져 있거나 계속 다시 켜짐 | `journalctl -u tmi-outbox-publisher`, DB 계정 잠금 |
+| `ConsumerDown` | 검색·댓글·채팅·행동 컨슈머가 2분 동안 꺼짐 | 그 컨슈머의 로그 |
+| `ConsumerDelayed` | 5분 전 메시지를 아직 읽지 못함 | 받는 쪽 DB, 컨슈머 로그 |
+| `EventsQuarantined` | 격리 토픽에 새 메시지가 들어옴 | `tmi.dlq.quarantined.v1` |
+
+- 발행기의 완료 확인 그룹 `tmi-outbox-cdc-ack`도 밀림을 본다. 발행기를 처음 켜면 지난 기록을 훑는 10여 분 동안 한 번 울릴 수 있다.
+- 켜져 있지만 Kafka가 거절해 못 보낸 이벤트는 잡지 못한다. `event_outbox.last_error`에서 확인한다.
+- 모니터링 서버가 꺼지면 알림도 오지 않는다.
+
+설치(모니터링 서버, Prometheus 2.45와 Alertmanager 0.26에서 시험):
+
+1. [`tmi-pipeline.rules.yml`](tmi-pipeline.rules.yml)을 `/etc/prometheus/tmi/`에 두고 `prometheus.yml`에 더한다.
+
+   ```yaml
+   rule_files: [/etc/prometheus/tmi/tmi-pipeline.rules.yml]
+   alerting:
+     alertmanagers:
+       - static_configs: [{targets: ["127.0.0.1:9093"]}]
+   ```
+
+2. [`alertmanager.yml`](alertmanager.yml)을 서버에 복사해 웹훅 주소를 넣고, Alertmanager 계정만 읽게 권한을 줄인다. 주소는 저장소에 넣지 않는다.
+3. `promtool check config`와 `amtool check-config`로 확인한 뒤 두 서비스를 다시 읽힌다.
+
+규칙을 고치면 `promtool test rules infra/monitoring/tests/tmi-pipeline.test.yml`을 통과해야 한다.

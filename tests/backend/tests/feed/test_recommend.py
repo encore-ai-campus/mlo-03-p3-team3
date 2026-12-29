@@ -1,0 +1,275 @@
+import random
+import re
+from collections import Counter
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import event, select, text, update
+from sqlalchemy.orm import Session
+
+from tests.helpers import signed_up
+from tmi_sns.core.config import load_settings, settings
+from tmi_sns.core.pagination import encode_ids
+from tmi_sns.db.base import utcnow
+from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.feed import recommend
+from tmi_sns.modules.posts.models import Post
+
+DWELL_SQL = Path(__file__).resolve().parents[4] / "database/migrations/017_post_dwell_daily.sql"
+
+
+def add_posts(engine, handle: str, n: int, days_old: float = 0, likes: int = 0) -> list[int]:
+    """글쓰기 제한을 거치지 않고 글을 넣는다."""
+    with Session(engine) as session:
+        author = session.scalar(select(User.id).where(User.handle == handle))
+        when = utcnow() - timedelta(days=days_old)
+        rows = [
+            Post(
+                author_id=author, title=f"글 {i}", content="본문", like_count=likes, created_at=when
+            )
+            for i in range(n)
+        ]
+        session.add_all(rows)
+        session.commit()
+        return [row.id for row in rows]
+
+
+def read(client, cursor=None, limit=20):
+    params = {"tab": "recommended", "limit": limit}
+    if cursor:
+        params["cursor"] = cursor
+    response = client.get("/api/feed", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def all_ids(client) -> list[int]:
+    page = read(client)
+    ids = [item["id"] for item in page["items"]]
+    while page["next_cursor"]:
+        page = read(client, page["next_cursor"])
+        ids += [item["id"] for item in page["items"]]
+    return ids
+
+
+def test_slots_split_twenty_places():
+    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 6}
+
+
+def test_author_multiplier_matches_reference_values():
+    values = [round(recommend.author_multiplier(k), 3) for k in range(4)]
+    assert values == [1.0, 0.625, 0.438, 0.344]
+
+
+def test_scroll_has_no_duplicates_and_visits_differ(auth_client, client, engine):
+    expected = add_posts(engine, "tester1", 60, likes=3)
+
+    first, second = all_ids(client), all_ids(client)
+
+    assert sorted(first) == sorted(second) == expected
+    assert first != second
+
+
+def test_order_is_kept_while_likes_change(auth_client, client, engine):
+    add_posts(engine, "tester1", 40, likes=1)
+    page = read(client)
+    with Session(engine) as session:
+        session.execute(update(Post).values(like_count=Post.id))
+        session.commit()
+
+    rest = read(client, page["next_cursor"])
+    seen = {item["id"] for item in page["items"]}
+    assert len(rest["items"]) == 20 and not seen & {item["id"] for item in rest["items"]}
+
+
+def test_old_posts_without_likes_get_discovery_slots(auth_client, other_client, client, engine):
+    """이관한 글처럼 최신순에서 밀리고 반응이 없는 글도 첫 화면에 나온다."""
+    old = set(add_posts(engine, "tester2", 300, days_old=30))
+    add_posts(engine, "tester1", 300, likes=5)
+
+    first = [item["id"] for item in read(client)["items"]]
+
+    assert len(old & set(first)) >= 6
+
+
+def test_excludes_my_blocked_and_hidden_posts(auth_client, other_client, new_client, engine):
+    signed_up(new_client(), "tester3")
+    add_posts(engine, "tester1", 5, likes=1)
+    add_posts(engine, "tester2", 5, likes=1)
+    visible = add_posts(engine, "tester3", 5, likes=1)
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == visible[0]).values(status="hidden"))
+        session.commit()
+    auth_client.put("/api/users/tester2/block")
+
+    assert sorted(all_ids(auth_client)) == visible[1:]
+
+
+def test_cursor_cannot_reveal_hidden_posts(auth_client, client, engine):
+    shown, hidden = add_posts(engine, "tester1", 2)
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == hidden).values(status="hidden"))
+        session.commit()
+
+    page = read(client, encode_ids([hidden, shown]))
+    assert [item["id"] for item in page["items"]] == [shown]
+
+
+@pytest.mark.parametrize("ids", [["1"], [True], [0], [2**63], list(range(1, 202))])
+def test_rejects_bad_cursor(client, ids):
+    params = {"tab": "recommended", "cursor": encode_ids(ids)}
+    assert client.get("/api/feed", params=params).status_code == 422
+
+
+def test_empty_service_returns_empty_page(client):
+    assert read(client) == {"items": [], "next_cursor": None, "ads": []}
+
+
+def test_popular_candidates_are_shared_between_requests(auth_client, client, engine):
+    add_posts(engine, "tester1", 3, likes=1)
+    queries = []
+    listener = lambda *args: queries.append(args[2])  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    read(client)
+    first = len(queries)
+    read(client)
+    assert len(queries) - first == first - 1
+
+
+def test_arrange_uses_overlapping_post_once():
+    pools = {"P": [3, 2, 1], "F": [1], "D": [4, 1]}
+    assert sorted(recommend.arrange(pools)) == [1, 2, 3, 4]
+
+
+def test_shuffle_spreads_authors():
+    items = [recommend.Candidate(i, 1 if i <= 10 else i, 1.0) for i in range(1, 31)]
+    order = recommend._shuffle(items, random.Random(1))[::-1]
+    assert sum(i <= 10 for i in order[:15]) <= 3
+
+
+@pytest.fixture
+def dwell(engine, tmp_path, monkeypatch):
+    """SQLite에 분석 DB를 붙이고 하루 집계를 넣는다. 표의 열은 실제 SQL에서 가져온다."""
+
+    def attach(connection, _record) -> None:
+        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_admin")
+
+    event.listen(engine, "connect", attach)
+    engine.dispose()
+    columns = re.findall(r"^    `(\w+)`", DWELL_SQL.read_text(encoding="utf-8"), re.M)
+    with engine.begin() as db:
+        db.execute(text(f"CREATE TABLE tmi_admin.post_dwell_daily ({', '.join(columns)})"))
+    monkeypatch.setattr(settings, "feed_dwell_percent", 40)
+
+    def add(post_id, skipped, ratio, exposures=100, viewers=50, days_ago=1) -> None:
+        row = {
+            "stat_date": (utcnow() - timedelta(days=days_ago)).date().isoformat(),
+            "post_id": post_id,
+            "exposures": exposures,
+            "viewers": viewers,
+            "grade_skip": skipped,
+            "normalized_p50": ratio,
+        }
+        names, values = ",".join(row), ",".join(f":{name}" for name in row)
+        with engine.begin() as db:
+            db.execute(
+                text(f"INSERT INTO tmi_admin.post_dwell_daily ({names}) VALUES ({values})"),
+                row,
+            )
+
+    return add
+
+
+def test_reads_the_table_the_daily_job_writes():
+    """이 시험들은 표를 직접 만든다. 표가 다른 DB로 옮겨지면 여기서 잡는다."""
+    job = (DWELL_SQL.parents[2] / "data-pipelines/transforms/post_dwell.py").read_text("utf-8")
+    written = re.search(r"DELETE FROM (\S+)", job)[1]
+    assert f"FROM {written}\n" in recommend._DWELL.text
+
+
+def popular(engine) -> dict[int, float]:
+    with Session(engine) as session:
+        return {item.id: item.score for item in recommend._load_popular(session)}
+
+
+def test_long_reads_rise_and_skipped_posts_sink(auth_client, engine, dwell):
+    ids = add_posts(engine, "tester1", 5, likes=3)
+    dwell(ids[0], skipped=80, ratio=0.2)
+    dwell(ids[2], skipped=40, ratio=1.0)
+    dwell(ids[4], skipped=5, ratio=2.5)
+
+    scores = popular(engine)
+    base = scores[ids[1]]  # 값이 없는 글
+    ratio = {post_id: round(score / base, 3) for post_id, score in scores.items()}
+
+    # 세 글의 자리는 -2/3, 0, 2/3이고 40%만 반영한다. 값이 없는 글은 그대로 남는다.
+    assert ratio == {
+        ids[0]: pytest.approx(0.733, abs=0.002),
+        ids[1]: 1.0,
+        ids[2]: pytest.approx(1.0, abs=0.002),
+        ids[3]: pytest.approx(1.0, abs=0.002),
+        ids[4]: pytest.approx(1.267, abs=0.002),
+    }
+
+
+def test_days_are_weighted_by_exposures_and_old_days_ignored(auth_client, engine, dwell):
+    first, second = add_posts(engine, "tester1", 2, likes=3)
+    dwell(first, skipped=0, ratio=3.0, exposures=10, viewers=5)
+    dwell(first, skipped=0, ratio=1.0, exposures=90, days_ago=2)  # 평균 1.2
+    dwell(second, skipped=0, ratio=1.5)
+    dwell(second, skipped=0, ratio=0.1, exposures=9000, days_ago=9)
+
+    scores = popular(engine)
+    assert scores[second] > scores[first]
+
+
+def test_video_uses_skips_only(auth_client, engine, dwell):
+    watched, skipped = add_posts(engine, "tester1", 2, likes=3)
+    dwell(watched, skipped=5, ratio=None)
+    dwell(skipped, skipped=90, ratio=None)
+
+    scores = popular(engine)
+    assert scores[watched] / scores[skipped] == pytest.approx(1.2 / 0.8, abs=0.01)
+
+
+@pytest.mark.parametrize(("exposures", "viewers"), [(49, 49), (5000, 19)])
+def test_few_exposures_or_viewers_change_nothing(auth_client, engine, dwell, exposures, viewers):
+    """한 사람이 여러 번 봐서 점수를 올리지 못한다."""
+    ids = add_posts(engine, "tester1", 2, likes=3)
+    dwell(ids[0], skipped=0, ratio=3.0, exposures=exposures, viewers=viewers)
+    dwell(ids[1], skipped=60, ratio=0.5)
+
+    scores = popular(engine)
+    assert scores[ids[0]] == pytest.approx(scores[ids[1]], rel=0.001)
+
+
+def test_turned_off_keeps_scores_and_reads_nothing(auth_client, engine, dwell, monkeypatch):
+    ids = add_posts(engine, "tester1", 3, likes=3)
+    dwell(ids[0], skipped=90, ratio=0.1)
+    monkeypatch.setattr(settings, "feed_dwell_percent", 0)
+    queries = []
+    event.listen(engine, "before_cursor_execute", lambda *args: queries.append(args[2]))
+
+    scores = popular(engine)
+
+    assert max(scores.values()) == pytest.approx(min(scores.values()), rel=0.001)
+    assert len(queries) == 1
+
+
+def test_missing_table_keeps_the_feed(auth_client, client, engine, monkeypatch, caplog):
+    ids = add_posts(engine, "tester1", 3, likes=3)
+    monkeypatch.setattr(settings, "feed_dwell_percent", 40)
+
+    assert sorted(all_ids(client)) == ids
+    assert "체류 시간 집계를 읽지 못해" in caplog.text
+
+
+@pytest.mark.parametrize(("value", "ok"), [("", True), ("50", True), ("-1", False), ("51", False)])
+def test_percent_is_checked_at_start(monkeypatch, value, ok):
+    monkeypatch.setenv("FEED_DWELL_PERCENT", value)
+    if ok:
+        assert load_settings().feed_dwell_percent == int(value or 0)
+    else:
+        with pytest.raises(RuntimeError, match="FEED_DWELL_PERCENT"):
+            load_settings()

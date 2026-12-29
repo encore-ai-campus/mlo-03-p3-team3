@@ -6,7 +6,7 @@
 - 광고 이벤트로 ad_hourly, ad_exposure_daily, ad_reach_daily의 그날 행을 모두 바꾼다.
 - 하루는 한국 시간 0시부터 24시까지다. 접속 주소는 환경 변수 ANALYTICS_DATABASE_URL,
   MONGODB_URI로 받는다(post_dwell.py와 같다).
-- 리포트는 backend/app/modules/ads/admin/report.py가 이 표들로 만든다.
+- 리포트는 services/admin/backend/tmi_admin/modules/ads/admin/report.py가 이 표들로 만든다.
 - 전환은 계산하지 않는다. 클릭한 뒤 7일 동안의 팔로우·좋아요를 연결하는 작업이 따로 필요하다.
 """
 
@@ -224,13 +224,13 @@ def replace_day(db: Connection, day: date, tables: dict[str, list[dict]]) -> Non
     first, last = (moment.replace(tzinfo=None) for moment in bounds(day))
     db.execute(
         text(
-            "DELETE FROM tmi_analytics.ad_hourly "
+            "DELETE FROM tmi_admin.ad_hourly "
             "WHERE bucket_start >= :first AND bucket_start < :last"
         ),
         {"first": first, "last": last},
     )
     for table in ("ad_exposure_daily", "ad_reach_daily"):
-        db.execute(text(f"DELETE FROM tmi_analytics.{table} WHERE stat_date = :day"), {"day": day})
+        db.execute(text(f"DELETE FROM tmi_admin.{table} WHERE stat_date = :day"), {"day": day})
     for table, columns in (
         ("ad_hourly", HOURLY),
         ("ad_exposure_daily", EXPOSURE),
@@ -248,14 +248,14 @@ def run(engine: Engine, events: Iterable[dict], day: date) -> dict[str, int]:
         campaigns = {
             row["id"]: dict(row)
             for row in db.execute(
-                text("SELECT id, bid_type, bid_amount, daily_budget FROM tmi.ad_campaigns")
+                text("SELECT id, bid_type, bid_amount, daily_budget FROM tmi_ads.ad_campaigns")
             ).mappings()
         }
         owner = dict(
             db.execute(
                 text(
-                    "SELECT c.id, g.campaign_id FROM tmi.ad_creatives c "
-                    "JOIN tmi.ad_groups g ON g.id = c.ad_group_id"
+                    "SELECT c.id, g.campaign_id FROM tmi_ads.ad_creatives c "
+                    "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id"
                 )
             )
             .tuples()

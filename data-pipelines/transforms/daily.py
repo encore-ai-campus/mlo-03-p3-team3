@@ -13,11 +13,28 @@ from sqlalchemy.engine import Connection, Engine
 
 KST = timedelta(hours=9)
 KEEP = timedelta(days=30)  # MongoDB가 원본을 두는 기간(ingestion/mongodb/activity.py)
-SIMULATED = "feed0257"  # simulation/events가 만든 이벤트의 session_id 앞부분
+SIMULATED = "feed0257"  # 시뮬레이터가 만든 이벤트의 session_id 앞부분
+FAKE_IDS = 9_000_000_000  # simulation/events가 지어낸 회원 번호는 여기부터다.
+
+
+def fake(session: str = "session_id", user: str = "user_id") -> str:
+    """DB에 없는 회원의 시험 기록을 고르는 Spark SQL 조건.
+
+    가입해서 쓰는 가상 회원도 session_id가 같게 시작하지만, 통계에는 실제 회원처럼 센다.
+    """
+    return (
+        f"(coalesce({session}, '') LIKE '{SIMULATED}%' "
+        f"AND coalesce({user}, {FAKE_IDS}) >= {FAKE_IDS})"
+    )
 
 
 def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def yesterday() -> date:
+    """한국 시간으로 이미 끝난 마지막 날."""
+    return (utcnow() + KST).date() - timedelta(days=1)
 
 
 def bounds(day: date) -> tuple[datetime, datetime]:
@@ -71,16 +88,26 @@ def stored_events(day: date, kinds: tuple[str, ...]) -> Iterator[dict]:
 
 
 def events_of(
-    events: Iterable[dict], day: date, kinds: tuple[str, ...], simulated: bool = False
+    events: Iterable[dict],
+    day: date,
+    kinds: tuple[str, ...],
+    simulated: bool = False,
+    virtual: bool = False,
 ) -> Iterator[tuple[datetime, dict]]:
-    """그날의 이벤트를 (일어난 시각, 이벤트)로 준다. 같은 이벤트가 두 번 와도 한 번만 준다."""
+    """그날의 이벤트를 (일어난 시각, 이벤트)로 준다. 같은 이벤트가 두 번 와도 한 번만 준다.
+
+    simulated면 시뮬레이터가 만든 것만, virtual이면 실제 기록에 가입한 가상 회원의 것을 더해 준다.
+    """
     start, end = bounds(day)
     seen: set[str] = set()
     for event in events:
         if event["event_type"] not in kinds:
             continue
-        # 가상 데이터와 실제 데이터를 섞지 않는다. 서버가 만든 이벤트에는 session_id가 없다.
-        if event.get("session_id", "").startswith(SIMULATED) != simulated:
+        # 서버가 만든 이벤트에는 session_id가 없다.
+        made = event.get("session_id", "").startswith(SIMULATED)
+        if made and virtual and not simulated:
+            made = (event["payload"].get("user_id") or FAKE_IDS) >= FAKE_IDS  # fake()와 같다.
+        if made != simulated:
             continue
         at = datetime.fromisoformat(event["occurred_at"])
         if start <= at < end and event["event_id"] not in seen:
@@ -92,14 +119,15 @@ def events_of(
 def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
     """실행을 pipeline_runs에 남긴다. 안에서 run["rows"]에 쓴 행 수를 넣는다."""
     run = {"rows": 0}
+    again = os.environ.get("IS_BACKFILL") == "1"  # run_batch.sh가 날짜를 받으면 넣는다.
     with engine.begin() as db:
         run_id = db.execute(
             text(
-                "INSERT INTO tmi_analytics.pipeline_runs "
+                "INSERT INTO tmi_admin.pipeline_runs "
                 "(job, partition_dt, is_backfill, status, rows_written, started_at) "
-                "VALUES (:job, :day, 0, 'running', 0, :now)"
+                "VALUES (:job, :day, :again, 'running', 0, :now)"
             ),
-            {"job": job, "day": day, "now": utcnow()},
+            {"job": job, "day": day, "again": again, "now": utcnow()},
         ).lastrowid
     status = "failed"
     try:
@@ -110,7 +138,7 @@ def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
         with engine.begin() as db:
             db.execute(
                 text(
-                    "UPDATE tmi_analytics.pipeline_runs SET status = :status, "
+                    "UPDATE tmi_admin.pipeline_runs SET status = :status, "
                     "rows_written = :rows, ended_at = :now WHERE id = :id"
                 ),
                 {"status": status, "rows": rows, "now": utcnow(), "id": run_id},
@@ -119,7 +147,7 @@ def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
 
 def insert(db: Connection, table: str, columns: tuple[str, ...], rows: list[dict]) -> None:
     statement = text(
-        f"INSERT INTO tmi_analytics.{table} ({', '.join(columns)}) "
+        f"INSERT INTO tmi_admin.{table} ({', '.join(columns)}) "
         f"VALUES ({', '.join(':' + name for name in columns)})"
     )
     for first in range(0, len(rows), 1000):
@@ -134,12 +162,15 @@ def no_events(day: date) -> SystemExit:
 def start(
     parser: ArgumentParser, kinds: tuple[str, ...]
 ) -> tuple[Namespace, Engine, Iterator[dict]]:
-    parser.add_argument("--date", type=date.fromisoformat, required=True, help="한국 시간 날짜")
+    last = yesterday()
+    parser.add_argument(
+        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path)
     source.add_argument("--mongo", action="store_true", help="접속 주소는 환경 변수 MONGODB_URI")
     args = parser.parse_args()
-    if args.date >= (datetime.now(UTC) + KST).date():
+    if args.date > last:
         raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
     events = stored_events(args.date, kinds) if args.mongo else read_file(args.file)
     return args, create_engine(os.environ["ANALYTICS_DATABASE_URL"]), events

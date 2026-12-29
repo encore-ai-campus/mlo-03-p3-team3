@@ -4,28 +4,15 @@
 
 ## 로컬 개발
 
-팀 공용 환경은 [Docker Compose 실행 안내](../infra/local/README.md)를 따릅니다. 새 DB에는 [확정 ERD 설치 SQL](../backend/schema/README.md)이 자동 적용됩니다. 아래 명령은 직접 실행할 때 사용합니다.
+팀 공용 환경은 [Docker Compose 실행 안내](../infra/local/README.md)를 따릅니다. 새 DB에는 [확정 ERD 설치 SQL](../database/schema/README.md)이 자동 적용됩니다. 아래 명령은 직접 실행할 때 사용합니다.
 
-백엔드는 Python 3.12 이상을 사용합니다. 저장소 루트에서 아래 명령을 실행합니다.
+백엔드는 Python 3.12 이상, 프론트엔드는 Node.js 24를 사용합니다. 각 서비스 폴더의 README에 개별 실행 방법이 있습니다.
 
-```bash
-cd backend
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt   # 서버 의존성 + ruff 등 개발 도구
-.venv/bin/python -m uvicorn app.main:app --reload
-```
+- [SNS](../services/sns/README.md)
+- [관리자](../services/admin/README.md)
+- [광고주](../services/advertiser/README.md)
 
-프론트엔드는 Node.js 24를 사용합니다. 저장소 루트에서 아래 명령을 실행합니다.
-
-```bash
-cd frontend
-npm ci
-npm run dev
-```
-
-Windows에서는 `.venv/bin/python` 대신 `.venv\Scripts\python.exe`를 씁니다.
-
-환경 변수가 추가되면 `.env.example`에 변수 이름과 예시 값을 적습니다. 실제 비밀번호와 토큰은 각자의 `.env`에 둡니다.
+전체 검사 전에 가상환경을 활성화하고 저장소 루트에서 `python -m pip install -r tests/backend/requirements.txt`를 실행합니다. 세 서비스의 `frontend/`에서 각각 `npm ci`를 실행합니다. 실제 환경 변수는 배포 환경이나 개인 셸에서 주입합니다.
 
 ## 검사와 CI
 
@@ -75,11 +62,14 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 `develop → main` 배포 PR은 아래 순서를 따릅니다.
 
 1. 현재 활성 슬롯을 확인합니다. 최신 [GitHub Release](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) 설명의 ‘배포 슬롯’과 Jenkins·HAProxy 상태를 대조합니다. 처음 배포라면 팀이 정한 슬롯을 씁니다.
+   - **화면과 API는 같은 색을 씁니다.** 슬롯 라벨은 하나뿐이라, 색이 다른 채 두 배포 대상을 함께 붙이면 어느 슬롯을 골라도 한쪽은 대기 중이 아닙니다. 이때 Jenkins는 두 배포를 모두 시작하지 않고, 병합만 된 상태로 남습니다. SNS·관리자·광고주의 화면과 API를 모두 확인합니다.
+   - 색이 다르면 라벨을 붙이기 전에 HAProxy에서 한쪽을 전환해 맞춥니다. 전환할 서버가 현재 버전이고 헬스 체크가 정상인지 먼저 확인합니다. 예전 버전이면 현재 버전을 그 서버에 먼저 배포합니다. 그대로 전환하면 서비스가 예전 코드로 돌아갑니다.
 2. 배포 대상(`deploy: backend`·`frontend`), **비활성 슬롯**(`deploy: blue` 또는 `deploy: green`), 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
-3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다.
+3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다. 서버에 배포하는 PR은 README 첫머리의 **기준 버전**도 이번 버전과 같아야 합니다. 배포 PR을 올리기 전에 `develop`에서 버전, 날짜, 바뀐 내용을 고칩니다. 문서만 반영하는 릴리스는 고치지 않아도 됩니다.
 4. 팀 리뷰와 명시적 머지 요청 후 병합합니다. Jenkins가 대상·슬롯 라벨대로 대기 슬롯에 배포하고 헬스 체크 후 트래픽을 전환합니다.
-5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯을 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
+5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯과 README가 바뀌었는지를 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
 6. 문제가 생기면 이전 슬롯으로 되돌립니다. 되돌린 사실과 활성 슬롯을 릴리스 설명에 남깁니다.
+7. 화면이나 API 한쪽만 배포하거나 되돌리면 두 색이 달라집니다. 릴리스 설명에 화면과 API의 활성 슬롯을 따로 적고, 다음 배포 전에 1번대로 맞춥니다.
 
 버전은 [SemVer](https://semver.org/lang/ko/)를 따르며 1.0 전까지는 `v0.x.y`입니다.
 
@@ -89,7 +79,7 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 | `release: minor` | `v0.3.1 → v0.4.0` | 기능 추가, 하위 호환되는 API 추가 |
 | `release: patch` | `v0.3.1 → v0.3.2` | 버그 수정, 설정·문서 변경 |
 
-> Jenkins Job이 `deploy: blue`·`deploy: green` 라벨을 읽도록 바뀌기 전까지 슬롯 라벨은 기록용입니다. Job 설정 변경은 인프라 담당이 Jenkins에서 진행합니다.
+> Jenkins Job은 병합된 PR의 `deploy: blue`·`deploy: green` 라벨을 읽고 HAProxy 상태와 비교합니다. 고른 슬롯이 대기 중이 아니면 배포하지 않습니다. Job 설정 변경은 인프라 담당이 Jenkins에서 진행합니다.
 
 ### GitHub 이슈 작성 양식
 
@@ -134,9 +124,9 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 
 ## DB 변경과 PR 전 확인
 
-[확정 ERD](design/erd.md)를 기준으로 개발합니다. 기능 구현 중 설계와 다른 부분이 발견되면 변경 사유와 데이터·API·배포 영향을 공유하고 승인 후 진행합니다. 이미 적용한 SQL은 보존하고 새 번호로 변경을 기록합니다. [신규 설치용 SQL](../backend/schema/README.md)은 기존 DB에 재실행하지 않습니다.
+[확정 ERD](design/erd.md)를 기준으로 개발합니다. 기능 구현 중 설계와 다른 부분이 발견되면 변경 사유와 데이터·API·배포 영향을 공유하고 승인 후 진행합니다. 이미 적용한 SQL은 보존하고 새 번호로 변경을 기록합니다. [신규 설치용 SQL](../database/schema/README.md)은 기존 DB에 재실행하지 않습니다.
 
-- DB 테이블을 변경하면 ORM 모델과 `backend/migrations/`의 마이그레이션을 같은 PR에 넣습니다. 로컬 DB에 적용한 뒤 관련 조회와 저장을 확인합니다. `main`의 마이그레이션과 충돌하면 각 변경의 담당자가 적용 순서를 함께 정리합니다.
+- DB 테이블을 변경하면 ORM 모델과 `database/migrations/`의 마이그레이션을 같은 PR에 넣습니다. 로컬 DB에 적용한 뒤 관련 조회와 저장을 확인합니다. `main`의 마이그레이션과 충돌하면 각 변경의 담당자가 적용 순서를 함께 정리합니다.
 - 무중단 배포 중에는 구·신 코드가 같은 DB를 씁니다. 컬럼 삭제·이름 변경은 한 번에 하지 않고 추가 → 보완 → 전환 → 정리 순서로 나눕니다([팀 추가 가이드라인 §3](team/guideline.md#3-db마이그레이션-규칙)).
 - 프론트엔드 변경은 `npm run lint`·`npm test`·`npm run build`와 화면에서, 백엔드 변경은 ruff·pytest와 해당 API의 응답으로 확인합니다. 실행한 명령과 결과는 PR에 적습니다.
 - 백엔드 연결은 `curl -fsS http://127.0.0.1:8000/api/health`로 확인합니다. 배포 환경의 웹과 API 연결은 HAProxy 주소에서 확인합니다.

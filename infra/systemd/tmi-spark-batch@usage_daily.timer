@@ -1,0 +1,11 @@
+# 매일 한국 시간 새벽 5시 40분에 어제의 시간별 이용을 다시 세어 확정한다.
+[Unit]
+Description=TMI Spark batch timer (usage_daily)
+
+[Timer]
+OnCalendar=*-*-* 05:40:00 Asia/Seoul
+# 그 시각에 VM이 꺼져 있었으면 켜진 뒤 바로 실행한다.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

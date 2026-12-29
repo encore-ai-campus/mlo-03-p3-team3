@@ -200,7 +200,7 @@
 - 오류: 형식·손상·움직이는 사진 422, 5MB 초과 413, 해상도 초과(4천만 화소) 422, 미인증 401, 정지 회원 403, 저장소 미준비 503. 회원별 1분 20장.
 - 쿼리 `purpose=profile`을 보내면 프로필 사진용 경로에 저장합니다. 기본값 `post`는 게시물 사진용 경로를 사용합니다.
 - `DELETE /api/media/{id}` → `204`. 업로더 본인의 첨부 전 미디어만 지웁니다. 남의 것은 404, 이미 첨부된 것은 409입니다.
-- 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 작은 사진이 없는 기존 사진과 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
+- 글에 붙으면 `PostDetail.media[]`에 `{ id, kind, url, thumb_url, width, height }`가 첨부 순서대로 나옵니다. 목록의 `thumbnail_url`과 `thumbnail_kind`는 첫 첨부 파일의 표시 URL과 종류(`image`·`video`)입니다. 로컬에서 작은 사진이 없으면 상세 URL을 사용합니다. [MinIO 모드](../minio-media.md)는 썸네일 요청 시 파생본이 없으면 상세본을 제공합니다. 영상은 원본 URL을 사용합니다. 글을 지우면 첨부 미디어도 지워집니다.
 24시간 안에 글에 붙지 않은 미디어는 정리 작업이 지웁니다(미구현, BE-MED-03). 영상(U22)은 P1이며 `kind=video`와 처리 상태 조회 API를 추가합니다.
 
 ## 3. 탐색·소통 (discovery)
@@ -272,12 +272,12 @@
 - `GET /api/rooms`: 참여·초대 중인 방을 최근 대화 순으로(최대 100개). 차단 관계인 상대와의 1:1 방은 숨깁니다. `GET /api/rooms/{id}`: 방 하나.
 - `POST /api/rooms/{id}/invites` `{ "handles": [...] }`(그룹만, 1:1은 409) · `/accept` · `/leave` → `204`. 나간 방과 남의 방은 404입니다.
 - `DELETE /api/rooms/{id}` → `204`. 만든 회원이 참여 중이며 전송 내역이 없는 방(`can_delete: true`)을 모든 목록에서 제거하고 그룹 초대 알림을 정리합니다. 다른 회원은 403, 전송 내역이 있으면 409, 이미 삭제된 방은 404입니다.
-- `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. 초대 수락 전에는 403 `NOT_JOINED`입니다.
+- `GET /api/rooms/{id}/messages?after_seq=` → 그 뒤를 오래된 순으로(재접속 복구). `after_seq` 없이 부르면 최근 `limit`개, `before_seq=`로 위로 넘깁니다. 응답 `{ items: [MessageResponse], last_seq, has_more }`. `MessageResponse.client_request_id`는 보낼 때 쓴 요청 번호이며 전송을 취소한 메시지에도 남습니다. 초대 수락 전에는 403 `NOT_JOINED`입니다.
 - `POST /api/rooms/{id}/messages` `{ client_request_id, message_type: "text"|"post_share", body, ref_id, reply_to_id }` → `201`(같은 요청 번호면 `200`과 해당 메시지의 현재 상태). WebSocket이 끊겼을 때 쓰고, 연결된 사람에게도 전달합니다.
 - 답장: 보낼 때 `reply_to_id`(선택)에 원본 메시지 번호를 넣습니다. REST, 첨부, WebSocket이 같습니다. 같은 방의 메시지가 아니거나 차단 관계인 회원의 메시지면 404, 전송을 취소한 메시지면 409 `INVALID_STATE`입니다.
 - `MessageResponse.reply_to`: 답장이 아니면 `null`, 답장이면 `{ id, seq, sender, message_type, body, ref_id }`입니다. `body`는 앞 100자입니다. 원본이 전송 취소되면 `message_type: "deleted"`, 차단 관계인 회원의 원본이면 `message_type: "hidden"`이고 둘 다 내용이 비어 있습니다.
 - `POST /api/rooms/{id}/messages/attachment` → `201`과 메시지. `multipart/form-data`로 `file` 한 개, `client_request_id`, 선택 본문 `body`(1000자 이하), 선택 `reply_to_id`를 받습니다. JPEG·PNG·WebP 사진 최대 5 MiB, MP4 동영상 최대 20 MiB이며 파일 형식은 내용 기준으로 확인합니다. 동영상 재생은 브라우저가 지원하는 코덱에 따릅니다. 응답의 `message_type`은 `image` 또는 `video`, `ref_id`는 미디어 ID입니다. 같은 요청 번호를 다시 보내면 `200`과 저장된 메시지의 현재 상태를 돌려줍니다. 회원별 분당 최대 10건입니다.
-- `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. 서버는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
+- `GET·HEAD /api/rooms/{id}/messages/{message_id}/attachment` → 참여 중인 회원에게 사진·동영상을 제공합니다. 구간 요청(Range)을 지원합니다. 차단 관계, 삭제된 첨부, 다른 방 메시지는 404입니다. S3에서는 비공개 `chat/` 키로 저장합니다. 로컬에서는 `CHAT_MEDIA_ROOT`에 파일을 저장합니다. Blue/Green 백엔드에 같은 공유 디렉터리를 연결하고 공개 `MEDIA_ROOT` 경로와 분리합니다. 로컬 Compose는 별도 볼륨을 사용합니다.
 - `PATCH /api/rooms/{id}/messages/{message_id}` `{ "body": "수정 내용" }` → `200`과 메시지. 보낸 회원이 텍스트 메시지를 수정하며 공백을 제거한 본문은 1–1000자입니다. 텍스트 이외 형식 및 이미 삭제한 메시지의 수정은 409입니다.
 - `DELETE /api/rooms/{id}/messages/{message_id}` → `200`과 삭제 표시(`message_type: "deleted"`, 안내 문구, `ref_id: null`). 본문과 공유·첨부 참조를 지우고 순번·전송 시각·중복 요청 키를 유지합니다. 연결된 첨부 접근을 막고 저장소의 파일을 제거합니다. 반복 삭제에도 같은 결과를 줍니다. 타인이 보낸 메시지의 수정·삭제는 403, 다른 방에 속한 메시지나 존재하지 않는 메시지는 404입니다. 전송·수정·삭제는 회원별 10초 30건까지입니다.
 - `POST /api/rooms/{id}/read` `{ "seq": 120 }` → `204`.
@@ -289,8 +289,10 @@
 - 연결할 때 세션 쿠키와 `Origin`을 검사하고 멤버십을 확인합니다. 실패하면 close code 4401·4403을 보냅니다. DB에 일시적으로 연결할 수 없으면 4503으로 닫습니다(잠시 후 재접속).
 - 연결이 확인되면 서버가 먼저 `{ "type": "ready" }`를 보냅니다.
 - 보내기: `{ "type": "send", "client_request_id": "uuid", "message_type": "text", "body": "…" }`. 답장이면 `"reply_to_id": 9000`을 더합니다.
-- 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "sender": { … }, "body": "…", "created_at": "…" }`
+- 받기(저장된 뒤): `{ "type": "message", "seq": 120, "id": 9001, "client_request_id": "uuid", "sender": { … }, "body": "…", "created_at": "…" }`
 - 같은 `client_request_id`를 다시 보내면 원래 `seq`로 응답합니다(중복 방지).
+- 웹 화면은 같은 `client_request_id`의 `message`를 받을 때까지 보낸 메시지를 보관합니다. 끊기면 다시 붙어 `ready`를 받고 `after_seq`로 저장된 대화를 확인한 뒤, 없는 것만 같은 번호로 보낸 순서대로 다시 보냅니다. 방을 옮겨도 남은 메시지를 마저 보내고, 새로고침하거나 창을 닫으려 하면 브라우저가 먼저 묻습니다.
+- `error`로 거절된 메시지는 뒤의 메시지와 순서가 바뀌지 않도록 자동으로 다시 보내지 않습니다. 화면에 남겨 두고 회원이 다시 보내거나 지우게 합니다.
 - 메시지 수정·삭제 시 `{ "type": "message_changed", "room_id": 1, "seq": 120 }`, 빈 방 삭제 시 `{ "type": "room_deleted", "room_id": 1 }`을 보냅니다. 웹 화면은 저장된 대화 내역을 다시 읽고 재접속 및 주기 조회로 다른 서버에서 생긴 변경도 반영합니다.
 - 읽음: `{ "type": "read", "seq": 120 }`. 실패는 `{ "type": "error", "code", "detail", "client_request_id" }`로 받고, 방에서 나가거나 로그인이 풀리면 4403·4401로 닫힙니다.
 - FastAPI 2대 사이에서 메시지를 전달할 방법이 필요합니다(Q-3). 구현은 같은 서버 연결끼리만 바로 전달하고, 다른 서버 연결은 `after_seq` 복구로 받습니다.
@@ -316,6 +318,7 @@
 - `user_id`는 서버가 로그인 정보로 채웁니다. 본문에 넣으면 거절합니다. 기기 시계가 틀리면 `sent_at`과 받은 시각의 차이만큼 `occurred_at`을 옮깁니다.
 - 전송 대기열이 가득 차면 503입니다. 화면은 **같은 `event_id`로** 최대 3번 다시 보냅니다.
 - `KAFKA_BOOTSTRAP_SERVERS`가 있으면 `tmi.activity.recorded.v1` 토픽으로 보내고, 없으면 표준 출력에 남깁니다.
+- `ACTIVITY_OUTBOX_ENABLED=1`에서는 같은 토픽으로 보내기 위해 이벤트를 Outbox에 커밋한 뒤 202를 반환합니다. DB 저장 실패는 503이며, 같은 이벤트 ID로 재시도할 수 있습니다. [발행 전환 절차](../../infra/debezium/README.md)
 
 ## 5. 신고·조치 확인·이의제기 (ops)
 
@@ -374,7 +377,7 @@
 구현(#224, 피드만):
 - `GET /api/feed`는 항상 `ads` 배열을 주고, 광고가 없으면 빈 배열입니다. **광고 카드를 그리는 화면만 `ads=true`로 요청합니다.** 넣는 순간 노출 수와 예산을 쓰므로, 탐색처럼 광고를 그리지 않는 화면은 요청하지 않습니다. 글이 10개 이상인 쪽에 최대 1개를 넣습니다. 검색 응답에는 아직 없습니다.
 - `slot_index`는 화면에서 광고가 놓일 칸 번호로 1부터 셉니다. 5면 네 번째 글 다음입니다.
-- `landing`은 `{ "type": "profile"|"post", "handle", "post_id" }`입니다. `post_id`는 게시물 연결일 때만 있고, 광고주 자신의 공개 글이어야 합니다.
+- `landing`은 `{ "type": "profile"|"post"|"url", "handle", "post_id", "url", "link_type" }`입니다. `post_id`는 게시물 연결일 때만 있고, 광고주 자신의 공개 글이어야 합니다. `url`(https)과 `link_type`(`site`·`shop`·`recruit`·`event`)은 외부 주소일 때만 있고, 화면은 `link_type`으로 버튼 글자를 고릅니다.
 - 타겟이 없는 광고는 비회원과 맞춤형 광고를 끈 회원에게도 나갑니다. 관심 태그 광고는 최근 30일에 좋아요를 누른 글의 태그로 고릅니다. 자기 광고는 보이지 않습니다.
 - 하루 예산은 한국 시간 기준으로 시간마다 고르게 풉니다. CPM 지출은 노출할 때, CPC 지출은 누를 때(§6.3) 반영합니다.
 - 집행 상태·심사 결과가 바뀌면 최대 30초 뒤에 반영됩니다. 광고 처리에 실패하면 광고만 빠지고 피드는 정상 응답합니다.
@@ -426,3 +429,7 @@
 | GET | /api/health | - | `200 {"status": "ok", "server": "<hostname>"}`. HAProxy 헬스 체크와 Blue/Green 확인에 씀 |
 
 시스템 지표(`/metrics` 등)는 Alloy가 수집하는 경로로, 관리자 API에 넣지 않습니다(기획서 §4.11). 노출 방식은 인프라 담당 서비스가 정합니다.
+
+## 광고주 서버
+
+광고주 Vue와 같은 출처에서 기존 `POST /api/auth/login`, `POST /api/auth/logout`으로 인증한다. `GET /api/advertiser/campaigns`는 로그인 계정에 연결된 활성 광고주 이름(`advertiser`)과 최근 ID 순 캠페인 최대 50건(`items`의 `id`, `name`, `status`)을 반환한다. 미인증은 401, 정지되었거나 활성 광고주와 연결되지 않은 계정은 403이다.

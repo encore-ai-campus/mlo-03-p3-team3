@@ -1,0 +1,87 @@
+body:has(.ops) {margin:0}
+.ops {
+  --accent:#0862fa;--line:#e2e5e9;--muted:#626871;
+  display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100dvh;
+  font:14px/1.5 'Noto Sans KR',system-ui,sans-serif;color:#1c2025;letter-spacing:-.02em;
+  background:#f0f2f5;font-variant-numeric:tabular-nums
+}
+.ops * {box-sizing:border-box}
+.ops aside {background:white;border-right:1px solid var(--line);padding:22px 12px;position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:18px}
+.ops .brand {font:900 34px/.98 system-ui;letter-spacing:-2px;padding-left:14px}
+.ops .brand span {color:var(--accent)}
+.ops .brand small {display:block;font:700 14px/1.8 'Noto Sans KR',sans-serif;letter-spacing:0}
+.ops a {color:var(--accent);text-decoration:none;font-weight:500}
+.ops nav {overflow:auto}
+.ops nav section {margin-bottom:14px}
+.ops nav h2 {color:var(--muted);font-size:13px;padding:5px 12px}
+.ops nav a,.ops nav span {display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;color:inherit;font-size:15px;font-weight:500}
+.ops nav span {color:#878d94}
+.ops nav small {font-size:11px;margin-left:auto}
+.ops nav a:hover {background:#f4f6fb}
+.ops nav [aria-current=page] {background:#eaf1ff;color:#064ac8;font-weight:700}
+.ops .workspace {min-width:0}
+.ops header,.ops .account,.ops .line,.ops .tools {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ops .line,.ops header {justify-content:space-between}
+.ops header {background:white;border-bottom:1px solid var(--line);padding:16px clamp(16px,3%,36px)}
+.ops .account {margin-top:auto;border-top:1px solid var(--line);padding:14px 8px 0;font-weight:700}
+.ops .account i {font-style:normal;color:#126b54;background:#e6f5ef;border-radius:50%;padding:6px 10px}
+.ops .page {margin:auto;padding:24px clamp(16px,3%,36px) 60px;max-width:1680px}
+.ops h1,.ops h2,.ops h3,.ops p {margin:0;letter-spacing:-.035em}
+.ops h1 {font-size:22px}
+.ops h2 {font-size:17px}
+.ops h3 {font-size:15px}
+.ops .panel {background:white;border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+.ops .stack {display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start}
+.ops .split {display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);align-items:start}
+.ops .muted,.ops small {color:var(--muted);font-size:13px}
+.ops button,.ops input,.ops select,.ops textarea {font:inherit;color:inherit;background:white;border:1px solid #d2d7de;border-radius:8px;padding:8px 12px;max-width:100%}
+.ops button {cursor:pointer;font-weight:500}
+.ops button:hover {background:#edf3ff}
+.ops button.primary {background:var(--accent);color:white;border-color:transparent}
+.ops button.danger {background:#c51c37;color:white}
+.ops button:disabled {opacity:.55;cursor:default}
+.ops .exit {margin-left:auto;font-size:12px;border:0;padding:6px}
+.ops [role=alert] {color:#ad2436}
+.ops :focus-visible {outline:3px solid #689dff;outline-offset:2px}
+.ops .scroll {overflow:auto}
+.ops table {width:100%;border-collapse:collapse;white-space:nowrap}
+.ops td,.ops th {text-align:left;padding:8px 16px;border-bottom:1px solid #ebeff5}
+.ops td {height:48px}
+.ops th {background:#f7f8fa;font-size:13px;color:var(--muted);font-weight:500}
+.ops tbody tr:last-child > * {border-bottom:0}
+/* 숫자는 오른쪽, 버튼은 표의 오른쪽 끝에 맞춘다. */
+.ops :is(td,th).number {text-align:right}
+.ops :is(td,th).act {width:1%;text-align:right}
+.ops td button {padding:4px 12px;font-size:13px}
+.ops .tag {font-size:12px;padding:3px 8px;border-radius:6px;display:inline-block;color:#1c52bb;background:#eaf1ff}
+.ops .warn {color:#904305;background:#fff0da}
+.ops .ok {color:#13745c;background:#e2f7ee}
+.ops .toggle {display:none}
+@media(max-width:1050px){.ops .split {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:850px) {
+  .ops {display:block}
+  .ops aside {position:static;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;height:auto;padding:10px 14px}
+  .ops .brand {font-size:26px;padding-left:0}
+  .ops .brand small,.ops nav,.ops .account i {display:none}
+  .ops nav.expanded {display:block;grid-column:1/-1;grid-row:2}
+  .ops .account {margin:0;padding:0;border:none;font-size:12px;gap:4px}
+  .ops .toggle {display:block;justify-self:start}
+  .ops .page {padding-top:16px}
+  .ops .panel {padding:14px}
+  .ops h1 {font-size:20px}
+  .ops input,.ops select,.ops textarea {font-size:16px}
+}
+
+.ops .count {font-size:11px;font-weight:700;text-align:center;color:white;background:#d92343;border-radius:30px;padding:1px 6px;min-width:19px}
+.ops .alerts {position:relative}
+.ops .alerts summary {cursor:pointer;display:flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:9px;padding:7px}
+.ops .alerts summary::-webkit-details-marker {display:none}
+.ops .alerts article {position:absolute;right:0;top:calc(100% + 9px);z-index:3;box-shadow:0 12px 32px #11182714;width:245px}
+@media(max-width:720px){.ops .alerts article {right:auto;left:0}.ops .alerts {position:static}.ops header {position:relative}}
+
+/* 화면 위에 잠깐 떴다 사라지는 완료 알림 */
+.ops .toast {position:fixed;z-index:6;inset:calc(16px + env(safe-area-inset-top)) 16px auto;display:flex;justify-content:center;pointer-events:none}
+.ops .toast p {display:flex;align-items:center;gap:10px;max-width:460px;padding:12px 18px 12px 14px;border-radius:12px;background:#1c2025;color:white;font-weight:700;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 12px 32px #11182738;animation:toast .25s cubic-bezier(.23,1,.32,1)}
+.ops .toast svg {flex:none;color:#7fd8b8}
+@keyframes toast {from {opacity:0;transform:translateY(-16px)}}
+@media(prefers-reduced-motion:reduce){.ops .toast p {animation:none}}

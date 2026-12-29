@@ -12,12 +12,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/sns/backend"))
 
-from app.core.config import settings
-from app.db import elasticsearch
-from app.db.session import engine
-from app.modules.posts.models import Post
+from tmi_sns.core.config import settings
+from tmi_sns.db import elasticsearch
+from tmi_sns.db.session import engine
+from tmi_sns.modules.posts.models import Post
 
 MAPPING = Path(__file__).resolve().parents[3] / "infra/elasticsearch/mappings/posts-v1.json"
 RETRYABLE = {429, 502, 503, 504}

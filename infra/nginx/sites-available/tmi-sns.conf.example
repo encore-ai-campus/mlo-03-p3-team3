@@ -1,0 +1,22 @@
+server {
+    listen 8080;
+    server_name ${SNS_HOST};
+    root /var/www/html;
+    index index.html;
+    include /etc/nginx/snippets/tmi-media.conf;
+
+    location = /api { return 404; }
+
+    location ^~ /api/ { return 404; }
+
+    location ^~ /assets/ { try_files $uri =404; }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        try_files $uri =503;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

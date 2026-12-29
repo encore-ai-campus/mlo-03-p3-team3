@@ -1,0 +1,7 @@
+# 저장소 단위 API·계약·데이터 파이프라인 회귀 테스트 도구.
+-r ../../services/sns/backend/requirements-dev.txt
+-r ../../services/admin/backend/requirements-dev.txt
+-r ../../services/advertiser/backend/requirements-dev.txt
+
+jsonschema==4.26.0
+pytest==9.2.0

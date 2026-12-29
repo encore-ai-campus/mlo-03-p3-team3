@@ -1,6 +1,6 @@
 # SNS 서비스 백엔드 기능 분할 (v0.2)
 
-> **DB 설치 기준** — 아래 번호별 SQL은 초기 계획이며 실행 순서로 사용하지 않습니다. 신규 환경에는 [공용 설치 SQL](../../backend/schema/README.md)을 사용하고 이미 포함된 테이블을 다시 만들지 않습니다.
+> **DB 설치 기준** — 아래 번호별 SQL은 초기 계획이며 실행 순서로 사용하지 않습니다. 신규 환경에는 [공용 설치 SQL](../../database/schema/README.md)을 사용하고 이미 포함된 테이블을 다시 만들지 않습니다.
 >
 > 상태: **초안**. 사용자 SNS 기능의 백엔드를 개발 단위(기능 ID)로 나눈 작업 목록입니다. 팀 검토를 거쳐 기능 ID 하나를 GitHub 이슈 하나로 만들어 진행합니다.
 > 근거: [확정 ERD v0.2](erd.md), [API 명세서 v0.3: 공통 규칙](api-spec.md)·[사용자 서비스 API](api-spec-user.md), [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3, [서비스 분담](../team/service-roles.md), [팀 가이드라인 §2·§3](../team/guideline.md).
@@ -46,7 +46,7 @@ P1(W4)은 서비스별로 이어서 맡습니다: 계정·관계 ACC-08·09·NOT
 ## 2. 모듈 구성 규칙
 
 ```text
-backend/app/
+services/sns/backend/tmi_sns/
 ├── core/        config.py, errors.py(오류 코드), security.py(해시·토큰), pagination.py(커서)
 ├── db/          base.py(Base·공통 컬럼 mixin), session.py
 ├── common/      deps.py(get_current_user·require_role·get_db), outbox.py(이벤트 기록), ratelimit.py
@@ -180,8 +180,8 @@ backend/app/
 | BE-SRCH-01 | 검색어 정규화·사전 | (서비스) | search_keywords | 1–50자, NFKC·소문자·공백 정리. 없으면 `search_keywords` 생성(`pending`). 원문 검색어는 저장하지 않음 | - | P0 | 009 |
 | BE-SRCH-02 | 통합 검색 | `GET /api/search?q=&scope=` | posts, users, profiles, hashtags | scope `all`(범위별 상위 5) · `posts` · `users` · `tags`. 처음엔 `LIKE`·접두 일치(D-3). active·차단 필터. `search_id`(UUID)와 `counts` 반환 | search.completed(keyword_id, scope, result_count, latency) | P0 | SRCH-01, SOC-07 |
 | BE-SRCH-03 | 무결과 응답 | (BE-SRCH-02 안) | hashtags | 0건이면 `items: []` + 승인된 태그 `suggestions`. 오류는 HTTP 오류로 구분 | search.failed(오류 시) | P0 | SRCH-02 |
-| BE-SRCH-04 | 공개 인기 태그 | `GET /api/trends/tags` | hashtags, (집계 전) posts·post_hashtags | `approved` 태그만. 집계 테이블(`tmi_analytics`) 준비 전에는 최근 24시간 SQL로 계산, `is_provisional: true` | - | P0 | TAG-01 |
-| BE-SRCH-05 | 트렌드 토픽 조회 | `GET /api/trends/topics`, `/api/trends/topics/{id}/posts` | tmi_analytics.trend_topics | 승인 토픽만, 미승인 ID 404. 트렌드 파이프라인이 준비될 때까지 빈 목록 | - | P0(조회 API), 데이터는 트렌드 단계 | SRCH-04 |
+| BE-SRCH-04 | 공개 인기 태그 | `GET /api/trends/tags` | hashtags, (집계 전) posts·post_hashtags | `approved` 태그만. 집계 테이블(`tmi_admin`) 준비 전에는 최근 24시간 SQL로 계산, `is_provisional: true` | - | P0 | TAG-01 |
+| BE-SRCH-05 | 트렌드 토픽 조회 | `GET /api/trends/topics`, `/api/trends/topics/{id}/posts` | tmi_admin.trend_topics | 승인 토픽만, 미승인 ID 404. 트렌드 파이프라인이 준비될 때까지 빈 목록 | - | P0(조회 API), 데이터는 트렌드 단계 | SRCH-04 |
 | BE-SRCH-06 | 검색 빈도 제한 | (의존성) | - | 회원·IP별 분당 60회 | - | P0 | CORE-09 |
 
 ### 4.9 사용자 쪽 안전 (BE-SAFE) · 모듈 `moderation` · 담당: 안전·운영

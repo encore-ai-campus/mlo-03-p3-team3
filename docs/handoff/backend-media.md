@@ -22,11 +22,11 @@ PR #128에서 프론트는 사진 선택·검사·미리보기와 `POST /api/med
 
 | 항목 | 위치 | 상태 |
 | --- | --- | --- |
-| `media_assets` 테이블 | [install.sql](../../backend/schema/install.sql) · [ERD §4](../design/erd.md) | 설치됨. **DB 변경 없이** 쓸 수 있다 |
-| `MediaAsset` ORM | `backend/app/modules/posts/models.py` | 있음 |
-| `profiles.avatar_media_id` | `backend/app/modules/accounts/models.py` | 있음(FK → media_assets) |
+| `media_assets` 테이블 | [install.sql](../../database/schema/install.sql) · [ERD §4](../design/erd.md) | 설치됨. **DB 변경 없이** 쓸 수 있다 |
+| `MediaAsset` ORM | `services/sns/backend/tmi_sns/modules/posts/models.py` | 있음 |
+| `profiles.avatar_media_id` | `services/sns/backend/tmi_sns/modules/accounts/models.py` | 있음(FK → media_assets) |
 | `PostDetail.media`, `PostSummary.thumbnail_url`, `UserSummary.avatar_url` | `posts/schemas.py`, `common/schemas.py` | 필드만 있고 항상 비어 있음 |
-| `backend/app/modules/media/` | 모듈 폴더 | `.gitkeep`만 있음 |
+| `services/sns/backend/tmi_sns/modules/media/` | 모듈 폴더 | `.gitkeep`만 있음 |
 | API 계약 | [사용자 API §2 POST /api/media](../design/api-spec-user.md) | 정의됨 |
 
 ## 2. 만들 API (안전·운영 · BE-MED-01·02·04)
@@ -116,7 +116,7 @@ FastAPI 2대(`fastapi-01`·`fastapi-02`)가 각자 자기 디스크에 저장하
 
 ## 9. 테스트 기준
 
-`backend/tests/media/`에 다음을 둔다([팀 가이드라인 §5](../team/guideline.md#5-테스트-규칙)).
+`tests/backend/tests/media/`에 다음을 둔다([팀 가이드라인 §5](../team/guideline.md#5-테스트-규칙)).
 
 - 정상: PNG·JPEG·WebP 업로드 201, 응답 `url`로 파일이 저장됨, EXIF 제거
 - 검증 실패: 확장자만 바꾼 파일, SVG, 5MB 초과 → 422(또는 413)

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tmi-sns-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+include = ["tmi_sns*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/W: 스타일, F: 미사용·미정의 이름, I: import 정렬, B: 흔한 버그 패턴, UP: 최신 문법
+select = ["E", "W", "F", "I", "B", "UP"]
+# FastAPI의 Depends() 기본값 패턴은 허용한다.
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tmi_sns"]

@@ -11,7 +11,7 @@ WorkingDirectory=/opt/tmi
 # DATABASE_URL, ELASTICSEARCH_URL, ELASTICSEARCH_API_KEY(색인용), ELASTICSEARCH_CA_CERT
 EnvironmentFile=/etc/tmi/search-sync.env
 StateDirectory=tmi-search-sync
-ExecStart=/opt/tmi/backend/.venv/bin/python data-pipelines/ingestion/elasticsearch/sync.py --state /var/lib/tmi-search-sync/state.json
+ExecStart=/opt/tmi/services/sns/backend/.venv/bin/python data-pipelines/ingestion/elasticsearch/sync.py --state /var/lib/tmi-search-sync/state.json
 Restart=always
 RestartSec=10
 

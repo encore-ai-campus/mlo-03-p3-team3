@@ -1,0 +1,6 @@
+- pipeline.id: tmi-posts
+  path.config: "/etc/logstash/tmi-posts/*.conf"
+  pipeline.workers: 1
+  pipeline.ordered: true
+  pipeline.batch.size: 125
+  pipeline.batch.delay: 50

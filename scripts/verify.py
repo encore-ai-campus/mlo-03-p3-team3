@@ -12,12 +12,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND = ROOT / "backend"
-FRONTEND = ROOT / "frontend"
+BACKEND_TESTS = ROOT / "tests/backend"
+SERVICES = ROOT / "services"
+SERVICE_NAMES = ("sns", "admin", "advertiser")
 
 
 def backend_python() -> str:
-    for candidate in (BACKEND / ".venv/Scripts/python.exe", BACKEND / ".venv/bin/python"):
+    for candidate in (
+        BACKEND_TESTS / ".venv/Scripts/python.exe",
+        BACKEND_TESTS / ".venv/bin/python",
+    ):
         if candidate.exists():
             return str(candidate)
     return sys.executable
@@ -32,16 +36,29 @@ def npm() -> str:
 
 def steps(target: str) -> list[tuple[str, list[str], Path]]:
     py = backend_python()
-    backend = [
-        ("ruff check", [py, "-m", "ruff", "check", "."], BACKEND),
-        ("ruff format", [py, "-m", "ruff", "format", "--check", "."], BACKEND),
-        ("pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND),
-    ]
-    frontend = [
-        ("eslint", [npm(), "run", "lint"], FRONTEND),
-        ("vitest", [npm(), "test"], FRONTEND),
-        ("vite build", [npm(), "run", "build"], FRONTEND),
-    ]
+    backend = []
+    for service in SERVICE_NAMES:
+        cwd = SERVICES / service / "backend"
+        backend.extend(
+            [
+                (f"{service} Ruff 검사", [py, "-m", "ruff", "check", "."], cwd),
+                (f"{service} Ruff 포맷", [py, "-m", "ruff", "format", "--check", "."], cwd),
+            ]
+        )
+    backend.extend(
+        [
+            ("테스트 Ruff 검사", [py, "-m", "ruff", "check", "."], BACKEND_TESTS),
+            ("테스트 Ruff 포맷", [py, "-m", "ruff", "format", "--check", "."], BACKEND_TESTS),
+            ("백엔드 pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND_TESTS),
+        ]
+    )
+    frontend = []
+    if target in {"all", "frontend"}:
+        npm_command = npm()
+        for service in SERVICE_NAMES:
+            cwd = SERVICES / service / "frontend"
+            for command in ("lint", "test", "build"):
+                frontend.append((f"{service} {command}", [npm_command, "run", command], cwd))
     repo = [
         ("team skills", [sys.executable, "scripts/verify_team_skills.py"], ROOT),
         (

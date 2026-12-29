@@ -1,0 +1,16 @@
+# 운영 전환 전 검토용. 테스트는 자체 임시 경로를 사용한다.
+path.data: /var/lib/logstash-posts
+path.logs: /var/log/logstash-posts
+path.queue: /var/lib/logstash-posts/queue
+path.dead_letter_queue: /var/lib/logstash-posts/dlq
+api.enabled: true
+api.http.host: 127.0.0.1
+api.http.port: 9600
+log.level: warn
+config.debug: false
+queue.type: persisted
+queue.max_bytes: 1gb
+queue.checkpoint.writes: 1
+dead_letter_queue.enable: true
+dead_letter_queue.max_bytes: 256mb
+dead_letter_queue.retain.age: 2d
