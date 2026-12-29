@@ -33,6 +33,8 @@ it('알림 문구는 묶음 인원을 표시하고 대상에 맞는 화면으로
   const actor = { handle: 'friend' }
   expect(alertText({ type: 'like', actor, group_count: 3 }).who).toBe('friend님 외 2명')
   expect(alertText({ type: 'follow', actor, group_count: 1 }).who).toBe('friend님')
+  // 같은 사람이 팔로우를 취소했다 다시 해도 수가 오른다. 다른 사람이 아니다.
+  expect(alertText({ type: 'follow', actor, group_count: 2 }).who).toBe('friend님')
   expect(alertLink({ target_type: 'post', target_id: 7 })).toBe('#/post/7')
   expect(alertLink({ target_type: 'room', target_id: 3 })).toBe('#/messages/room-3')
   expect(alertLink({ target_type: 'user', actor })).toBe('#/profile/friend')
@@ -121,10 +123,10 @@ it('이미 팔로우한 사람의 팔로우 알림은 확인한 것으로 본다
   const follow = (id, handle, more = {}) => ({ id, type: 'follow', read: false, group_count: 1, actor: { handle }, ...more })
   const items = [
     follow(1, 'minji'), follow(2, 'doyun'), follow(3, 'minji', { read: true }), follow(4, 'minji', { type: 'like' }),
-    // 여러 명이 묶인 알림은 나머지 사람을 아직 못 봤으므로 남긴다.
+    // 팔로우 알림은 사람마다 하나라 다시 팔로우해 수가 올라도 같은 사람이다.
     follow(5, 'minji', { group_count: 3 }), follow(6, 'x', { actor: null }),
   ]
-  expect(settledFollows(items, new Set(['minji']))).toEqual([1])
+  expect(settledFollows(items, new Set(['minji']))).toEqual([1, 5])
 })
 
 it('알림을 끈 대화방은 메뉴의 읽지 않은 수에서 빼고 계정마다 따로 기억한다', () => {

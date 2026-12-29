@@ -4,7 +4,6 @@ import { collectPages, discovery, people, timeAgo } from '../../api/user'
 import { session, refreshCounts } from '../../stores/session'
 import SidePanel from '../../components/common/SidePanel.vue'
 import { useInfiniteScroll } from '../../composables/infinite'
-import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import { alertLink, alertText, groupAlerts, settledFollows } from './group'
 
@@ -92,7 +91,7 @@ loadFollowing()
   <SidePanel label="알림" @close="close">
     <header class="row">
       <h1 class="grow">알림</h1>
-      <button v-if="session.unreadAlerts" type="button" aria-label="모두 읽음" title="모두 읽음" @click="readAll"><UserIcon name="checks" /></button>
+      <button v-if="session.unreadAlerts" type="button" class="read-all" @click="readAll">모두 읽음</button>
     </header>
     <div v-if="loading && !items.length" class="list loading" role="status" aria-label="알림을 불러오는 중">
       <div v-for="n in 8" :key="n" class="row wait"><span class="skeleton round dot"></span><span class="grow lines"><i class="skeleton"></i><i class="skeleton"></i></span></div>
@@ -134,6 +133,7 @@ loadFollowing()
 
 <style scoped>
 header { position: sticky; z-index: 1; top: 0; min-height: 80px; padding: 20px 16px 12px 24px; background: white; }
+.read-all { min-height: 40px; padding: 0 4px; font-size: 14px; font-weight: 500; }
 h1 { font-size: 24px; }
 h2 { font-size: 16px; padding: 12px 24px 8px; }
 .list { flex: 1; }

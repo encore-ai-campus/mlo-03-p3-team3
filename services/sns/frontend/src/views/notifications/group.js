@@ -19,7 +19,7 @@ export function groupAlerts(items, now = new Date()) {
 
 // 이미 팔로우한 사람의 팔로우 알림은 더 할 일이 없으므로 읽은 것으로 바꿀 알림 번호를 고른다.
 export function settledFollows(items, followed) {
-  return items.filter(item => !item.read && item.type === 'follow' && item.group_count === 1 && followed.has(item.actor?.handle))
+  return items.filter(item => !item.read && item.type === 'follow' && followed.has(item.actor?.handle))
     .map(item => item.id)
 }
 
@@ -34,7 +34,8 @@ const TEXT = {
 }
 
 export function alertText(item) {
-  const others = item.group_count > 1 ? ` 외 ${item.group_count - 1}명` : ''
+  // 팔로우 알림은 사람마다 하나다. 수가 늘어도 같은 사람이 다시 팔로우한 것이다.
+  const others = item.type !== 'follow' && item.group_count > 1 ? ` 외 ${item.group_count - 1}명` : ''
   return { who: item.actor ? item.actor.handle + '님' + others : '', text: TEXT[item.type] || '새 알림이 있어요.' }
 }
 

@@ -33,7 +33,6 @@ const paths = {
   bell: 'M5 17V11a7 7 0 0 1 14 0v6l2 2H3z M10 22h4',
   logout: 'M10 3H4v18h6 M9 12h12m-5-5 5 5-5 5',
   leave: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M3 21v-1a6 6 0 0 1 6-6h4 M16 16l5 5M21 16l-5 5',
-  checks: 'M2 12.5l5 5L17.5 7 M12 17l.5.5L22 8',
   bellOff: 'M9 4.7A7 7 0 0 1 19 11v5 M5.6 8.5A7 7 0 0 0 5 11v6l-2 2h14 M10 22h4 M3 3l18 18',
   chevron: 'M6 9l6 6 6-6',
   flag: 'M5 21V4h13l-3 4.5 3 4.5H5',
