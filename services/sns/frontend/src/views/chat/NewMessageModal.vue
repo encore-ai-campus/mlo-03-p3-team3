@@ -123,7 +123,9 @@ loadMutuals()
       </div>
       <div class="people">
         <h3>{{ query.trim() ? '검색 결과' : '추천' }}</h3>
-        <p v-if="searching || (!query.trim() && loadingMutuals)" class="muted">불러오는 중…</p>
+        <div v-if="searching || (!query.trim() && loadingMutuals)" class="loading" role="status" aria-label="계정을 불러오는 중">
+          <div v-for="n in 4" :key="n" class="row wait"><span class="skeleton round"></span><span class="grow"><i class="skeleton"></i><i class="skeleton"></i></span></div>
+        </div>
         <p v-else-if="query.trim() && !candidates.length" class="muted">계정을 찾지 못했어요.</p>
         <p v-else-if="!candidates.length" class="muted">이름이나 핸들로 대화할 사람을 찾아 보세요.</p>
         <button v-for="user in candidates" :key="user.handle" class="row person" :aria-pressed="isPicked(user)" @click="toggle(user)">
@@ -157,6 +159,10 @@ header button { font-size: 22px; }
 h3 { font-size: 14px; padding: 8px 16px; }
 .people > p { padding: 8px 16px; }
 .person { width: 100%; padding: 8px 16px; text-align: left; --size: 44px; }
+.wait { padding: 8px 16px; }
+.wait .round { flex: none; width: 44px; height: 44px; }
+.wait i { width: 45%; height: 12px; }
+.wait i + i { width: 25%; margin-top: 8px; }
 .person:hover { background: #f5f5f5; opacity: 1; }
 .who { display: grid; line-height: 1.35; }
 .who > span { font-size: 15px; }

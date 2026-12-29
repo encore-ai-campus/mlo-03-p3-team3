@@ -7,6 +7,7 @@ import { useInfiniteScroll } from '../../composables/infinite'
 import ImageViewer from '../../components/common/ImageViewer.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
+import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import NewMessageModal from './NewMessageModal.vue'
 import MessageTools from './MessageTools.vue'
@@ -20,6 +21,8 @@ const query = ref('')
 const tab = ref('messages')
 const modal = ref('')
 const rooms = ref([])
+const roomsLoaded = ref(false)
+const roomsFailed = ref(false)
 const room = ref(null)
 const messages = ref([])
 const hasMore = ref(false)
@@ -244,15 +247,23 @@ async function respond(item, yes) {
 async function loadRooms() {
   try {
     rooms.value = (await chat.rooms()).items
+    roomsLoaded.value = true
+    roomsFailed.value = false
     const listed = rooms.value.find(item => item.id === room.value?.id)
     if (listed) {
       room.value.can_delete = listed.can_delete
       room.value.members = listed.members
     }
     session.unreadMessages = countUnread(rooms.value)
-  } catch (err) {
-    error.value = err.message
+  } catch {
+    // 목록이 이미 보이면 15초 뒤 다시 읽으므로 조용히 넘어간다.
+    roomsFailed.value = true
   }
+}
+async function retryRooms() {
+  roomsFailed.value = false
+  await loadRooms()
+  if (roomsLoaded.value && !room.value) route(props.contact)
 }
 function scrollDown() {
   atBottom = true
@@ -636,7 +647,7 @@ onUnmounted(() => {
         <button role="tab" :aria-selected="tab === 'requests'" :aria-pressed="tab === 'requests'" @click="tab = 'requests'">요청<b v-if="requests.length" class="badge">{{ requests.length }}</b></button>
       </div>
       <p v-if="tab === 'requests' && requests.length" class="hint">그룹 대화 초대예요. 수락하기 전에는 상대가 회원님이 메시지를 읽었는지 알 수 없어요.</p>
-      <p v-if="error && !room" role="alert" class="error">{{ error }}</p>
+      <p v-if="error && !room && !(roomsFailed && !roomsLoaded)" role="alert" class="error">{{ error }}</p>
       <div class="contacts">
         <template v-if="tab === 'requests'">
           <div v-for="item in filtered" :key="item.id" class="request">
@@ -662,7 +673,11 @@ onUnmounted(() => {
             <span v-if="item.unread_count" class="count" :class="{ quiet: isMuted(item.id) }" :aria-label="'읽지 않은 메시지 ' + item.unread_count + '개'">{{ item.unread_count }}</span>
           </a>
         </template>
-        <p v-if="!filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
+        <LoadFailed v-if="!roomsLoaded && roomsFailed" what="대화를" @retry="retryRooms" />
+        <div v-else-if="!roomsLoaded" class="loading" role="status" aria-label="대화 목록을 불러오는 중">
+          <div v-for="n in 6" :key="n" class="row wait"><span class="skeleton round"></span><span class="grow"><i class="skeleton"></i><i class="skeleton"></i></span></div>
+        </div>
+        <p v-else-if="!filtered.length" class="empty">{{ query ? '찾는 대화가 없어요.' : tab === 'requests' ? '받은 요청이 없어요.' : '아직 대화가 없어요.' }}</p>
       </div>
     </aside>
     <div v-if="room" class="chat">
@@ -685,7 +700,7 @@ onUnmounted(() => {
           <button v-if="olderFailed" type="button" class="secondary small" @click="older">다시 시도</button>
           <span v-else class="spinner" role="status" aria-label="이전 메시지를 불러오는 중"></span>
         </div>
-        <span v-if="opening" class="spinner opening" role="status" aria-label="대화를 불러오는 중"></span>
+        <div v-if="opening" class="loading opening" role="status" aria-label="대화를 불러오는 중"><i v-for="n in 6" :key="n" class="skeleton"></i></div>
         <div v-else-if="!hasMore" class="identity">
           <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" /><h2>{{ title(room) }}</h2>
           <p>{{ messages.length || sending.length ? subtitle(room) : '첫 메시지를 보내 보세요.' }}</p>
@@ -781,7 +796,7 @@ onUnmounted(() => {
     <RoomInfo v-if="room && info" :key="room.id" :room="room" :me="me" :pending="pending" :error="error"
       @close="info = false" @muted="session.unreadMessages = countUnread(rooms)" @invite="modal = 'invite'" @blocked="blocked" @leave="leave" @remove="deleteRoom" />
     <ImageViewer v-if="zoomed" :src="zoomed" alt="채팅에 첨부된 사진" @close="zoomed = ''" />
-    <div v-if="!room && opening" class="blank"><span class="spinner" role="status" aria-label="대화를 불러오는 중"></span></div>
+    <div v-if="!room && opening" class="loading opening ahead" role="status" aria-label="대화를 불러오는 중"><i v-for="n in 6" :key="n" class="skeleton"></i></div>
     <div v-if="!room && !contact" class="blank">
       <i><UserIcon name="messages" /></i>
       <h2>내 메시지</h2>
@@ -812,7 +827,7 @@ onUnmounted(() => {
 .small { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 .room-list, .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .room-list { width: min(100%, 720px); margin-inline: auto; }
-.open .room-list, .blank { display: none; }
+.open .room-list, .blank, .ahead { display: none; }
 .room-list .error { margin: 0 24px 8px; }
 header { flex: none; min-height: 76px; padding: 10px 22px; --size: 44px; }
 aside header { font-size: 19px; }
@@ -825,6 +840,10 @@ aside header { font-size: 19px; }
 .contacts, .messages { overflow-y: auto; flex: 1; padding: 0 10px; }
 .person { padding: 12px; border-radius: 14px; --size: 50px; }
 .person[aria-current], .person:hover { background: #efefef; }
+.wait { padding: 12px; }
+.wait .round { flex: none; width: 50px; height: 50px; }
+.wait i { width: 40%; height: 12px; }
+.wait i + i { width: 70%; margin-top: 8px; }
 .person p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .identity { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; --size: 88px; text-align: center; }
 .messages { padding: 20px; min-height: 0; }
@@ -832,7 +851,11 @@ aside header { font-size: 19px; }
 .shared { display: block; width: 244px; max-width: 100%; background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; --size: 30px; }
 .shared .row, .shared p { padding: 10px 14px; font-size: 13px; }
 .older { display: grid; place-items: center; height: 56px; }
-.opening { display: block; margin: 40px auto; }
+.opening:not(.ahead) { display: grid; }
+.opening { gap: 14px; width: 100%; padding: 20px; }
+.opening i { width: 34%; height: 40px; border-radius: 20px; }
+.opening i:nth-child(3n) { justify-self: end; width: 26%; }
+.opening i:nth-child(3n + 2) { width: 48%; }
 .chat .error { margin: 0 16px 8px; }
 .composer { gap: 4px; padding: 0 12px 0 4px; flex: none; }
 .composer input { min-width: 0; }
@@ -919,6 +942,7 @@ form button svg { width: 19px; }
   .messenger { grid-template-columns: 360px minmax(0,1fr); }
   .room-list, .open .room-list { display: flex; width: 100%; border-right: 1px solid var(--edge); }
   .chat .back { display: none; }
+  .ahead { display: grid; align-content: start; padding-top: 96px; }
   .blank { display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
   .blank i { display: grid; place-items: center; width: 96px; height: 96px; margin-bottom: 8px; border: 2px solid; border-radius: 50%; }
   .blank i svg { width: 44px; height: 44px; }
