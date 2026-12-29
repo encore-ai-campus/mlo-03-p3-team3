@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
 from daily import bounds, fake, no_events, recorded, show, utcnow, yesterday
-from post_surge import kafka_options
+from post_surge import TOPIC, kafka_options
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -152,15 +152,26 @@ def count(store: Store, day: date) -> dict[str, tuple[int, bool]]:
     return counts
 
 
+def work(store: Store, engine: Engine, day: date) -> int:
+    counts = count(store, day)
+    active = {row.user_id for row in store.read([day]).collect()}
+    cohorts = returned(engine, day, active)
+    back = {f"D{row['day_n']}": row["kept"] for row in cohorts}
+    show(day, {name: value for name, (value, _) in counts.items()} | back)
+    return save(engine, day, counts, cohorts)
+
+
 def main() -> None:
+    from late import late_days, redo  # late.py가 이 파일의 readable을 쓴다.
     from pyspark.sql import SparkSession
 
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     last = yesterday()
     parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
+        "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날"
     )
-    day = parser.parse_args().date
+    asked = parser.parse_args().date
+    day = asked or last
     if day > last:
         raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
@@ -173,14 +184,19 @@ def main() -> None:
         )
         spark.sparkContext.setLogLevel("WARN")
         store = Store(spark, os.environ["MEMBER_DAYS_DIR"])
+        late = late_days(spark, GROUP, TOPIC, day) if asked is None else []
+        for past in late:
+            try:
+                collect(spark, store, past)
+            except SystemExit as reason:  # 회원의 활동이 아닌 기록만 늦게 왔다.
+                print(reason)
+        # 늦은 날이 바뀌면 그날을 포함하는 뒤의 WAU와 MAU도 달라진다.
+        after = window(day, (day - late[0]).days + 1)[:0:-1] if late else []
+        after = [past for past in after if store.has(past)]
+        redo(engine, JOB, after, lambda past: work(store, engine, past))
         collect(spark, store, day)
-        counts = count(store, day)
-        active = {row.user_id for row in store.read([day]).collect()}
-        cohorts = returned(engine, day, active)
-        run["rows"] = save(engine, day, counts, cohorts)
+        run["rows"] = work(store, engine, day)
         spark.stop()
-    back = {f"D{row['day_n']}": row["kept"] for row in cohorts}
-    show(day, {name: value for name, (value, _) in counts.items()} | back)
 
 
 if __name__ == "__main__":
