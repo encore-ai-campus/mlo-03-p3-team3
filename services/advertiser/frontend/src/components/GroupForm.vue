@@ -18,7 +18,7 @@ const emit = defineEmits(['expired'])
         <label v-for="row in interests" :key="row.id"><input v-model="form.interest_ids" type="checkbox" :value="row.id">{{ row.name }}</label>
       </div>
     </fieldset>
-    <p class="sub">광고는 홈 피드에 보여요.</p>
+    <p class="sub">광고는 홈 피드에 보여요. 태그나 관심사를 고르면 맞는 회원에게 먼저 보여 주고, 자리가 남으면 다른 회원에게도 보여요.</p>
   </div>
 </template>
 <style scoped>

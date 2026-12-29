@@ -124,6 +124,11 @@ def shown(api) -> list[dict]:
     return api.get("/api/feed?ads=true").json()["ads"]
 
 
+def why(api, slots: list[dict]) -> list[str]:
+    asked = [api.get("/api/ads/why", params={"token": row["impression_token"]}) for row in slots]
+    return [ok(answer)["reason"] for answer in asked]
+
+
 def state(site, campaign: int) -> tuple[str, str, str]:
     data = ok(site.get(f"{SITE}/campaigns/{campaign}"))
     return data["review_status"], data["delivery_status"], data["state"]
@@ -327,7 +332,7 @@ def test_campaign_list_is_paged_and_searched(site):
 # ---- 관심사 ----
 
 
-def test_interest_group_reaches_only_interested_members(
+def test_interest_group_is_general_ad_for_other_members(
     site,
     operator,  # noqa: F811
     boss,
@@ -369,8 +374,10 @@ def test_interest_group_reaches_only_interested_members(
     ok(approve_creative(operator, creative))
     ok(approve_campaign(operator, campaign))
     ok(credit(boss, advertiser), 201)
-    assert len(shown(auth_client)) == 1
-    assert shown(other_client) == shown(client) == []
+    assert why(auth_client, shown(auth_client)) == ["interest"]
+    # 관심이 없는 회원에게는 일반 광고로 나가고, 비회원에게는 나가지 않는다.
+    assert why(other_client, shown(other_client)) == ["general"]
+    assert shown(client) == []
     # 대상을 바꾸면 다시 심사받는다.
     everyone = {"targeting": {"interest_ids": [], "placements": ["FEED"]}}
     changed = ok(site.patch(f"{SITE}/ad-groups/{group['group_id']}", json=everyone))
@@ -378,7 +385,7 @@ def test_interest_group_reaches_only_interested_members(
     assert state(site, campaign)[0] == "DRAFT"
 
 
-def test_tag_group_reaches_only_members_who_like_the_tag(
+def test_tag_group_is_general_ad_for_members_who_do_not_like_the_tag(
     site,
     operator,  # noqa: F811
     boss,
@@ -425,8 +432,10 @@ def test_tag_group_reaches_only_members_who_like_the_tag(
     ok(approve_creative(operator, creative))
     ok(approve_campaign(operator, campaign))
     ok(credit(boss, advertiser), 201)
-    assert len(shown(auth_client)) == 1
-    assert shown(other_client) == shown(client) == []
+    assert why(auth_client, shown(auth_client)) == ["interest"]
+    # 관심이 없는 회원에게는 일반 광고로 나가고, 비회원에게는 나가지 않는다.
+    assert why(other_client, shown(other_client)) == ["general"]
+    assert shown(client) == []
 
 
 def test_reactions_do_not_look_like_a_linked_post(site, operator, auth_client, live):  # noqa: F811

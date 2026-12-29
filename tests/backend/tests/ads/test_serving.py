@@ -259,12 +259,54 @@ def test_suspended_owner_is_excluded(client, make_ad, engine):
     assert ads(client) == []
 
 
-def test_interest_ad_needs_recent_like_and_consent(auth_client, other_client, make_ad, engine):
+def test_every_ten_posts_have_an_ad_from_a_different_campaign(auth_client, make_ad, engine):
+    add_posts(engine, "brand1", 40)
+    made = {make_ad() for _ in range(3)}
+    page = auth_client.get("/api/feed?ads=true").json()
+    assert len(page["items"]) == 20
+    # 첫 쪽의 두 번째 광고 뒤에 글 6개, 다음 쪽의 첫 광고 앞에 글 4개가 있어 간격이 늘 10개다.
+    assert [slot["slot_index"] for slot in page["ads"]] == [5, 15]
+    shown = {slot["creative"]["id"] for slot in page["ads"]}
+    assert len(shown) == 2 and shown < made
+    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 2
+    assert sum(row.served for row in rows(engine, AdUserFrequency)) == 2
+    assert [slot["slot_index"] for slot in ads(auth_client, limit=19)] == [5]
+
+
+def test_one_campaign_is_not_repeated_on_a_page(auth_client, make_ad, engine):
+    add_posts(engine, "brand1", 40)
+    make_ad()
+    assert [slot["slot_index"] for slot in ads(auth_client)] == [5]
+
+
+def test_new_member_sees_ads_and_matching_ones_come_first(
+    auth_client, other_client, make_ad, engine
+):
+    add_posts(engine, "brand1", 40)
+    body = {"title": "사진", "content": "본문", "tags": ["사진"]}
+    photo = other_client.post("/api/posts", json=body).json()["id"]
+    other_client.post("/api/posts", json=body | {"tags": ["커피"]})
+    matching, other = make_ad(tag="사진", cap=9), make_ad(tag="커피", cap=9)
+    everyone = make_ad(cap=9)
+
+    # 아무 활동이 없으면 모두에게 내는 광고가 먼저, 관심 태그 광고가 그다음이다.
+    first, second = ads(auth_client)
+    assert first["creative"]["id"] == everyone and second["creative"]["id"] in {matching, other}
+    reason = auth_client.get("/api/ads/why", params={"token": second["impression_token"]}).json()
+    assert reason["reason"] == "general" and reason["tag"] is None
+
+    auth_client.put(f"/api/posts/{photo}/like")
+    assert [slot["creative"]["id"] for slot in ads(auth_client)] == [matching, everyone]
+
+
+def test_interest_ad_is_not_broadened_without_consent(
+    auth_client, other_client, client, make_ad, engine
+):
     body = {"title": "사진", "content": "본문", "tags": ["사진"]}
     created = other_client.post("/api/posts", json=body)
     assert created.status_code == 201, created.text
     make_ad(tag="사진")
-    assert ads(auth_client) == []
+    assert ads(client) == []
 
     auth_client.put(f"/api/posts/{created.json()['id']}/like")
     [slot] = ads(auth_client)
@@ -281,6 +323,18 @@ def test_ad_is_not_placed_beside_reported_post(auth_client, other_client, make_a
     report = {"target_type": "post", "target_id": items[4]["id"], "reason_code": "spam"}
     assert other_client.post("/api/reports", json=report).status_code == 201
     assert ads(auth_client) == []
+
+
+def test_only_the_slot_beside_a_reported_post_is_left_out(
+    auth_client, other_client, make_ad, engine
+):
+    add_posts(engine, "brand1", 40)
+    make_ad()
+    make_ad()
+    items = auth_client.get("/api/feed").json()["items"]
+    report = {"target_type": "post", "target_id": items[4]["id"], "reason_code": "spam"}
+    assert other_client.post("/api/reports", json=report).status_code == 201
+    assert [slot["slot_index"] for slot in ads(auth_client)] == [15]
 
 
 def test_post_landing_must_be_visible_and_owned(client, brand, other_client, make_ad, engine):

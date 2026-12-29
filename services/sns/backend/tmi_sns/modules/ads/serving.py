@@ -47,8 +47,8 @@ from tmi_sns.modules.social.service import blocked_user_ids
 logger = logging.getLogger("app.ads")
 
 SLOT_INDEX = 5
-# 광고 사이에 글이 10개 이상 있어야 한다. 한 쪽에 하나만 넣으므로 쪽의 글 수로 지킨다.
-MIN_POSTS = 10
+# 글 10개마다 광고 하나. 마지막 광고 뒤에 글이 6개 이상 남아 다음 쪽 첫 광고까지 10개가 된다.
+POSTS_PER_AD = 10
 INTEREST_DAYS = 30
 CANDIDATE_TTL = 30
 KST = timedelta(hours=9)
@@ -259,7 +259,11 @@ def _interests(db: Session, user_id: int, tags: set[int], now: datetime) -> set[
 def _eligible(
     db: Session, viewer_id: int | None, personalized: bool, today: date, hour: int, now: datetime
 ) -> list[tuple[Candidate, int | None]]:
-    """(광고, 맞은 관심 태그) 목록. 관심 태그가 맞은 광고가 앞에 온다."""
+    """(광고, 맞은 관심 태그) 목록. 관심 태그가 맞은 광고, 모두에게 내는 광고, 나머지 순서다.
+
+    활동이 없는 새 회원에게도 광고가 나가도록 관심 태그가 맞지 않는 광고도 뒤에 붙인다.
+    맞춤형 광고를 끈 회원과 비회원에게는 모두에게 내는 광고만 낸다(기획서 U28).
+    """
     items = [c for c in candidate_cache.get(db) if c.starts_at <= now < c.ends_at]
     if viewer_id is None or not personalized:
         items = [c for c in items if c.interest_tags is None]
@@ -278,17 +282,23 @@ def _eligible(
         ]
         wanted = set().union(*(c.interest_tags or () for c in items))
         interests = _interests(db, viewer_id, wanted, now) if wanted else set()
-    matched = [
-        (c, min(c.interest_tags & interests) if c.interest_tags else None)
-        for c in items
-        if c.interest_tags is None or c.interest_tags & interests
-    ]
-    if not matched:
+        served = dict(
+            db.execute(
+                select(AdUserFrequency.campaign_id, AdUserFrequency.served).where(
+                    AdUserFrequency.user_id == viewer_id, AdUserFrequency.delivery_date == today
+                )
+            ).all()
+        )
+        items = [c for c in items if served.get(c.campaign_id, 0) < c.frequency_cap]
+    if not items:
         return []
-    funded = {c.creative_id for c in _within_budget(db, [c for c, _ in matched], today, hour)}
-    matched = [pair for pair in matched if pair[0].creative_id in funded]
-    random.shuffle(matched)
-    return sorted(matched, key=lambda pair: pair[1] is None)
+    items = _within_budget(db, items, today, hour)
+    random.shuffle(items)
+    choices = [
+        (c, min(c.interest_tags & interests, default=None) if c.interest_tags else None)
+        for c in items
+    ]
+    return sorted(choices, key=lambda pair: (pair[1] is None, pair[0].interest_tags is not None))
 
 
 # ---- 노출 기록 ----
@@ -363,20 +373,23 @@ def _count_delivery(db: Session, c: Candidate, today: date, hour: int) -> None:
     )
 
 
-def _near_reported_post(db: Session, items: Sequence[PostSummary]) -> bool:
-    beside = [post.id for post in items[SLOT_INDEX - 2 : SLOT_INDEX]]
-    return (
-        db.scalar(
-            select(Report.id)
-            .where(
+def _open_slots(db: Session, items: Sequence[PostSummary]) -> list[int]:
+    """광고를 넣을 칸. 신고 대기 글과 맞닿은 칸은 뺀다."""
+    count = len(items) // POSTS_PER_AD
+    beside = {
+        slot: {post.id for post in items[slot - 2 : slot]}
+        for slot in (SLOT_INDEX + POSTS_PER_AD * n for n in range(count))
+    }
+    reported = set(
+        db.scalars(
+            select(Report.target_id).where(
                 Report.target_type == "post",
-                Report.target_id.in_(beside),
+                Report.target_id.in_(set().union(*beside.values())),
                 Report.status.in_(OPEN_REPORT_STATUSES),
             )
-            .limit(1)
         )
-        is not None
     )
+    return [slot for slot, posts in beside.items() if not posts & reported]
 
 
 def _view(c: Candidate) -> AdCreativeView:
@@ -438,54 +451,70 @@ def _reactions(db: Session, viewer: User | None, c: Candidate) -> AdReactions | 
 
 
 def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> list[AdSlot]:
-    """피드 한 쪽에 넣을 광고(최대 1개). 서명 키가 없으면 광고 기능이 꺼진 것으로 본다."""
-    if not settings.impression_signing_key or len(items) < MIN_POSTS:
+    """피드 한 쪽에 넣을 광고. 글 10개마다 하나이고, 한 쪽에 같은 캠페인은 한 번만 넣는다.
+
+    서명 키가 없으면 광고 기능이 꺼진 것으로 본다.
+    """
+    if not settings.impression_signing_key or len(items) < POSTS_PER_AD:
         return []
     viewer_id = viewer.id if viewer else None
     personalized = bool(viewer and viewer.personalized_ads)
     now = utcnow()
     local = now + KST
+    today, hour = local.date(), local.hour
     try:
-        choices = _eligible(db, viewer_id, personalized, local.date(), local.hour, now)
-        if not choices or _near_reported_post(db, items):
+        choices = _eligible(db, viewer_id, personalized, today, hour, now)
+        open_slots = _open_slots(db, items) if choices else []
+        if not open_slots:
             return []
+        # 캠페인마다 하나씩 앞에서부터 고른다.
+        first = {}
+        for pair in choices:
+            first.setdefault(pair[0].campaign_id, pair)
+        picked = zip(open_slots, first.values(), strict=False)
         _begin_counting(db)
-        picked = next(
-            (pair for pair in choices if _take_turn(db, viewer_id, pair[0], local.date())), None
-        )
-        if picked is None:
+        # 요청마다 잠그는 순서가 다르면 교착이 나므로 늘 캠페인 번호 순서로 기록한다.
+        picked = [
+            row
+            for row in sorted(picked, key=lambda row: row[1][0].campaign_id)
+            if _take_turn(db, viewer_id, row[1][0], today)
+        ]
+        if not picked:
             db.rollback()
             return []
-        chosen, tag_id = picked
-        _count_delivery(db, chosen, local.date(), local.hour)
-        reactions = _reactions(db, viewer, chosen)
-        signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
-        log_event(
-            "ad.served",
-            "ad_creative",
-            chosen.creative_id,
-            {
-                "user_id": viewer_id,
-                "impression_id": seen.id,
-                "creative_id": chosen.creative_id,
-                "campaign_id": chosen.campaign_id,
-                "placement": "feed",
-            },
-            db=db,
-        )
+        for _, (chosen, _) in picked:
+            _count_delivery(db, chosen, today, hour)
+        ready = [(row, _reactions(db, viewer, row[1][0])) for row in picked]
+        slots = []
+        # log_event가 커밋하면 격리 수준이 풀리므로, DB를 읽고 쓰는 일을 모두 끝낸 뒤 기록한다.
+        for (slot, (chosen, tag_id)), reactions in ready:
+            signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
+            log_event(
+                "ad.served",
+                "ad_creative",
+                chosen.creative_id,
+                {
+                    "user_id": viewer_id,
+                    "impression_id": seen.id,
+                    "creative_id": chosen.creative_id,
+                    "campaign_id": chosen.campaign_id,
+                    "placement": "feed",
+                },
+                db=db,
+            )
+            slots.append(
+                AdSlot(
+                    slot_index=slot,
+                    impression_token=signed,
+                    creative=_view(chosen),
+                    post=reactions,
+                )
+            )
+        return sorted(slots, key=lambda slot: slot.slot_index)
     except SQLAlchemyError as error:
         db.rollback()
         logger.error("광고를 넣지 못함: %s", type(error).__name__)
         return []
-
-    return [
-        AdSlot(
-            slot_index=SLOT_INDEX,
-            impression_token=signed,
-            creative=_view(chosen),
-            post=reactions,
-        )
-    ]
 
 
 # ---- 클릭 비용 (#286) ----
