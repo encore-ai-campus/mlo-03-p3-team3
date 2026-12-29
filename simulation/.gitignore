@@ -4,6 +4,7 @@ personas/personas/
 personas/personas_data*.csv
 personas/personas_v2*.csv
 personas/personas_v2/
+personas/ad_traits.csv
 personas/plans/
 loadtest/*.html
 loadtest/*.csv

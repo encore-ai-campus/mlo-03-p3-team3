@@ -1,0 +1,56 @@
+{
+  "name": "서비스 주소",
+  "address": "서비스 내부 IP",
+  "port": 443,
+  "days": {},
+  "until": "2027-01-08T09:00:00+09:00",
+  "holidays": [
+    "2027-01-01"
+  ],
+  "seed": 257,
+  "max_visits": 380,
+  "max_requests_per_second": 60,
+  "stop_fail_ratio": 0.05,
+  "stop_p95_ms": 2000,
+  "stay": 0.8,
+  "social": 1,
+  "trends": true,
+  "memory": true,
+  "ads": true,
+  "talks": {
+    "direct": 10,
+    "groups": [
+      4,
+      5,
+      6,
+      8,
+      10,
+      12,
+      15,
+      20
+    ],
+    "always": [],
+    "rotate": [],
+    "a_day": 1,
+    "extras": true,
+    "photos": "ad-images"
+  },
+  "night": {
+    "0": 40,
+    "1": 25,
+    "2": 15,
+    "3": 10,
+    "4": 10,
+    "5": 15,
+    "6": 30,
+    "21": 40,
+    "22": 40,
+    "23": 60
+  },
+  "companies": {
+    "advertisers.json": "2026-12-28",
+    "advertisers.next10.json": "2026-12-30"
+  },
+  "badges": true,
+  "off": []
+}

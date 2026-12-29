@@ -6,6 +6,7 @@
 simulation/
 ├── personas/   # 페르소나 생성·하루 행동 계획 (표준 라이브러리만 사용)
 ├── events/     # 가상 행동 이벤트 만들기·보내기·대조
+├── live/       # 운영 서비스에 가입해 하루를 보내는 가상 사용자
 └── loadtest/   # 시나리오 데이터 적재 + locust 검색 부하 시나리오
 ```
 
@@ -34,6 +35,21 @@ python plan_day.py --simulate 7                                # 1주 분포 확
 ## 행동 이벤트 만들기
 
 [events/README.md](events/README.md): 체류 시간과 동영상 시청 이벤트를 만들어 시험용 Kafka나 수집 API로 보내고, 유실과 중복을 확인한다. 채팅 메시지 이벤트도 만든다.
+
+## 가상 사용자
+
+[live/README.md](live/README.md): 페르소나가 정해진 시각에 로그인해 피드, 검색, 글, 톡방, 광고를 쓴다. 배포된 기능만 골라 켜고, 시뮬레이션 PC에서 cron으로 돈다.
+
+## 데이터 요구가 늘었을 때
+
+| 더할 것 | 고칠 곳 | 설치하는 것 |
+| --- | --- | --- |
+| 가상 사용자의 행동 | `simulation/live` | 시뮬레이션 PC가 매일 `main`에서 받아 감 |
+| 집계 | `data-pipelines/transforms`, 목록은 `infra/jenkins/install_spark.sh`의 `batches`·`streams` | `infra/jenkins/install_spark.sh` |
+| 이상 탐지 | `data-pipelines/transforms/abuse_watch.py`, 규칙은 관리자 화면의 정책 | `infra/jenkins/install_spark.sh` |
+| 새 이벤트 | `contracts/events`, 보내는 서비스의 코드 | 서비스 배포 |
+
+순서는 이벤트, 집계·탐지, 가상 사용자다. 받을 곳이 먼저 있어야 가상 사용자로 끝까지 확인할 수 있다.
 
 ## 부하 테스트
 
