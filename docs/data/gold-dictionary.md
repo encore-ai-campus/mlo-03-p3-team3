@@ -303,4 +303,5 @@ erDiagram
 | `clean.value_issues` | `table_name`, `row_key`, `column_name`, `rule_id`, `source_value` 모두 STRING | 넣었지만 값이 이상한 칸 |
 | `clean.ad_ledger` | `transaction_id`, `creative_id`, `campaign_id`, `advertiser_id`, `charged_amount` BIGINT, `transaction_type`, `impression_id` STRING, `occurred_at` TIMESTAMP | 클릭 과금(+)이나 취소(-) 한 건. `dt`는 거래한 날 |
 | `clean.ad_catalog` | `creative_id`, `ad_group_id`, `campaign_id`, `advertiser_id`, `advertiser_user_id`, `landing_post_id` BIGINT, `creative_version`, `headline_length`, `body_length`, `frequency_cap_daily`, `bid_amount`, `daily_budget`, `total_budget` INT, `landing_type`, `link_type`, `image_key`, `placement`, `objective`, `bid_type`, `review_status`, `group_status`, `campaign_status`, `advertiser_status` STRING, `is_interest_targeted`, `is_enabled` BOOLEAN, `snapshot_at` TIMESTAMP | 그날의 소재 하나. `snapshot_at`은 복사한 시각이며 다음 날 새벽 |
+| `clean.virtual_members` | `user_id` BIGINT | 가입한 가상 회원 한 명. 탈퇴한 회원도 계속 남음 |
 | `clean.member_days` | `user_id` BIGINT | 그날 활동한 회원 한 명. WAU와 MAU 계산에 씀 |
