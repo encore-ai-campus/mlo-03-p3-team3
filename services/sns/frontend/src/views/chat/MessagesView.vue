@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { chat, posts, timeAgo } from '../../api/user'
 import { discard, dropRoom, enqueue, retry, saved, unsent, waiting } from '../../stores/outbox'
 import { session } from '../../stores/session'
+import { useInfiniteScroll } from '../../composables/infinite'
 import PostMedia from '../../components/common/PostMedia.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
@@ -20,6 +21,10 @@ const rooms = ref([])
 const room = ref(null)
 const messages = ref([])
 const hasMore = ref(false)
+// 처음 여는 대화와 위로 올려 보는 이전 메시지를 불러오는 중인지
+const opening = ref(false)
+const olderLoading = ref(false)
+const olderFailed = ref(false)
 const text = ref('')
 const attachment = ref(null)
 const fileInput = ref(null)
@@ -366,15 +371,22 @@ async function openRoom(id) {
   room.value = null
   messages.value = []
   hasMore.value = false
+  olderFailed.value = false
+  opening.value = true
   try {
     const opened = await chat.room(id)
     if (version !== roomVersion) return
     room.value = opened
   } catch (err) {
-    if (version === roomVersion) error.value = err.message
+    if (version !== roomVersion) return
+    error.value = err.message
+    opening.value = false
     return
   }
-  if (room.value.state !== 'joined') return
+  if (room.value.state !== 'joined') {
+    opening.value = false
+    return
+  }
   try {
     const page = await chat.messages(id, { limit: 30 })
     if (version !== roomVersion) return
@@ -385,26 +397,33 @@ async function openRoom(id) {
     if (version !== roomVersion) return
     error.value = err.message
   }
+  opening.value = false
   connect(id)
 }
 async function older() {
   const first = messages.value[0]
-  if (!first) return
+  if (!first || !hasMore.value || olderLoading.value) return
   const version = roomVersion
   let page
+  olderLoading.value = true
+  olderFailed.value = false
   try {
     page = await chat.messages(room.value.id, { limit: 30, before_seq: first.seq })
-  } catch (err) {
-    if (version === roomVersion) error.value = err.message
+  } catch {
+    if (version === roomVersion) olderFailed.value = true
     return
+  } finally {
+    olderLoading.value = false
   }
   if (version !== roomVersion || messages.value[0]?.seq !== first.seq) return
-  const height = log.value?.scrollHeight || 0
+  // 위에 메시지가 붙어도 보던 자리가 그대로 있도록 아래쪽 끝까지의 거리를 지킨다.
+  const below = log.value ? log.value.scrollHeight - log.value.scrollTop : 0
   messages.value = [...page.items, ...messages.value]
   page.items.filter(item => item.message_type === 'post_share').forEach(item => loadShared(item.ref_id))
   hasMore.value = page.has_more
-  nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight - height })
+  nextTick(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight - below })
 }
+const { sentinel } = useInfiniteScroll(() => { if (!olderFailed.value) older() }, olderLoading)
 
 async function route(contact) {
   const match = /^room-(\d+)$/.exec(contact)
@@ -421,6 +440,7 @@ async function route(contact) {
   disconnect()
   ++roomVersion
   ++refreshVersion
+  opening.value = false
   editing.value = null
   resetComposer()
   room.value = null
@@ -498,6 +518,7 @@ function closeRoom() {
   disconnect()
   ++roomVersion
   ++refreshVersion
+  opening.value = false
   rooms.value = rooms.value.filter(item => item.id !== id)
   room.value = null
   editing.value = null
@@ -649,8 +670,12 @@ onUnmounted(() => {
         <button class="secondary" @click="leave">거절</button>
       </div>
       <div v-else ref="log" class="messages" role="log" aria-label="대화 내용">
-        <button v-if="hasMore" class="secondary older" @click="older">이전 메시지 보기</button>
-        <div v-if="!messages.length && !sending.length" class="identity">
+        <div v-if="hasMore" ref="sentinel" class="older">
+          <button v-if="olderFailed" type="button" class="secondary small" @click="older">다시 시도</button>
+          <span v-else class="spinner" role="status" aria-label="이전 메시지를 불러오는 중"></span>
+        </div>
+        <span v-if="opening" class="spinner opening" role="status" aria-label="대화를 불러오는 중"></span>
+        <div v-else-if="!messages.length && !sending.length" class="identity">
           <UserAvatar :handle="lead(room).handle" :name="lead(room).nickname" :src="lead(room).avatar_url || ''" /><h2>{{ title(room) }}</h2>
           <p>첫 메시지를 보내 보세요.</p>
         </div>
@@ -756,6 +781,7 @@ onUnmounted(() => {
       <button v-if="room.can_delete" class="danger leave" :disabled="pending" @click="deleteRoom">대화방 삭제</button>
       <button class="danger leave" @click="leave">대화방 나가기</button>
     </section>
+    <div v-if="!room && opening" class="blank"><span class="spinner" role="status" aria-label="대화를 불러오는 중"></span></div>
     <div v-if="!room && !contact" class="blank">
       <i><UserIcon name="messages" /></i>
       <h2>내 메시지</h2>
@@ -810,7 +836,8 @@ aside header { font-size: 19px; }
 .chat form { flex: none; }
 .shared { display: block; width: 244px; max-width: 100%; background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; --size: 30px; }
 .shared .row, .shared p { padding: 10px 14px; font-size: 13px; }
-.older { display: flex; margin: 0 auto 12px; }
+.older { display: grid; place-items: center; height: 56px; }
+.opening { display: block; margin: 40px auto; }
 .chat .error { margin: 0 16px 8px; }
 .composer { gap: 4px; padding: 0 12px 0 4px; flex: none; }
 .composer input { min-width: 0; }

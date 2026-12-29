@@ -35,6 +35,6 @@ export function alertText(item) {
 export function alertLink(item) {
   if (item.target_type === 'post') return '#/post/' + item.target_id
   if (item.target_type === 'room') return '#/messages/room-' + item.target_id
-  if (item.target_type === 'action') return '#/safety'
+  if (item.target_type === 'action') return '#/settings/actions'
   return item.actor ? '#/profile/' + item.actor.handle : '#/home'
 }

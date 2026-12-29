@@ -30,6 +30,7 @@ const changed = computed(() => nickname.value.trim() !== saved.value.nickname ||
 const picker = ref(null)
 const photoMenu = ref(null)
 const photoBusy = ref(false)
+const leaveMenu = ref(null)
 const current = ref('')
 const password = ref('')
 const repeat = ref('')
@@ -152,7 +153,7 @@ function toggleAlert(type) {
   run(async () => { alerts.value = await discovery.saveNotificationSettings({ [type]: enabled }) }, '알림 설정을 저장했어요')
 }
 async function leave() {
-  if (!window.confirm('계정을 탈퇴할까요? 탈퇴하면 로그인할 수 없고 프로필이 더 이상 보이지 않아요.')) return
+  leaveMenu.value.close()
   if (await run(() => auth.withdraw())) {
     session.user = null
     location.hash = '/login'
@@ -230,8 +231,23 @@ async function leave() {
           <button class="danger" @click="emit('logout')">현재 기기 로그아웃</button>
         </template>
         <template v-else-if="section === 'withdraw'">
-          <p>탈퇴하면 다시 로그인할 수 없고, 프로필과 팔로우 관계가 사라져요.</p>
-          <button class="danger" :disabled="busy" @click="leave">계정 탈퇴</button>
+          <div class="goodbye">
+            <UserAvatar :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
+            <h2>{{ session.user.handle }}</h2>
+            <p class="muted">탈퇴하기 전에 확인해 주세요.</p>
+          </div>
+          <ul class="card effects">
+            <li><UserIcon name="logout" /><p><b>다시 로그인할 수 없어요</b>탈퇴하면 모든 기기에서 바로 로그아웃돼요.</p></li>
+            <li><UserIcon name="user" /><p><b>프로필과 팔로우 관계가 사라져요</b>팔로워와 팔로잉이 모두 끊기고 되돌릴 수 없어요.</p></li>
+            <li><UserIcon name="photo" /><p><b>올린 게시물은 남아 있어요</b>남기고 싶지 않은 게시물은 먼저 삭제해 주세요. <a class="blue" href="#/profile">내 게시물 보기</a></p></li>
+          </ul>
+          <button class="leave" type="button" :disabled="busy" @click="leaveMenu.showModal()">{{ busy ? '탈퇴하는 중…' : '계정 탈퇴' }}</button>
+          <dialog ref="leaveMenu" class="photo-menu" aria-labelledby="leave-title" aria-describedby="leave-text" @click.self="leaveMenu.close()">
+            <h2 id="leave-title">계정을 탈퇴할까요?</h2>
+            <p id="leave-text">{{ session.user.handle }} 계정은 되돌릴 수 없어요.</p>
+            <button class="danger" type="button" @click="leave">탈퇴</button>
+            <button type="button" autofocus @click="leaveMenu.close()">취소</button>
+          </dialog>
         </template>
         <p v-if="error" role="alert">{{ error }}</p>
       </div>
@@ -284,6 +300,18 @@ h1:focus { outline: none; }
 .photo-menu button { display: block; width: 100%; min-height: 48px; border-top: 1px solid var(--line); }
 .photo-menu button:focus-visible { outline-offset: -4px; }
 .photo-menu .danger { font-weight: 700; }
+.photo-menu h2:has(+ p) { padding-bottom: 4px; }
+.photo-menu p { padding: 0 24px 24px; color: var(--muted); }
+.goodbye { display: grid; justify-items: center; gap: 4px; padding: 8px 0; text-align: center; --size: 88px; }
+.goodbye h2 { margin-top: 8px; font-size: 20px; }
+.goodbye .muted { font-size: 14px; }
+.effects { margin: 0; padding: 0 20px; list-style: none; }
+.effects li { display: flex; gap: 16px; padding: 18px 0; }
+.effects li + li { border-top: 1px solid #efefef; }
+.effects svg { flex: none; stroke-width: 1.8; }
+.effects p { color: #555; word-break: keep-all; text-wrap: pretty; }
+.effects b { display: block; color: #000; font-size: 15px; }
+.leave { min-height: 44px; border-radius: 8px; background: #d9263a; color: white; font-weight: 700; }
 .session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 .session span { color: #13714e; }
 .danger { justify-self: start; font-weight: bold; }

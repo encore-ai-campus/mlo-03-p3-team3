@@ -7,7 +7,6 @@ import ProfileView from './views/profile/ProfileView.vue'
 import FeedView from './views/feed/FeedView.vue'
 import ComposeView from './views/posts/ComposeView.vue'
 import SettingsView from './views/profile/SettingsView.vue'
-import SafetyView from './views/safety/SafetyView.vue'
 import UserIcon from './components/common/UserIcon.vue'
 import UserAvatar from './components/common/UserAvatar.vue'
 import { session, loadSession, refreshCounts, signOut } from './stores/session'
@@ -15,8 +14,9 @@ import { trackRoute } from './stores/postOrigin'
 import { leavePlace } from './composables/place'
 import './assets/user.css'
 
-// 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 안전 센터 · 프로필, 맨 아래 설정
-const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', safety: '안전 센터', profile: '프로필', settings: '설정' }
+// 메뉴 순서는 handoff Sidebar를 따른다: 홈 · 검색 · 메시지 · 알림 · 만들기 · 프로필, 맨 아래 설정. 조치와 신고 내역은 설정에 있다.
+const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알림', create: '만들기', profile: '프로필', settings: '설정' }
+openSettingsForSafety()
 const route = ref(location.hash)
 const toast = ref(null)
 const postDeleted = ref(0)
@@ -32,7 +32,12 @@ const alerting = computed(() => page.value === 'alerts')
 // 알림 메뉴를 다시 누르면 패널을 닫는다.
 const menuLink = id => id === 'alerts' && alerting.value ? '#/home' : '#/' + id
 
+// 안전 센터는 설정으로 합쳤다. 저장해 둔 예전 주소는 설정의 내 조치로 보낸다.
+function openSettingsForSafety() {
+  if (location.hash.split('/')[1] === 'safety') history.replaceState(null, '', '#/settings/actions')
+}
 function navigate() {
+  openSettingsForSafety()
   trackRoute(route.value, location.hash)
   route.value = location.hash
   leavePlace()
@@ -110,7 +115,6 @@ function showPostDeleted() {
       <ProfileView v-else-if="page === 'profile'" :key="route" :handle="param || session.user.handle" />
       <ComposeView v-else-if="page === 'create' || page === 'edit'" :key="route" :edit="page === 'edit'" :param="param" />
       <SettingsView v-else-if="page === 'settings'" :section="param" @notify="notify" @logout="logout" @password-changed="passwordChanged" />
-      <SafetyView v-else-if="page === 'safety'" />
       <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
     </div>
     <div class="post-notice" role="status">
