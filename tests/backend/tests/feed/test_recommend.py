@@ -153,13 +153,13 @@ def dwell(engine, tmp_path, monkeypatch):
     """SQLite에 분석 DB를 붙이고 하루 집계를 넣는다. 표의 열은 실제 SQL에서 가져온다."""
 
     def attach(connection, _record) -> None:
-        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_analytics")
+        connection.execute(f"ATTACH '{tmp_path / 'analytics.db'}' AS tmi_admin")
 
     event.listen(engine, "connect", attach)
     engine.dispose()
     columns = re.findall(r"^    `(\w+)`", DWELL_SQL.read_text(encoding="utf-8"), re.M)
     with engine.begin() as db:
-        db.execute(text(f"CREATE TABLE tmi_analytics.post_dwell_daily ({', '.join(columns)})"))
+        db.execute(text(f"CREATE TABLE tmi_admin.post_dwell_daily ({', '.join(columns)})"))
     monkeypatch.setattr(settings, "feed_dwell_percent", 40)
 
     def add(post_id, skipped, ratio, exposures=100, viewers=50, days_ago=1) -> None:
@@ -174,11 +174,18 @@ def dwell(engine, tmp_path, monkeypatch):
         names, values = ",".join(row), ",".join(f":{name}" for name in row)
         with engine.begin() as db:
             db.execute(
-                text(f"INSERT INTO tmi_analytics.post_dwell_daily ({names}) VALUES ({values})"),
+                text(f"INSERT INTO tmi_admin.post_dwell_daily ({names}) VALUES ({values})"),
                 row,
             )
 
     return add
+
+
+def test_reads_the_table_the_daily_job_writes():
+    """이 시험들은 표를 직접 만든다. 표가 다른 DB로 옮겨지면 여기서 잡는다."""
+    job = (DWELL_SQL.parents[2] / "data-pipelines/transforms/post_dwell.py").read_text("utf-8")
+    written = re.search(r"DELETE FROM (\S+)", job)[1]
+    assert f"FROM {written}\n" in recommend._DWELL.text
 
 
 def popular(engine) -> dict[int, float]:

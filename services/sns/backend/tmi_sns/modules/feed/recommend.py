@@ -103,7 +103,7 @@ _DWELL = text(
     """SELECT post_id, SUM(grade_skip) / (1.0 * SUM(exposures)) AS skipped,
     SUM(normalized_p50 * exposures)
         / SUM(CASE WHEN normalized_p50 IS NOT NULL THEN exposures END) AS dwell
-    FROM tmi_analytics.post_dwell_daily
+    FROM tmi_admin.post_dwell_daily
     WHERE post_id IN :ids AND stat_date >= :since
     GROUP BY post_id
     HAVING SUM(exposures) >= :exposures AND MAX(viewers) >= :viewers"""
