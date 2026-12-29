@@ -27,7 +27,7 @@ async function undo() {
     <span>
       <b>이 광고를 숨겼어요</b>
       <span v-if="error" class="danger">{{ error }}</span>
-      <span v-else class="muted">{{ reported ? '신고 결과는 안전 센터에서 볼 수 있어요.' : '이 광고는 다시 보이지 않아요.' }}</span>
+      <span v-else class="muted">{{ reported ? '신고 결과는 설정의 신고 내역에서 볼 수 있어요.' : '이 광고는 다시 보이지 않아요.' }}</span>
     </span>
     <button :disabled="busy" @click="undo">되돌리기</button>
   </div>

@@ -1,0 +1,60 @@
+# 이벤트 파이프라인 경보 (#252). kafka_exporter와 node_exporter(systemd)의 값만 쓴다.
+# 규칙을 고치면 infra/monitoring/tests/tmi-pipeline.test.yml도 함께 고친다.
+groups:
+  - name: tmi-pipeline
+    rules:
+      - alert: KafkaDown
+        expr: absent(kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1"})
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Kafka 상태를 읽지 못함. Kafka나 kafka_exporter가 꺼짐"
+
+      # 커넥터는 10초마다 생존 신호를 남긴다. 서비스가 켜져 있어도 커넥터만 멈추면 신호가 끊긴다.
+      - alert: DebeziumStopped
+        expr: increase(kafka_topic_partition_current_offset{topic="__debezium-heartbeat.tmi-outbox-cdc"}[2m]) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Debezium이 멈춤. 글, 댓글, 채팅, 좋아요가 Kafka로 가지 않음"
+
+      # 끄면 값이 0이 되지 않고 사라진다. 오류로 계속 다시 켜지는 것도 잡으려고 켜져 있던 횟수를 센다.
+      # 어느 서버에서 켜도 된다. 마지막 줄은 Prometheus가 막 켜져 기록이 모자랄 때 울리지 않게 한다.
+      - alert: OutboxPublisherDown
+        expr: |
+          (
+            max(count_over_time((node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active"} == 1)[5m:30s]))
+            or vector(0)
+          ) < 8
+          and on () max(count_over_time(up{job="tmi-node"}[5m])) >= 9
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Outbox 발행기가 꺼졌거나 계속 다시 켜짐. 완료 표시와 채팅 정리가 멈춤"
+
+      - alert: ConsumerDown
+        expr: kafka_consumergroup_members{consumergroup=~"tmi-es-posts|tmi-mongo-(comments|chat|activity)"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "컨슈머가 꺼짐: {{ $labels.consumergroup }}"
+
+      # 5분 전에 이미 있던 메시지를 아직 읽지 못했다. 메시지가 많이 들어와도 따라가고 있으면 울리지 않는다.
+      # 한 번도 읽지 않은 파티션은 위치가 -1이라 뺀다.
+      - alert: ConsumerDelayed
+        expr: |
+          count by (consumergroup) (
+            (kafka_consumergroup_current_offset{consumergroup=~"tmi-(es|mongo|outbox)-.+"} >= 0)
+              < on (topic, partition) group_left ()
+            (kafka_topic_partition_current_offset offset 5m)
+          ) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "컨슈머가 5분 넘게 밀림: {{ $labels.consumergroup }}"
+
+      - alert: EventsQuarantined
+        expr: increase(kafka_topic_partition_current_offset{topic="tmi.dlq.quarantined.v1"}[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "처리하지 못해 격리한 이벤트가 있음. tmi.dlq.quarantined.v1 확인"
