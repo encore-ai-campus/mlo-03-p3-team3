@@ -15,6 +15,28 @@ export function splitMentions(text) {
   return parts
 }
 
+// 소개글에서 연결할 것. 해시태그 글자는 SNS 백엔드의 tmi_sns/modules/posts/tags.py와 같다.
+// 주소는 http(s)와 www만 받고, 붙여 쓴 한글과 문장 끝 부호는 주소에서 뺀다.
+const URL_TEXT = /(?<![A-Za-z0-9_])(?:https?:\/\/|www\.)[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]*[A-Za-z0-9/_=&#%-]/
+const HASHTAG = /#[\p{L}\p{N}_]+/
+const LINK = new RegExp(`(?<url>${URL_TEXT.source})|${MENTION.source}|(?<tag>${HASHTAG.source})`, 'gu')
+
+export function splitLinks(text) {
+  const source = text || ''
+  const parts = []
+  let last = 0
+  for (const match of source.matchAll(LINK)) {
+    if (match.index > last) parts.push({ text: source.slice(last, match.index) })
+    const { url, tag } = match.groups
+    if (url) parts.push({ text: url, href: url.startsWith('www.') ? 'https://' + url : url, external: true })
+    else if (tag) parts.push({ text: tag, href: '#/search/' + encodeURIComponent(tag) })
+    else parts.push({ text: match[0], href: '#/profile/' + match[0].slice(1).toLowerCase() })
+    last = match.index + match[0].length
+  }
+  if (last < source.length) parts.push({ text: source.slice(last) })
+  return parts
+}
+
 // 커서 바로 앞에서 입력 중인 @검색어. 닉네임으로도 찾으므로 한글도 받는다.
 export function activeMention(text, caret) {
   const match = text.slice(0, caret).match(/(?<![A-Za-z0-9_.+\-/@])@([\p{L}\p{N}_]{1,20})$/u)

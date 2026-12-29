@@ -8,6 +8,7 @@ import { session } from '../../stores/session'
 import { cameBack } from '../../stores/postOrigin'
 import { recall, rememberFeed } from '../feed/list'
 import AvatarViewer from '../../components/common/AvatarViewer.vue'
+import LinkedText from '../../components/common/LinkedText.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
@@ -145,7 +146,7 @@ loadProfile()
           <button @click="openList('팔로워')">팔로워 <b>{{ user.follower_count }}</b></button>
           <button @click="openList('팔로우')">팔로우 <b>{{ user.following_count }}</b></button>
         </div>
-        <p v-if="otherName(user) || user.bio"><b v-if="otherName(user)">{{ otherName(user) }}</b><br v-if="otherName(user) && user.bio">{{ user.bio }}</p>
+        <p v-if="otherName(user) || user.bio"><b v-if="otherName(user)">{{ otherName(user) }}</b><br v-if="otherName(user) && user.bio"><LinkedText :text="user.bio" /></p>
       </div>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>

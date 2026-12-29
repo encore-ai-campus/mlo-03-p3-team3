@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { discovery } from '../../src/api/user'
-import { activeMention, insertMention, splitMentions } from '../../src/components/common/mention'
+import { activeMention, insertMention, splitLinks, splitMentions } from '../../src/components/common/mention'
 import { alertLink, alertText } from '../../src/views/notifications/group'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -61,4 +61,28 @@ it('언급 알림은 문구를 보여 주고 게시물로 연결한다', () => {
   const alert = { type: 'mention', actor: { handle: 'minsu' }, group_count: 1, target_type: 'post', target_id: 7 }
   expect(alertText(alert)).toEqual({ who: 'minsu님', text: '회원님을 언급했어요.' })
   expect(alertLink(alert)).toBe('#/post/7')
+})
+
+const links = text => splitLinks(text).filter(part => part.href).map(part => [part.text, part.href])
+
+it('소개글의 @아이디·#해시태그·웹 주소를 링크로 나누고 원문은 그대로 둔다', () => {
+  const bio = '산책 @Minsu님 #한강_산책\nhttps://example.com/a?b=1#c 끝'
+  expect(splitLinks(bio).map(part => part.text).join('')).toBe(bio)
+  expect(splitLinks(bio).filter(part => part.href)).toEqual([
+    { text: '@Minsu', href: '#/profile/minsu' },
+    { text: '#한강_산책', href: '#/search/' + encodeURIComponent('#한강_산책') },
+    { text: 'https://example.com/a?b=1#c', href: 'https://example.com/a?b=1#c', external: true },
+  ])
+  expect(splitLinks(undefined)).toEqual([])
+})
+
+it.each([
+  ['#hu...', [['#hu', '#/search/%23hu']]],
+  ['#a#b', [['#a', '#/search/%23a'], ['#b', '#/search/%23b']]],
+  ['www.example.com.', [['www.example.com', 'https://www.example.com']]],
+  ['(https://example.com)입니다', [['https://example.com', 'https://example.com']]],
+  ['https://example.com/@tester2', [['https://example.com/@tester2', 'https://example.com/@tester2']]],
+  ['mail@tester2.com # javascript:alert(1)', []],
+])('소개글 링크 경계: %s', (text, expected) => {
+  expect(links(text)).toEqual(expected)
 })

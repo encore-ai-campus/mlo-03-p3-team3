@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { auth, discovery, media, otherName, people } from '../../api/user'
 import { session } from '../../stores/session'
+import MentionMenu from '../../components/common/MentionMenu.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import SafetyView from '../safety/SafetyView.vue'
@@ -24,6 +25,7 @@ const heading = ref(null)
 const listHeading = ref(null)
 const nickname = ref(session.user.nickname)
 const bio = ref('')
+const bioField = ref(null)
 const avatarUrl = ref(session.user.avatar_url || '')
 const saved = ref({ nickname: '', bio: '' })
 const changed = computed(() => nickname.value.trim() !== saved.value.nickname || bio.value.trim() !== saved.value.bio)
@@ -197,7 +199,8 @@ async function leave() {
           </div>
           <small id="profile-photo-hint" class="photo-hint">JPG, PNG, WebP 사진을 5MB까지 올릴 수 있어요.</small>
           <label class="field"><small>이름</small><input v-model="nickname" maxlength="30" required :disabled="busy"></label>
-          <label class="field"><small>소개<span aria-hidden="true">{{ bio.length }} / 160</span></small><textarea v-model="bio" maxlength="160" rows="4" :disabled="busy"></textarea></label>
+          <label class="field"><small>소개<span aria-hidden="true">{{ bio.length }} / 160</span></small><textarea ref="bioField" v-model="bio" maxlength="160" rows="4" :disabled="busy"></textarea></label>
+          <MentionMenu v-model="bio" :field="bioField" />
           <button class="primary submit" :disabled="busy || !nickname.trim() || !changed">{{ busy && !photoBusy ? '저장 중…' : '저장' }}</button>
           <dialog ref="photoMenu" class="photo-menu" aria-labelledby="photo-menu-title" @click.self="photoMenu.close()">
             <h2 id="photo-menu-title">프로필 사진 바꾸기</h2>
