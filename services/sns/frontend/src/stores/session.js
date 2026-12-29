@@ -1,23 +1,22 @@
 // 로그인한 회원과 화면 공용 상태. 서버 세션 쿠키(HttpOnly)가 원본이고 여기서는 화면용 사본만 둔다.
-import { beginPageLoad } from './pageLoad'
 import { reactive } from 'vue'
 import { auth, chat, discovery } from '../api/user'
 import { endVisit } from '../tracking'
 
-export const session = reactive({ user: null, ready: false, unreadMessages: 0, unreadAlerts: 0 })
+export const session = reactive({ user: null, ready: false, offline: false, unreadMessages: 0, unreadAlerts: 0 })
 
 export async function loadSession() {
   try {
     session.user = await auth.me()
-  } catch {
+    session.offline = false
+  } catch (error) {
     session.user = null
+    // 연결 문제를 로그아웃으로 보여 주지 않는다.
+    session.offline = !error.status || error.status >= 500
   } finally {
     session.ready = true
   }
-  if (session.user) {
-    refreshCounts()
-    beginPageLoad()
-  }
+  if (session.user) refreshCounts()
 }
 
 // 알림을 끈 대화방. 서버에 저장할 자리가 없어 이 브라우저에 계정별로 둔다.
