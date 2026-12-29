@@ -124,6 +124,12 @@ def test_uses_its_own_kafka_group():
     assert options["kafka.group.id"] == "tmi-spark-usage"
 
 
+def test_backlog_is_read_in_one_batch():
+    """나눠 읽으면 시각이 뒤처진 파티션의 기록이 늦은 것으로 보여 버려진다."""
+    options = usage.kafka_options({"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092"}, usage.GROUP)
+    assert not [name for name in options if name.lower().startswith("maxoffsets")]
+
+
 def test_recent_members_are_the_last_finished_five_minutes(db):
     started = HOUR - timedelta(hours=1)
     seen = {HOUR: 4, HOUR + timedelta(minutes=5): 6, HOUR + timedelta(minutes=10): 9}

@@ -20,7 +20,7 @@ from sqlalchemy.engine import Engine
 
 JOB = "usage_hourly"
 GROUP = "tmi-spark-usage"
-CHECKPOINT = "usage-hourly-v3"  # 세는 방식을 바꾸면 번호를 올린다.
+CHECKPOINT = "usage-hourly-v4"  # 세는 방식을 바꾸면 번호를 올린다.
 FEED = "feed_views"
 METRICS = ("active_users", "sessions", "dau", FEED)
 SEARCH = "search"
