@@ -92,7 +92,7 @@ loadFollowing()
   <SidePanel label="알림" @close="close">
     <header class="row">
       <h1 class="grow">알림</h1>
-      <button v-if="session.unreadAlerts" type="button" class="read-all" @click="readAll"><UserIcon name="check" />모두 읽음</button>
+      <button v-if="session.unreadAlerts" type="button" aria-label="모두 읽음" title="모두 읽음" @click="readAll"><UserIcon name="checks" /></button>
     </header>
     <div v-if="loading && !items.length" class="list loading" role="status" aria-label="알림을 불러오는 중">
       <div v-for="n in 8" :key="n" class="row wait"><span class="skeleton round dot"></span><span class="grow lines"><i class="skeleton"></i><i class="skeleton"></i></span></div>
@@ -129,14 +129,11 @@ loadFollowing()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     </div>
-    <a class="settings" href="#/settings/notifications">알림 설정</a>
   </SidePanel>
 </template>
 
 <style scoped>
-header { position: sticky; z-index: 1; top: 0; min-height: 80px; padding: 20px 20px 12px 24px; background: white; }
-.read-all { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 12px; border-radius: 18px; background: #efefef; font-size: 13px; font-weight: 700; }
-.read-all svg { width: 16px; height: 16px; }
+header { position: sticky; z-index: 1; top: 0; min-height: 80px; padding: 20px 16px 12px 24px; background: white; }
 h1 { font-size: 24px; }
 h2 { font-size: 16px; padding: 12px 24px 8px; }
 .list { flex: 1; }
@@ -155,5 +152,4 @@ section { border-bottom: 1px solid #efefef; padding-bottom: 8px; }
 .lines i { height: 12px; }
 .lines i:last-child { width: 45%; }
 .chip { flex: none; width: 68px; height: 32px; border-radius: 8px; }
-.settings { margin-top: auto; padding: 16px 24px; border-top: 1px solid var(--line); font-size: 13px; }
 </style>
