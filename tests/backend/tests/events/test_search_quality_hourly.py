@@ -26,6 +26,21 @@ def db():
     engine = create_engine("sqlite://")
     with engine.begin() as conn:
         conn.execute(text("ATTACH DATABASE ':memory:' AS tmi_admin"))
+        conn.execute(text("ATTACH DATABASE ':memory:' AS tmi"))
+        conn.execute(text("CREATE TABLE tmi.search_keywords (id INTEGER PRIMARY KEY)"))
+        conn.execute(text("INSERT INTO tmi.search_keywords VALUES (7),(8)"))
+        conn.execute(
+            text(
+                "CREATE TABLE tmi_admin.dq_checks (check_id PRIMARY KEY, dataset, "
+                "rule, threshold, severity, affects_metrics)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE tmi_admin.dq_check_runs (id INTEGER PRIMARY KEY, check_id, "
+                "partition_dt, status, observed, expected, run_at)"
+            )
+        )
         conn.execute(
             text(
                 "CREATE TABLE tmi_admin.search_quality_hourly ("
@@ -225,6 +240,30 @@ def test_search_based_ratios_and_late_click_use_utc_search_hour(spark, tmp_path,
     with pytest.raises(SystemExit):
         job.build(store, db, DAY)
     assert saved(db) == before
+    with db.connect() as conn:
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT status FROM tmi_admin.dq_check_runs WHERE "
+                    "check_id='DQ-C09' ORDER BY id DESC LIMIT 1"
+                )
+            )
+            == "fail"
+        )
+    store.write(facts(spark, [*sample, final, final]), job.FACT, DAY)
+    with pytest.raises(SystemExit):
+        job.build(store, db, DAY)
+    assert saved(db) == before
+    with db.connect() as conn:
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT status FROM tmi_admin.dq_check_runs WHERE "
+                    "check_id='DQ-U09' ORDER BY id DESC LIMIT 1"
+                )
+            )
+            == "fail"
+        )
 
 
 def test_repeated_or_malformed_searches_cannot_change_denominators(spark):
@@ -248,3 +287,30 @@ def test_successful_empty_gold_does_not_erase_existing_data(spark, tmp_path, db)
     with pytest.raises(SystemExit):
         job.build(store, db, DAY)
     assert len(saved(db)) == 1
+
+
+def test_critical_checks_block_publication_and_preserve_failure_history(db, monkeypatch, capsys):
+    store = SimpleNamespace(has=lambda *_: True, read=lambda *_: object())
+    run_log(db)
+    job.save(db, DAY, [counts()], NOW)
+    before = saved(db)
+    for row in (counts(keyword_id=123456), counts(reacted_searches=30), counts()):
+
+        def sample(*args, current=row, **kwargs):
+            return [current]
+
+        monkeypatch.setattr(job, "aggregate", sample)
+        if row != counts():
+            with pytest.raises(SystemExit):
+                job.build(store, db, DAY)
+            assert saved(db) == before
+        else:
+            assert job.build(store, db, DAY) == 1
+    assert "123456" not in capsys.readouterr().out
+    with db.connect() as c:
+        results = c.execute(
+            text("SELECT check_id, status FROM tmi_admin.dq_check_runs ORDER BY id")
+        ).all()
+    for rule in ("DQ-R07", "DQ-S14"):
+        assert (rule, "fail") in results
+        assert [status for name, status in results if name == rule][-1] == "pass"

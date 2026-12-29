@@ -10,6 +10,7 @@
 import os
 from argparse import ArgumentParser
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from functools import reduce
 from typing import NamedTuple
@@ -34,7 +35,7 @@ from members_daily import readable
 from post_surge import kafka_options
 from quality import missing_in_db
 from sqlalchemy import bindparam, create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 JOB = "lake_daily"
 GROUP = "tmi-spark-lake"
@@ -85,6 +86,10 @@ CHECKS = {
     "DQ-R03": Check("clean.ad_events", "reference", 0, "warning", "ads"),
     "DQ-R04": Check("clean", "reference", 0, "warning", "sessions,retention"),
     "DQ-R05": Check("clean.searches", "reference", 0, "warning", "searches"),
+    "DQ-R07": Check("search_quality_hourly", "reference", 0, "critical", "searches"),
+    "DQ-U09": Check("search_quality_hourly", "unique", 0, "critical", "searches"),
+    "DQ-C09": Check("search_quality_hourly", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S14": Check("search_quality_hourly", "consistency", 0, "critical", "searches"),
     "DQ-S04": Check("clean.post_changes", "consistency", 0, "warning", "posts_created"),
     "DQ-S07": Check("clean.ad_events", "consistency", 0.01, "warning", "ads"),
     "DQ-S08": Check("activity_hourly", "consistency", 0.01, "warning", "views,searches"),
@@ -120,8 +125,10 @@ def passed(check_id: str, observed: float) -> bool:
     return observed <= check.threshold
 
 
-def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) -> list[str]:
-    """규칙과 날짜마다 한 행만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
+def save_checks(
+    engine: Engine | Connection, day: date, observed: dict[str, float | None]
+) -> list[str]:
+    """검색 관련 검사는 이력을 보존하고 나머지는 최신 결과만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
     now = utcnow()
     rules = [{"id": name, **CHECKS[name]._asdict()} for name in observed]
     runs = [
@@ -135,7 +142,8 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
         }
         for name, value in observed.items()
     ]
-    with engine.begin() as db:
+    replace = [name for name in observed if "searches" not in CHECKS[name].affects.split(",")]
+    with engine.begin() if isinstance(engine, Engine) else nullcontext(engine) as db:
         db.execute(
             text(
                 "REPLACE INTO tmi_admin.dq_checks "
@@ -148,7 +156,7 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
             text(
                 "DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = :day AND check_id IN :ids"
             ).bindparams(bindparam("ids", expanding=True)),
-            {"day": day, "ids": list(observed)},
+            {"day": day, "ids": replace},
         )
         db.execute(
             text(

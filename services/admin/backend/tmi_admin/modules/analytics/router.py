@@ -14,6 +14,7 @@ from tmi_admin.modules.analytics import (
     retention,
     surge,
 )
+from tmi_admin.modules.analytics.quality_alert import summary as search_warnings
 from tmi_admin.modules.analytics.repository import freshness
 from tmi_admin.modules.analytics.service import overview, trend
 from tmi_admin.modules.analytics.window import Window
@@ -68,7 +69,7 @@ def console_surge(db: Db, user: Analyst) -> dict:
 
 @router.get("/keywords")
 def console_keywords(db: Db, user: Analyst, window: Window) -> dict:
-    return keywords.report(db, window, user.role)
+    return keywords.report(db, window, user.role) | search_warnings(db, window)
 
 
 @router.get("/retention")

@@ -7,10 +7,12 @@ from datetime import date, datetime, timedelta
 from ad_mart import session
 from daily import bounds, insert, recorded, show, utcnow, yesterday
 from lake import MART, Lake
-from lake_daily import LATE_DAYS
+from lake_daily import LATE_DAYS, save_checks
 from late import redo
+from quality import missing_in_db
 from sqlalchemy import DateTime, create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 JOB = "search_quality_hourly"
 GOLD_JOB = "search_daily"
@@ -46,7 +48,9 @@ def targets(engine: Engine, day: date) -> list[date]:
         return [date.fromisoformat(str(past)) for past in days]
 
 
-def aggregate(facts, day: date, expected: int) -> list[dict]:
+def aggregate(
+    facts, day: date, expected: int, checks: dict | None = None
+) -> list[dict]:
     """유효한 검색 한 건이 Gold 한 행이어야 한다. 비율을 미리 계산하지 않는다."""
     from pyspark.sql import functions as F
 
@@ -64,6 +68,14 @@ def aggregate(facts, day: date, expected: int) -> list[dict]:
         F.countDistinct("search_id").alias("ids"),
         F.count_if(invalid).alias("bad"),
     ).first()
+    if checks is not None:
+        checks.update(
+            {
+                "DQ-U09": check.n - check.ids,
+                "DQ-C09": abs(check.n - expected),
+                "DQ-S14": check.bad,
+            }
+        )
     if check.bad or not check.n or check.n != check.ids or check.n != expected:
         raise SystemExit(
             f"{day} 검색별 Gold 오류. 실행 기록 {expected}건, 입력 {check.n}건, "
@@ -88,7 +100,13 @@ def aggregate(facts, day: date, expected: int) -> list[dict]:
     ]
 
 
-def save(engine: Engine, day: date, rows: list[dict], now: datetime) -> int:
+def save(
+    engine: Engine,
+    day: date,
+    rows: list[dict],
+    now: datetime,
+    checks: dict | None = None,
+) -> int:
     """입력 누락이나 확정값의 잠정 전환을 막고 한국 시간 하루를 한 트랜잭션으로 바꾼다."""
     start, end = (at.replace(tzinfo=None) for at in bounds(day))
     span = {"start": start, "end": end}
@@ -110,6 +128,9 @@ def save(engine: Engine, day: date, rows: list[dict], now: datetime) -> int:
             or row["clicked_searches"]
             > min(row["clicks"], row["searches"] - row["zero_results"])
         ):
+            if checks is not None:
+                checks["DQ-S14"] = 1
+                save_checks(engine, day, checks)
             raise SystemExit(
                 f"{day} 검색 품질 집계의 키 또는 분자·분모가 잘못되었습니다."
             )
@@ -132,6 +153,9 @@ def save(engine: Engine, day: date, rows: list[dict], now: datetime) -> int:
             text(f"DELETE FROM tmi_admin.search_quality_hourly WHERE {SPAN}"), span
         )
         insert(db, JOB, COLUMNS, [row | {"computed_at": now} for row in rows])
+        # 재처리 도중 쓰기에 실패하면 기존 경고도 그대로 보존한다.
+        if checks:
+            save_checks(db, day, checks)
     return len(rows)
 
 
@@ -145,6 +169,7 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
     if not source or source.status != "success":
         raise SystemExit(f"{day}의 search_daily 마지막 실행이 성공했는지 확인하세요.")
     if not lake.has(FACT, day):
+        save_checks(engine, day, {"DQ-C09": None})
         raise SystemExit(f"{day} 검색별 Gold에 _SUCCESS가 없습니다.")
     facts = lake.read(FACT, [day])
     if source.rows_written == 0 and facts.isEmpty():
@@ -157,11 +182,35 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
                 ),
                 {"start": start, "end": end},
             )
+        checks = dict.fromkeys(("DQ-U09", "DQ-C09", "DQ-S14", "DQ-R07"), 0)
         if existed:
+            save_checks(engine, day, {"DQ-C09": 1})
             raise SystemExit(f"{day} 기존 검색 집계와 빈 Gold가 일치하지 않습니다.")
+        save_checks(engine, day, checks)
         return 0
-    rows = aggregate(facts, day, source.rows_written)
-    return save(engine, day, rows, utcnow())
+
+    checks = {}
+    try:
+        rows = aggregate(facts, day, source.rows_written, checks)
+    except SystemExit:
+        if checks:
+            save_checks(engine, day, checks)
+        raise
+    checks["DQ-C09"] = abs(sum(row["searches"] for row in rows) - source.rows_written)
+    checks["DQ-S14"] = 0
+    try:
+        checks["DQ-R07"] = len(
+            missing_in_db(
+                engine, "tmi.search_keywords", (row["keyword_id"] for row in rows)
+            )
+        )
+    except SQLAlchemyError:
+        save_checks(engine, day, {"DQ-R07": None})
+        raise SystemExit(f"{day} 검색어 참조를 검사할 수 없습니다.") from None
+    if any(checks.values()):
+        save_checks(engine, day, checks)
+        raise SystemExit(f"{day} 검색 품질 건수 또는 검색어 참조가 일치하지 않습니다.")
+    return save(engine, day, rows, utcnow(), checks)
 
 
 def main() -> None:
