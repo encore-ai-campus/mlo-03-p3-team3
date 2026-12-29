@@ -77,7 +77,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
 .mine .popover { left: auto; right: 0; transform-origin: bottom right; }
 .mine .popover.below { transform-origin: top right; }
 @keyframes pop { from { opacity: 0; transform: scale(.95); } }
-.bar { display: flex; gap: 4px; padding: 6px 10px; border-radius: 32px; }
+.tools:has(.bar) { position: static; }
+.tools .bar { width: max-content; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 6px 10px; border-radius: 32px; }
 .bar button { width: 44px; height: 44px; border-radius: 50%; font: 28px/1 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .bar button[aria-pressed=true] { background: #efefef; }
 .menu { width: 200px; padding: 0 0 8px; border-radius: 16px; }
@@ -92,7 +93,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
 /* 좁은 화면에서는 말풍선 줄을 기준으로 띄워 화면 밖으로 나가지 않게 한다. */
 @media(max-width: 720px) {
   .tools { position: static; }
-  .popover { left: 38px; }
+  .popover.menu { left: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .popover { animation: none; }

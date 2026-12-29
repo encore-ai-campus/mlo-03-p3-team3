@@ -6,6 +6,7 @@ export const REACTIONS = {
   sad: { symbol: '😢', label: '슬픔' },
   angry: { symbol: '😡', label: '화남' },
   like: { symbol: '👍', label: '좋아요' },
+  question: { symbol: '❓', label: '물음표' },
 }
 
 export const stickers = [

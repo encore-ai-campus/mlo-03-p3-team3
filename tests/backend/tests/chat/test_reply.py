@@ -156,3 +156,16 @@ def test_angry_reaction_can_be_set_and_cleared(auth_client, other_client, room_i
     }
     assert items(auth_client, room_id)[0]["reactions"] == [{"reaction": "angry", "count": 1}]
     assert other_client.delete(path).json()["reactions"] == []
+
+
+def test_question_reaction_replace_and_clear(auth_client, other_client, room_id):
+    message = send(auth_client, room_id, "몇 시에 만날까?", "question-1").json()
+    path = f"/api/rooms/{room_id}/messages/{message['id']}/reaction"
+    assert other_client.put(path, json={"reaction": "like"}).status_code == 200
+    expected = [{"reaction": "question", "count": 1}]
+    result = other_client.put(path, json={"reaction": "question"})
+    assert result.json() == {"my_reaction": "question", "reactions": expected}
+    assert items(auth_client, room_id)[0]["reactions"] == expected
+    assert items(other_client, room_id)[0]["my_reaction"] == "question"
+    assert other_client.delete(path).json()["reactions"] == []
+    assert items(auth_client, room_id)[0]["reactions"] == []
