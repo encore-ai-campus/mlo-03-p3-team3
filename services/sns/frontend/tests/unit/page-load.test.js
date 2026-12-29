@@ -51,3 +51,22 @@ it('로그인 전 401은 연결 실패가 아니다', async () => {
   await trackPageRead(() => Promise.reject({ status: 401 })).catch(() => {})
   expect(pageStatus.value).toBe('')
 })
+
+it('최신 탭에서 검색으로 이동하면 먼저 시작한 피드 응답이 검색 표시를 끄지 않는다', async () => {
+  const feed = Promise.withResolvers()
+  const search = Promise.withResolvers()
+  beginPageLoad()
+  const first = trackPageRead(() => feed.promise)
+  vi.advanceTimersByTime(300)
+  expect(pageStatus.value).toBe('loading')
+  beginPageLoad()
+  const second = trackPageRead(() => search.promise)
+  expect(pageStatus.value).toBe('')
+  vi.advanceTimersByTime(300)
+  feed.resolve()
+  await first
+  expect(pageStatus.value).toBe('loading')
+  search.resolve()
+  await second
+  expect(pageStatus.value).toBe('')
+})
