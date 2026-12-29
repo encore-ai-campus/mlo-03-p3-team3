@@ -7,6 +7,7 @@ HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게
 | [표준화 규칙](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/standardization.md) S01~S12 (초안 브랜치) | 열 이름, 시각, 코드값 |
 | [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 이벤트 표 13개는 지금 코드와 열이 모두 같음 |
 | [골드와 AI-ready 데이터 사전](gold-dictionary.md) | 골드와 학습 자료 열의 뜻 |
+| [Hive와 Iceberg](hive-iceberg.md) | 버전, 우리 서버와의 궁합, 시험할 것 |
 | [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md) | 저장 순서, 보존 기간, 품질 검사 |
 
 ## 1. 무엇을 어디에 적나
@@ -40,14 +41,7 @@ flowchart LR
 | 저장하는 방법 | Spark가 날짜 폴더를 통째로 바꿈 | 그대로. 저장이 끝나면 날짜를 등록 |
 | 열과 뜻 확인 | 코드를 읽어야 함 | `DESCRIBE clean.searches` |
 
-**버전은 Hive Metastore 3.1.3을 제안합니다.**
-
-| 후보 | [Spark 3.5.8에서 연결](https://spark.apache.org/docs/3.5.8/sql-data-sources-hive-tables.html) | [Hive 지원](https://hive.apache.org/general/downloads/) |
-| --- | --- | --- |
-| 3.1.3 | 됨(3.0.0~3.1.3) | 2024년 10월에 끝남 |
-| 4.2.x | 안 됨. Java 21도 필요 | 지금 지원되는 유일한 버전 |
-
-보안 수정이 더 나오지 않으므로 내부망에서만 열고, Spark를 4.x로 올릴 때 함께 바꿉니다.
+**버전은 Hive Metastore 3.1.3, Iceberg 1.12.0을 제안합니다.** 이유와 어느 표에 Iceberg를 쓸지는 [Hive와 Iceberg](hive-iceberg.md)에 있습니다. 아래 4장과 5장은 그냥 Parquet 표의 규칙입니다.
 
 ## 3. 데이터베이스와 표 이름
 
@@ -140,7 +134,7 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
 | 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 13개와 골드 3개의 열이 코드와 같음 |
-| 3 | 시험 환경에서 Metastore와 Spark 연결 | 아래 네 가지를 모두 확인 |
+| 3 | 시험 환경에서 Metastore, Iceberg, Spark 연결 | 아래 네 가지와 [Iceberg 시험](hive-iceberg.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |
 | 6 | `data_assets`에 HDFS 표 등록, 빠지면 실패하는 CI 검사 | 등록하지 않은 표가 0개 |
@@ -157,7 +151,7 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 번호 | 정할 것 | 제안 |
 | --- | --- | --- |
 | H1 | Hive 범위 | Metastore만 먼저. 조회 서버는 Spark 밖에서 SQL로 볼 사람이 생기면 |
-| H2 | 버전 | 3.1.3 |
+| H2 | 버전과 저장 방식 | Hive Metastore 3.1.3, 값이 바뀌는 팩트 표만 Iceberg 1.12.0 |
 | H3 | Metastore가 쓸 DB | MariaDB에 전용 데이터베이스와 계정을 새로 만듦. 업무 데이터베이스와 섞지 않음 |
 | H4 | Metastore를 켤 서버 | `gateway`. 작업을 보내는 곳과 같아 가깝지만, 꺼지면 함께 멈춤 |
 | H5 | `clean.member_days`의 보존 | 회원 번호만 있는 표인데 **지우는 코드가 없어 계속 쌓임.** 다른 실버처럼 180일 |
