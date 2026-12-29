@@ -43,6 +43,12 @@ export function needsStamp(before, iso) {
   return !before || dayStart(before) !== dayStart(iso) || new Date(iso) - new Date(before) >= GAP
 }
 
+// 같은 사람이 이어서 보냈으면 한 묶음으로 붙여 보여 준다. 프로필 사진은 묶음 끝에 한 번만 둔다.
+export function sameTurn(before, item) {
+  return !!before?.sender && before.sender.handle === item?.sender?.handle
+    && !isNotice(before) && !isNotice(item) && !needsStamp(before.created_at, item.created_at)
+}
+
 export function stamp(iso, now = new Date()) {
   const date = new Date(iso)
   const time = date.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
