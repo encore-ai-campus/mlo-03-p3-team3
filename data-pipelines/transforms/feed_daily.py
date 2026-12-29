@@ -2,7 +2,7 @@
 
 - mart/fact_feed_impression: 노출, 추천된 이유, 노출 뒤 30분 안의 반응.
 - mart/user_interest_daily: 회원이 태그와 글쓴이마다 28일 동안 보인 관심.
-- mart/dim_date, dim_post: 지금 값만 둔다. 날짜로 나누지 않고 매일 통째로 바꾼다.
+- mart/dim_date, dim_post, dim_user: 지금 값만 둔다. 날짜로 나누지 않고 매일 통째로 바꾼다.
 - 자정을 넘긴 반응이 있어 어제와 그제를 매일 다시 만든다. 그제 값부터 확정이다.
 """
 
@@ -16,6 +16,7 @@ from daily import FAKE_IDS, SIMULATED, fake, recorded, show, utcnow, yesterday
 from db_daily import HASHTAGS, MEDIA, POSTS
 from lake import CLEAN, MART, Lake
 from lake_daily import LATE_DAYS, days_between, save_checks
+from member_retention import MEMBERS
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from virtual_members import TABLE as VIRTUAL
@@ -31,6 +32,7 @@ FACT = f"{MART}/fact_feed_impression"
 INTEREST = f"{MART}/user_interest_daily"
 DIM_DATE = f"{MART}/dim_date"
 DIM_POST = f"{MART}/dim_post"
+DIM_USER = f"{MART}/dim_user"
 
 # 나중에 더한 열과 표. 그 전에 저장한 날에는 없으므로 비워서 읽는다.
 ADDED = {
@@ -329,6 +331,12 @@ def build_dims(spark, lake: Lake, engine: Engine, day: date, copied: date) -> di
         DIM_DATE: (spark.sql(DIM_DATE_SQL.format(last=date(day.year + 1, 12, 31))), "dt"),
         DIM_POST: (spark.sql(DIM_POST_SQL).cache(), "post_id"),
     }
+    if copied_members := latest(lake, MEMBERS, yesterday()):
+        members = lake.read(MEMBERS, [copied_members])
+        users = members.selectExpr("user_id", "status AS user_status", "joined_date", "is_virtual")
+        made[DIM_USER] = (users.cache(), "user_id")
+    else:  # 회원 사본은 요청서 5의 배치가 만든다. 없어도 노출 표는 만들 수 있다.
+        print("회원 사본이 없어 dim_user는 만들지 않았습니다. member_retention을 먼저 실행하세요.")
     sizes = {
         table: frame.selectExpr("count(*) AS n", f"count(DISTINCT {key}) AS keys").first()
         for table, (frame, key) in made.items()

@@ -70,7 +70,7 @@
   "mart.experiment_daily": {"row": "실험 하나의 하루 결과", "job": null, "status": "planned", "request": 5},
   "mart.fact_creator_week": {"row": "작성자 한 명의 한 주", "job": "creator_weekly", "status": "planned", "key": ["dt", "author_id"], "request": 6},
   "mart.dim_date": {"row": "날짜 하나", "job": "feed_daily", "status": "built", "key": ["dt"]},
-  "mart.dim_user": {"row": "회원 한 명", "job": "feed_daily", "status": "planned"},
+  "mart.dim_user": {"row": "회원 한 명", "job": "feed_daily", "status": "built", "key": ["user_id"]},
   "mart.dim_post": {"row": "글 하나", "job": "feed_daily", "status": "built", "key": ["post_id"]},
   "mart.dim_ad": {"row": "광고 소재 하나", "job": null, "status": "planned"},
   "mart.dim_keyword": {"row": "검색어 하나", "job": null, "status": "planned"},

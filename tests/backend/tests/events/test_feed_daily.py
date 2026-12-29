@@ -377,6 +377,28 @@ def test_dimensions_hold_the_current_values(feed):
     ]
 
 
+def test_members_come_from_the_copy_that_already_exists(feed):
+    feed.events(shown("a"))
+    feed.run()  # 회원 사본이 없어도 노출 표는 만든다.
+    path = Path(feed.store.path(job.DIM_USER).removeprefix("file:"))
+    assert not path.exists() and feed.fact().keys() == {"a"}
+
+    copied = feed.spark.createDataFrame(
+        [(ME, "active", DAY, False), (900, "withdrawn", DAY, True)],
+        "user_id BIGINT, status STRING, joined_date DATE, is_virtual BOOLEAN",
+    )
+    feed.store.write(copied, job.MEMBERS, DAY)
+    feed.run()
+    rows = feed.spark.read.parquet(str(path)).collect()
+    assert {row.user_id: (row.user_status, row.is_virtual) for row in rows} == {
+        ME: ("active", False),
+        900: ("withdrawn", True),
+    }
+    text = (ROOT / "docs/data/gold-dictionary.md").read_text(encoding="utf-8")
+    part = text.split("### `mart.dim_user`\n")[1].split("\n#")[0]
+    assert set(rows[0].asDict()) == set(re.findall(r"^\| `(\w+)`", part, re.M))
+
+
 def test_a_failed_day_keeps_what_was_saved(feed):
     feed.events(shown("a"))
     feed.run()
