@@ -3,6 +3,7 @@
 - ID: TMI-CRG-P1-001 · 작성일 2026-12-29 · 상태: proposed
 - 관련: 이슈 #433, [설계](creator-growth-pipeline.md), [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426), PR #430
 - 대상 환경: **local**. 운영 서버·DB·Kafka·HDFS에는 접속하지 않음
+- 2026-12-29 개정: 결정 C를 리뷰에 맞춰 새 사본 표 없이 요청서 1·3·5의 표를 읽는 것으로 고침. 측정값은 그대로
 - 기록 유형: 측정은 Experiment(로컬), 운영에 대한 말은 Hypothesis로 표시
 
 ## 1. 배경과 문제
@@ -59,7 +60,7 @@
 
 | 작업 | 1회(차가움) | 2회 | 3회 |
 | --- | ---: | ---: | ---: |
-| 1주 Gold: 노출 350만 + 열람 + 좋아요 + 댓글 + 팔로우 + `post_authors` 결합, 본 사람 수 고유 계산, Parquet 쓰기 | 11.08 | 7.25 | 6.58 |
+| 1주 Gold: 노출 350만 + 열람 + 좋아요 + 댓글 + 팔로우 + 글 사본(`post_id`, `author_id`, `status`) 결합, 본 사람 수 고유 계산, Parquet 쓰기 | 11.08 | 7.25 | 6.58 |
 | 26주 백필(DB와 같은 범위: 좋아요·댓글) + 8주·4주 롤링 | 5.99 | 4.82 | 3.63 |
 
 - Spark 세션 생성 1.7초는 따로(JVM·컨테이너 시작은 재지 않음).
@@ -88,7 +89,7 @@
 | --- | --- | --- | --- |
 | A. MariaDB에서 직접 집계 + `created_at` 인덱스 | 빠름(1주), 새 작업 없음 | 노출·열람 없음, 이력 없음, OLTP 구조 변경, 비용이 이력에 비례 | 버림 |
 | B. 반응 이벤트에 `author_id` 추가 | 붙이기 쉬움 | 이벤트 버전 변경·배포 순서, 과거 이벤트 못 고침, 노출은 화면이 보내 작성자를 모름 | 버림 |
-| C. **기존 Spark 레이크 + `post_authors` + DB 사본** | 기존 `acts()`·사본·재처리 방식 재사용, 노출 포함, 이력 보존 | 사본 시각 오차, 운영 GRANT 필요, 주 단위 잠정 기간 | **추천** |
+| C. **기존 Spark 레이크 + 요청서 1·3·5의 DB 사본(`clean.posts`, `follows`, `users`, `raw.db_moderation_actions`)** | 기존 `acts()`·사본·재처리 방식 재사용, 노출 포함, 이력 보존 | 사본 시각 오차, 운영 GRANT 필요, 주 단위 잠정 기간 | **추천** |
 | D. 스트리밍 | 실시간 | 주간 지표에 불필요, 운영 복잡도 큼 | 버림 |
 
 ## 6. 한계
@@ -129,4 +130,4 @@ SELECT COUNT(*) authors, SUM(posts_n), SUM(likes_n), SUM(comments_n), SUM(new_f)
 
 추가한 인덱스(측정용): `post_likes(created_at, post_id, user_id)`, `comments(created_at, post_id, author_id)`, `follows(created_at, followee_id)`, `posts(created_at, author_id, status)`.
 
-Spark 1주 작업은 `acts()`와 같은 모양으로 노출·열람·반응·댓글을 합친 뒤 `post_authors`와 결합하고, 자기 활동을 빼고 작성자별로 `count`·`countDistinct(coalesce(user_id, session_id))`를 셈.
+Spark 1주 작업은 `acts()`와 같은 모양으로 노출·열람·반응·댓글을 합친 뒤 글 사본과 결합하고, 자기 활동을 빼고 작성자별로 `count`·`countDistinct(coalesce(user_id, session_id))`를 셈. 측정은 개정 전 정의(비회원 포함, 좋아요 건수)로 했음. 바뀐 정의(회원만, 고유 쌍)는 고유 계산이 한 번 늘어 시간이 조금 늘 수 있으나 재지 않았음.
