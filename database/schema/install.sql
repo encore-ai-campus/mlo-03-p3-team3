@@ -1,4 +1,4 @@
--- MariaDB 10.11.14 / ERD v0.2 및 마이그레이션 012~022 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
+-- MariaDB 10.11.14 / ERD v0.2 및 마이그레이션 012~025 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
 -- 기존 설치와 병행 실행하지 않는다. DDL은 자동 커밋되므로 실패 시 README 참고.
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';
@@ -286,7 +286,7 @@ CREATE TABLE `chat_message_reactions` (
     KEY `idx_chat_message_reactions_user_id` (`user_id`),
     CONSTRAINT `fk_chat_message_reactions_message_id` FOREIGN KEY (`message_id`) REFERENCES `chat_messages` (`id`),
     CONSTRAINT `fk_chat_message_reactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad','angry'))
+    CONSTRAINT `ck_chat_message_reactions_reaction` CHECK (`reaction` IN ('heart','like','laugh','wow','sad','angry','question'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `reports` (

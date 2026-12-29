@@ -67,7 +67,9 @@
 | `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.recorded.v1` | `user_id` |
 | `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.recorded.v1` | `user_id` |
 | `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.recorded.v1` | `follower_id` |
-| `search.completed` | 검색 결과를 받음 | `tmi.activity.recorded.v1` | `user_id` |
+| `search.completed` | 검색 결과를 처음 받음 | `tmi.activity.recorded.v1` | `user_id` |
+| `search.refined` | 검색 탭·정렬 변경 | `tmi.activity.recorded.v1` | `user_id` |
+| `search.result_clicked` | 게시글·사용자·태그 결과 클릭 | `tmi.activity.recorded.v1` | `user_id` |
 | `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
 | `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.recorded.v1` | `user_id` |
 | `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |

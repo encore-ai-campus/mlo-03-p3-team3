@@ -36,10 +36,10 @@ MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환
 
 ```sh
 mvn -B -ntp -f infra/debezium/pom.xml clean package
-(cd infra/debezium/target && sha256sum outbox-wire-1.1.0.jar > outbox-wire-1.1.0.jar.sha256)
+(cd infra/debezium/target && sha256sum outbox-wire-1.2.0.jar > outbox-wire-1.2.0.jar.sha256)
 ```
 
-빌드 커밋, JAR과 SHA256 파일을 운영 담당자에게 함께 전달합니다. 운영 호스트의 설치 대기 디렉터리에서 `sha256sum -c outbox-wire-1.1.0.jar.sha256`을 실행합니다. 기존 `plugin.path`에서 **MariaDB 3.2.7.Final JAR과 같은 플러그인 디렉터리**에 이 JAR을 배치합니다. 같은 클래스의 이전 JAR은 `plugin.path` 밖으로 옮기고, 디렉터리와 JAR은 Connect 계정에 읽기 권한만 줍니다. 기존 Connect 설정과 플러그인 디렉터리는 배치 전에 백업합니다.
+빌드 커밋, JAR과 SHA256 파일을 운영 담당자에게 함께 전달합니다. 운영 호스트의 설치 대기 디렉터리에서 `sha256sum -c outbox-wire-1.2.0.jar.sha256`을 실행합니다. 기존 `plugin.path`에서 **MariaDB 3.2.7.Final JAR과 같은 플러그인 디렉터리**에 이 JAR을 배치합니다. 같은 클래스의 이전 JAR은 `plugin.path` 밖으로 옮기고, 디렉터리와 JAR은 Connect 계정에 읽기 권한만 줍니다. 기존 Connect 설정과 플러그인 디렉터리는 배치 전에 백업합니다.
 
 기존 systemd 유닛의 `LoadCredential`, Connect 워커에 등록된 FileConfigProvider의 별칭과 허용 경로를 확인합니다. 아래는 유닛 이름 `kafka-connect.service`, 별칭 `file`을 가정한 예입니다. 기존 credential 항목과 provider는 보존합니다.
 
@@ -56,7 +56,7 @@ config.providers.file.class=org.apache.kafka.common.config.provider.FileConfigPr
 config.providers.file.param.allowed.paths=/run/credentials/kafka-connect.service
 ```
 
-자격 증명 원본은 `root`만 읽을 수 있는 Java properties 파일로 준비합니다. 키는 `TMI_CDC_DB_HOST`, `TMI_CDC_DB_PORT`, `TMI_CDC_DB_USER`, `TMI_CDC_DB_PASSWORD`, `TMI_CDC_SERVER_ID`, `TMI_CDC_MIN_ID`, `TMI_CDC_KAFKA_BOOTSTRAP`입니다. 전체 발행으로 전환할 때 `TMI_CDC_ALL_MIN_ID`를 추가하고 커넥터 설정에 `"transforms.outbox.all.minimum.id": "${env:TMI_CDC_ALL_MIN_ID}"`를 넣습니다. 이 키가 없으면 1.1.0도 지정 유형만 보냅니다. REST 요청용 JSON에는 비밀 대신 참조를 남깁니다. `FileConfigProvider`는 경로에서 systemd 변수를 확장하지 않으므로 실제 유닛의 `/run/credentials/...` 절대 경로를 지정합니다.
+자격 증명 원본은 `root`만 읽을 수 있는 Java properties 파일로 준비합니다. 키는 `TMI_CDC_DB_HOST`, `TMI_CDC_DB_PORT`, `TMI_CDC_DB_USER`, `TMI_CDC_DB_PASSWORD`, `TMI_CDC_SERVER_ID`, `TMI_CDC_MIN_ID`, `TMI_CDC_KAFKA_BOOTSTRAP`입니다. 전체 발행으로 전환할 때 `TMI_CDC_ALL_MIN_ID`를 추가하고 커넥터 설정에 `"transforms.outbox.all.minimum.id": "${env:TMI_CDC_ALL_MIN_ID}"`를 넣습니다. 이 키가 없으면 1.2.0도 지정 유형만 보냅니다. REST 요청용 JSON에는 비밀 대신 참조를 남깁니다. `FileConfigProvider`는 경로에서 systemd 변수를 확장하지 않으므로 실제 유닛의 `/run/credentials/...` 절대 경로를 지정합니다.
 
 ```sh
 jq --arg provider file \
@@ -92,6 +92,8 @@ curl --fail-with-body -sS "$TMI_CONNECT_URL/connectors/tmi-outbox-cdc/offsets"
 카프카 토픽 자동 생성에 의존하지 않습니다. 토픽 파티션 수는 유지합니다. 동일한 이름으로 재시작하면 기존 Connect 오프셋과 스키마 이력을 재사용합니다. `errors.tolerance=none`으로 계약 변환 오류를 표면화하며 이벤트 본문과 암호는 콘솔이나 로그에 남기지 않습니다. 운영 담당자는 커넥터 태스크 실패, binlog 지연, 확인 그룹 lag와 Outbox 잔량을 관찰합니다.
 
 ## 전환 순서
+
+검색 행동 수집(#408)은 기본 설정인 `ACTIVITY_OUTBOX_ENABLED=0`에서 FastAPI가 직접 발행합니다. 행동을 Outbox로 보내는 환경에서는 `search.refined`와 `search.result_clicked`가 추가되므로 SNS 백엔드 적용 전에 Python 발행기와 OutboxWire 1.2.0을 먼저 반영합니다. 이 변경으로 운영 발행 방식이나 전환 경계를 바꾸지 않습니다.
 
 아래는 #373(지정 유형) 최초 전환 기록입니다. 5단계의 `ACTIVITY_OUTBOX_ENABLED=1`은 운영 결정에 따라 적용하지 않습니다.
 

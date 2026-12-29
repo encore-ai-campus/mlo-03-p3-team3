@@ -107,6 +107,21 @@ class AdClickedPayload(Strict):
     impression_token: Token
 
 
+class ResultClickPayload(Strict):
+    result_token: Token
+
+
+class SearchResult(Strict):
+    """검색 결과에 딸린 서명을 확인한 뒤 채우는 값."""
+
+    search_id: UUID
+    scope: Literal["all", "posts", "users", "tags"]
+    sort: Literal["latest", "popular"]
+    object_type: Literal["post", "user", "tag"]
+    object_id: PostId
+    rank: Annotated[int, Field(ge=1, strict=True)]
+
+
 class ClientEvent(Strict):
     # 화면이 만든다. 다시 보내도 같은 값이라 받는 쪽이 중복을 거를 수 있다.
     event_id: UUID
@@ -143,10 +158,29 @@ class AdClicked(ClientEvent):
     payload: AdClickedPayload
 
 
-EVENT_TYPES = (PostExposed, PostViewed, VideoWatched, AdViewed, AdExposed, AdClicked)
+class SearchResultClicked(ClientEvent):
+    event_type: Literal["search.result_clicked"]
+    payload: ResultClickPayload
+
+
+EVENT_TYPES = (
+    PostExposed,
+    PostViewed,
+    VideoWatched,
+    AdViewed,
+    AdExposed,
+    AdClicked,
+    SearchResultClicked,
+)
 Event = TypeAdapter(
     Annotated[
-        PostExposed | PostViewed | VideoWatched | AdViewed | AdExposed | AdClicked,
+        PostExposed
+        | PostViewed
+        | VideoWatched
+        | AdViewed
+        | AdExposed
+        | AdClicked
+        | SearchResultClicked,
         Field(discriminator="event_type"),
     ]
 )
@@ -181,6 +215,9 @@ def contract(model: type[ClientEvent]) -> dict[str, Any]:
     if fields.pop("impression_token", None):
         target = "ad_creative"
         fields |= AdIds.model_fields
+    elif fields.pop("result_token", None):
+        target = "search_result"
+        fields |= SearchResult.model_fields
     SentPayload = create_model(
         "SentPayload",
         __base__=Strict,

@@ -10,6 +10,7 @@ Kafka는 그룹 없이 assign으로 읽어 소비 위치를 남기지 않는다.
 
 import argparse
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -58,7 +59,10 @@ def sample(db, publisher, since_id: int, per_type: int) -> dict[int, dict]:
 
 
 def fetch(config: dict, picked: dict[int, dict], timeout: float) -> dict[int, object]:
-    """행보다 1분 앞의 위치부터 다섯 토픽을 읽어 outbox_id가 같은 레코드를 모은다."""
+    """행보다 1분 앞의 위치부터 다섯 토픽을 읽어 같은 행의 레코드를 모은다.
+
+    Debezium 레코드는 outbox_id 헤더로, Python 발행기 레코드는 값의 event_seq로 찾는다.
+    """
     from confluent_kafka import Consumer, TopicPartition
 
     start = min(item["occurred_at"] for item in picked.values())
@@ -82,6 +86,11 @@ def fetch(config: dict, picked: dict[int, dict], timeout: float) -> dict[int, ob
                 headers = dict(record.headers() or ())
                 if headers.get("outbox_id") in wanted:
                     found.setdefault(int(headers["outbox_id"]), record)
+                elif "outbox_id" not in headers and b'"event_seq":' in (record.value() or b""):
+                    # Python 발행기는 outbox_id 헤더를 붙이지 않는다. event_seq가 Outbox id다.
+                    seq = json.loads(record.value()).get("event_seq")
+                    if seq in picked:
+                        found.setdefault(seq, record)
         return found
     finally:
         consumer.close()

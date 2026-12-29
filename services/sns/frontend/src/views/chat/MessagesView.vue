@@ -881,7 +881,7 @@ aside header { font-size: 19px; }
 .media-bubble img, .media-bubble video { display: block; width: 100%; max-height: 300px; aspect-ratio: 16 / 10; object-fit: contain; background: #242424; }
 .media-bubble .text { border-radius: 0; }
 /* 공감은 말풍선 아래쪽에 살짝 걸치게 둔다. */
-.chips { position: relative; display: flex; gap: 4px; margin: -10px 8px 4px; }
+.chips { position: relative; display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; margin: -10px 8px 4px; }
 .chips .reaction-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; min-height: 26px; padding: 0 7px; justify-content: center; border: 2px solid white; border-radius: 99px; background: #efefef; font-size: 12px; }
 .reaction-chip[aria-pressed=true] { background: #dfe9ff; }
 /* 마우스를 올리거나, 터치 화면에서 누른 메시지에만 도구를 보여 준다. 키보드 포커스는 MessageTools가 처리한다. */

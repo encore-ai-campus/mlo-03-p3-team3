@@ -42,6 +42,8 @@ EVENT_TYPES = (
     "post.exposed",
     "post.viewed",
     "search.completed",
+    "search.refined",
+    "search.result_clicked",
     "video.watched",
 )
 FOLLOW_TYPES = {"follow.created", "follow.removed"}
