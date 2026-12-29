@@ -114,13 +114,17 @@ def _users_stmt(hidden: set[int], q: str):
     return stmt
 
 
-def _tags_stmt(q: str):
-    """태그는 접두 일치. 반려된 태그는 검색에도 내보내지 않는다."""
+def _tag_posts(viewer: User | None, hidden: set[int]):
+    """태그별 글 목록과 같은 공개 조건을 건수·순위·추천에 적용한다."""
+    return public_posts(viewer, hidden).join_from(Post, PostHashtag, PostHashtag.post_id == Post.id)
+
+
+def _tags_stmt(viewer: User | None, hidden: set[int], q: str):
     name = normalize_tag(q) or q
     return (
-        select(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
-        .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
-        .join(Post, (Post.id == PostHashtag.post_id) & (Post.status == "active"))
+        _tag_posts(viewer, hidden)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .with_only_columns(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
         .where(
             Hashtag.name.like(_like_pattern(name, prefix_only=True), escape="\\"),
             Hashtag.review_status != "rejected",
@@ -219,13 +223,14 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
     return [row.id for row in sorted(rows, key=lambda row: (-score(row), -row.id))]
 
 
-def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
+def approved_tag_names(db: Session, viewer: User | None, hidden: set[int]) -> list[str]:
+    visible = _tag_posts(viewer, hidden).where(PostHashtag.hashtag_id == Hashtag.id)
     return list(
         db.scalars(
             select(Hashtag.name)
-            .where(Hashtag.review_status == "approved")
+            .where(Hashtag.review_status == "approved", visible.exists())
             .order_by(Hashtag.created_at.desc())
-            .limit(limit)
+            .limit(SECTION_SIZE)
         )
     )
 
@@ -277,7 +282,7 @@ def search(
             db, _users_stmt(hidden, q), User, SECTION_SIZE, None
         )
         users, user_ids = _users(db, user_ids)
-        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
+        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(viewer, hidden, q), SECTION_SIZE)
         response.sections = SearchSections(
             posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
             users=users,
@@ -308,7 +313,9 @@ def search(
         response.items, user_ids = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
-        response.items, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), limit)
+        response.items, counts["tags"], tag_ids = _tag_rows(
+            db, _tags_stmt(viewer, hidden, q), limit
+        )
         cursor = None
 
     sort = sort if scope == "posts" else "latest"
@@ -323,7 +330,7 @@ def search(
     )
     result_count = sum(min(n or 0, COUNT_CAP) for n in counts.values())
     if result_count == 0:
-        response.suggestions = Suggestions(tags=approved_tag_names(db))
+        response.suggestions = Suggestions(tags=approved_tag_names(db, viewer, hidden))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     if action is None:
