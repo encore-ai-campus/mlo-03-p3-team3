@@ -206,6 +206,55 @@
 
 앞의 네 개는 [골드 초안](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/gold.md)에 있고, `dim_keyword`만 더했습니다.
 
+팩트를 가운데 두고 아래 열로 잇습니다. `dim_date`는 모든 팩트와 `dt`로 이어져 그림에서 뺐습니다.
+
+```mermaid
+erDiagram
+    dim_user |o--o{ fact_feed_impression : "user_id, author_id"
+    dim_user |o--o{ fact_search : "user_id"
+    dim_user |o--o{ fact_ad_impression : "user_id"
+    dim_user |o--o{ fact_safety_case : "author_id"
+    dim_user ||--o{ fact_member_day : "user_id"
+    dim_post |o--o{ fact_feed_impression : "post_id"
+    dim_post |o--o{ fact_search : "first_click_object_id (글일 때)"
+    dim_post |o--o{ fact_safety_case : "target_id (글일 때)"
+```
+
+- 비회원, 운영자, 아직 복사하지 않은 글은 기준 표에 없습니다. **`LEFT JOIN`으로 이어 팩트의 행을 버리지 않습니다.**
+- 세 표는 날짜로 나누지 않고 **지금 값만** 둡니다. 그때의 상태가 필요하면 팩트나 `clean.users`, `clean.posts`의 그날 사본을 봅니다.
+
+### `mart.dim_date`
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `dt` | DATE | 날짜(한국 시간). 겹치지 않음 |
+| `week_start`, `month_start` | DATE | 그 주의 월요일, 그 달의 1일 |
+| `weekday` | INT | 요일. 월요일 0, 일요일 6 |
+| `is_weekend` | BOOLEAN | 토요일이나 일요일인지 |
+
+### `mart.dim_user`
+
+원천 `clean.users`의 마지막 날. 운영자는 없고, 탈퇴한 회원은 상태로 표시합니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `user_id` | BIGINT | 회원 번호. 겹치지 않음 |
+| `user_status` | STRING | `active` 정상, `suspended` 정지, `withdrawn` 탈퇴 |
+| `joined_date` | DATE | 가입한 날(한국 시간) |
+| `is_virtual` | BOOLEAN | 가상 회원인지 |
+
+### `mart.dim_post`
+
+원천 `clean.posts`, `post_media`의 마지막 날. 제목과 본문은 넣지 않습니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `post_id`, `author_id` | BIGINT | 글 번호(겹치지 않음), 글쓴이 |
+| `post_status` | STRING | `active` 공개, `hidden` 숨김, `deleted` 삭제, `ad` 광고의 반응을 모으는 글 |
+| `content_type` | STRING | 동영상이 있으면 `video`, 사진이 있으면 `image`, 없으면 `text` |
+| `content_length` | INT | 본문 글자 수 |
+| `post_created_at` | TIMESTAMP | 글을 쓴 시각(UTC) |
+
 ## 4. AI-ready 표
 
 학습에 바로 쓰는 자료입니다. 폴더는 `/ai/<표>/v=<만든 날짜>`이고, **한 번 만든 버전은 고치지 않습니다.** 정답과 특징의 조건은 요청서의 6장에 있습니다.
