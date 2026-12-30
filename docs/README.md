@@ -73,17 +73,17 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 
 ## 기획과 결정 기록
 
-- [TMI 기준 기획서](planning/tmi-service-spec.md) · [추가 요구사항](planning/job-market-requirements.md) · [기획 검토와 CI 선택](planning/tmi-spec-review.md)
+- [TMI 기준 기획서](planning/tmi-service-spec.md)
 - [아키텍처 결정 목록](adr/README.md) · [MongoDB 적재에 Python 컨슈머를 유지한 이유](adr/0001-keep-python-mongodb-consumers.md) · [회의록](../meetings) · [날짜별 안건](../meetings/README.md)
 - [기능 분담](team/service-roles.md) · [팀 추가 가이드라인](team/guideline.md) · [공통 작업 지침](../AGENTS.md) · [팀 공용 스킬](team-skills.md)
 
 <details>
 <summary>초기 설계, 대안 비교와 단계별 검증 기록</summary>
 
-다음 자료는 작성 당시의 판단과 실험 조건을 설명합니다. 실행과 배포에는 위의 앱별 안내와 운영 절차를 사용하세요.
+다음 자료는 작성 당시의 판단과 실험 조건을 설명합니다. 지금 기준으로 대체된 초기 기획서와 검토 기록은 [v0.31.0의 docs](https://github.com/encore-ai-campus/mlo-03-p3-team3/tree/v0.31.0/docs)에서 볼 수 있습니다. 실행과 배포에는 위의 앱별 안내와 운영 절차를 사용하세요.
 
-- **서비스** · [초기 SNS 기획](planning/sns-service-plan.md) · [기획 검토](planning/sns-plan-review.md) · [백엔드 기능 분할](design/sns-backend-features.md) · [미디어 인수인계](handoff/backend-media.md) · [추천 알고리즘 조사](design/recommendation-reference.md)
-- **검색** · [색인 방식 검토 이력](design/search-architecture.md) · [한국어 분석기 비교](design/search-analyzers.md) · [검색 엔진 비교](design/search-es-mariadb-comparison.md) · [집계 DB 검토](design/search-storage-review.md) · [성능 시험 계획](design/search-performance-plan.md)
+- **서비스** · [미디어 인수인계](handoff/backend-media.md) · [추천 알고리즘 조사](design/recommendation-reference.md)
+- **검색** · [색인 방식 검토 이력](design/search-architecture.md) · [한국어 분석기 비교](design/search-analyzers.md) · [검색 엔진 비교](design/search-es-mariadb-comparison.md) · [집계 DB 검토](design/search-storage-review.md)
 - **작성자 성장** · [파이프라인 설계](design/creator-growth-pipeline.md) · [지표 계산 위치](design/creator-growth-phase1-record.md) · [원천 확인](design/creator-growth-phase2-record.md) · [작성자 연결과 제외 기준](design/creator-growth-phase3-record.md) · [주간 결과](design/creator-growth-phase4-record.md)
 
 ### 구성도와 기획 예제
@@ -93,7 +93,7 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | 날짜 | 관련 자료 |
 | --- | --- |
 | 2026-12-17 | [회의록](../meetings/2026-12-17.md) · [전체 흐름](architecture-flow.png) · [데이터 흐름](data-flow.png) · [서비스 흐름](service-flow.png) · [웹 서비스 구성](web-service-architecture.png) |
-| 2026-12-18 | [초기 SNS 기획서](planning/sns-service-plan.md)의 [검색 추이 화면 예제](planning/sns-trend-demo.html) |
+| 2026-12-18 | [검색 추이 화면 예제](planning/sns-trend-demo.html) |
 | 2026-12-28 | [시스템 구성](system-architecture.png) · [구성도 v9](design/TMI-architecture-v9.png) · [저장소 첫 화면의 v10](design/TMI-architecture-v10.png) |
 
 </details>

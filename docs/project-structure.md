@@ -74,8 +74,8 @@
 | `docs/` | [개발·Git·PR·라벨·배포 규칙](development-guide.md), [폴더 구조](project-structure.md), [팀 공용 스킬 예시](team-skills.md), [게시물 작성·수정·삭제](post-create.md) |
 | [adr/](adr/README.md) | 아키텍처 결정 목록과 [MongoDB 적재에 Python 컨슈머를 유지한 이유](adr/0001-keep-python-mongodb-consumers.md) |
 | [data/](data/) | [메타데이터](data/metadata.md), [테이블 중복 방지](data/table-rules.md), [Hive 버전과 설치 계획](data/hive.md), [Gold·AI-ready 데이터 사전 초안](data/gold-dictionary.md) |
-| [design/](design/) | [ERD](design/erd.md), API 명세 초안([공통](design/api-spec.md)·[사용자](design/api-spec-user.md)·[관리자](design/api-spec-admin.md)), [SNS 백엔드 기능 분할 초안](design/sns-backend-features.md), [검색 성능·부하 시험 계획](design/search-performance-plan.md), [추천 알고리즘 참고 기록](design/recommendation-reference.md) |
+| [design/](design/) | [ERD](design/erd.md), API 명세 초안([공통](design/api-spec.md)·[사용자](design/api-spec-user.md)·[관리자](design/api-spec-admin.md)), [검색 성능 요구사항과 측정 기록](design/search-performance-requirements.md), [추천 알고리즘 참고 기록](design/recommendation-reference.md) |
 | `design/`의 작성자 분석 | [주간 성장 파이프라인 설계](design/creator-growth-pipeline.md), [1단계 측정](design/creator-growth-phase1-record.md), [2단계 원천 확인](design/creator-growth-phase2-record.md), [3단계 반응 집계](design/creator-growth-phase3-record.md), [4단계 주간 Gold](design/creator-growth-phase4-record.md) |
 | [handoff/](handoff/) | [사진 업로드 백엔드 인수인계](handoff/backend-media.md), [Debezium 전환 절차](handoff/debezium-outbox-cutover.md) |
-| [planning/](planning/) | [기준 기획서](planning/tmi-service-spec.md), [검토 결과](planning/tmi-spec-review.md), [예시 대시보드](planning/sns-trend-demo.html), [데이터 요청서 6개](planning/data-requests/) |
+| [planning/](planning/) | [기준 기획서](planning/tmi-service-spec.md), [예시 대시보드](planning/sns-trend-demo.html), [데이터 요청서 6개](planning/data-requests/) |
 | [team/](team/) | [서비스 분담](team/service-roles.md), [팀 추가 가이드라인](team/guideline.md) |
