@@ -680,9 +680,9 @@ def test_pictures_come_from_the_shared_copy(world, spark, db, monkeypatch):
     """첨부 사본이 없으면 아무것도 쓰지 않고 멈추고, 생기면 이어서 만든다."""
     Books(db)
     world.seen(at(DAY), "a", 1)
-    monkeypatch.setattr(World, "media", lambda self: None)
-    world.save(days_to(DAY, 9))
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(World, "media", lambda self: None)
+        world.save(days_to(DAY, 9))
     monkeypatch.setattr(mart, "yesterday", lambda: DAY)
     with pytest.raises(SystemExit, match="db_daily"):
         list(mart.run_day(spark, world.lake, db, DAY))
