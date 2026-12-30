@@ -482,6 +482,17 @@ erDiagram
     int clicks
     boolean is_provisional
   }
+  search_quality_hourly {
+    datetime bucket_start PK "검색 시작 시각을 UTC 정각으로 내림"
+    bigint keyword_id PK "검색어 번호"
+    bigint searches "중복 제거한 검색"
+    bigint zero_results "최초 결과가 없는 검색"
+    bigint clicks "유효한 클릭 횟수"
+    bigint clicked_searches "결과가 있고 클릭한 검색"
+    bigint reacted_searches "클릭한 글에 반응한 검색"
+    boolean is_provisional "관찰 중인 검색이 있으면 1"
+    datetime computed_at "계산 시각 UTC"
+  }
   content_hourly {
     datetime bucket_start PK
     varchar content_type PK "text/image/video"
@@ -552,9 +563,12 @@ erDiagram
 |---|---|---|---|
 | event_outbox | tmi | §5.3 | 업무 데이터 변경과 같은 트랜잭션에서 씁니다. 발행기가 `published_at IS NULL`인 행을 Kafka로 보내고, 다시 보낼 때도 같은 `event_id`를 씁니다. `id`는 받는 쪽이 최신 여부를 판단하는 `event_seq`로 씁니다([Kafka 이벤트 명세](kafka-event-spec.md)). IDX(published_at, id). |
 | activity_hourly 외 5개 | tmi_admin | O01–O05·S01–S15·C06 | Spark가 `occurred_at` 기준으로 upsert합니다. KST 일별 값은 시간 버킷을 다시 묶어서 계산합니다. 단, DAU·WAU·MAU 같은 고유 수는 합산하지 않고 따로 계산합니다(§4.5). |
+| search_quality_hourly | tmi_admin | S11 | `mart.fact_search`에서 검색 시작 시간과 검색어별로 집계합니다. `search_hourly`는 기존 검색량·순위와 공개 조건에 사용합니다. 두 표는 동일한 시간과 검색어 번호로 연결합니다. 검색어 원문·회원 번호·검색 번호는 저장하지 않습니다. |
 | post_dwell_daily | tmi_admin | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
 | post_surge_5m | tmi_admin | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
 | aggregation_freshness | tmi_admin | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
+
+검색 품질의 무결과율은 무결과 검색 수를 전체 검색 수로, 클릭률은 클릭한 검색 수를 결과가 있는 검색 수로, 반응률은 반응한 검색 수를 클릭한 검색 수로 나눕니다. 모두 기간 합계로 계산하며 한 검색의 여러 클릭은 클릭 횟수에만 모두 포함합니다. 최초 결과가 0건이던 검색은 탭 전환 뒤 클릭해도 클릭률과 반응률의 대상에서 제외합니다. 각 비율의 분모가 없으면 NULL이며, 집계되지 않은 시간의 수치를 0으로 간주하지 않습니다.
 
 열람·검색·클릭 이벤트(`POST /api/events`)는 MariaDB에 저장하지 않고 Kafka로 바로 보냅니다. 원본 이벤트는 Kafka 보존 기간과 격리 영역에만 남습니다.
 

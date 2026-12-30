@@ -1,4 +1,4 @@
--- MariaDB 10.11.14 / ERD v0.2 및 마이그레이션 012~025 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
+-- MariaDB 10.11.14 / ERD v0.2 및 마이그레이션 012~027 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
 -- 기존 설치와 병행 실행하지 않는다. DDL은 자동 커밋되므로 실패 시 README 참고.
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';
@@ -725,6 +725,23 @@ CREATE TABLE `search_hourly` (
     PRIMARY KEY (`bucket_start`, `keyword_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `search_quality_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL COMMENT '검색을 시작한 시간의 UTC 정각',
+    `keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.search_keywords.id',
+    `searches` BIGINT UNSIGNED NOT NULL COMMENT '정상 검색 수',
+    `zero_results` BIGINT UNSIGNED NOT NULL COMMENT '최초 결과가 0건인 검색 수',
+    `clicks` BIGINT UNSIGNED NOT NULL COMMENT '10분 내 유효 클릭 횟수',
+    `clicked_searches` BIGINT UNSIGNED NOT NULL COMMENT '최초 결과가 있고 클릭한 검색 수',
+    `reacted_searches` BIGINT UNSIGNED NOT NULL COMMENT '클릭한 검색 중 30분 내 같은 글에 반응한 검색 수',
+    `is_provisional` BOOLEAN NOT NULL COMMENT '관찰 중인 검색이 있으면 1',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 시각',
+    PRIMARY KEY (`bucket_start`, `keyword_id`),
+    CONSTRAINT `ck_search_quality_key` CHECK (keyword_id > 0 AND searches > 0),
+    CONSTRAINT `ck_search_quality_results` CHECK (zero_results + clicked_searches <= searches),
+    CONSTRAINT `ck_search_quality_clicks` CHECK (reacted_searches <= clicked_searches AND clicked_searches <= clicks),
+    CONSTRAINT `ck_search_quality_provisional` CHECK (is_provisional IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `content_hourly` (
     `bucket_start` DATETIME(3) NOT NULL,
     `content_type` VARCHAR(20) NOT NULL COMMENT 'text/image/video',
@@ -1120,6 +1137,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi.event_outbox', 'db', 'insight', 'identifiable', 'ERD v0.2 · event_outbox'),
     ('tmi_admin.activity_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · activity_hourly'),
     ('tmi_admin.search_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · search_hourly'),
+    ('tmi_admin.search_quality_hourly', 'analytics', 'insight', 'identifiable', '검색 시작 시간과 검색어별 품질 집계'),
     ('tmi_admin.content_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · content_hourly'),
     ('tmi_admin.post_dwell_daily', 'analytics', 'insight', 'identifiable', '게시물별 하루 체류 시간'),
     ('tmi_admin.post_surge_5m', 'analytics', 'insight', 'identifiable', '최근 5분 관심 급증 게시물'),
