@@ -12,6 +12,7 @@ from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import posts_by_tag
 from tmi_sns.modules.search import autocomplete, service
+from tmi_sns.modules.search.corrections import Alternative, alternatives
 from tmi_sns.modules.search.schemas import SearchResponse, TrendTagsResponse, TrendTopicsResponse
 from tmi_sns.modules.search.topics import public_topics
 
@@ -25,6 +26,23 @@ SEARCH_WINDOW = 60
 def _limit(request: Request, viewer: OptionalUser, bucket: str) -> None:
     who = f"user:{viewer.id}" if viewer else f"ip:{request.client.host if request.client else '-'}"
     limiter.consume(f"{bucket}:{who}", SEARCH_LIMIT, SEARCH_WINDOW)
+
+
+@router.get("/search/corrections")
+def search_corrections(
+    request: Request,
+    response: Response,
+    viewer: OptionalUser,
+    db: Db,
+    x_search_prefix: Annotated[str, Header(min_length=1, max_length=600)],
+) -> dict[str, list[Alternative]]:
+    _limit(request, viewer, "corrections")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        phrase = unquote(x_search_prefix, errors="strict")
+    except UnicodeDecodeError:
+        raise AppError(422, "VALIDATION_ERROR", "검색어 인코딩을 확인해 주세요.") from None
+    return {"items": alternatives(db, phrase)}
 
 
 @router.get("/search", response_model=SearchResponse)

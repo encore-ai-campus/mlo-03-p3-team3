@@ -209,6 +209,7 @@
 | GET | /api/feed?tab=latest\|following\|recommended | latest·recommended `-`, following `회원` | P0 | 홈 피드(U06), 추천(U26) |
 | GET | /api/feed/new-count?since_id=&tab= | latest `-`, following `회원` | P0 | 새 글 배너 수 `{ "count": 0–99 }` |
 | GET | /api/search?q=&scope=all\|posts\|users\|tags | - | P0 | 통합 검색(U13·U14) |
+| GET | /api/search/corrections | - | P1 | 사전의 오타·띄어쓰기·동의어 제안 |
 | GET | /api/search/autocomplete | - | P1 | 공개 검색어 접두어 자동완성 |
 | GET | /api/trends/tags | - | P0 | 공개 인기 태그(U15) |
 | GET | /api/trends/rising | - | P1 | 급상승 주제 |
@@ -238,6 +239,12 @@
 - 조회 시점에 승인된 검색어 중 연락처·주소 등 개인정보 의심 항목을 빼고, 직전 완료된 24개 시간대 중 한 시간이라도 고유 검색자 5명 이상인 항목만 표시합니다. 총 검색 횟수 내림차순, 시간당 최대 고유 검색자 수 내림차순, 검색어 오름차순입니다.
 - 회원별 기록을 읽거나 검색 이벤트를 남기지 않습니다. 회원·IP별 1분 60회로 통합 검색·멘션과 별도로 제한합니다. 응답은 저장하지 않습니다(`Cache-Control: no-store`).
 - SNS DB 계정에 `tmi_admin.search_hourly` 조회 권한이 필요합니다. 집계를 읽지 못하면 503을 반환하고 화면에서는 직접 검색을 유지합니다.
+
+### GET /api/search/corrections
+
+- `X-Search-Prefix` 헤더로 UTF-8 퍼센트 인코딩한 전체 검색어를 보냅니다. 통합 검색과 같은 규칙으로 정규화한 1–50자입니다. 회원·IP별 1분에 60회까지 별도로 허용합니다.
+- 예를 들어 `겨울캠핑`에 `{"items":[{"word":"겨울 캠핑","kind":"spacing"}]}`을 반환합니다. 종류는 `typo`, `spacing`, `synonym` 중 하나입니다. 후보는 최대 한 개이고 공개 가능한 후보가 없으면 `{"items":[]}`입니다.
+- 검색 이벤트와 검색 기록을 남기지 않습니다. 응답은 `Cache-Control: no-store`입니다. [사전 버전과 공개 조건](search-corrections.md)을 참고하세요.
 
 ### GET /api/search
 
