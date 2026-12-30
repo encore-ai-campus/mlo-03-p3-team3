@@ -7,7 +7,7 @@
 | [`mart.user_daily`](#martuser_daily) | 활동한 회원 한 명의 하루 | `dt`, `user_id` | 있음 |
 | [`mart.post_daily`](#martpost_daily) | 활동이 있던 글 하나의 하루 | `dt`, `post_id` | 있음 |
 | [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
-| [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
+| [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 코드 있음 |
 | [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
 | [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
@@ -344,6 +344,8 @@ erDiagram
 ### `ai.feed_ranking`의 특징
 
 추천 피드의 노출 한 번이 한 행입니다. 관심은 전날까지, 글의 값은 보이기 전에 뜬 가장 새 사본에서 가져옵니다.
+
+`label`은 INT(1 관심을 보임, 0 보이지 않음)입니다. 공통 열 말고 `is_virtual`, `user_id`, `post_id`(BIGINT, 글 번호), `dt`가 있고, 이 넷은 자료를 고르거나 나눌 때만 쓰고 특징으로 쓰지 않습니다.
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
