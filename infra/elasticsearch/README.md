@@ -8,6 +8,21 @@
 2. [색인 설정과 매핑](../logstash/README.md#ls02--인증과-매핑)에서 읽기 별칭의 대상과 [Logstash 출력](../logstash/pipeline/90-elasticsearch.conf)의 물리 인덱스가 일치하는지 확인하세요. v2는 `dynamic: false`를 사용합니다.
 3. [게시물별 색인 진단](../monitoring/SEARCH_PIPELINE.md#index)에 따라 같은 글의 변경 순번과 검색 문서의 `_version`을 비교하세요. 숨김·삭제 이벤트는 원문을 제외한 상태 문서로 교체해 순번을 보존합니다. [재처리 전 확인 사항](../logstash/README.md#ls05--출력-순서-및-복구)에서 같은 순번의 덮어쓰기와 이전 순번의 충돌을 구분하세요.
 
+## v2 일회성 읽기 전용 대조 (#144)
+
+[대조 명령](../../data-pipelines/ingestion/elasticsearch/compare_posts.py)은 MariaDB의 읽기 전용 일관 스냅샷과 ES의 시점 고정 검색(PIT)을 차례로 엽니다. 두 저장소에 공통 트랜잭션이 없으므로 같은 기준 시점의 복제본이나 변경이 없고 색인 반영이 끝난 구간에서 실행합니다. 동시 변경 중의 결과를 같은 시점의 증거로 사용하지 않습니다.
+
+SNS 백엔드 의존성을 설치하고 `DATABASE_URL`에는 `posts`와 `event_outbox` 조회 계정을, `ELASTICSEARCH_URL`·`ELASTICSEARCH_CA_CERT`·`ELASTICSEARCH_API_KEY`에는 물리 인덱스 `tmi-posts-v2`의 `read`·`view_index_metadata` 전용 설정을 사용합니다. 별칭만 읽을 수 있는 API 키로는 실행할 수 없습니다.
+
+```sh
+python data-pipelines/ingestion/elasticsearch/compare_posts.py
+```
+
+- `db`와 `es`는 상태별 건수입니다. 광고 반응용 `ad`는 ES에 없어야 합니다. [Logstash](../logstash/pipeline/post.rb) 기준으로 공개 글 6필드, 숨김·삭제 글 4필드와 외부 버전을 대조합니다. `errors`에는 상태별 누락(`missing_*`), 초과, 중복, ID 오류, 내용·버전 차이와 비공개 글의 제목·본문 필드 잔존(`private_text`)을 집계합니다. 같은 문서가 여러 항목에 해당할 수 있습니다. 생략된 건수는 0입니다.
+- `queries`는 고양이, 커피, 서울, 테스트 순서입니다. 각 검색어로 비로그인 공개 글을 조회한 SQL과 ES 후보 수, 양쪽 중 한쪽에만 있는 ID 수(`difference`)를 기록합니다. API나 검색 이벤트 발행을 호출하지 않습니다.
+- 외부 버전은 6종 게시물 변경 이벤트(v2)의 마지막 `event_outbox.id`입니다. 이력이 없으면 초기 버전 1인지 보존 기간이 지난 것인지 판단할 수 없어 `unknown_versions`에 셉니다.
+- 종료 코드 0은 대조 완료·일치, 1은 불일치, 2는 미완료입니다. 버전 근거 부족, 4개 검색어 모두 DB 결과 없음, 매핑 오류, 시간 초과, 샤드 실패, 페이지 누락이나 PIT 오류는 미완료입니다. 전체 ID와 비교 메타데이터는 메모리에 두고 원문은 500건씩 읽습니다. PIT 해제 외에 데이터 삭제, 색인, 새로 고침, 별칭 변경, 자동 복구를 하지 않습니다.
+
 <a id="tmi-게시물-검색-인덱스-v1"></a>
 
 ## 이전 구성 참고 자료
