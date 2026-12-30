@@ -418,3 +418,32 @@ def test_nothing_is_written_when_the_day_did_not_pass(spark, store, ready):
         members.collect(store, members.Store(spark, store.path("clean/member_days")), ready, DAY)
     assert not any(rows(ready, name) for name in TABLES)
     assert not members.Store(spark, store.path("clean/member_days")).has(DAY)
+
+
+def test_batches_run_from_start_to_finish(spark, store, ready, monkeypatch):
+    """어제를 계산하고, lake_daily가 다시 만든 그제도 다시 센 뒤 실행 기록을 남긴다."""
+    with ready.begin() as connection:
+        make(connection, "tmi.users", "id INTEGER, role, created_at")
+        make(connection, "tmi_admin.retention_cohort")
+    kafka = Kafka()
+    kafka.busy_day(BEFORE)
+    kafka.busy_day(DAY)
+    kafka.refine(spark, store)
+    monkeypatch.setenv("LAKE_DIR", store.root)
+    monkeypatch.setenv("MEMBER_DAYS_DIR", store.path("clean/member_days"))
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", "unused")
+    monkeypatch.setattr("sys.argv", ["batch"])
+    monkeypatch.setattr(type(spark), "stop", lambda _spark: None)
+    for job in (members, trend, usage):
+        monkeypatch.setattr(job, "yesterday", lambda: DAY)
+        monkeypatch.setattr(job, "create_engine", lambda _url: ready)
+        job.main()
+        runs = [run for run in rows(ready, "pipeline_runs") if run["job"] == job.JOB]
+        found = {(run["partition_dt"], run["status"], run["is_backfill"]) for run in runs}
+        assert found == {(str(DAY), "success", 0), (str(BEFORE), "success", 1)}
+        assert all(run["rows_written"] > 0 for run in runs)
+        assert silver.rebuilt(ready, job.JOB, DAY) == []  # 바뀐 것이 없으면 다시 세지 않는다.
+    assert {row["metric"] for row in rows(ready, "activity_hourly")} == {
+        *usage.HOURLY,
+        *members.WINDOWS,
+    }
