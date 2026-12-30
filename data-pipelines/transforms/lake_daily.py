@@ -63,7 +63,7 @@ class Check(NamedTuple):
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
 # 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
 # U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
-# U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다.
+# U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다. U10·C10은 db_daily.py가 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -110,6 +110,8 @@ CHECKS = {
     "DQ-U08": Check("mart.fact_search", "unique", 0, "critical", "searches"),
     "DQ-C08": Check("mart.fact_search", "row_count_diff", 0, "critical", "searches"),
     "DQ-S13": Check("mart.fact_search", "consistency", 0.01, "warning", "searches"),
+    "DQ-U10": Check("raw.db_posts", "unique", 0, "critical", "feed"),
+    "DQ-C10": Check("clean.posts", "row_count_diff", 0, "critical", "feed"),
     "DQ-T06": Check("ai.feed_ranking", "freshness", 0, "critical", "feed"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),

@@ -164,12 +164,14 @@ def followers(lake: Lake, sunday: date):
     if not lake.has(FOLLOWS, sunday):
         return None
     end = bounds(sunday)[1].replace(tzinfo=None)
+    follows = lake.read(FOLLOWS, [sunday])
+    # 2026-12-30에 followee_id를 target_user_id로 바꿨다. 그 전에 뜬 사본은 옛 이름이다.
+    author = "target_user_id" if "target_user_id" in follows.columns else "followee_id"
     return (
-        lake.read(FOLLOWS, [sunday])
-        .where(f"created_at < TIMESTAMP '{end}'")
-        .groupBy("followee_id")
+        follows.where(f"created_at < TIMESTAMP '{end}'")
+        .groupBy(author)
         .count()
-        .withColumnRenamed("followee_id", "author_id")
+        .withColumnRenamed(author, "author_id")
     )
 
 

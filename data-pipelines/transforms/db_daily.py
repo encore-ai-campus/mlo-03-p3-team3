@@ -13,6 +13,7 @@ from datetime import date
 from ad_mart import session, typed, utc
 from daily import recorded, show, utcnow, yesterday
 from lake import CLEAN, RAW_ROOT, Lake
+from lake_daily import save_checks
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
@@ -52,6 +53,15 @@ COPIES = {
         "SELECT follower_id, followee_id, created_at FROM tmi.follows",
     ),
 }
+# 사본마다 겹치지 않아야 할 열. 표 목록(contracts/lake/tables.json)의 key와 같다.
+KEYS = {
+    "db_posts": "id",
+    "db_post_hashtags": "post_id, hashtag_id",
+    "db_media_assets": "id",
+    "db_post_likes": "user_id, post_id",
+    "db_bookmarks": "user_id, post_id",
+    "db_follows": "follower_id, followee_id",
+}
 POSTS = f"{CLEAN}/posts"
 HASHTAGS = f"{CLEAN}/post_hashtags"
 MEDIA = f"{CLEAN}/post_media"
@@ -67,7 +77,10 @@ TABLES = {
         "created_at AS post_created_at, updated_at AS post_updated_at, "
         "deleted_at AS post_deleted_at, captured_at",
     ),
-    HASHTAGS: ("db_post_hashtags", "post_id, hashtag_id, name AS tag_name, position, captured_at"),
+    HASHTAGS: (
+        "db_post_hashtags",
+        "post_id, hashtag_id, name AS tag_name, position AS tag_position, captured_at",
+    ),
     MEDIA: (
         "db_media_assets",
         "id AS media_id, post_id, kind AS media_kind, status AS media_status, sort_order, "
@@ -75,7 +88,10 @@ TABLES = {
     ),
     LIKES: ("db_post_likes", "user_id, post_id, created_at, captured_at"),
     BOOKMARKS: ("db_bookmarks", "user_id, post_id, created_at, captured_at"),
-    FOLLOWS: ("db_follows", "follower_id, followee_id, created_at, captured_at"),
+    FOLLOWS: (
+        "db_follows",
+        "follower_id AS user_id, followee_id AS target_user_id, created_at, captured_at",
+    ),
 }
 
 
@@ -98,12 +114,21 @@ def copy(spark, lake: Lake, engine: Engine, day: date) -> None:
 
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
     copy(spark, lake, engine, day)
+    copied = {name: lake.read(f"{RAW_ROOT}/{name}", [day]) for name in COPIES}
+    sizes = {
+        name: frame.selectExpr("count(*) AS n", f"count(DISTINCT {KEYS[name]}) AS keys").first()
+        for name, frame in copied.items()
+    }
+    if save_checks(engine, day, {"DQ-U10": sum(size.n - size["keys"] for size in sizes.values())}):
+        raise SystemExit("사본에 겹친 번호가 있어 clean의 표를 만들지 않았습니다.")
     made = {}
     for table, (source, columns) in TABLES.items():
         if not lake.has(table, day):
-            frame = lake.read(f"{RAW_ROOT}/{source}", [day])
-            lake.write(frame.selectExpr(*columns.split(", ")), table, day)
+            lake.write(copied[source].selectExpr(*columns.split(", ")), table, day)
         made[table] = lake.read(table, [day]).count()
+    lost = sum(abs(sizes[source].n - made[table]) for table, (source, _) in TABLES.items())
+    if save_checks(engine, day, {"DQ-C10": lost}):
+        raise SystemExit("사본과 clean의 행 수가 다릅니다. 이 날의 표를 쓰지 마세요.")
     for table in [*(f"{RAW_ROOT}/{name}" for name in COPIES), *TABLES]:
         if old := lake.prune(table, day):
             print(f"{table}: 보존 기간이 지난 {len(old)}일을 지웠습니다.")
