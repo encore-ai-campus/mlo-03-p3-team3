@@ -34,6 +34,11 @@ HEADERS = [
     "경고 대상",
     "비교 시작(KST)",
     "비교 종료 미포함(KST)",
+    "순위 집계",
+    "비교 기간 순위 집계",
+    "순위 비교",
+    "시간당 최대 고유 인원",
+    "기존 검색 수",
 ]
 CHECKS = {
     "unchecked": "검사 기록 없음",
@@ -44,6 +49,8 @@ CHECKS = {
 }
 METRICS = {"volume": "검색량", "quality": "검색 품질", "comparison": "기간 비교"}
 STATUS = {
+    "legacy": "기존 검색량",
+    "uninitialized": "가동 전 · 기존 검색량",
     "delayed": "지연",
     "demo": "시연 자료",
     "partial": "일부 집계",
@@ -52,15 +59,25 @@ STATUS = {
     "missing": "미집계",
     "error": "조회 오류",
 }
+COMPARISONS = {
+    "missing": "비교 불가",
+    "protected": "소수 보호",
+    "insufficient": "기준 부족",
+    "new": "신규",
+    "available": "증가율 제공",
+}
 RANKING = {"popular": "인기", "rising": "급상승", "new": "신규"}
 PERCENT = {5, 6, 7, 16}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def rows(db, w, role, ranking):
-    items = keywords.report(db, w, role)["items"]
+    report = keywords.report(db, w, role)
+    items = report["items"]
+    current = report.get("ranking_state", "legacy")
+    previous = report.get("comparison_period_state", current)
     if ranking == "rising":
-        items = sorted((r for r in items if r["rising"]), key=lambda r: -r["growth"])
+        items = sorted((r for r in items if r["rising"]), key=lambda r: -r["volume"] / r["before"])
     elif ranking == "new":
         items = [r for r in items if r["before"] == 0]
     end = w.end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=9)
@@ -77,7 +94,12 @@ def rows(db, w, role, ranking):
     for rank, r in enumerate(items, 1):
         state = r.get("quality_state", "missing")
         measured = state in ("final", "partial", "provisional")
-        volume_ok = jobs["volume"]["comparable"] and r["before"] is not None
+        volume_ok = (
+            jobs["volume"]["comparable"]
+            and r["comparison_state"] in ("available", "new")
+            and current == previous
+            and current in ("legacy", "final")
+        )
         yield [
             rank,
             r["volume"],
@@ -104,6 +126,11 @@ def rows(db, w, role, ranking):
             ", ".join(affected) or None,
             previous_end - (w.previous_end - w.previous_start),
             previous_end,
+            STATUS[current],
+            STATUS[previous],
+            COMPARISONS[r["comparison_state"]],
+            r.get("hourly_peak"),
+            r.get("raw_volume", r["volume"]),
         ]
 
 

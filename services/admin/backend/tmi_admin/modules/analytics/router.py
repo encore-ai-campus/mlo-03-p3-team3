@@ -13,6 +13,7 @@ from tmi_admin.modules.analytics import (
     members,
     retention,
     search_export,
+    search_ranking,
     surge,
 )
 from tmi_admin.modules.analytics.quality_alert import summary as search_warnings
@@ -72,6 +73,16 @@ def console_interest(db: Db, user: Analyst, window: Window) -> dict:
 @router.get("/content/surge")
 def console_surge(db: Db, user: Analyst) -> dict:
     return surge.report(db)
+
+
+@router.get("/keywords/interest")
+def search_interest(
+    db: Db,
+    user: Analyst,
+    window: Window,
+    keyword_id: Annotated[list[int], Query(min_length=1, max_length=3)],
+) -> dict:
+    return search_ranking.interest(db, window, keyword_id)
 
 
 @router.get("/keywords")
