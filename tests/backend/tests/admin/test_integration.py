@@ -8,12 +8,15 @@ from tests.helpers import PASSWORD
 from tmi_admin.tools.seed_admin import EMAIL, seed
 
 
-def verify_workflow(client, sns_client, password):
+def verify_workflow(client, sns_client, password, *, creators=True):
     assert client.get("/api/admin/access").status_code == 401
     login = client.post("/api/auth/login", json={"email": EMAIL, "password": password})
     assert login.status_code == 200 and login.json()["role"] == "admin"
     sections = client.get("/api/admin/access").json()["sections"]
-    assert set(sections) == {"overview", "users", "posts", "reports", "audit", "statistics"}
+    expected = {"overview", "users", "posts", "reports", "audit", "statistics"}
+    if creators:
+        expected.add("creators")
+    assert set(sections) == expected
     assert len(client.get("/api/admin/stats/posts?days=7").json()["series"]) == 7
     metrics = client.get("/api/admin/overview").json()["metrics"]
     assert metrics["pending"] > 0
@@ -143,7 +146,7 @@ def check_local_compose():
         sns_app.dependency_overrides[get_sns_db] = local_session
         try:
             with TestClient(app) as client, TestClient(sns_app) as sns_client:
-                verify_workflow(client, sns_client, password)
+                verify_workflow(client, sns_client, password, creators=settings.creator_growth_enabled)
         finally:
             app.dependency_overrides.pop(get_db)
             sns_app.dependency_overrides.pop(get_sns_db)

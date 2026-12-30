@@ -4,11 +4,13 @@ from fastapi import APIRouter, Query
 from pydantic import AwareDatetime
 
 from tmi_admin.common.deps import Db
+from tmi_admin.core.config import settings
 from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_admin.modules.admin import service
 from tmi_admin.modules.admin.access import ANALYTICS, OPERATIONS, Operator, Staff
 from tmi_admin.modules.admin.actions.router import router as actions_router
 from tmi_admin.modules.admin.appeals.router import router as appeals_router
+from tmi_admin.modules.admin.creators.router import router as creators_router
 from tmi_admin.modules.admin.detection.router import router as detection_router
 from tmi_admin.modules.admin.policies.router import router as policies_router
 from tmi_admin.modules.admin.reports.router import router as reports_router
@@ -25,6 +27,7 @@ router.include_router(policies_router)
 router.include_router(detection_router)
 router.include_router(appeals_router)
 router.include_router(ads_router)
+router.include_router(creators_router)
 
 
 @router.get("/access")
@@ -34,6 +37,8 @@ def access(user: Staff) -> dict:
         sections.extend(["users", "posts", "reports", "audit"])
     if user.role in ANALYTICS:
         sections.append("statistics")
+    if settings.creator_growth_enabled:
+        sections.append("creators")
     return {"role": user.role, "sections": sections}
 
 

@@ -33,3 +33,19 @@ WHERE u.id IS NULL LIMIT 1;
 
 SELECT id FROM tmi_admin.admin_audit_logs
 WHERE NOT JSON_VALID(before_state) OR NOT JSON_VALID(after_state) LIMIT 1;
+
+-- 아래 두 수는 각각 4다. 불일치 조회는 0행이어야 한다.
+SELECT COUNT(*) AS creator_metric_definitions FROM tmi_admin.metric_definitions
+WHERE version = 1 AND metric_key IN (
+    'creator_engagement_rate', 'creator_engagement_change_ratio',
+    'creator_active_weeks_8w', 'creator_follower_net'
+);
+
+SELECT COUNT(*) AS creator_quality_checks FROM tmi_admin.dq_checks
+WHERE check_id IN ('DQ-CR01', 'DQ-CR02', 'DQ-CR03', 'DQ-CR04');
+
+SELECT p.week_start, p.row_count, COUNT(w.author_id) AS stored_count
+FROM tmi_admin.creator_weekly_publications p
+LEFT JOIN tmi_admin.creator_weekly w ON w.week_start = p.week_start
+GROUP BY p.week_start, p.row_count
+HAVING stored_count <> p.row_count;
