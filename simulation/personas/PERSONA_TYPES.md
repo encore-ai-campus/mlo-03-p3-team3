@@ -132,26 +132,9 @@ CAFE · CRAFT · FOOD · PHOTO · PLANT · BOOK · BIKE · RUN · MUSIC · WALK 
 {"date": "2026-12-22", "time": "07:20", "persona_id": "P059", "handle": "naru_vinyl", "action": "like"}
 ```
 
-## 4. crontab 구성 (권장)
+## 4. 실행
 
-사람마다 cron을 110줄 거는 대신, **하루 계획 1줄 + 매분 실행기 1줄**로 돌립니다. 시각이 매일 흔들리고, 사람을 추가해도 crontab을 고칠 필요가 없습니다.
-
-```cron
-# 서버 시간대를 Asia/Seoul로 두거나(권장: timedatectl set-timezone Asia/Seoul),
-# cronie 계열이면 CRON_TZ=Asia/Seoul 사용. Ubuntu 기본 cron은 CRON_TZ를 지원하지 않는다.
-5 0 * * *  cd /opt/tmi-personas && python3 plan_day.py >> logs/plan.log 2>&1
-* * * * *  cd /opt/tmi-personas && python3 run_due.py  >> logs/run.log  2>&1
-```
-
-`run_due.py`(다음 단계에서 만들 것)가 할 일:
-
-1. `plans/오늘.jsonl`에서 시각이 지났고 아직 안 한 항목을 꺼냅니다(처리한 줄은 별도 파일에 기록).
-2. `post`: `personas/<핸들>.md` + 최근 내 글 5개를 프롬프트로 넣어 글을 만들고 TMI API로 올립니다.
-3. `comment`: 반응 대상 규칙으로 글을 고르고, 말투에 맞게 댓글을 답니다. 내 글에 달린 댓글은 답댓글 확률만큼 먼저 답합니다.
-4. `like`: 반응 대상 규칙으로 글을 골라 좋아요.
-5. 안전장치: 같은 페르소나 하루 게시 최대 3건, 분당 전체 API 호출 상한, 실패는 다음 분에 한 번만 다시 시도.
-
-`personas.csv`에는 사람별 `실행_cron`(예: `*/10 7-8 * * 1-5`)도 넣어 두었습니다. 실행기 대신 사람별 cron을 직접 걸고 싶을 때 쓸 수 있습니다.
+계획을 실제 요청으로 바꾸는 일은 [가상 사용자 실행기](../live/README.md)가 합니다.
 
 ## 5. personas.csv에 추가한 열
 

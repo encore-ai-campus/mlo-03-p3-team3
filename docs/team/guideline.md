@@ -13,7 +13,7 @@
 | 코드는 어디에 두나? | [프로젝트 구조](../project-structure.md) |
 | API 요청·응답 형식은? | 구현 후 FastAPI `/docs`. 구현 전 기획서 §5.5와 [API 초안](../design/api-spec.md) |
 | 이벤트 필드는? | [`contracts/events/` 스키마](../../contracts/events)와 [Kafka 이벤트 명세](../design/kafka-event-spec.md) |
-| 검사·배포 흐름은? | [검사와 CI](../development-guide.md#검사와-ci), [배포 경로](../../infra/jenkins/README.md). 초안은 기획서 §7.2와 이 문서 §4·§8 |
+| 검사·배포 흐름은? | [검사와 CI](../development-guide.md#검사와-ci), [배포 경로](../../infra/jenkins/README.md). 초안은 이 문서 §4·§8 |
 | 결정은 어디에? | 해당 날짜 회의록 ‘결정 사항’ |
 
 기획서 수치(용량, 글자 수, 임계값)를 바꾸면 기획서 버전을 올리고 변경 한 줄을 남기세요.
