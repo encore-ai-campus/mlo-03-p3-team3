@@ -29,7 +29,7 @@ spark-submit hive_catalog.py plan  mart.ad_daily 2026-12-29 --registry /opt/tmi-
 - 세션 시간대는 UTC로 둡니다(M7).
 - 표 설명은 `TMI lake table clean.searches. Row meaning: contracts/lake/tables.json`처럼 영문으로 둡니다. 운영 Metastore의 `TABLE_PARAMS.PARAM_VALUE`가 `latin1_bin`이라 한글 설명을 넣으면 `CREATE`가 `Incorrect string value`로 실패합니다(hive-01 격리 시험과 CODEX 재현, 2026-12-30). 한 행의 뜻은 표 목록과 데이터 사전에서 봅니다. Metastore를 UTF-8로 바꾸는 일은 따로 검토하고 승인을 받습니다.
 - `check`는 행 수만이 아니라 열 이름·타입이 같고, 한쪽에만 있는 행(`exceptAll`)이 양쪽 모두 0인지 봅니다. 잘못된 폴더를 가리킨 표가 우연히 행 수만 같아도 통과하지 않습니다. `MAP` 열이 있는 표는 Spark가 비교하지 못해 실패로 끝납니다.
-- 표 목록은 `--registry`, 환경 변수 `TMI_LAKE_REGISTRY`, 저장소의 `contracts/lake/tables.json` 순서로 찾습니다. 지금 Spark 배포 묶음([infra/spark](../../infra/spark/README.md#배포))에는 `contracts/`가 없으므로, 묶음에 `contracts/lake`를 더하거나 정본 경로를 넘겨야 합니다. 찾지 못하면 등록하지 않습니다.
+- 표 목록은 `--registry`, 환경 변수 `TMI_LAKE_REGISTRY`, 저장소의 `contracts/lake/tables.json` 순서로 찾습니다. Spark 배포 묶음([package_spark.sh](../../infra/jenkins/package_spark.sh))에 같은 커밋의 `contracts/lake/tables.json`이 들어가므로 운영에서는 따로 주지 않아도 됩니다. 찾지 못하면 등록하지 않습니다.
 - 아직 하지 않는 것: `raw.events`처럼 두 단계 파티션 표, 날짜로 나누지 않는 `dim_` 표, 보존 기간이 지난 파티션 삭제. HDFS 권한은 바꾸지 않으므로 `/raw`는 등록해도 작업 계정만 읽습니다.
 - 운영 Metastore에 등록하는 일은 따로 승인을 받고 합니다.
 
@@ -48,6 +48,8 @@ spark-submit hive_catalog.py plan  mart.ad_daily 2026-12-29 --registry /opt/tmi-
 HIVE_TABLES=mart.ad_daily HIVE_LAKE_BASE=hdfs://tmi spark-submit hive_daily.py --date 2026-12-29   # 문장만
 ```
 
+- `HIVE_TABLES`에 목록에 없는 표(오타), 아직 만들지 않은 표, `raw.events`가 있으면 Spark를 켜기 전에 멈춥니다.
+- 같은 표의 준비된 날끼리 폴더 스키마를 먼저 견줍니다. 처음 등록할 때 앞날과 뒷날의 열이 맞지 않으면(맨 뒤에 더한 열 말고) 그 표는 아무 날도 등록하지 않습니다.
 - 표마다 따로 등록합니다. 한 표에서 실패하면 그 표의 남은 날은 건너뛰고 다른 표는 계속한 뒤, 끝에 실패로 끝납니다. 실패한 표는 위 표의 조건을 보고 고칩니다.
 - 그날 `_SUCCESS`가 없는 표는 `not_ready`로 적고 넘어갑니다. 날짜 폴더가 없는 차원 표도 같습니다.
 - `ANALYTICS_DATABASE_URL`이 있으면 `pipeline_runs`에 `hive_daily`로 남깁니다. 등록한 파티션 수가 `rows_written`입니다.
