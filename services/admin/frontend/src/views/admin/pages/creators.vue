@@ -31,7 +31,8 @@ const minActiveWeeks = ref(6)
 const hideSanctioned = ref(false)
 const cursors = ref([])
 watch([week, sort, minActiveWeeks, hideSanctioned], () => { cursors.value = [] })
-const { data, busy, error, reload } = useCreators(() => author.value ? '' : listPath({ week: week.value, sort: sort.value,
+// 상세에서는 그 주의 잠정·확정과 품질 경고만 알면 돼서 한 행만 받는다.
+const { data, busy, error, reload } = useCreators(() => author.value ? listPath({ week: week.value, limit: 1 }) : listPath({ week: week.value, sort: sort.value,
   minActiveWeeks: minActiveWeeks.value, hideSanctioned: hideSanctioned.value, cursor: cursors.value.at(-1) }))
 const reviews = useCreatorReviews(() => reviewsPath(week.value))
 const latest = computed(() => latestDecisions(reviews.data.value?.items))
@@ -39,13 +40,14 @@ const counts = computed(() => {
   const values = [...latest.value.values()]
   return { approved: values.filter(row => row.decision === 'approved').length, held: values.filter(row => row.decision === 'held').length }
 })
+const reviewHint = computed(() => reviews.error.value ? '결정 기록 조회 실패' : reviews.busy.value ? '결정 기록 확인 중' : '이 주의 현재 결정')
 const missing = computed(() => data.value && !data.value.computed_at)
 const provisional = computed(() => data.value ? !data.value.is_final : !expectedFinal(week.value, now))
 const cards = computed(() => [
   { name: '집계된 계정', value: data.value?.summary?.author_count ?? null, unit: '명', hint: '그 주에 글을 썼거나 받은 활동이 있는 계정' },
   { name: '조건에 맞는 후보', value: data.value?.summary?.candidate_count ?? null, unit: '명', hint: '활동 ' + minActiveWeeks.value + '주 이상' + (hideSanctioned.value ? ' · 제재 제외' : '') },
-  { name: '승인', value: reviews.data.value ? counts.value.approved : null, unit: '명', hint: '이 주의 현재 결정' },
-  { name: '보류', value: reviews.data.value ? counts.value.held : null, unit: '명', hint: '이 주의 현재 결정' },
+  { name: '승인', value: reviews.data.value ? counts.value.approved : null, unit: '명', hint: reviewHint.value },
+  { name: '보류', value: reviews.data.value ? counts.value.held : null, unit: '명', hint: reviewHint.value },
 ])
 const label = row => row.author_nickname ? row.author_nickname + ' · @' + row.author_handle : '계정 ' + row.author_id
 </script>
@@ -67,7 +69,9 @@ const label = row => row.author_nickname ? row.author_nickname + ' · @' + row.a
       <small>KST 월요일~일요일 · 매주 월요일에 지난주는 잠정, 그 전 주는 확정</small>
     </div>
 
-    <CreatorDetail v-if="author" :key="author" :author-id="author" :week="week" :reviews="reviews.data.value?.items || []" @reviewed="reviews.reload" />
+    <CreatorDetail v-if="author" :key="author" :author-id="author" :week="week" :reviews="reviews.data.value?.items ?? null"
+      :reviews-busy="reviews.busy.value" :reviews-error="reviews.error.value" :week-info="data"
+      @reviewed="reviews.reload" @retry-reviews="reviews.reload" />
 
     <template v-else>
       <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -88,6 +92,10 @@ const label = row => row.author_nickname ? row.author_nickname + ' · @' + row.a
         <p v-if="missing" class="panel muted">이 주는 아직 집계되지 않았습니다. 월요일 집계가 끝나면 표시됩니다.</p>
         <template v-else>
           <MetricCards :items="cards" />
+          <div v-if="reviews.error.value" class="panel line" role="alert">
+            결정 기록을 불러오지 못했습니다. 심사 상태는 확인 전까지 표시하지 않습니다. ({{ reviews.error.value }})
+            <button @click="reviews.reload">다시 시도</button>
+          </div>
           <article class="panel stack">
             <div class="line"><h2>주간 계정 목록</h2>
               <small>가상 회원도 실제 회원처럼 셉니다(참고 표시). 보상은 자동으로 지급되지 않습니다.</small></div>
@@ -110,7 +118,7 @@ const label = row => row.author_nickname ? row.author_nickname + ' · @' + row.a
                   <span v-if="row.is_suspended" class="tag warn">정지</span>
                   <small v-if="!row.hidden_post_count && !row.sanction_count && !row.is_suspended">{{ row.sanction_count==null?'제재 미집계':'없음' }}</small></td>
                 <td><span v-if="latest.get(row.author_id)" class="tag" :class="latest.get(row.author_id).decision==='approved'?'ok':'warn'">{{ decisions[latest.get(row.author_id).decision] }}</span>
-                  <small v-else>미심사</small></td>
+                  <small v-else>{{ reviews.error.value ? '확인 실패' : reviews.data.value ? '미심사' : '확인 중' }}</small></td>
                 <td class="act"><a class="open" :href="link({author: row.author_id})" :aria-label="label(row)+' 상세'">보기</a></td>
               </tr></tbody>
             </table></div>

@@ -1,5 +1,5 @@
-// 개발·시험 전용 모의 응답. VITE_CREATOR_MOCK=1로 vite dev를 띄울 때만 creators.js가 불러온다.
-// 운영 빌드에는 들어가지 않는다(import.meta.env.DEV가 false라 불러오는 코드가 빠짐). 값은 시연용 가짜다.
+// 개발 서버 전용 모의 응답. VITE_CREATOR_MOCK=1로 vite 개발 서버를 띄울 때만 creators.js가 불러온다.
+// 빌드에는 들어가지 않는다(vite.config.js의 __CREATOR_MOCK__이 빌드에서 false). 값은 시연용 가짜다.
 import { addDays, followerNet, weekOptions } from '../../views/admin/creators'
 
 const WEEKS = 20

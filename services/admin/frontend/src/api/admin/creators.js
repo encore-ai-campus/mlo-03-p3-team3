@@ -62,8 +62,9 @@ import { useResource } from './resource'
  * @property {CreatorWeek[]} weeks week_start 오름차순. 활동이 없던 주는 행이 없음(CRG-D1)
  */
 
-// 운영 빌드에서는 import.meta.env.DEV가 false로 바뀌어 모의 모듈이 번들에서 빠진다.
-export const mocked = import.meta.env.DEV && import.meta.env.VITE_CREATOR_MOCK === '1'
+// __CREATOR_MOCK__은 vite.config.js가 개발 서버에서만 true로 넣는 빌드 상수다. 빌드에서는 false라 모의 모듈이 빠진다.
+/* global __CREATOR_MOCK__ */
+export const mocked = __CREATOR_MOCK__
 async function request(path, options) {
   if (mocked) return (await import('./creatorsMock')).mockApi(path, options)
   return api(path, options)
@@ -111,4 +112,19 @@ export const useCreatorReviews = path => useResource(path, undefined, request)
  */
 export function reviewCreator(authorId, body, key) {
   return request('admin/creators/' + encodeURIComponent(authorId) + '/reviews', { method: 'POST', body, key })
+}
+
+// 결과를 확인하지 못한 제출(예: 504)의 키. 대상·주·결정·메모가 같으면 창을 닫았다 다시 열거나 화면을 옮겨도
+// 같은 키로 다시 보내 서버가 한 번만 기록하게 한다. 성공을 확인하면 지우고, 내용이 바뀌면 새 키를 쓴다.
+const pendingKeys = new Map()
+export const reviewSignature = (authorId, body) => JSON.stringify([Number(authorId), body.week_start, body.decision, body.note])
+export function reviewKey(authorId, body, make = () => crypto.randomUUID()) {
+  const signature = reviewSignature(authorId, body)
+  if (!pendingKeys.has(signature)) pendingKeys.set(signature, make())
+  return pendingKeys.get(signature)
+}
+export async function submitReview(authorId, body) {
+  const result = await reviewCreator(authorId, body, reviewKey(authorId, body))
+  pendingKeys.delete(reviewSignature(authorId, body))
+  return result
 }

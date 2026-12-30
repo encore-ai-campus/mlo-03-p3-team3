@@ -1,9 +1,9 @@
 <script setup>
-import { computed, inject } from 'vue'
+import { computed, inject, nextTick, onMounted, ref } from 'vue'
 import { detailPath, useCreator } from '../../api/admin/creators'
 import { display } from '../../views/admin/numbers'
 import { when } from '../../views/admin/format'
-import { canReview, change, decisions, percent, series, signed, trend, weekRange } from '../../views/admin/creators'
+import { canReview, change, checkLabel, decisions, percent, series, signed, trend, weekRange } from '../../views/admin/creators'
 import RequestStatus from './RequestStatus.vue'
 import SeriesPanel from './SeriesPanel.vue'
 import CreatorReview from './CreatorReview.vue'
@@ -11,9 +11,16 @@ import CreatorReview from './CreatorReview.vue'
 // 계정 한 명의 주별 추이(GET /api/admin/creators/{author_id}?weeks=12)와 고른 주의 심사.
 const props = defineProps({
   authorId: { type: Number, required: true }, week: { type: String, required: true },
-  reviews: { type: Array, default: () => [] },
+  // reviews가 null이면 아직 못 읽었거나 실패한 것이다. 빈 배열(결정 없음)과 구별한다.
+  reviews: { type: Array, default: null }, reviewsBusy: Boolean, reviewsError: { type: String, default: '' },
+  weekInfo: { type: Object, default: null },
 })
-const emit = defineEmits(['reviewed'])
+const emit = defineEmits(['reviewed', 'retry-reviews'])
+const title = ref(null)
+// 목록에서 들어오면 제목으로 초점을 옮겨 화면이 바뀐 것을 알린다.
+onMounted(() => nextTick(() => title.value?.focus()))
+const warnings = computed(() => (props.weekInfo?.quality_warning?.checks || []).map(item => item.check_id))
+const historyReady = computed(() => props.reviews != null && !props.reviewsError)
 const role = inject('consoleRole', null)
 const notify = inject('notify', () => {})
 const { data, busy, error, reload } = useCreator(() => detailPath(props.authorId, 12))
@@ -26,7 +33,7 @@ const rows = computed(() => {
 const current = computed(() => rows.value.find(row => row.week_start === props.week) ?? { week_start: props.week, missing: true })
 const name = computed(() => data.value?.author_nickname ? data.value.author_nickname + ' · @' + data.value.author_handle : '계정 ' + props.authorId)
 const flags = computed(() => data.value?.weeks.at(-1) || {})
-const history = computed(() => props.reviews.filter(row => row.author_id === props.authorId)
+const history = computed(() => (props.reviews || []).filter(row => row.author_id === props.authorId)
   .toSorted((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id))
 const charts = computed(() => [
   ['쓴 글', '건', series(rows.value, row => row.post_count)],
@@ -44,7 +51,7 @@ function done(message) {
     <div class="line">
       <div>
         <a :href="'#creators?week='+week">← 계정 목록</a>
-        <h2 id="creator-title">{{ name }}</h2>
+        <h2 id="creator-title" ref="title" tabindex="-1">{{ name }}</h2>
       </div>
       <div class="tools">
         <span v-if="flags.is_virtual" class="tag" title="가상 회원도 실제 회원처럼 셉니다">가상 회원 · 참고</span>
@@ -53,6 +60,10 @@ function done(message) {
       </div>
     </div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
+    <div v-if="warnings.length" class="panel stack" role="alert">
+      <strong>데이터 품질 경고</strong>
+      <span v-for="id in warnings" :key="id">{{ id }} · {{ checkLabel(id) }}</span>
+    </div>
     <template v-if="data">
       <p v-if="!data.weeks.length" class="panel muted">최근 12주에 집계된 활동이 없습니다.</p>
       <template v-else>
@@ -91,12 +102,17 @@ function done(message) {
           <div class="line"><h2>{{ weekRange(week) }} 심사</h2>
             <span v-if="!current?.missing" class="tag" :class="current?.is_final?'ok':'warn'">{{ current?.is_final?'확정 주':'잠정 주' }}</span></div>
           <p v-if="current?.missing" class="muted">이 주에 집계된 활동이 없어 심사할 수 없습니다.</p>
-          <CreatorReview v-else-if="canReview(role)" :author-id="authorId" :name="name" :week="week" :final="current?.is_final" @done="done" />
+          <CreatorReview v-else-if="canReview(role)" :author-id="authorId" :name="name" :week="week" :final="current?.is_final"
+            :ready="historyReady" :warnings="warnings" @done="done" />
+          <small v-if="canReview(role) && !current?.missing && !historyReady">결정 기록을 확인한 뒤 심사할 수 있습니다.</small>
           <p v-else class="muted">심사는 운영자와 관리자만 할 수 있습니다. 지표는 볼 수 있습니다.</p>
         </article>
         <article class="panel stack">
           <h2>이 주의 결정 기록</h2>
-          <small v-if="!history.length">아직 결정이 없습니다.</small>
+          <p v-if="reviewsError" role="alert">결정 기록을 불러오지 못했습니다. ({{ reviewsError }})
+            <button @click="emit('retry-reviews')">다시 시도</button></p>
+          <small v-else-if="reviews == null || reviewsBusy" role="status">결정 기록 확인 중…</small>
+          <small v-else-if="!history.length">아직 결정이 없습니다.</small>
           <div v-for="(row, i) in history" :key="row.id" class="stack decision">
             <div class="line"><span class="tag" :class="row.decision==='approved'?'ok':'warn'">{{ decisions[row.decision] }}{{ i===0?' · 현재':'' }}</span>
               <small>{{ when(row.created_at) }} · 심사자 {{ row.reviewer_id }}</small></div>

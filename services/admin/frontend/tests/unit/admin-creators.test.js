@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useResource as resource } from '../../src/api/admin/resource'
 import CreatorsPage from '../../src/views/admin/pages/creators.vue'
 import CreatorDetail from '../../src/components/admin/CreatorDetail.vue'
-import { detailPath, listPath, normalizeWeek, reviewCreator, reviewsPath } from '../../src/api/admin/creators'
+import CreatorReview from '../../src/components/admin/CreatorReview.vue'
+import { detailPath, listPath, mocked, normalizeWeek, reviewCreator, reviewKey, reviewsPath, submitReview } from '../../src/api/admin/creators'
 import { mockApi, resetMock } from '../../src/api/admin/creatorsMock'
 import {
   canReview, change, expectedFinal, followerNet, latestDecisions, mondayOf, trend, weekOptions,
@@ -54,6 +55,32 @@ describe('API 계약', () => {
     expect(options.method).toBe('POST')
     expect(options.headers['Idempotency-Key']).toBe(key)
     expect(JSON.parse(options.body)).toEqual({ week_start: '2026-12-14', decision: 'held', note: '확인 필요' })
+  })
+
+  it('시험에서는 모의 자료가 꺼져 실제 요청 경로를 쓴다', () => {
+    expect(mocked).toBe(false)
+  })
+
+  it('결과를 모르는 실패(504) 뒤에는 같은 내용이면 같은 키를, 내용이 바뀌면 새 키를 쓴다', async () => {
+    vi.stubGlobal('window', { dispatchEvent: vi.fn() })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ detail: 'Gateway Timeout' }, { status: 504 }))
+      .mockResolvedValueOnce(Response.json({ id: 9 }))
+      .mockResolvedValueOnce(Response.json({ id: 10 }))
+    vi.stubGlobal('fetch', fetch)
+    const body = { week_start: '2026-12-14', decision: 'approved', note: '확인' }
+    await expect(submitReview(2000, body)).rejects.toMatchObject({ status: 504 })
+    const first = fetch.mock.calls[0][1].headers['Idempotency-Key']
+    // 창을 닫았다 다시 열어 같은 결정을 보내는 경우: 컴포넌트가 아니라 모듈이 키를 들고 있다.
+    expect(reviewKey(2000, { ...body })).toBe(first)
+    expect(reviewKey(2000, { ...body, note: '다른 메모' })).not.toBe(first)
+    expect(reviewKey(2000, { ...body, decision: 'held' })).not.toBe(first)
+    expect(reviewKey(2001, body)).not.toBe(first)
+    await submitReview(2000, { ...body })
+    expect(fetch.mock.calls[1][1].headers['Idempotency-Key']).toBe(first)
+    // 성공을 확인한 뒤의 새 제출은 새 키다.
+    await submitReview(2000, { ...body })
+    expect(fetch.mock.calls[2][1].headers['Idempotency-Key']).not.toBe(first)
   })
 
   it('문자열 DECIMAL을 숫자로 바꾸고 NULL은 그대로 둔다', () => {
@@ -179,5 +206,44 @@ describe('화면', () => {
     const operator = await render(CreatorDetail, props, 'operator')
     expect(operator).toContain('심사 메모')
     expect(operator).toContain('잠정 주입니다')
+    expect(operator).toContain('tabindex="-1"')
+  })
+
+  it('상세는 결정 기록 확인 중·실패·없음을 구별하고 확인 전에는 심사를 막는다', async () => {
+    Object.assign(responses, { 'admin/creators/1000': { author_id: 1000, metric_version: 'crg-v1', weeks: [row] } })
+    const base = { authorId: 1000, week: '2026-12-21', weekInfo: list }
+    const failed = await render(CreatorDetail, { ...base, reviews: null, reviewsError: '서비스를 사용할 수 없습니다.' }, 'operator')
+    expect(failed).toContain('결정 기록을 불러오지 못했습니다')
+    expect(failed).toContain('다시 시도')
+    expect(failed).not.toContain('아직 결정이 없습니다')
+    expect(failed).toContain('결정 기록을 확인한 뒤 심사할 수 있습니다')
+    expect(failed).toMatch(/<button[^>]*disabled[^>]*>승인<\/button>/)
+    expect(failed).toContain('DQ-CR03')
+    const loading = await render(CreatorDetail, { ...base, reviews: null, reviewsBusy: true }, 'operator')
+    expect(loading).toContain('결정 기록 확인 중')
+    expect(loading).not.toContain('아직 결정이 없습니다')
+    const empty = await render(CreatorDetail, { ...base, reviews: [] }, 'operator')
+    expect(empty).toContain('아직 결정이 없습니다')
+    expect(empty).not.toMatch(/<button[^>]*disabled[^>]*>승인<\/button>/)
+  })
+
+  it('확인 창은 취소에 첫 초점을 두고 품질 경고를 함께 보인다', async () => {
+    const html = await renderToString(createSSRApp(CreatorReview, { authorId: 1, name: '하늘', week: '2026-12-21', ready: true, warnings: ['DQ-CR03'] }))
+    expect(html).toMatch(/<button[^>]*autofocus[^>]*>취소<\/button>/)
+    expect(html).toContain('데이터 품질 경고: 작성자를 못 찾은 활동 1% 초과')
+  })
+
+  it('목록은 결정 기록 실패를 미심사로 보이지 않고 다시 시도를 준다', async () => {
+    vi.stubGlobal('location', { hash: '#creators?week=2026-12-21' })
+    resource.mockImplementation(path => {
+      const route = path()?.split('?')[0]
+      if (route === 'admin/creators/reviews') return { data: ref(null), error: ref('서비스를 사용할 수 없습니다.'), busy: ref(false), reload: vi.fn() }
+      return { data: ref(route === 'admin/creators' ? list : null), error: ref(''), busy: ref(false), reload: vi.fn() }
+    })
+    const html = await render(CreatorsPage)
+    expect(html).toContain('결정 기록을 불러오지 못했습니다')
+    expect(html).toContain('확인 실패')
+    expect(html).toContain('결정 기록 조회 실패')
+    expect(html).not.toContain('미심사')
   })
 })
