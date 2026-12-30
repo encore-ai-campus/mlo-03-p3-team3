@@ -2,9 +2,28 @@
 
 집계가 비었거나 DB와 다를 때 보는 문서입니다. 작업마다 세는 기준은 [transforms](../transforms/README.md)의 안내에 있습니다.
 
+## 검색 통계가 비어 있을 때
+
+먼저 [예약 이름과 이력 이름](../transforms/README.md#검색-배치-예약)을 맞추세요. 아래는 12월 30일 검색을 조사할 때의 읽기 전용 조회입니다. 날짜 범위에는 전날과 다음 날을 포함합니다.
+
+```sql
+SELECT id, job, partition_dt, status, is_backfill, rows_written, started_at, ended_at
+FROM tmi_admin.pipeline_runs
+WHERE partition_dt BETWEEN '2026-12-29' AND '2026-12-31'
+  AND job IN ('lake_daily', 'usage_daily', 'trend_daily', 'search_daily',
+              'search_quality_hourly', 'search_rank_hourly', 'search_rank_hourly_recent',
+              'content_tag_hourly', 'search_reformulations_daily', 'keyword_gap_daily')
+ORDER BY partition_dt, job, id DESC;
+```
+
+1. **이력이 없으면** 대상 날짜와 실행 시각을 확인하세요. [실행기](../transforms/run_batch.sh)는 잠금을 최대 600초 기다린 뒤 [예약 조건](../transforms/search_schedule.py)을 검사합니다. 시간별 작업은 현재 UTC 정각부터 다음 정각 전까지의 정기 실행 이력을 봅니다. 일별 예약은 한국 시간 어제(D)가 2026년 12월 30일 이후인 경우에만 제출합니다. 시작일을 포함합니다.
+2. **선행 작업을 확인하세요.** `search_daily`는 D−1과 D의 `lake_daily`, 나머지 네 일별 예약은 D의 `search_daily`가 필요합니다. `keyword_gap_daily`는 D의 `trend_daily`도 확인합니다. 날짜별로 가장 큰 `id`의 상태가 `success`여야 합니다.
+3. **실패하거나 실행 중이면** `journalctl -u tmi-search-batch@<예약 이름>`에서 해당 시각을 확인하세요. 일별 예약은 같은 작업과 날짜에 실패·실행 중·수동 실행을 포함한 이력이 있으면 같은 날을 다시 제출하지 않습니다. 누락·실패 복구는 원인 확인 후 별도 승인을 받아 진행하세요.
+4. **성공했지만 수치가 다르면** [자정 전후의 입력](../transforms/SEARCH_DAILY.md#자정-전후에-확인할-날짜)과 [검색 통계 최신성](../../docs/design/search-freshness.md)을 확인하세요. 예약의 첫 처리는 `is_backfill=0`입니다. 같은 예약에서 앞선 성공분을 다시 계산한 이력도 `is_backfill=1`이므로 이 값만 보고 수동 실행으로 단정할 수 없습니다.
+
 ## 다시 계산하기
 
-`gateway`에서 실행합니다. 같은 날짜를 여러 번 돌려도 결과가 같습니다.
+승인된 작업만 `gateway`에서 실행하세요. 먼저 대상일의 원본 보존 여부와 작업별 인자를 확인하세요. 같은 날짜라도 지연 입력이 추가되면 결과가 달라질 수 있습니다. `rank_recent`는 예약 이름입니다. 이 이름을 수동 실행할 Python 작업명으로 사용하지 마세요.
 
 ```bash
 again() {
@@ -16,7 +35,7 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 ```
 
 - 여러 날은 앞에서부터 하루씩 합니다. 실패하면 그날에서 멈추므로 원인을 고친 뒤 그날부터 다시 시작합니다.
-- 날짜를 주고 실행한 기록은 `pipeline_runs.is_backfill`이 1입니다.
+- 수동으로 날짜를 주고 실행한 기록은 `pipeline_runs.is_backfill`이 1입니다.
 - 예약된 배치가 돌고 있으면 끝날 때까지 기다립니다.
 
 | 작업 | 다시 계산할 수 있는 날 | 원본 |
@@ -27,9 +46,11 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 | `post_dwell`, `ad_performance` | 최근 29일 | MongoDB. 실행은 [하루 단위 집계](../transforms/README.md#서버에서-켜기) |
 | `usage_hourly`, `post_surge` | 날짜를 지정하지 않습니다. 지난 이용은 `usage_daily`로 고칩니다 | 멈춘 곳부터 이어서 읽습니다 |
 
+[DB 사본](../transforms/db_daily.py)과 [안전 관제](../transforms/SAFETY_DAILY.md)는 과거 DB 상태를 날짜 인자로 복원할 수 없습니다. 완성된 사본을 재사용하는 조건을 먼저 확인하세요. 검색 복구 시에는 [검색별 결과](../transforms/SEARCH_DAILY.md)를 확인한 뒤 같은 검색일의 [품질](../transforms/SEARCH_QUALITY_HOURLY.md)과 [재검색어](../transforms/SEARCH_REFORMULATIONS_DAILY.md) 결과를 대조하세요.
+
 ## 늦게 도착한 기록
 
-발행기가 멈췄다 켜지면 글, 댓글, 좋아요가 몇 시간 뒤에 한꺼번에 옵니다. 2026-12-28 밤에는 약 11시간 늦었습니다. 잃은 기록은 없지만, 이미 계산한 날에는 빠져 있습니다. 배치가 이런 날을 찾아 다시 계산하므로 따로 할 일은 없습니다.
+발행기가 멈췄다 켜지면 글, 댓글, 좋아요가 몇 시간 뒤에 한꺼번에 옵니다. 2026-12-28 밤에는 약 11시간 늦었습니다. 잃은 기록은 없지만, 이미 계산한 날에는 빠져 있습니다. 아래 작업은 지연 입력을 찾아 다시 계산합니다. 검색 작업의 갱신 범위는 [검색 예약](../transforms/README.md#자정을-넘긴-행동과-지연-입력)에서 따로 확인하세요.
 
 | 작업 | 하는 일 |
 | --- | --- |

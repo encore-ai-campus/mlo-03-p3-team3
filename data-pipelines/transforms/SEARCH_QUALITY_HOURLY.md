@@ -18,7 +18,9 @@
 bash data-pipelines/transforms/run_batch.sh search_quality_hourly
 ```
 
-날짜를 지정하면 한국 시간 해당 날짜만 교체합니다. 자정 뒤 늦은 클릭이 들어오면 전날의 검색별 Gold부터 다시 만들고 **검색을 시작한 날짜**를 지정합니다. 더 오래된 날이나 여러 날을 직접 복구할 때는 두 작업에 같은 `--from`, `--to` 범위를 사용합니다.
+정기 실행에서는 이전에 성공한 날짜 중 검색별 Gold가 갱신된 날도 [예약 범위](README.md#자정을-넘긴-행동과-지연-입력) 안에서 다시 계산합니다. [관리자 화면](../../docs/design/search-freshness.md)에서 계산 시각과 비교 가능 여부를 확인하세요.
+
+수동 실행에서 날짜를 지정하면 한국 시간 해당 날짜만 교체합니다. 자정 뒤 늦은 클릭이 들어오면 전날의 검색별 Gold부터 다시 만들고 **검색을 시작한 날짜**를 지정합니다. 더 오래된 날이나 여러 날을 직접 복구할 때는 두 작업에 같은 `--from`, `--to` 범위를 사용합니다.
 
 ```bash
 bash data-pipelines/transforms/run_batch.sh search_daily --date 2026-12-28

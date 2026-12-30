@@ -1,5 +1,7 @@
 # 최근 5분 관심 급증 게시물 (Spark)
 
+이 작업은 **게시물 번호**별로 최근 5분의 관심을 셉니다. 검색어별 이전 기간 대비 증가량을 보려면 [검색 순위와 관심도](../../docs/design/search-ranking.md)를 확인하세요.
+
 [post_surge.py](post_surge.py)는 항상 켜 두는 Spark Structured Streaming 작업입니다. Kafka의 행동 기록을 읽어 **지금 갑자기 관심이 몰린 글**을 `tmi_admin.post_surge_5m`에 표시합니다. [행동 이벤트 명세 §9.3](../../docs/design/behavior-events.md#93-실시간)
 
 ```mermaid

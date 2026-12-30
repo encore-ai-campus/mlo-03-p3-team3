@@ -2,6 +2,12 @@
 
 > **결정(2026-12-30)**: MongoDB 적재는 이 Python 컨슈머를 유지하고 Kafka Sink 커넥터로 바꾸지 않습니다([ADR 0001](../../../docs/adr/0001-keep-python-mongodb-consumers.md)).
 
+| 입력 토픽 | 컬렉션 | 재전송 처리 |
+| --- | --- | --- |
+| [댓글](#댓글-최신-상태) · `tmi.comments.changed.v1` | `tmi.comments` | 댓글 번호별로 더 큰 `event_seq`만 반영합니다. |
+| [채팅](CHAT.md) · `tmi.chat.changed.v1` | `tmi.chat_messages` | 메시지 번호별로 최신 상태를 유지합니다. 같은 순번은 내용도 비교합니다. |
+| [행동](#행동-이벤트) · `tmi.activity.recorded.v1` | `tmi.user_activities` | 이벤트 UUID와 내용을 대조해 중복과 충돌을 구분합니다. |
+
 ## 댓글 최신 상태
 
 `tmi-mongo-comments` 그룹이 키가 `payload.post_id`의 10진 문자열인 `tmi.comments.changed.v1`을 읽고 `tmi.comments`를 갱신합니다. 댓글 v2 계약은 `created`, `updated`, `hidden`, `restored`, `deleted`, `captured` 6종입니다. [댓글 이벤트 기록](../../../docs/design/event-log.md#52-댓글과-대댓글) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md)
@@ -48,7 +54,7 @@ Kafka 3.9.1 단일 KRaft 브로커와 MongoDB 8.0.34 단일 인스턴스에서 �
 
 ## 행동 이벤트
 
-`tmi-mongo-activity` 그룹이 `tmi.activity.recorded.v1`을 읽어 `tmi.user_activities`에 적재합니다. 행동 직접 발행 코드는 FastAPI에 있고, 좋아요·북마크·팔로우는 업무 트랜잭션의 Outbox에 기록됩니다. 기준 브랜치에는 별도 Outbox 발행기가 없어 해당 유형은 계약 예시와 합성 Kafka 입력으로 확인합니다. [이벤트 기록](../../../docs/design/event-log.md) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md) · [행동 이벤트 명세](../../../docs/design/behavior-events.md)
+`tmi-mongo-activity` 그룹이 `tmi.activity.recorded.v1`을 읽어 `tmi.user_activities`에 적재합니다. 행동 직접 발행 코드는 FastAPI에 있고, 좋아요·북마크·팔로우는 업무 트랜잭션의 Outbox에 기록됩니다. Outbox에 기록한 이벤트는 [발행 경로](../kafka/README.md)에 따라 Kafka로 전달합니다. 초기 적재 검증에서는 별도 발행기 없이 계약 예시와 합성 Kafka 입력을 사용했습니다. [이벤트 기록](../../../docs/design/event-log.md) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md) · [행동 이벤트 명세](../../../docs/design/behavior-events.md)
 
 ### 실행
 

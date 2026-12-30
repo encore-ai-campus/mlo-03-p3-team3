@@ -1,22 +1,30 @@
 # 집계와 탐지 작업
 
-결과는 분석 DB(`tmi_admin`)에 넣고, 데이터 레이크만 HDFS에도 저장합니다. 체류 시간과 광고의 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
+[요청서별 데이터 흐름](../README.md)에서 지표를 선택한 뒤 아래 표에서 작업과 실행 시각을 찾으세요. Spark는 HDFS에 사본과 분석 표, 학습용 자료를 저장합니다. 화면에 제공할 지표와 실행 이력은 MariaDB의 `tmi_admin`에 기록합니다. 체류 시간과 광고의 계산 기준은 [행동 이벤트 명세 9장](../../docs/design/behavior-events.md#9-모은-데이터로-계산할-지표)에 있습니다.
 
-**가입해서 쓰는 가상 회원도 실제 회원처럼 셉니다.** 빼는 것은 [시험 도구](../../simulation/events/README.md)가 지어낸, DB에 없는 회원(90억번대)의 기록뿐입니다. 광고 성과만 가상 회원의 화면 기록을 모두 뺍니다.
+[시험 도구](../../simulation/events/README.md)의 90억번대 시험 번호와 DB에 가입한 [가상 회원](VIRTUAL_MEMBERS.md)을 구분하세요. 가입한 가상 회원은 이용 집계에 포함합니다. 광고 성과 집계에서는 가상 회원의 화면 기록을 빼고, 광고 분석 표에는 구분값을 남깁니다. 이탈 학습 자료에서도 가상 회원을 제외합니다.
+
+## 작업별 결과와 실행 주기
+
+[설치 스크립트](../../infra/jenkins/install_spark.sh)와 [타이머 설정](../../infra/systemd)의 한국 시간 기준입니다. 실제 실행 여부는 [작업 이력](../workflows/README.md)에서 확인하세요.
 
 | 작업 | 결과 | 실행 |
 | --- | --- | --- |
-| [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
-| [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
-| [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
-| [유형별 게시글과 반응](CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | Spark, 매시 10분 |
-| [이용자와 재방문율](MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | Spark, 04:30 |
-| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) | 회원 사본, 받은 반응, 회원 묶음 | Spark, 매일 06:10 |
-| [태그와 검색어 트렌드](TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그 | Spark, 04:50 |
-| [데이터 레이크](LAKE_DAILY.md) | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | Spark, 05:20 |
-| [작성자 주간 성장](CREATOR_WEEKLY.md) | 지금은 제재 기록의 하루 사본만 | Spark, 06:30 |
-| [광고 노출 표와 학습 자료](AD_MART.md) | 노출, 클릭, 금액, 전환, 피로도. 가상 회원은 구분해 둠 | Spark, 06:00 |
-| [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) | 어제의 시간별 이용을 다시 센 값 | Spark, 05:40 |
+| [시간별 이용 집계](USAGE_HOURLY.md) · `usage_hourly` | 활동 회원, 방문, 피드 조회, DAU, 검색 수 잠정치 | Spark 스트리밍 |
+| [관심 급증 글](POST_SURGE.md) · `post_surge` | 최근 5분에 관심이 몰린 글 | Spark 스트리밍 |
+| [도배와 반복 활동](ABUSE_WATCH.md) · `abuse_watch` | 검토할 사건. 자동 제재는 없음 | Spark 스트리밍 |
+| [유형별 게시글과 반응](CONTENT_HOURLY.md) · `content_hourly` | 글, 댓글, 좋아요, 열람 | 매시 10분 |
+| [이용자와 재방문율](MEMBERS_DAILY.md) · `members_daily` | DAU·WAU·MAU, D1·D7·D30 | 매일 04:30 |
+| [태그와 검색어 트렌드](TREND_DAILY.md) · `trend_daily` | 많이 늘어난 단어, 함께 쓰인 태그 | 매일 04:50 |
+| [데이터 레이크](LAKE_DAILY.md) · `lake_daily` | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | 매일 05:20 |
+| [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) · `usage_daily` | 어제의 시간별 이용을 다시 센 값 | 매일 05:40 |
+| [글과 관계 사본](db_daily.py) · `db_daily` | 글·태그·첨부·좋아요·북마크·팔로우 사본 | 매일 05:50 |
+| [광고 노출 표와 학습 자료](AD_MART.md) · `ad_mart` | 노출, 클릭, 금액, 전환, 피로도. 학습 자료 생성은 별도 실행 | 매일 06:00 |
+| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) · `member_retention` | 회원 사본, 받은 반응, 회원 묶음 | 매일 06:10 |
+| [피드 노출과 관심](feed_daily.py) · `feed_daily` | 노출별 반응과 회원별 28일 관심 | 매일 06:20 |
+| [작성자 주간 성장](CREATOR_WEEKLY.md) · `creator_weekly` | 매일 제재 사본을 만들고 월요일에는 전전 주 확정·직전 주 잠정 결과를 게시 | 매일 06:30 |
+| [피드 순위 학습 자료](feed_ranking.py) · `feed_ranking` | 노출 시점의 특징과 이후 반응 | 월요일 06:40 |
+| [안전 관제](SAFETY_DAILY.md) · `safety_daily` | 사건별 신고·조치·이의제기와 규칙·심각도별 요약 | 매일 06:50 |
 | [검색 배치 6종](#검색-배치-예약) | 시간별 검색 순위·태그, 검색 행동·품질·재검색어, 수요와 공급 | Spark, 시간별 2개와 일별 5개 예약 |
 | [가상 회원 명단](VIRTUAL_MEMBERS.md) | 가입한 가상 회원의 번호 | Spark, 아직 예약하지 않음 |
 | [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
