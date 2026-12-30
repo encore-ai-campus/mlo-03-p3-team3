@@ -1,6 +1,16 @@
 # 검색에서 FastAPI, MariaDB, Elasticsearch의 관계
 
-세 서버가 지금 어떻게 함께 동작하는지 조사하고, 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교합니다. 방법은 C(Outbox를 읽는 프로그램)로 정해 [sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)로 만들었습니다.
+## 게시물이 검색되기까지
+
+1. SNS의 [검색 API](api-spec-user.md#get-apisearch)는 [검색 서비스](../../services/sns/backend/tmi_sns/modules/search/service.py)의 `SEARCH_BACKEND` 설정에 따라 게시물 후보를 찾습니다. 기본값은 MariaDB입니다. `elasticsearch`를 선택하면 `scope=posts`와 `scope=all`의 게시물 후보를 [Elasticsearch](../../services/sns/backend/tmi_sns/modules/search/es_repository.py)에서 가져옵니다. 사용자와 태그는 MariaDB에서 찾습니다.
+2. Elasticsearch 구성에서 API는 [읽기 별칭 `tmi-posts`](../../infra/elasticsearch/README.md)을 사용합니다. 후보가 있어도 현재 공개 상태와 차단 관계 등 MariaDB의 조회 조건을 통과한 글만 응답에 포함합니다.
+3. 글을 작성하거나 변경하면 MariaDB의 Outbox에도 기록합니다. [발행 경계](../../data-pipelines/ingestion/kafka/README.md)에 따라 Python 또는 Debezium이 `tmi.posts.changed.v1`으로 전달합니다. [Logstash](../../infra/logstash/README.md)는 게시물 ID와 버전을 사용해 `tmi-posts-v2`에 변경을 반영합니다. 기존 `sync.py`를 함께 실행하지 마세요.
+
+새 글이 검색되지 않으면 **DB의 공개 상태 → Outbox와 Kafka → Logstash → 색인과 별칭 → API 응답** 순서로 [색인 지연](../../infra/monitoring/SEARCH_PIPELINE.md)을 확인하세요. 글은 검색되지만 관리자 통계가 비어 있다면 [검색 행동 집계](../../data-pipelines/README.md#2-검색-품질과-콘텐츠-수요)와 [최신성](search-freshness.md)을 확인하세요.
+
+## 2026년 12월 동기화 방식 검토 기록
+
+12월 22일에는 세 서버의 역할과 새 글을 Elasticsearch(ES)에 반영하는 방법을 비교했습니다. 당시 선택한 방법 C(Outbox를 읽는 프로그램)를 [sync.py](../../data-pipelines/ingestion/elasticsearch/sync.py)로 구현했습니다. 아래의 시점과 실험 결과는 당시 환경을 기준으로 읽으세요.
 
 > **2026-12-23:** ES는 ELK 구성으로 전환하기로 했습니다. `sync.py`는 운영에 설치하지 않습니다. 이 문서의 역할 구분과 4장의 이벤트·삭제·숨김 처리 규칙은 전환할 때 참고할 수 있습니다. 측정 결과는 [검색 엔진 비교](search-es-mariadb-comparison.md)에 있습니다.
 
@@ -148,5 +158,5 @@ ES는 새 문서를 [기본 1초마다](https://www.elastic.co/docs/reference/el
 
 - [x] 동기화 방법: C + 하루 한 번 전체 대조
 - [ ] 실행할 서버와 색인용 키 관리
-- [ ] ES 장애 시 503을 유지할지, MariaDB 검색으로 대신할지. 대신하면 검색은 되지만 DB에 부하가 한꺼번에 몰립니다.
+- [x] ES 반복 장애 시 10초간 요청을 차단하고 기본적으로 503을 반환합니다. [한도가 있는 첫 쪽 대체 조회](../../infra/elasticsearch/SEARCH_FAILOVER.md)는 기본적으로 꺼 둡니다.
 - [ ] ES를 기다리는 동안 DB 연결을 놓을지. 부하 테스트 결과를 보고 정합니다.

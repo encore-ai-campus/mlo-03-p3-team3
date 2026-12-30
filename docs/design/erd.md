@@ -6,6 +6,18 @@
 >
 > v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드·데이터 품질·지표 정의(§10)를 추가하고 `users`에 `ad_manager` 역할과 맞춤형 광고 설정을 넣었다.
 
+## 설계와 설치본 대조
+
+v0.2는 확정 당시의 설계입니다. 실제 컬럼·기본값·제약은 [신규 설치 SQL](../../database/schema/install.sql)과 [기존 DB의 변경 이력](../../database/schema/README.md#027032-변경-이력)을 기준으로 확인하세요. 이전 마이그레이션의 `tmi_analytics`는 분리 전 분석 DB 이름입니다.
+
+| 스키마 | 설치본과 후속 변경 | 코드에서 확인할 내용 |
+| --- | --- | --- |
+| `tmi` | SNS·공용 테이블 25개. `posts.author_id`는 필수이며 `users.id`를 참조합니다. | [게시물 ORM](../../services/sns/backend/tmi_sns/modules/posts/models.py)은 `author_id`를 필수 정수와 외래 키로 매핑합니다. |
+| `tmi_ads` | 광고 테이블 14개. [032](../../database/migrations/032_add_ad_frequency_last_counted.sql)에서 `ad_user_frequency.last_counted_at DATETIME(3) NULL`을 추가했습니다. | [SNS](../../services/sns/backend/tmi_sns/modules/ads/models.py)와 [관리자](../../services/admin/backend/tmi_admin/modules/ads/models.py) ORM은 이 열을 선택적 UTC 시각으로 매핑합니다. |
+| `tmi_admin` | 관리자·집계 테이블 35개. 027~030은 검색·태그 집계, [031](../../database/migrations/031_create_creator_admin_tables.sql)은 계정 성장 분석 표 3개를 추가했습니다. | [관리자 ORM](../../services/admin/backend/tmi_admin/modules/admin/creators/models.py)과 [주간 게시 조건](creator-growth-admin-serving.md#구현과-게시-조건)을 대조하세요. |
+
+ORM 매핑만으로 기존 DB가 갱신되지는 않습니다. 신규 설치와 기존 DB 업그레이드의 순서는 [설치 안내](../../database/schema/README.md)에서 확인하세요.
+
 ## 0. 기술 스택 확인 (2026-12-18)
 
 | 항목 | 확인 내용 | 근거 |
@@ -177,6 +189,8 @@ erDiagram
   posts ||--o{ media_assets : "attaches"
   users ||--o{ bookmarks : "saves"
   posts ||--o{ bookmarks : "saved"
+  users ||--o{ hidden_posts : "hides"
+  posts ||--o{ hidden_posts : "hidden by"
 
   posts {
     bigint id PK
@@ -241,6 +255,11 @@ erDiagram
     bigint post_id PK,FK
     datetime created_at
   }
+  hidden_posts {
+    bigint user_id PK,FK
+    bigint post_id PK,FK
+    datetime created_at
+  }
 ```
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
@@ -252,6 +271,7 @@ erDiagram
 | post_hashtags | U12 | PK(post_id, hashtag_id), IDX(hashtag_id, post_id) | 글을 수정하면 이 행들을 다시 계산합니다. 한 글에 최대 5개입니다. |
 | media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
 | bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
+| hidden_posts | 추천 피드 | PK(user_id, post_id), IDX(post_id) | 회원이 관심 없음을 누른 글입니다. 그 회원의 추천에서만 빼고, 취소하면 행을 지웁니다. 운영자가 숨긴 글(`posts.status = 'hidden'`)과 다릅니다. |
 
 신규 설치 시 `posts.author_id`는 필수이며 `users.id`를 참조한다. 작성자 없는 게시글은 저장할 수 없다.
 
@@ -543,6 +563,15 @@ erDiagram
     boolean is_surge
     datetime computed_at
   }
+  user_interest_scores {
+    bigint user_id PK
+    varchar interest_type PK "tag/author/post"
+    bigint interest_id PK
+    int impression_count "태그와 글쓴이는 3번 이상만"
+    int interested_count
+    decimal score "-1~1, 0이면 평소와 같음"
+    datetime computed_at
+  }
   retention_cohort {
     date cohort_date PK
     smallint day_n PK "1/7/30"
@@ -575,6 +604,7 @@ erDiagram
 | search_quality_hourly | tmi_admin | S11 | `mart.fact_search`에서 검색 시작 시간과 검색어별로 집계합니다. `search_hourly`는 기존 검색량과 공개 조건에 사용하며 순위 집계 미가동 시 기존 검색량을 제공합니다. 두 표는 동일한 시간과 검색어 번호로 연결합니다. 검색어 원문·회원 번호·검색 번호는 저장하지 않습니다. |
 | post_dwell_daily | tmi_admin | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
 | post_surge_5m | tmi_admin | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
+| user_interest_scores | tmi_admin | U26 | 회원의 지금 관심도입니다. [Spark 작업](../../data-pipelines/transforms/user_interest_live.py)만 씁니다. 골드 `mart.user_interest_daily`에 그 뒤의 행동을 더해 회원마다 태그와 글쓴이를 20개까지, 최근 7일에 본 글을 모두 둡니다. 추천 API는 로그인한 회원의 행만 읽습니다(#429, 033). |
 | aggregation_freshness | tmi_admin | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 
 검색 품질의 무결과율은 무결과 검색 수를 전체 검색 수로, 클릭률은 클릭한 검색 수를 결과가 있는 검색 수로, 반응률은 반응한 검색 수를 클릭한 검색 수로 나눕니다. 모두 기간 합계로 계산하며 한 검색의 여러 클릭은 클릭 횟수에만 모두 포함합니다. 최초 결과가 0건이던 검색은 탭 전환 뒤 클릭해도 클릭률과 반응률의 대상에서 제외합니다. 각 비율의 분모가 없으면 NULL이며, 집계되지 않은 시간의 수치를 0으로 간주하지 않습니다.
@@ -673,6 +703,7 @@ erDiagram
     bigint campaign_id PK,FK
     date delivery_date PK
     smallint served
+    datetime last_counted_at "마지막으로 센 시각, 30분 안 재노출은 세지 않음"
   }
   ad_clicks {
     char impression_id PK "노출 토큰의 번호"
@@ -697,7 +728,7 @@ erDiagram
 | ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
 | ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
 | ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 누를 때 `POST /api/events`가 바로 반영합니다(#286). 확정 지출은 `tmi_admin.ad_hourly` 기준입니다. |
-| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
+| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 같은 광고를 30분 안에 다시 실으면 `served`를 올리지 않습니다(`last_counted_at`, #224, 032). 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
 | ad_clicks | AD03 페이싱 | PK(impression_id) | CPC 광고를 누른 기록입니다. 노출 하나에 비용을 한 번만 뺍니다(#286). |
 | ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
 

@@ -11,6 +11,7 @@ from keyword_gap_daily import PRIVATE
 from lake import Lake
 from late import redo
 from search_quality_hourly import FACT, GOLD_JOB, targets
+from search_schedule import scheduled_date
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection, Engine
 from trend_daily import MIN_PEOPLE, local_day
@@ -140,11 +141,12 @@ def main() -> None:
         with recorded(engine, JOB, day) as run:
             run["rows"] = build(lake, engine, day)
             show(day, {JOB: run["rows"]})
-        if not args.date:
+        scheduled = scheduled_date(args.date, last)
+        if not args.date or scheduled:
             redo(
                 engine,
                 JOB,
-                targets(engine, day, job=JOB),
+                targets(engine, day, job=JOB, scheduled=scheduled),
                 lambda past: build(lake, engine, past),
             )
     finally:

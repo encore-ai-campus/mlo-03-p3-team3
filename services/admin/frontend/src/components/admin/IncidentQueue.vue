@@ -40,7 +40,7 @@ function changed(message){notify(message);item.value=null;reload()}
         <h2>사건 목록</h2>
         <p v-if="!data.items.length" class="muted">조건에 맞는 탐지 사건이 없습니다.</p>
         <button v-for="row in data.items" :key="row.id" class="row" :aria-pressed="item?.id===row.id" @click="item=row">
-          <span class="tag warn">{{ label(row.severity) }}</span><b>{{ row.rule }} #{{ row.id }}</b>
+          <span class="tag warn">{{ label(row.severity) }}</span><b>{{ row.rule }}{{ row.rule==='N04'?' 반복 검색':'' }} #{{ row.id }}</b>
           <span>{{ label(row.status) }}</span><small>{{ when(row.created_at) }}</small>
         </button>
         <ListPager v-if="data.total" v-model="page" :total="data.total" :size="SIZE" />
@@ -50,7 +50,10 @@ function changed(message){notify(message);item.value=null;reload()}
         <p v-if="!item" class="muted">목록에서 확인할 사건을 선택하세요.</p>
         <template v-else>
         <strong>규칙 {{ item.rule }} v{{ item.version }}</strong>
-        <p>실측 {{ item.observed }} / 기준 {{ item.threshold }} · 적중 {{ item.count }}회</p>
+        <p v-if="item.rule==='N04' && item.window_seconds">
+          반복 검색 · {{ item.window_seconds }}초 동안 검색 {{ Number(item.observed) }}회 완료 · 기준 {{ Number(item.threshold) }}회 이상
+        </p>
+        <p v-else>실측 {{ item.observed }} / 기준 {{ item.threshold }} · 적중 {{ item.count }}회</p>
         <ReportDetail :key="item.id" :report="item" @assigned="reload" @changed="changed" @refresh="changed" />
         </template>
       </article>

@@ -1,11 +1,11 @@
 # Kafka 채팅 이벤트 MongoDB 적재
 
-`tmi-mongo-chat` 그룹이 `tmi.chat.changed.v1`을 읽어 `tmi.chat_messages`에 메시지의 최신 상태를 저장합니다. Kafka 키는 `payload.room_id`의 10진 문자열입니다. FastAPI의 REST와 WebSocket 채팅 변경은 기존 MariaDB 트랜잭션에서 Outbox에 기록됩니다. 기준 저장소에서는 Outbox에서 Kafka로 발행하는 경로가 후속 작업이므로, 로컬 검증은 합성 Kafka 레코드를 사용합니다. 채팅방·멤버·읽음·권한은 FastAPI와 MariaDB가 관리합니다. [이벤트 로그](../../../docs/design/event-log.md) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md) · [채팅 이벤트 기록](../../../services/sns/backend/tmi_sns/modules/chat/events.py)
+`tmi-mongo-chat` 그룹이 `tmi.chat.changed.v1`을 읽어 `tmi.chat_messages`에 메시지의 최신 상태를 저장합니다. Kafka 키는 `payload.room_id`의 10진 문자열입니다. FastAPI의 REST와 WebSocket 채팅 변경은 기존 MariaDB 트랜잭션에서 Outbox에 기록됩니다. Outbox에서 Kafka까지는 [발행기와 Debezium의 분담](../kafka/README.md)을 따릅니다. 발행기 연결 전에 작성한 로컬 검증은 합성 Kafka 레코드를 사용합니다. 채팅방·멤버·읽음·권한은 FastAPI와 MariaDB가 관리합니다. [이벤트 로그](../../../docs/design/event-log.md) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md) · [채팅 이벤트 기록](../../../services/sns/backend/tmi_sns/modules/chat/events.py)
 
 ```mermaid
 flowchart LR
     A["FastAPI 채팅"] --> B["MariaDB 메시지와 Outbox"]
-    B -. "발행기 연결 후" .-> C["Kafka 채팅 토픽"]
+    B -->|"Python 또는 Debezium"| C["Kafka 채팅 토픽"]
     C --> D["채팅 컨슈머"] --> E["MongoDB 최신 사본"]
 ```
 

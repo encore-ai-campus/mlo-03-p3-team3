@@ -21,6 +21,7 @@ class Impression(NamedTuple):
     campaign_id: int
     user_id: int | None  # 비회원이면 None
     tag_id: int | None  # 관심 태그로 골랐을 때만
+    contextual: bool = False
 
 
 def _encode(raw: bytes) -> str:
@@ -37,9 +38,14 @@ def _sign(body: str) -> str:
 
 
 def issue(
-    creative_id: int, campaign_id: int, user_id: int | None, tag_id: int | None
+    creative_id: int,
+    campaign_id: int,
+    user_id: int | None,
+    tag_id: int | None,
+    *,
+    contextual: bool = False,
 ) -> tuple[str, Impression]:
-    seen = Impression(str(uuid.uuid4()), creative_id, campaign_id, user_id, tag_id)
+    seen = Impression(str(uuid.uuid4()), creative_id, campaign_id, user_id, tag_id, contextual)
     payload = {
         "i": seen.id,
         "c": creative_id,
@@ -48,6 +54,8 @@ def issue(
         "t": tag_id,
         "e": int(time.time()) + TTL_SECONDS,
     }
+    if contextual:
+        payload["ctx"] = True
     body = f"{VERSION}.{_encode(json.dumps(payload, separators=(',', ':')).encode())}"
     return f"{body}.{_sign(body)}", seen
 
@@ -67,4 +75,4 @@ def read(token: str, user_id: int | None, grace: int = 0) -> Impression | None:
         return None
     if data["e"] + grace < time.time() or data["u"] != user_id:
         return None
-    return Impression(data["i"], data["c"], data["m"], data["u"], data["t"])
+    return Impression(data["i"], data["c"], data["m"], data["u"], data["t"], data.get("ctx", False))

@@ -1,28 +1,42 @@
 # Kafka 이벤트 명세 (초안)
 
-FastAPI가 저장한 변경을 Kafka로 보내고, Logstash는 Elasticsearch(ES)에, Python 컨슈머는 MongoDB에 넣는 구조를 정합니다.
+Kafka 이벤트를 발행하거나 소비할 때는 [이벤트별 JSON Schema](../../contracts/events/)와 [메시지 예제](../../contracts/events/examples/)를 기준으로 삼으세요. 새 이벤트의 발생 조건과 기록 단위는 [이벤트 로그](event-log.md)에서 확인하세요.
 
-- 상태: **초안** (2026-12-23). 토픽 이름과 메시지 형식은 구현 전에 확정합니다. 정할 것은 [13장](#13-정할-것)에 있습니다.
+2026-12-23 초안은 구현 전에 토픽 이름과 메시지 형식을 확정하기 위해 작성했습니다. 아래 [전환 계획](#12-전환-순서)과 [검토 항목](#13-정할-것)은 당시 기록입니다. 이후 결정한 발행 방식과 적용 범위는 다음 절에 구분했습니다.
+
 - 범위: 게시글, 댓글·대댓글, 채팅, 사용자 행동
 - Kafka는 ZooKeeper 모드로 브로커 한 대와 ZooKeeper 한 대를 사용합니다. 복제 설정은 [4.1](#41-단일-브로커-운영)에 있습니다.
 - 관련: [사용자 행동 이벤트 명세](behavior-events.md), [ERD](erd.md), [검색 구조](search-architecture.md), [팀 가이드라인 §6](../team/guideline.md#6-이벤트데이터-규칙)
 
 ## 1. 전체 흐름
 
+[2026-12-29 발행 결정](../../infra/debezium/README.md)과 [2026-12-30 MongoDB 적재 결정](../adr/0001-keep-python-mongodb-consumers.md)을 기준으로 합니다. 실제 전환 상태는 [전환 절차](../handoff/debezium-outbox-cutover.md)에서 따로 확인하세요.
+
 ```mermaid
-flowchart LR
-    U[사용자] --> F[FastAPI]
-    F -->|한 트랜잭션| M[(MariaDB<br/>업무 표 + event_outbox)]
-    M --> P[Outbox 발행기]
-    F -->|조회·클릭·검색| K
-    P --> K[[Kafka]]
-    K -->|tmi.posts.changed.v1| L[Logstash] --> E[(ES 검색 색인)]
-    K --> C[Python 컨슈머] --> G[(MongoDB)]
+flowchart TD
+    F["FastAPI"] -->|"업무 변경과 같은 트랜잭션"| M["MariaDB 업무 표와 event_outbox"]
+    M -->|"전환 대상 INSERT"| D["Debezium"]
+    M -->|"전환 전 잔여 행"| P["Python 발행기"]
+    D --> K["Kafka"]
+    P --> K
+    F -->|"조회·노출·검색 등 직접 발행"| K
+    K -->|"tmi.posts.changed.v1"| L["Logstash"] --> E["Elasticsearch"]
+    K --> C["Python 컨슈머"] --> G["MongoDB"]
+    K --> S["Spark"]
 ```
+
+| 구분 | 발행 방식 | 장애 시 확인할 내용 |
+| --- | --- | --- |
+| 글·댓글·채팅·좋아요·북마크·팔로우·계정·차단·신고·관리 조치 | 업무 변경과 함께 Outbox에 저장합니다. 전환 범위에서는 Debezium이 신규 INSERT를 읽습니다. | Outbox의 `id`가 업무 이벤트의 `event_seq`입니다. 발행 경계와 Kafka 도착 확인을 대조하세요. |
+| 조회·노출·동영상·검색·광고 행동 | `ACTIVITY_OUTBOX_ENABLED=0`에서 FastAPI가 직접 보냅니다. 행동 이벤트에는 `event_seq`가 없습니다. | 발행에 실패한 행동은 유실될 수 있습니다. Outbox로 복구할 수 없습니다. |
+
+`ACTIVITY_OUTBOX_ENABLED=1`을 사용하는 별도 환경에서는 행동도 Outbox를 거칩니다. 이때도 메시지의 UUID와 행동 필드는 유지합니다. **토픽만으로 발행 경로를 판단하지 마세요.** 좋아요와 검색은 모두 `tmi.activity.recorded.v1`에 들어갑니다.
+
+아래는 업무 변경 이벤트의 설계 원칙입니다.
 
 | 원칙 | 이유 |
 |---|---|
-| **MariaDB가 원본**이고 ES와 MongoDB는 사본 | 사본은 언제든 다시 만들 수 있고, 다르면 MariaDB가 맞음 |
+| **MariaDB가 업무 상태의 원본**이고 ES와 MongoDB는 사본 | 현재 상태가 다르면 MariaDB를 기준으로 다시 적재합니다. 직접 발행한 행동 이력은 예외입니다. |
 | 저장과 이벤트 기록을 **한 트랜잭션**으로 묶음(Outbox) | FastAPI가 DB와 Kafka에 따로 쓰면 한쪽만 성공할 때 어긋남 |
 | 이벤트에 **바뀐 뒤의 내용 전체**를 담음 | Logstash와 컨슈머가 MariaDB를 다시 읽지 않아도 됨 |
 | 같은 메시지를 **두 번 받아도 결과가 같게** 만듦 | 장애 뒤에는 같은 메시지가 다시 올 수 있음 |
@@ -87,7 +101,7 @@ flowchart LR
 | `tmi.ops.recorded.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아래 Spark 작업 |
 | `tmi.dlq.quarantined.v1` | 원래 키 | 1 | 14일 | 사람이 확인 |
 
-- **Spark 작업**도 토픽을 읽습니다. 개발은 끝났고 운영에서 켜기 전입니다. 작업마다 그룹이 다릅니다: `tmi-spark-surge`, `tmi-spark-usage`, `tmi-spark-members`(행동), `tmi-spark-content`(글·댓글·행동), `tmi-spark-trend`(글·행동), `tmi-spark-lake`, `tmi-spark-abuse`(글·댓글·행동·운영). [작업 목록](../../data-pipelines/transforms/README.md)
+- **Spark 작업**도 토픽을 읽습니다. 초안 대조 시점에는 개발을 마치고 운영 활성화를 앞두고 있었습니다. 작업별 그룹은 다음과 같습니다. `tmi-spark-surge`, `tmi-spark-usage`, `tmi-spark-members`(행동), `tmi-spark-content`(글·댓글·행동), `tmi-spark-trend`(글·행동), `tmi-spark-lake`, `tmi-spark-abuse`(글·댓글·행동·운영). [작업 목록](../../data-pipelines/transforms/README.md)
 - **받는 곳마다 consumer group을 따로 씁니다.** 한쪽이 멈추거나 처음부터 다시 읽어도 다른 쪽에 영향이 없습니다.
 - 토픽 자동 생성은 끄고 스크립트로 만듭니다. 이름을 잘못 쓰면 바로 오류가 나야 합니다.
 - 형식을 호환되지 않게 바꿀 때는 새 토픽(`.v2`)을 만들어 옮깁니다.
@@ -186,12 +200,14 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | `like.added`, `like.removed` | Outbox | `user_id`, `post_id` |
 | `follow.created`, `follow.removed` | Outbox | `follower_id`, `followee_id` |
 | `bookmark.added`, `bookmark.removed` | Outbox | `user_id`, `post_id`. 새로 추가 |
+| [`feed.served`](../../contracts/events/feed.served.v1.json) | FastAPI | `user_id`, `feed_request_id`, `ranker_version`, `first_position`, `post_ids`, `candidate_sources` |
+| [`post.not_interested`](../../contracts/events/post.not_interested.v1.json), [`post.interest_restored`](../../contracts/events/post.interest_restored.v1.json) | [FastAPI](../../services/sns/backend/tmi_sns/modules/posts/hidden.py) | `user_id`, `post_id`. 관심 없음 표시에는 `impression_id`를 추가할 수 있습니다. |
 | `search.completed` | FastAPI | `user_id`, `search_id`, `keyword_id`, `scope`, `result_count`, `latency_ms` |
 | `search.refined` | FastAPI | `search.completed` 필드와 `change`, `sort` |
 | [`search.served`](../../contracts/events/search.served.v1.json) | FastAPI | `user_id=null`, `search_id`, `scope`, `sort`, `rank_basis`, `first_position`, `post_ids` |
 | `post.exposed`, `post.viewed`, `video.watched` | `POST /api/events` | [사용자 행동 이벤트 명세](behavior-events.md) |
 | `search.result_clicked` | `POST /api/events` | `user_id`, `search_id`, `scope`, `sort`, `object_type`, `object_id`, `rank` |
-| `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement`. 2026-12-29부터 `ad.served`에 `slot_index`(광고 칸), `match_reason`(`interest`, `general`), `is_personalized`(맞춤형 광고를 켰는지)를 더함 |
+| `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement`. 2026-12-29부터 `ad.served`에 `slot_index`(광고 칸), `match_reason`(`interest`, `general`, 검색 문맥은 `context`), `is_personalized`(맞춤형 광고를 켰는지)를 더함. 검색 광고(`placement=search`)를 요청하기 전에 새 계약을 읽는 컨슈머부터 배포합니다. |
 | `ad.viewed`, `ad.exposed`, `ad.clicked` | `POST /api/events` | 노출 토큰을 확인한 뒤 `impression_id`, `creative_id`, `campaign_id`, `user_id`를 채워 보냄. 형식은 `contracts/events/` |
 
 - 화면에서 보낸 행동 이벤트의 `event_id`는 화면이 만들고, `session_id`와 `received_at`이 더 있습니다.
@@ -202,7 +218,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 ### 6.5 `tmi.ops.recorded.v1`
 
-지금 Outbox에 쌓이는 나머지(`account.*`, `block.*`, `report.created`, `moderation.*`)를 보냅니다. 이번에는 받는 곳이 없지만, 보내지 않으면 Outbox에 미발행으로 계속 남습니다.
+Outbox의 `account.*`, `block.*`, `report.created`, `moderation.*` 등을 보냅니다. 초안 당시에는 소비자가 없어도 미발행 행이 남지 않도록 발행했습니다. 현재 [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md)와 [안전 관제 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)에서 이 기록을 사용합니다.
 
 ## 7. FastAPI와 Outbox 발행기
 
@@ -224,6 +240,11 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 값이 서로 맞지 않으면(예: 계정만 있고 비밀번호가 없음) 서버가 켜지지 않습니다. 이벤트가 조용히 버려지지 않게 하기 위해서입니다.
 - 보내지 못하면 1분에 한 번 건수와 이유를 오류 로그에 남깁니다. 권한이 없으면 `TOPIC_AUTHORIZATION_FAILED`, 연결이나 로그인에 실패하면 `_MSG_TIMED_OUT`입니다.
 - 브로커가 알려 주는 주소(`advertised.listeners`)에 FastAPI 서버에서 접속할 수 있어야 합니다. 호스트 이름이면 서버에서 그 이름을 찾을 수 있어야 합니다.
+
+**Outbox 발행 경계**
+
+- `OUTBOX_CDC_MIN_ID`부터 지정한 유형을, `OUTBOX_CDC_ALL_MIN_ID`부터 모든 유형을 Debezium이 발행합니다. [커넥터 설정](../../infra/debezium/README.md)의 `TMI_CDC_MIN_ID`와 `TMI_CDC_ALL_MIN_ID`에 각각 대응합니다.
+- Python 발행기는 전환되지 않은 유형이나 경계 전의 잔여 행만 보냅니다. 전환한 행은 Kafka 도착 확인 후 `published_at`을 기록하고 보관 기간에 따라 정리합니다. 아래 발행 절차는 Python이 직접 전송할 행에만 적용합니다.
 
 **발행기** ([`data-pipelines/ingestion/kafka/publisher.py`](../../data-pipelines/ingestion/kafka/README.md), 별도 프로세스)
 1. `published_at IS NULL`인 행을 `id` 순서로 최대 200건 읽습니다. 없으면 0.5초 쉽니다.
@@ -290,7 +311,7 @@ collection.update_one(
 | 상황 | 동작 | 복구 |
 |---|---|---|
 | Kafka 중단 | 글쓰기·채팅은 정상. Outbox에 쌓임. 행동 이벤트는 유실 | 복구되면 발행기가 이어서 보냄 |
-| 발행기 중단 | Outbox에 쌓임 | 다시 켜면 이어서 보냄 |
+| 발행기 중단 | 해당 발행 경로의 처리가 지연됨 | Debezium과 Python의 담당 범위를 확인합니다. 중단한 발행기를 복구하면 이어서 처리합니다. |
 | MongoDB 중단 | 컨슈머가 읽은 위치를 넘기지 않고 다시 시도 | 자동. **보존 기간(3~7일)보다 오래 멈추면** 처음 적재를 다시 실행 |
 | ES 중단 | Logstash가 계속 다시 시도 | 자동. Logstash까지 멈췄으면 하루 한 번 대조로 빠진 글을 확인 |
 | MariaDB를 백업으로 되돌림 | `event_seq`도 옛 값으로 돌아가 새 변경이 거절될 수 있음 | ES 색인과 MongoDB를 새로 만들고 처음 적재를 실행 |
@@ -314,7 +335,7 @@ collection.update_one(
 
 ## 12. 전환 순서
 
-이 절은 전체 파이프라인의 계획입니다. 2026-12-24 게시물 검색 전환에서는 4단계의 이벤트 발행에 앞서 MariaDB 스냅샷을 ES에 직접 적재했습니다. [실제 대조 결과](../../infra/logstash/README.md#ls06-운영-연동-결과)와 [#247](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/247)의 최초 적재 범위를 구분합니다.
+이 절은 초기 파이프라인의 전환 계획입니다. Debezium 적용 순서는 [별도 전환 절차](../handoff/debezium-outbox-cutover.md)를 따릅니다. 2026-12-24 게시물 검색 전환에서는 4단계의 이벤트 발행에 앞서 MariaDB 스냅샷을 ES에 직접 적재했습니다. [실제 대조 결과](../../infra/logstash/README.md#ls06-운영-연동-결과)와 [#247](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/247)의 최초 적재 범위를 구분합니다.
 
 1. Kafka와 토픽, MongoDB와 컬렉션을 준비합니다.
 2. FastAPI를 `schema_version` 2로 바꿔 배포합니다. Kafka가 없어도 동작합니다.

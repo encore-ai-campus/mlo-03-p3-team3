@@ -36,3 +36,23 @@ def test_review(
         assert db.scalars(
             select(Action.reverts_action_id).where(Action.action_type == "restore")
         ).all() == [action["id"]]
+
+
+def test_quality_batch_and_fallback(staff_client, engine, monkeypatch):
+    from tmi_admin.modules.admin.appeals import service
+
+    path = "/api/admin/quality"
+    assert staff_client.get(path).status_code == 403
+    set_user(engine, "tester1", role="operator")
+    assert staff_client.get(path).json() == {"policies": {}}
+
+    def analytics(db, sql, **params):
+        if "pipeline_runs" in sql:
+            return [{"partition_dt": params["day"]}]
+        assert (params["end"] - params["start"]).days == 7
+        return [dict(rule_code="N01", incidents=3, hits=5, confirmed=1, false_positive=1)]
+
+    monkeypatch.setattr(service, "analytics", analytics)
+    data = staff_client.get(path).json()
+    assert data["through"]
+    assert data["policies"]["N01"] == dict(incidents=3, hits=5, actioned=1, dismissed=1)

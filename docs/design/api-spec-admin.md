@@ -1,5 +1,23 @@
 # TMI 관리자 API 명세서 초안 (v0.3)
 
+[관리자 OpenAPI](http://localhost:18001/docs)에서 운영·통계·광고 관리 경로를 확인하세요. `GET /api/admin/access`는 현재 관제 계정의 역할과 메뉴를 반환합니다. 광고 관리 API는 각 요청에서 별도로 역할을 검사합니다.
+
+## 앱과 권한 선택
+
+| 작업 | 구현 경로 예시 | 허용 범위 |
+| --- | --- | --- |
+| [회원·신고 관제](../../services/admin/backend/tmi_admin/modules/admin/router.py) | `GET /api/admin/users`, `GET /api/admin/reports` | 관리자·운영자 |
+| [서비스 통계](../../services/admin/backend/tmi_admin/modules/analytics/router.py) | `GET /api/admin/members`, `GET /api/admin/content` | 관리자·분석가 |
+| [광고주 관리](../../services/admin/backend/tmi_admin/modules/ads/admin/router.py) | `POST /api/admin/advertisers` | 관리자·광고관리자 |
+| 캠페인 심사 | `PATCH /api/admin/ad-campaigns/{campaign_id}/review` | 관리자·운영자 |
+| [광고주 본인의 심사 요청](../../services/advertiser/README.md) | `POST /api/advertiser/campaigns/{campaign_id}/submit` | 연결된 활성 광고주 |
+
+광고주가 직접 조회하는 캠페인, 보고서와 청구 내역은 [광고주 OpenAPI](http://localhost:18002/docs)에 있습니다. 관리자 계정의 신고 상태와 감사 기록은 [안전 관제 API](../admin-safety.md)를 참고하세요.
+
+## 설계 당시의 범위와 우선순위
+
+아래의 `P0`·`P1`, 착수 일정과 권한 검사 방식은 설계 당시의 제안입니다. 현재 역할 검사는 [접근 제어 코드](../../services/admin/backend/tmi_admin/modules/admin/access.py)와 각 라우터를 따릅니다.
+
 > [개인 개발 환경의 프로토타입](../admin-prototype.md)에서 현재 구현된 조회·조치 범위와 요청 형식을 확인할 수 있습니다. 이 문서에는 향후 구현할 항목도 포함합니다.
 
 > 상태: **초안, 후순위**. 관리자 페이지(통합 관제)가 쓰는 `/api/admin/*` 엔드포인트입니다. 관리자 사이트 프론트·백엔드가 맡고, 사용자 서비스가 끝난 뒤(W5 이후) 시작합니다(2026-12-18 결정).
@@ -8,13 +26,25 @@
 
 ## 1. 통계·대시보드 (insight)
 
+**현재 검색 통계 조회**에는 [분석 라우터](../../services/admin/backend/tmi_admin/modules/analytics/router.py)의 `GET /api/admin/keywords`를 사용하세요. `GET /api/admin/freshness/search`에서 [작업별 최신성](search-freshness.md)을 확인한 뒤 [비교 구간의 보호 기준](search-comparison-privacy.md)과 [부분 집계·파일 내보내기](search-export-status.md)를 함께 확인하세요. 아래 표의 `/api/admin/stats/search/keywords`는 초기 설계 경로입니다.
+
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
 | GET | /api/admin/overview | 운영자·분석가·관리자 | P0 | 종합 대시보드 KPI(O01–O05) |
 | GET | /api/admin/stats/{metric} | 분석가·관리자(운영자는 안전 지표만) | P0 | 지표 시계열 |
 | GET | /api/admin/stats/search/keywords | 분석가·관리자 | P0 | 인기·급상승·무결과 키워드(S10·S11) |
+| GET | /api/admin/keywords/conversion | 분석가·관리자 | P1 | 최초 검색 탭별 게시글 전환과 응답 시간 분포 |
 | GET | /api/admin/stats/{metric}/export | 분석가·관리자 | P1 | CSV(C07) |
 | GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | 집계 최신성(C06·O05) |
+
+### GET /api/admin/keywords/conversion
+
+[검색 전환 집계](../../data-pipelines/transforms/SEARCH_DAILY.md#검색-전환과-응답-시간)의 기간별 합계를 반환합니다. `from`, `to`, `compare`는 검색 통계의 기간 규칙을 따릅니다. 기간은 최대 31일, 정수 시간 단위입니다. 마지막으로 완료된 정각까지 조회합니다. `scope`는 첫 검색의 탭으로, 기본값 `all`은 통합 탭이며 그 외 `posts`, `users`, `tags`를 지원합니다. 검색어·회원·게시글 번호나 개인별 이동 경로는 반환하지 않습니다.
+
+- `current`와 `previous`에 UTC 시작·종료(`start`, `end`), 조회된 시간 수(`hours`), 상태(`state`)를 제공합니다. 검색이 발생한 시간 중 고유 검색 회원이 5명 미만인 시간이 하나라도 있으면 해당 기간을 `protected`로 표시하고 수치는 생략합니다. 검색이 0건인 시간은 보호 여부를 판단할 때 제외합니다.
+- 단계·클릭·회원·응답 시간 지표 12개가 모두 있는 시간만 합산합니다. `missing`은 집계가 없거나 최신 실행의 성공을 확인하지 못한 경우입니다. `partial`은 조회된 시간만의 합계입니다. 모든 시간이 집계되면 `provisional` 또는 `final`입니다. `pending`이 참이면 관찰 중이므로 비율과 이탈을 보류합니다.
+- `click_rate`는 첫 결과가 있는 검색 중 게시글·회원·태그를 하나라도 누른 검색(`clicked`)의 백분율입니다. `stages`는 정상 검색 → 결과 있음 → 게시글 클릭 → 상세 열람 → 좋아요·댓글 순으로 건수(`count`), 직전 단계 대비 백분율(`rate`), 이탈 건수(`lost`)를 제공합니다.
+- `unmeasured`는 상세 열람을 연결할 수 없는 게시글 클릭 검색 수입니다. 이때 클릭→열람의 전환율과 이탈은 null입니다. 확인한 열람이 하나도 없다면 열람·반응 건수도 null입니다. 분모가 0인 비율은 null로 둡니다. `latency`는 첫 응답 시간의 구간별 건수입니다.
 
 ### GET /api/admin/stats/search/export
 
@@ -52,10 +82,11 @@
 | PATCH | /api/admin/incidents/{id} | 운영자·관리자 | P0 | 배정·상태 변경(R02) |
 | GET | /api/admin/reports | 운영자·관리자 | P0 | 신고 목록(R01) |
 | POST | /api/admin/actions | 운영자·관리자 | P0 | 조치(R03) |
+| GET | /api/admin/quality | 운영자·관리자 | P0 | 정책별 안전 사건 검토 결과 |
 | GET | /api/admin/appeals · PATCH /api/admin/appeals/{id} | 운영자·관리자 | P0 | 이의제기 처리 |
 | GET | /api/admin/users · /api/admin/users/{handle} | 운영자·관리자 | P0 | 회원 검색·제재 내역(A01) |
 | PATCH | /api/admin/users/{handle}/role | 관리자 | P0 | 역할 변경(A02) |
-| GET · POST | /api/admin/policies | 조회 운영자·관리자, 생성 관리자 | P0(조회), P1(UI) | 탐지 정책(A03) |
+| GET · POST | /api/admin/policies | 관리자 | P0(조회), P1(UI) | 탐지 정책(A03) |
 | GET | /api/admin/audit | 관리자(운영자는 본인 기록) | P0 | 감사 로그(A05) |
 | GET | /api/admin/search-keywords · PATCH …/{id} | 운영자·관리자 | P0 | 검색어 노출 심사(기획서 §4.6) |
 
@@ -70,6 +101,12 @@
 ```
 
 상태는 대기(`pending`), 승인(`approved`), 반려(`rejected`), 제외(`excluded`)입니다. 최초 심사 전 시각은 `null`이고 이후에는 UTC 밀리초 시각입니다. 사유는 앞뒤 공백을 제외하고 1~500자입니다. 가린 검색어의 승인과 연락처가 포함된 사유는 422, 중복 처리나 오래된 상태로 제출하면 409를 반환합니다. 검색어는 승인 후에도 순위 공개 인원 기준을 충족해야 합니다. 변경은 감사 기록에서 `action=keyword.review`로 조회합니다. 운영자는 본인의 처리 이력만 봅니다.
+
+### 반복 검색 정책과 검토 대기열
+
+관리자는 `POST /api/admin/policies`에 `rule_code=N04`, `target=user`와 버전·구간·횟수·심각도·활성 여부·변경 사유를 지정합니다. `window_seconds`는 10의 배수로 10~86,400초, `threshold`는 2~100,000회입니다. 탐지 표현은 받지 않습니다. 새 버전의 `active`가 참일 때만 [Spark 반복 활동 탐지](../../data-pipelines/transforms/ABUSE_WATCH.md#n04-반복-검색)에서 처리합니다. `POST /api/admin/detection/scans`의 수동 검사 수에는 N04를 포함하지 않습니다.
+
+운영자와 관리자는 `GET /api/admin/incidents?source=anomaly_rule`의 `rule=N04` 항목에서 `version`, `window_seconds`, `observed`, `threshold`를 확인합니다. 정책이 없는 건은 `window_seconds`가 null입니다. 검색어와 검색 번호는 제공하지 않습니다.
 
 ### GET /api/admin/incidents
 
@@ -110,6 +147,16 @@
 - `suspend`는 `expires_at`이 필수입니다. 영구 정지는 관리자만 할 수 있습니다(Q-9).
 - 응답 `201 { "id": 55, "action_type": "suspend", "created_at": "…" }`.
 - 같은 트랜잭션에서 다음을 처리합니다: 대상 상태 변경, 사건과 연결 신고 종결, `admin_audit_logs` 기록, outbox `moderation.action_applied`, 이용자 알림.
+
+### GET /api/admin/quality
+
+전날 `safety_daily`가 성공하면 한국 시간 전날까지 7일 동안 탐지된 사건을 `tmi_admin.incident_summary`에서 규칙별로 합산합니다. `through`는 마지막 탐지일입니다. `hits`는 누적 적중 수, `incidents`는 사건 수, `actioned`는 조치 및 원조치 유지, `dismissed`는 기각 및 원조치 번복 건수입니다. 이의 심사 중인 사건은 두 판정 수에서 제외합니다.
+
+```json
+{"through":"2026-12-29","policies":{"N01":{"hits":5,"incidents":3,"actioned":1,"dismissed":1}}}
+```
+
+전날 성공 기록이 없으면 기존 응답을 유지합니다. 이때는 `through`가 없고 최근 168시간에 처리한 사건의 `actioned`, `dismissed`만 반환합니다.
 
 ### PATCH /api/admin/appeals/{id}
 

@@ -15,6 +15,7 @@ from tmi_sns.modules.ads.router import router as ads_router
 from tmi_sns.modules.chat.router import router as chat_router
 from tmi_sns.modules.chat.router import ws_router as chat_ws_router
 from tmi_sns.modules.events.router import router as events_router
+from tmi_sns.modules.feed.router import me_router as feed_me_router
 from tmi_sns.modules.feed.router import router as feed_router
 from tmi_sns.modules.media.router import router as media_router
 from tmi_sns.modules.moderation.router import router as moderation_router
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
         comments_router,
         tags_router,
         feed_router,
+        feed_me_router,
         events_router,
         ads_router,
         search_router,

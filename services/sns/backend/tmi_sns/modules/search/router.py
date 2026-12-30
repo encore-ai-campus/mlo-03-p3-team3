@@ -10,6 +10,7 @@ from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
+from tmi_sns.modules.ads.serving import search_ads
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import posts_by_tag
 from tmi_sns.modules.search import autocomplete, service
@@ -58,6 +59,7 @@ def search(
     cursor: str | None = None,
     sort: Literal["latest", "popular"] = "latest",
     suggest: bool = False,
+    ads: bool = False,
     x_search_visit: Annotated[str | None, Header()] = None,
     x_search_context: Annotated[str | None, Header()] = None,
 ) -> SearchResponse:
@@ -81,6 +83,10 @@ def search(
         visit=visit,
         context=x_search_context,
     )
+    if ads and not cursor and scope in ("all", "posts"):
+        posts = response.sections.posts if response.sections else response.items
+        if posts:
+            response.ads = search_ads(db, viewer, response.q, posts[0].id)
     if not suggest:
         bind = db.get_bind()
         # 동기 기록이 새 연결을 얻기 전에 검색에 쓴 연결을 먼저 반환한다.

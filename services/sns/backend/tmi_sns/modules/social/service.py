@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from tmi_sns.common.outbox import write_event
 from tmi_sns.common.schemas import UserSummary
-from tmi_sns.core.errors import AppError, forbidden, not_found
+from tmi_sns.core.config import settings
+from tmi_sns.core.errors import AppError, auth_required, forbidden, not_found
 from tmi_sns.core.pagination import older_than, split_page
 from tmi_sns.modules.accounts import business
 from tmi_sns.modules.accounts.models import Profile, User
@@ -115,12 +116,20 @@ def profile(db: Session, handle: str, viewer: User | None) -> ProfileResponse:
 
 
 def update_profile(db: Session, user: User, payload: ProfileUpdate) -> None:
+    track = settings.account_nickname_outbox_enabled and "nickname" in payload
+    if track:
+        # 탈퇴도 users 행을 먼저 변경한다. 같은 회원의 Outbox 번호가 커밋 순서를 따르게 한다.
+        status = db.scalar(select(User.status).where(User.id == user.id).with_for_update())
+        if status in (None, "withdrawn"):
+            raise auth_required()
     profile = db.get(Profile, user.id, with_for_update=True, populate_existing=True)
     old_key = None
     if "avatar_media_id" in payload:
         old_key = replace_avatar(db, profile, payload["avatar_media_id"])
-    if "nickname" in payload:
+    if "nickname" in payload and payload["nickname"] != profile.nickname:
         profile.nickname = payload["nickname"]
+        if track:
+            write_event(db, "account.nickname_changed", "user", user.id, {"user_id": user.id})
     if "bio" in payload:
         profile.bio = payload["bio"]
     db.commit()

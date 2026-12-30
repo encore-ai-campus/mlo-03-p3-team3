@@ -141,6 +141,33 @@ def test_only_changed_past_partitions_are_rebuilt(db):
     assert job.targets(db, last) == [DAY]
 
 
+@pytest.mark.parametrize("status", ["failed", "running"])
+def test_schedule_does_not_retry_missing_or_unsuccessful_partitions(db, status):
+    from search_schedule import FIRST_DAY, successful_updates
+
+    one = timedelta(days=1)
+    past = FIRST_DAY
+    last = past + one
+    for day in (past - one, past):
+        run_log(db, day)
+        run_log(db, day, job.JOB)
+        run_log(db, day)
+        run_log(db, day, "lake_daily")
+    assert job.targets(db, last, scheduled=True) == [past]
+    assert successful_updates(db, "search_daily", [past]) == []  # 다음 날 실버 없음
+    run_log(db, last, "lake_daily")
+    assert successful_updates(db, "search_daily", [past]) == [past]
+    run_log(db, last, "lake_daily", status)
+    assert successful_updates(db, "search_daily", [past]) == []
+    run_log(db, past, job.JOB, status)
+    assert job.targets(db, last, scheduled=True) == []
+    run_log(db, past, job.JOB)
+    run_log(db, past, status=status)
+    assert job.targets(db, last, scheduled=True) == []
+    run_log(db, last)
+    assert job.targets(db, last + one, scheduled=True) == []  # 어제 품질 미실행
+
+
 def test_manual_run_is_scoped_and_default_rebuilds_changed_dates(db, monkeypatch):
     last = DAY + timedelta(days=2)
     run_log(db)

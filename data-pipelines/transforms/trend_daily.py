@@ -15,10 +15,11 @@ from datetime import date, timedelta
 from itertools import combinations
 from math import log
 
-from daily import KST, bounds, fake, insert, no_events, recorded, show, utcnow, yesterday
+from daily import KST, bounds, insert, no_events, recorded, show, utcnow, yesterday
 from late import late_days, redo
 from members_daily import readable
 from post_surge import kafka_options
+from search_rank_hourly import kafka_searches, ranking_minutes
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -171,8 +172,12 @@ def posts_of(messages, first: date, last: date):
         .groupBy("post_id")
         .agg(newest)
         .select("p.*")
-        .where(F.col("status") == "active")
-        .select(local_day(F.col("created_at")).alias("day"), "author_id", "tags")
+        .where((F.col("status") == "active") & F.col("author_id").isNotNull())
+        .select(
+            local_day(F.col("created_at")).alias("day"),
+            "author_id",
+            F.array_distinct("tags").alias("tags"),
+        )
         .where(F.col("day").between(F.lit(first), F.lit(last)))
     )
 
@@ -181,25 +186,13 @@ def searches_of(messages, first: date, last: date):
     """검색 순위에 쓰는 검색. 같은 회원이 같은 말을 1분 안에 다시 찾으면 한 번이다."""
     from pyspark.sql import functions as F
 
-    schema = (
-        "event_type STRING, occurred_at TIMESTAMP, session_id STRING, "
-        "payload STRUCT<user_id: BIGINT, keyword_id: BIGINT>"
-    )
-    event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    return (
-        messages.where(F.col("topic") == ACTIVITY)
-        .select(event)
-        .where(F.col("e.event_type") == "search.completed")
-        .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
-        .select(
-            local_day(F.col("e.occurred_at")).alias("day"),
-            F.date_trunc("minute", "e.occurred_at").alias("minute"),
-            F.col("e.payload.user_id").alias("who"),
-            F.col("e.payload.keyword_id").alias("term"),
-        )
-        .where(F.col("who").isNotNull() & F.col("term").isNotNull())
-        .where(F.col("day").between(F.lit(first), F.lit(last)))
-        .distinct()
+    start = bounds(first)[0].replace(tzinfo=None)
+    end = bounds(last)[1].replace(tzinfo=None)
+    events = kafka_searches(messages.where(F.col("topic") == ACTIVITY))
+    return ranking_minutes(events, start, end).select(
+        local_day(F.col("minute")).alias("day"),
+        F.col("user_id").alias("who"),
+        F.col("keyword_id").alias("term"),
     )
 
 

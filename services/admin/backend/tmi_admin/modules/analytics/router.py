@@ -12,6 +12,7 @@ from tmi_admin.modules.analytics import (
     keywords,
     members,
     retention,
+    search_conversion,
     search_export,
     search_ranking,
     surge,
@@ -83,6 +84,16 @@ def search_interest(
     keyword_id: Annotated[list[int], Query(min_length=1, max_length=3)],
 ) -> dict:
     return search_ranking.interest(db, window, keyword_id)
+
+
+@router.get("/keywords/conversion")
+def search_conversion_report(
+    db: Db,
+    user: Analyst,
+    window: Window,
+    scope: Literal["all", "posts", "users", "tags"] = "all",
+) -> dict:
+    return search_conversion.report(db, window, scope)
 
 
 @router.get("/keywords")

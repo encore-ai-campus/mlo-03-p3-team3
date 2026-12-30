@@ -1,5 +1,7 @@
 # 검색 트렌드로 글감 찾기
 
+SNS 글쓰기 화면에 표시되는 주제는 [내부 수요·공급 집계](../../transforms/keyword_gap_daily.py)와 [승인 조건](../../../docs/design/approved-writing-topics.md)을 따릅니다. 아래 도구는 가상 회원에게 줄 소재를 외부 자료에서 고릅니다.
+
 네이버의 [검색어 트렌드 API](https://api.ncloud-docs.com/docs/naver-api-hub-search-trend)에서 **지난주보다 검색이 많이 오른 주제**를 고릅니다. 고른 주제는 가상 회원이 쓸 글감으로 씁니다. 서비스 DB에는 연결하지 않고, 글을 올리지도 않습니다.
 
 ## 실행

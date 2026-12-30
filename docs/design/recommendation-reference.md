@@ -1,9 +1,11 @@
 # X 추천 알고리즘 참고 기록
 
-어디서 무엇을 가져왔고, 왜 쓰며, 우리 상황에 맞게 무엇을 바꿨는지 남기는 문서입니다.
+X의 공개 추천 설계에서 TMI가 채택한 부분과 변경한 이유를 기록합니다. [채택 범위](#1-한눈에-보기)에서 후보 수집과 작성자별 점수 조정 방식을 비교하세요. 행동 예측 모델과 예측 확률용 가중치는 [제외한 항목](#6-가져오지-않은-것)에 정리했습니다.
+
+TMI의 실제 계산은 [추천 피드](../../services/sns/backend/tmi_sns/modules/feed/recommend.py)와 [검색 서비스](../../services/sns/backend/tmi_sns/modules/search/service.py)에서 확인하세요. 검색 인기순의 평가 조건과 변경 효과는 [인기순 검색 평가](search-popular-relevance.md)를 참고하세요.
 
 - 작성일: 2026-12-22
-- 상태: 백엔드 구현 완료(`services/sns/backend/tmi_sns/modules/feed/recommend.py`, `services/sns/backend/tmi_sns/modules/search/service.py`). 운영 반영 뒤 다시 측정합니다.
+- 작성 당시 상태: 백엔드 구현 완료(`services/sns/backend/tmi_sns/modules/feed/recommend.py`, `services/sns/backend/tmi_sns/modules/search/service.py`). 운영 반영 뒤 다시 측정합니다.
 - 성능과 부하 테스트 계획: [검색 성능 개선과 부하 테스트 계획](search-performance-plan.md)
 - 관련 이슈: [#157 추천 탭](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/157), [#158 검색 이어 불러오기](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/158), [#142 COUNT](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142), [#156 lower()](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/156)
 

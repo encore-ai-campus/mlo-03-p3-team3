@@ -158,6 +158,8 @@ class AdUserFrequency(Base):
     )
     delivery_date: Mapped[date] = mapped_column(Date, primary_key=True)
     served: Mapped[int] = mapped_column(SmallInteger, default=0)
+    # 마지막으로 served를 올린 시각. 30분 안에 다시 실으면 세지 않는다(#224).
+    last_counted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class AdHiddenCreative(Base):

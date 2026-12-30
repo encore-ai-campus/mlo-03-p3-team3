@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from tmi_sns.common.schemas import UserSummary, UtcTimestamp
+from tmi_sns.modules.ads.schemas import AdSlot
 from tmi_sns.modules.posts.schemas import PostSummary
 
 
@@ -56,6 +57,7 @@ class SearchResponse(BaseModel):
     next_cursor: str | None = None
     sections: SearchSections | None = None
     suggestions: Suggestions | None = None
+    ads: list[AdSlot] = []
 
 
 class TrendTag(BaseModel):

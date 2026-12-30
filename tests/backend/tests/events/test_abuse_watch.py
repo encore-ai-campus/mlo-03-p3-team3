@@ -1,4 +1,4 @@
-"""도배와 반복 활동 찾기 (transforms/abuse_watch.py). Spark 없이 판단과 저장만 본다."""
+"""반복 활동 탐지 정책과 Spark 입력, 사건 저장을 확인한다."""
 
 import json
 import re
@@ -164,6 +164,8 @@ def test_only_active_policies_about_people_are_read(db):
         (2, "N01", 0, "user"),
         (3, "M02", 1, "post"),
         (4, "N03", 1, "user"),
+        (5, "N04", 0, "user"),
+        (6, "N04", 1, "user"),
     ]
     with db.begin() as connection:
         for number, rule, active, target in rows:
@@ -176,6 +178,141 @@ def test_only_active_policies_about_people_are_read(db):
                 {"id": number, "rule": rule, "active": active, "target": target},
             )
     policies = abuse.load_policies(db)
-    assert [(policy.id, policy.rule) for policy in policies] == [(1, "N01"), (4, "N03")]
+    assert [(policy.id, policy.rule) for policy in policies] == [(1, "N01"), (4, "N03"), (6, "N04")]
     assert abuse.longest(policies) == timedelta(minutes=10)
     assert abuse.longest([]) == timedelta(0)
+
+
+SEARCH = abuse.Policy(10, "N04", 60, 3, "medium", NOON + timedelta(seconds=2))
+
+
+def test_search_threshold_sample_and_window():
+    sample = SEARCH._replace(threshold=30)
+    assert judged([did(10, 29, rule="N04")], sample) == []
+    burst = [did(10, 15, rule="N04"), did(60, 15, rule="N04")]
+    assert judged(burst, sample._replace(window=30)) == []
+    assert judged(burst, sample)[0]["value"] == 30
+    assert not judged(burst, sample._replace(threshold=31))
+
+
+def test_search_policy_changes_do_not_count_disabled_or_earlier_traffic(db):
+    watch = abuse.Watch()
+
+    def row(seconds, identities, policy=SEARCH):
+        return did(seconds, len(identities), rule="N04") | {
+            "searches": identities,
+            "policy_id": policy.id,
+        }
+
+    first = [row(3, [1, 2]), row(10, [3])]
+    hits = watch.judge([SEARCH], watch.add(first))
+    assert [hit["value"] for hit in hits] == [3]
+    assert json.loads(hits[0]["evidence"]) == {
+        "window_seconds": 60,
+        "reason": "count",
+        "same_text": 0,
+    }
+    assert abuse.save(db, hits, NOON) == 1
+    watch.saved(hits)
+    # 같은 시간의 입력을 재처리해도 사건과 관측값 모두 증가하지 않는다.
+    assert not watch.judge([SEARCH], watch.add(first))
+    assert abuse.save(db, judged(first, SEARCH), NOON) == 0
+    changed = SEARCH._replace(id=11, since=NOON + timedelta(seconds=11), threshold=2, window=20)
+    assert not watch.judge([changed], watch.add([row(12, [4], changed)]))
+    assert not watch.judge([changed], watch.add([row(32, [5], changed)]))
+    (hit,) = watch.judge([changed], watch.add([row(33, [6], changed)]))
+    assert (hit["policy"], hit["value"], hit["threshold"]) == (11, 2, 2)
+    with db.begin() as connection:
+        (stored,) = connection.execute(
+            text("SELECT hit_count FROM tmi_admin.moderation_incidents")
+        ).scalars()
+        assert stored == 3
+
+
+def test_completed_searches_are_distinct_and_failures_are_not_account_incidents(tmp_path):
+    pytest.importorskip("pyspark")
+    from ad_mart import session
+
+    spark = session("search-abuse-local")
+    source = tmp_path / "input"
+    source.mkdir()
+
+    def event(
+        key,
+        second=3,
+        user=1,
+        kind="search.completed",
+        session=None,
+        search_id=None,
+        topic="tmi.activity.recorded.v1",
+        **payload,
+    ):
+        at = (NOON + timedelta(seconds=second)).isoformat() + "Z"
+        message = dict(
+            event_id=f"e{key}",
+            event_type=kind,
+            occurred_at=at,
+            schema_version=1,
+            session_id=session,
+            payload=dict(
+                user_id=user,
+                search_id=search_id or f"s{key}",
+                result_count=0,
+                scope="all",
+                content="미노출",
+                **payload,
+            ),
+        )
+        return json.dumps({"timestamp": at, "topic": topic, "value": json.dumps(message)})
+
+    records = [
+        event(1, 1),
+        event(2),
+        event(2),
+        event(3),
+        event(4, 12),
+        event(5, user=2),
+        event(6, kind="search.refined"),
+        event(7, kind="search.served"),
+        event(8, kind="search.autocomplete"),
+        event(9, kind="search.result_clicked"),
+        event(10, user=None),
+        event(11, user=9_000_000_000),
+        event(12, session="feed0257-example"),
+        event(13, topic="tmi.ops.recorded.v1"),
+        event(14, kind="comment.created", author_id=5),
+        event(15, kind="post.created", author_id=5),
+        event(16, kind="like.added"),
+        event(17, kind="follow.created", follower_id=1),
+        event(18, kind="report.created", reporter_id=5),
+        *[event(100 + i, user=i, kind="search.failed") for i in range(1, 21)],
+    ]
+    records.append(event(99, second=13, search_id="s2"))
+    (source / "records.json").write_text("\n".join(records), encoding="utf-8")
+    batches = []
+
+    def check(batch, _):
+        batches.extend(abuse.counted(batch, [SEARCH]))
+
+    try:
+        stream = spark.readStream.schema("timestamp TIMESTAMP,topic STRING,value STRING").json(
+            str(source)
+        )
+        query = (
+            abuse.acts(stream)
+            .writeStream.foreachBatch(check)
+            .option("checkpointLocation", str(tmp_path / "check"))
+            .trigger(availableNow=True)
+            .start()
+        )
+        query.awaitTermination()
+    finally:
+        spark.stop()
+    hits = judged(batches, SEARCH)
+    assert [(hit["user"], hit["value"]) for hit in hits] == [(1, 3)]
+    assert all(row["text"] is None for row in batches if row["rule"] == "N04")
+    assert "미노출" not in str(batches) and "s2" not in str(hits)
+    assert {
+        rule: sum(r["total"] for r in batches if r["rule"] == rule)
+        for rule in ("N01", "N02", "N03", "N07")
+    } == {"N01": 1, "N02": 1, "N03": 2, "N07": 1}

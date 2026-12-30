@@ -1,5 +1,7 @@
 # 작성자 주간 성장 파이프라인 설계 (Phase 1, 초안)
 
+이 문서는 첫 설계와 당시의 미결 사항을 보존합니다. 구현은 [사본과 주간 집계](../../data-pipelines/transforms/CREATOR_WEEKLY.md), [4단계 측정](creator-growth-phase4-record.md), [관리자 표 게시](creator-growth-admin-serving.md), [조회와 심사 API](creator-growth-admin-api.md) 순서로 확인하세요.
+
 - ID: TMI-CRG-P1 · 작성일 2026-12-29 · 상태: proposed
 - 근거: 이슈 #433, [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426, 초안), [측정과 기록](creator-growth-phase1-record.md), [Phase 2 원천 확인](creator-growth-phase2-record.md), [Phase 3 작성자 붙이기](creator-growth-phase3-record.md)
 - 범위: 현황, 지표 정의, 빈 곳, 표 설계, 관리자 표 초안, Phase 2~8 계획. **구현 코드, 마이그레이션 적용, 운영 변경은 없음**
@@ -213,7 +215,7 @@ flowchart LR
 
 1. #429의 `clean.follows`는 `created_at`과 `captured_at`을 남기고 실행일 기준 KST 전날 사본을 쓴다. 운영 수집 이력과 사본 시각 오차는 [Phase 5 §1](creator-growth-admin-serving.md#1-근거와-상태)의 확인 범위를 따른다.
 2. ~~요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점~~ → 이 작업이 만듦(2026-12-30). 운영 GRANT 승인이 남음.
-3. 요청서 5: 일요일 `clean.users` 완료와 옛 사본 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#회원-사본-전환) 확인.
+3. 요청서 5: 일요일 `clean.users` 완료와 옛 사본 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#배포-단계) 확인.
 4. 보상 후보의 운영 기본값. 잠정 검토값인 6/8주는 기존 로컬 표본에서 작성자 110명 중 90명에게 해당했다.
 5. Phase 4 Gold 연동과 원천 준비 상태 확인, 구현 시 번호 예약, 운영 스키마 적용 승인. [구현 전 확인 사항](creator-growth-admin-api.md#5-남은-결정과-검증-사례)을 확인한다.
 6. CRG-F1을 할지(이유별 분리가 필요할 때만).

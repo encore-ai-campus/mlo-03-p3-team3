@@ -1,10 +1,10 @@
 # 이벤트 로그
 
-회원이 글을 쓰거나 댓글을 달면 서버가 "무슨 일이 있었는지"를 이벤트로 남깁니다. 이 문서는 **지금 코드가 실제로 남기는 이벤트**를 종류별로 보여 줍니다.
+회원이 글을 쓰거나 댓글을 달면 서버가 "무슨 일이 있었는지"를 이벤트로 남깁니다. 이 문서는 이벤트가 발생하는 조건과 한 건의 의미를 설명합니다. 현재 필드와 타입은 [JSON Schema](../../contracts/events/)와 [메시지 예제](../../contracts/events/examples/)에서 확인하세요.
 
-- 기준: 2026-12-23, #241·#242 반영. 아래 JSON은 임시 MariaDB 10.11에서 API를 호출해 받은 값입니다. 회원과 글은 시험용입니다.
+- 2026-12-23에 #241·#242를 반영한 임시 MariaDB 10.11에서 API를 호출해 예시를 수집했습니다. 이후 추가된 이벤트는 각 계약 링크를 참고하세요. 회원과 글은 시험용입니다.
 - 토픽, 파티션, 받는 쪽의 규칙은 [Kafka 이벤트 명세](kafka-event-spec.md), 체류 시간 측정은 [사용자 행동 이벤트 명세](behavior-events.md)에 있습니다.
-- 2026-12-24부터 [발행기](../../data-pipelines/ingestion/kafka/README.md)가 이 이벤트를 Kafka로 보냅니다.
+- 2026-12-24에 [Python 발행기](../../data-pipelines/ingestion/kafka/README.md)를 도입했습니다. 이후 적용한 발행 경계는 [Kafka 전체 흐름](kafka-event-spec.md#1-전체-흐름)에서 확인하세요.
 - 행동·댓글·채팅의 [Debezium 전환 절차](../../infra/debezium/README.md)는 기존 Kafka 키와 메시지 계약을 유지합니다.
 
 ## 1. 다른 SNS는 어떻게 남기나
@@ -55,7 +55,7 @@
 
 ## 4. 전체 목록
 
-토픽과 키는 명세에 정한 값이며, 발행기(#243)가 이대로 보냅니다.
+이벤트 이름과 버전으로 `contracts/events/<event_type>.v<schema_version>.json`을 찾으세요. 토픽과 키는 발행기(#243), Debezium, 직접 발행이 공유하는 계약입니다. 예를 들어 [`post.created` v2](../../contracts/events/post.created.v2.json)는 게시글 생성 한 건이며, [`post.exposed` v1](../../contracts/events/post.exposed.v1.json)은 게시글이 화면에 보였다 사라진 한 번입니다.
 
 | 이벤트 | 언제 | 토픽 | 키 |
 |---|---|---|---|
@@ -67,21 +67,24 @@
 | `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.recorded.v1` | `user_id` |
 | `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.recorded.v1` | `user_id` |
 | `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.recorded.v1` | `follower_id` |
-| `search.completed` | 검색 결과를 처음 받음 | `tmi.activity.recorded.v1` | `user_id` |
-| `search.refined` | 검색 탭·정렬 변경 | `tmi.activity.recorded.v1` | `user_id` |
-| `search.served` | 검색 결과 한 쪽 반환 | `tmi.activity.recorded.v1` | `null` |
-| `search.result_clicked` | 게시글·사용자·태그 결과 클릭 | `tmi.activity.recorded.v1` | `user_id` |
-| `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
+| [`feed.served`](../../contracts/events/feed.served.v1.json) | 추천 피드 한 쪽 반환 | `tmi.activity.recorded.v1` | `user_id` |
+| [`post.not_interested`](../../contracts/events/post.not_interested.v1.json)·[`post.interest_restored`](../../contracts/events/post.interest_restored.v1.json) | 회원이 관심 없음 표시, 해제 | `tmi.activity.recorded.v1` | `user_id` |
+| [`search.completed`](../../contracts/events/search.completed.v1.json) | 검색 결과를 처음 받음 | `tmi.activity.recorded.v1` | `user_id` |
+| [`search.refined`](../../contracts/events/search.refined.v1.json) | 검색 탭·정렬 변경 | `tmi.activity.recorded.v1` | `user_id` |
+| [`search.served`](../../contracts/events/search.served.v1.json) | 검색 결과 한 쪽 반환 | `tmi.activity.recorded.v1` | `null` |
+| [`search.result_clicked`](../../contracts/events/search.result_clicked.v1.json) | 게시글·사용자·태그 결과 클릭 | `tmi.activity.recorded.v1` | `user_id` |
+| `ad.served`·`hidden` | 피드나 검색 결과에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
 | `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.recorded.v1` | `user_id` |
-| `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |
+| `account.created`·`nickname_changed`·`withdrawn` | 가입, 닉네임 변경, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |
 | `block.created`·`removed` | 회원을 차단하고 해제 | `tmi.ops.recorded.v1` | 회원 번호 |
 | `report.created` | 신고 | `tmi.ops.recorded.v1` | 신고 번호 |
 | `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.recorded.v1` | 조치 번호 |
 | `moderation.appealed` | 조치에 이의제기 | `tmi.ops.recorded.v1` | 이의제기 번호 |
-
 | `ad.viewed`·`exposed`·`clicked` | 광고가 1초 보임, 사라짐, 광고를 누름 | `tmi.activity.recorded.v1` | `user_id` |
 
-**아직 보내지 않는 것:** 이미 있는 글, 댓글, 채팅을 옮길 때 쓰는 `*.captured`(#247). 형식은 정해 두었습니다.
+[`lake.py`](../../data-pipelines/transforms/lake.py)는 응답 한 쪽을 글별로 펼칩니다. `clean.feed_served`의 키는 `event_id`·`post_id`이고 `clean.search_results`의 키는 `event_id`·`rank`입니다. 서버가 반환한 글과 화면에서 실제로 보인 글을 구분하세요. 노출과 검색 클릭의 [필수 필드와 중복 처리](behavior-events.md#kafka-발행-필드와-중복-처리)를 함께 확인하세요.
+
+초기 검토 당시 기존 글·댓글·채팅을 옮기는 `*.captured`(#247)는 형식만 정했고 발행하지 않았습니다. [최초 적재 절차](kafka-event-spec.md#12-전환-순서)는 일반 생성 이벤트와 별도로 다룹니다.
 
 ## 5. 실제 이벤트
 
@@ -235,6 +238,14 @@
   "aggregate_type": "user", "aggregate_id": 40,
   "payload": {"blocker_id": 41, "blocked_id": 40} }
 ```
+
+`ACCOUNT_NICKNAME_OUTBOX_ENABLED=1`이면 회원이 닉네임을 바꿀 때 프로필과 같은 트랜잭션에 [account.nickname_changed v1](../../contracts/events/examples/account.nickname_changed.v1.json)을 남깁니다. 앞뒤 공백을 제거한 닉네임이 같거나 소개·사진만 바꾸면 남기지 않습니다. 변경 전후 이름과 프로필 내용은 전송하지 않습니다.
+
+회원 검색 소비자는 가입·변경·탈퇴 모두 `user:<aggregate_id>` 문서에 현재 DB 상태를 반영합니다. 최초 적재 버전은 1이며, 변경 버전은 `event_seq + 1`입니다. 같은 회원의 변경과 탈퇴는 `users` 행 잠금으로 직렬화합니다. 탈퇴한 회원의 문서는 개인 정보 없이 탈퇴 표시와 버전을 유지하여 뒤늦게 온 이벤트로 다시 노출되지 않게 합니다.
+
+`lake_daily`는 이 이벤트도 기존 `clean.account_events`에 회원 번호와 공통 필드만 저장합니다. 가입 건수 대조(`DQ-S03`)는 `account.created`만 대상으로 합니다. 이 표에서 가입·탈퇴 건수를 계산할 때는 각각 `account.created`, `account.withdrawn`만 세어야 합니다.
+
+기본값은 0입니다. 켜기 전에 [Debezium 전체 유형 전환](../handoff/debezium-outbox-cutover.md)의 경계와 기존 발행기의 담당 범위를 확인하고, 운영 이벤트 토픽의 회원 번호 키와 새 계약을 소비자가 처리하는지 확인합니다. 회원 검색을 기존 DB로 먼저 복구한 뒤 발행을 끕니다. 발행이 끊긴 동안 바뀐 이름은 전환 전에 새 색인에 다시 적재합니다.
 
 탈퇴하면서 지워지는 팔로우와, 차단하면서 지워지는 팔로우는 `follow.removed`를 남기지 않습니다. 팔로워 수를 이벤트로 계산하려면 `account.withdrawn`과 `block.created`도 함께 봐야 합니다.
 

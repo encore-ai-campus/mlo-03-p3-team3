@@ -1,15 +1,29 @@
 # 메타데이터 관리 규칙 (초안)
 
-HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게 하는 규칙입니다. 2026-12-29 develop 코드에서 상태를 확인했습니다. **표 목록은 Hive Metastore로 관리하기로 정했고, 아직 설치하지 않았습니다.** 나머지 규칙은 [정할 것](#8-정할-것)이 끝나야 확정됩니다.
+HDFS에 저장한 표를 **이름, 의미, 위치, 담당자**로 찾는 규칙입니다. 2026-12-29 `develop` 검토 당시 Hive Metastore를 사용하기로 결정했고 설치는 진행하지 않았습니다. 실제 등록 여부는 [카탈로그 시험 절차](hive.md#5-시험할-것)로 확인하세요. 나머지 규칙은 [정할 것](#8-정할-것)이 끝나야 확정됩니다.
 
 | 이미 있는 기준 | 이 문서에서 다루지 않는 것 |
 | --- | --- |
 | [표준화 규칙](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/standardization.md) S01~S12 (초안 브랜치) | 열 이름, 시각, 코드값 |
-| [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 15개 가운데 13개는 지금 코드와 열이 모두 같고, 새로 생긴 `search_refinements`, `search_clicks`는 아직 없음 |
+| [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md) (초안 브랜치) | 실버 열의 뜻. 초안 대조 당시 15개 가운데 13개는 코드와 열이 모두 같고, 새로 생긴 `search_refinements`, `search_clicks`는 아직 없음 |
 | [골드와 AI-ready 데이터 사전](gold-dictionary.md) | 골드와 학습 자료 열의 뜻 |
 | [표와 기능이 겹치지 않게 하는 규칙](table-rules.md) | 활용할지 새로 만들지, 표마다 만드는 작업, 명세서와 PR 순서 |
 | [Hive로 표 목록 관리하기](hive.md) | 버전, 설치 계획, 시험할 것 |
 | [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md) | 저장 순서, 보존 기간, 품질 검사 |
+
+### 실버 테이블 확인
+
+별도 브랜치의 표준화 규칙과 실버 사전은 검토 당시 자료입니다. 해당 브랜치 없이도 [표 목록](../../contracts/lake/tables.json)에서 원천·생성 작업·상태를, [`lake.py`](../../data-pipelines/transforms/lake.py)의 `TABLES`에서 이벤트별 열을 확인할 수 있습니다. [데이터 레이크의 정제 규칙](../../data-pipelines/transforms/LAKE_DAILY.md)도 함께 확인하세요.
+
+`TABLES`에서 이벤트를 분리해 만드는 표는 다음 **17개**입니다. 아래 이름에는 `clean.`을 생략했습니다. 이 목록에는 공통 이벤트 표 `clean.events`, DB 사본에서 만든 `clean.safety_cases_db` 같은 표가 포함되지 않습니다.
+
+| 분류 | 테이블 |
+| --- | --- |
+| 피드와 시청 | `post_exposures`, `feed_served`, `post_views`, `video_watches` |
+| 검색 | `searches`, `search_refinements`, `search_results`, `search_clicks` |
+| 광고와 반응 | `ad_events`, `reactions`, `post_feedback`, `relations` |
+| 콘텐츠 변경 | `post_changes`, `post_change_tags`, `comment_changes` |
+| 계정과 안전 | `account_events`, `safety_events` |
 
 ## 1. 무엇을 어디에 적나
 
@@ -17,20 +31,20 @@ HDFS에 쌓이는 표를 **이름, 뜻, 위치, 주인**으로 찾을 수 있게
 
 ```mermaid
 flowchart LR
-    C["코드 lake.py<br/>표와 열의 정의"] --> D["Hive 표 정의<br/>CREATE TABLE"]
-    W["데이터 사전 docs/data<br/>열의 뜻"] --> D
-    D --> H["Hive Metastore<br/>이름, 타입, 폴더, 날짜"]
+    C["완료된 날짜의 Parquet 스키마"] --> D["Hive CREATE TABLE"]
+    W["docs/data의 열 설명"] -.-> D
+    D --> H["Hive Metastore의 이름, 타입, 폴더, 날짜"]
     H --> S["Spark SQL로 조회"]
-    A["data_assets<br/>주인, 개인정보, 보존"] -.->|"표 이름으로 연결"| H
+    A["data_assets의 담당자, 개인정보, 보존"] -.->|"표 이름으로 연결"| H
 ```
 
-| 적는 곳 | 적는 것 | 지금 상태 |
+| 적는 곳 | 적는 것 | 검토 당시 상태 (2026-12-29) |
 | --- | --- | --- |
 | Hive Metastore | 표, 열, 타입, 폴더, 날짜별 파티션 | **없음.** 폴더 경로를 알아야 읽을 수 있음 |
 | `docs/data` | 열의 뜻, 한 행의 뜻, 겹치지 않아야 할 열 | 실버는 초안 브랜치, 골드는 [초안](gold-dictionary.md) |
 | `tmi_admin.data_assets` | 맡은 서비스, 개인정보 등급, 보존 기간, 볼 수 있는 역할 | 저장소의 SQL은 DB 표만 등록. **HDFS 표는 0개**이고, 등록을 확인하는 CI 검사도 아직 없음 |
-| `tmi_admin.metric_definitions` | 지표의 계산식과 버전 | 표만 있고 채우는 SQL이 없음 |
-| `tmi_admin.dq_checks` | 품질 규칙과 기준값 | `lake_daily`가 채움 |
+| `tmi_admin.metric_definitions` | 지표의 계산식과 버전 | 당시에는 표만 있었습니다. 이후 [031번 SQL](../../database/migrations/031_create_creator_admin_tables.sql)이 계정 성장 지표 4개를 등록합니다. |
+| `tmi_admin.dq_checks` | 품질 규칙과 기준값 | `lake_daily`가 채웁니다. 031번 SQL에는 계정 성장 품질 규칙 4개도 포함됩니다. |
 
 ## 2. Hive가 맡는 범위
 
@@ -86,7 +100,7 @@ TBLPROPERTIES ('external.table.purge' = 'false');
 | --- | --- | --- |
 | M1 | 모두 `EXTERNAL`로 만들고 `external.table.purge`를 켜지 않음 | 표를 지워도 HDFS의 파일은 남음 |
 | M2 | 위치에 서버 이름이나 IP를 적지 않음 | 마스터가 바뀌어도 그대로 읽음 |
-| M3 | 표와 모든 열에 `COMMENT`. 데이터 사전의 "뜻"과 같은 글 | `DESCRIBE`만으로 뜻을 앎 |
+| M3 | 표와 모든 열에 `COMMENT`. 데이터 사전의 "뜻"과 같은 글. **운영 Metastore가 latin1인 동안은 영문 설명만** 넣고 뜻은 표 목록·데이터 사전에 둠 | `DESCRIBE`만으로 뜻을 앎. 한글은 latin1 열에 들어가지 않음 |
 | M4 | 날짜 파티션은 `dt DATE`. `raw.events`만 `dt`, `event_type` 두 단계 | 지금 폴더 구조와 같음 |
 | M5 | 열과 타입은 `lake.py`와 `mart.py`에서 만들어 냄. 손으로 따로 적지 않음 | 코드와 표가 어긋나지 않음 |
 | M6 | `raw.events`의 `partition`과 `offset`은 백틱으로 감쌈 | Hive에서 특별하게 쓰는 단어 |
@@ -95,6 +109,8 @@ TBLPROPERTIES ('external.table.purge' = 'false');
 `raw`는 품질이 확인되지 않은 원본이라 화면과 지표에서 바로 읽지 않습니다.
 
 ## 5. 날짜 등록과 삭제
+
+아래는 자동 등록과 삭제를 포함한 설계입니다. [현재 도구](../../data-pipelines/transforms/HIVE_CATALOG.md)는 `raw.events`의 2단계 파티션 등록과 만료 파티션 삭제를 지원하지 않습니다.
 
 Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 작업이 등록까지 맡습니다.
 
@@ -133,10 +149,12 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 
 ## 7. 할 일 순서
 
+아래는 처음 정한 작업 순서입니다. 2단계의 실버 15개와 골드 3개는 당시의 대조 범위입니다. [카탈로그 등록 도구](../../data-pipelines/transforms/HIVE_CATALOG.md)는 `built` 상태의 단일 날짜 파티션을 대상으로 합니다. 도구 추가와 실제 등록은 별개입니다.
+
 | 순서 | 할 일 | 끝난 기준 |
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
-| 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 15개와 골드 3개의 열이 코드와 같음 |
+| 2 | 그날 폴더의 Parquet 스키마에서 `CREATE TABLE`을 만들어 내는 스크립트([hive_catalog.py](../../data-pipelines/transforms/HIVE_CATALOG.md), #538) | 실버 15개와 골드 3개의 열이 폴더와 같음 |
 | 3 | 시험 환경에서 Metastore와 Spark 연결 | [시험할 것](hive.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |

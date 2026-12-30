@@ -1,7 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import {useResource} from '../../api/admin/resource'
-import {searchQuery} from '../../api/admin/filters'
+import {refreshVersion, searchQuery} from '../../api/admin/filters'
 import RequestStatus from './RequestStatus.vue'
 
 const props = defineProps({items:{type:Array,required:true}})
@@ -17,12 +17,14 @@ function choose(index,value){
   ids[index] = value
   chosen.value = ids.filter(Boolean)
 }
-const {data,busy,error,reload} = useResource(() => {
+function interestPath() {
   if(!searchQuery.value || !selected.value.length) return ''
   const params = new URLSearchParams(searchQuery.value)
   for (const id of selected.value) params.append('keyword_id',id)
   return 'admin/keywords/interest?'+params
-})
+}
+// 같은 정각 구간에서도 늦게 도착한 검색과 확정 집계를 반영한다.
+const {data,busy,error,reload} = useResource(interestPath,refreshVersion,undefined,interestPath)
 const states = {missing:'비교 불가', empty:'분모 없음', protected:'소수 보호'}
 </script>
 <template>

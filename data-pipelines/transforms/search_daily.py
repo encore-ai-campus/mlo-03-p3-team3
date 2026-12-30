@@ -4,6 +4,7 @@ import os
 from argparse import ArgumentParser
 from datetime import date, timedelta
 
+import search_conversion
 from ad_mart import session
 from daily import FAKE_IDS, bounds, fake, recorded, show, yesterday
 from feed_daily import latest, saved_at
@@ -11,6 +12,7 @@ from lake import CLEAN, MART, Lake
 from lake_daily import CHECKS, LATE_DAYS, days_between, save_checks, status_of
 from lake_daily import JOB as SILVER_JOB
 from late import redo
+from search_schedule import scheduled_date, successful_updates
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from virtual_members import TABLE as VIRTUAL
@@ -197,22 +199,28 @@ def publish_checked(
     save_checks(engine, day, checks)
 
 
-def targets(lake: Lake, day: date) -> list[date]:
+def targets(lake: Lake, day: date, *, changed_only: bool = False) -> list[date]:
     """최근 지연 허용 구간에 실버가 바뀌면 그 날과 자정 직전 검색을 다시 계산한다."""
     result = []
     for past in days_between(day - (LATE_DAYS + 1) * ONE_DAY, day - ONE_DAY):
         if not complete(lake, past):
             continue
-        if past == day - ONE_DAY:
+        if not changed_only and past == day - ONE_DAY:
             result.append(past)
             continue
         if not complete(lake, past + ONE_DAY):
             continue
         if not lake.has(FACT, past):
-            result.append(past)
+            if not changed_only:
+                result.append(past)
             continue
         written = saved_at(lake, FACT, past)
+        # 열람 자료는 전환에만 필요하다. 원천 복구 시 해당 일자와 자정 전 검색을 함께 갱신한다.
+        views = f"{CLEAN}/post_views"
         if any(
+            lake.has(views, source) and saved_at(lake, views, source) > written
+            for source in (past, past + ONE_DAY)
+        ) or any(
             saved_at(lake, f"{CLEAN}/{name}", source) > written
             for name in SOURCES
             for source in input_days(lake, name, [past, past + ONE_DAY])
@@ -301,6 +309,7 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
             "DQ-S13": hourly_gap(engine, day, sizes.n),
         }
         publish_checked(lake, engine, rows, day, checks)
+        search_conversion.publish(lake, engine, rows, days, sizes.n)
         return sizes.n
     finally:
         rows.unpersist()
@@ -325,10 +334,14 @@ def main() -> None:
         with recorded(engine, JOB, day) as run:
             run["rows"] = build(lake, engine, day)
             show(day, {"fact_search": run["rows"]})
-        if not args.date:
-            redo(
-                engine, JOB, targets(lake, last), lambda past: build(lake, engine, past)
+        scheduled = scheduled_date(args.date, last)
+        if not args.date or scheduled:
+            days = (
+                successful_updates(engine, JOB, targets(lake, day, changed_only=True))
+                if scheduled
+                else targets(lake, day)
             )
+            redo(engine, JOB, days, lambda past: build(lake, engine, past))
         lake.prune(FACT, day)
     finally:
         spark.stop()

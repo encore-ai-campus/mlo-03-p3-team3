@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any, NamedTuple
 
-from sqlalchemy import bindparam, func, or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -25,8 +25,9 @@ from tmi_sns.core.config import settings
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_extra, decode_ids, encode_ids
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.feed import interest
 from tmi_sns.modules.posts.hidden import hidden_post_ids
-from tmi_sns.modules.posts.models import Post
+from tmi_sns.modules.posts.models import Post, PostHashtag
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import ranked_page
 from tmi_sns.modules.social.models import Follow
@@ -47,6 +48,9 @@ POPULAR_SIZE = 500
 POPULAR_PER_AUTHOR = 5
 POPULAR_TTL = 60
 FOLLOWING_SIZE = 100
+# 7일 안의 인기 글은 적어서 다 보면 남는 것이 없다. 관심 태그의 인기 글은 오래된 것도 후보로 쓴다.
+TASTE_SIZE = 200
+TASTE_AGE_HOURS = 24  # 관심 태그의 글은 오래됐어도 하루 지난 글로 친다. 새 인기 글과 섞이는 정도다.
 DISCOVERY_DRAWS = 400
 HALF_LIFE_HOURS = 72
 AUTHOR_DECAY = 0.5
@@ -107,12 +111,14 @@ class PopularCache:
 
     def clear(self) -> None:
         self._items: list[Candidate] = []
+        self.dwell: dict[int, float] = {}
         self._expires = 0.0
 
     def get(self, db: Session) -> list[Candidate]:
         with self._lock:
             if time.monotonic() >= self._expires:
-                self._items = _load_popular(db)
+                self.dwell = _dwell_multipliers(db)
+                self._items = _load_popular(db, self.dwell)
                 self._expires = time.monotonic() + POPULAR_TTL
             return self._items
 
@@ -126,10 +132,10 @@ _DWELL = text(
     SUM(normalized_p50 * exposures)
         / SUM(CASE WHEN normalized_p50 IS NOT NULL THEN exposures END) AS dwell
     FROM tmi_admin.post_dwell_daily
-    WHERE post_id IN :ids AND stat_date >= :since
+    WHERE stat_date >= :since
     GROUP BY post_id
     HAVING SUM(exposures) >= :exposures AND MAX(viewers) >= :viewers"""
-).bindparams(bindparam("ids", expanding=True))
+)
 
 
 def _places(values: Iterable[float]) -> dict[float, float]:
@@ -141,20 +147,19 @@ def _places(values: Iterable[float]) -> dict[float, float]:
     }
 
 
-def _dwell_multipliers(db: Session, ids: list[int]) -> dict[int, float]:
+def _dwell_multipliers(db: Session) -> dict[int, float]:
     """체류 시간이 길고 덜 건너뛴 글은 올리고 반대는 내린다. 값이 없는 글은 넣지 않는다.
 
-    값의 크기가 아니라 후보끼리의 순서만 쓴다. 튀는 값 하나가 점수를 크게 바꾸지 못한다.
+    값의 크기가 아니라 글끼리의 순서만 쓴다. 튀는 값 하나가 점수를 크게 바꾸지 못한다.
     집계를 읽지 못해도 추천은 반응 수만으로 계속 나와야 한다.
     """
     weight = settings.feed_dwell_percent / 100
-    if not weight or not ids:
+    if not weight:
         return {}
     try:
         rows = db.execute(
             _DWELL,
             {
-                "ids": ids,
                 "since": (utcnow() - timedelta(days=POPULAR_DAYS)).date().isoformat(),
                 "exposures": DWELL_EXPOSURES,
                 "viewers": DWELL_VIEWERS,
@@ -178,7 +183,7 @@ def _dwell_multipliers(db: Session, ids: list[int]) -> dict[int, float]:
     }
 
 
-def _load_popular(db: Session) -> list[Candidate]:
+def _load_popular(db: Session, dwell: dict[int, float]) -> list[Candidate]:
     rows = db.execute(
         select(*_COLUMNS)
         .where(
@@ -190,7 +195,6 @@ def _load_popular(db: Session) -> list[Candidate]:
         .limit(POPULAR_SIZE)
     )
     items = _candidates(rows)
-    dwell = _dwell_multipliers(db, [item.id for item in items])
     items = [item._replace(score=item.score * dwell.get(item.id, 1)) for item in items]
     picked, per_author = [], Counter()
     for item in sorted(items, key=lambda c: -c.score):
@@ -214,6 +218,33 @@ def _following(db: Session, viewer: User | None) -> list[Candidate]:
             .limit(FOLLOWING_SIZE)
         )
     )
+
+
+def _popular_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
+    """평소보다 관심 있게 본 태그의 글 가운데 반응이 많고 아직 보지 않은 글."""
+    tags = [tag for tag, score in taste.tags.items() if score > 0]
+    if not tags:
+        return []
+    rows = db.execute(
+        select(*_COLUMNS)
+        .where(
+            Post.status == "active",
+            Post.id.in_(select(PostHashtag.post_id).where(PostHashtag.hashtag_id.in_(tags))),
+            Post.id.not_in(taste.seen),
+            or_(Post.like_count > 0, Post.comment_count > 0),
+        )
+        .order_by((Post.like_count + 3 * Post.comment_count).desc(), Post.id.desc())
+        .limit(TASTE_SIZE)
+    )
+    now, oldest = utcnow(), timedelta(hours=TASTE_AGE_HOURS)
+    return [
+        Candidate(
+            r.id,
+            r.author_id,
+            _score(r.like_count, r.comment_count, max(r.created_at, now - oldest), now),
+        )
+        for r in rows
+    ]
 
 
 def _discovery(db: Session, rng: random.Random) -> list[Candidate]:
@@ -350,26 +381,45 @@ def recommended(
         ids = decode_ids(cursor)
         return _page(db, ids, _listing(cursor, len(ids)), viewer, hidden, unwanted, limit)
     rng = rng or random.Random()
+    taste = interest.load(db, viewer)
+    popular = popular_cache.get(db)
+    shared = {c.id for c in popular}
     pools = {
-        "P": popular_cache.get(db),
+        "P": popular + [c for c in _popular_in_my_tags(db, taste) if c.id not in shared],
         "F": _following(db, viewer),
         "D": _discovery(db, rng),
     }
-    order = arrange(
-        {
-            name: _shuffle(
-                [
-                    c
-                    for c in items
-                    if c.author_id not in hidden
-                    and c.id not in unwanted
-                    and (mine is None or c.author_id != mine)
-                ],
-                rng,
+    # 인기 후보는 모든 회원이 같이 쓰므로 회원마다 다른 값은 여기서 곱한다.
+    liked = interest.multipliers(
+        db, taste, {c.id: c.author_id for items in pools.values() for c in items}
+    )
+    # 팔로우와 발굴 자리에도 다른 회원들이 본 시간을 쓴다. 인기 자리는 목록을 만들 때 이미 곱했다.
+    dwell = popular_cache.dwell
+    pools = {
+        name: [
+            c._replace(
+                score=c.score * liked.get(c.id, 1) * (1 if c.id in shared else dwell.get(c.id, 1))
             )
+            for c in items
+            if c.author_id not in hidden
+            and c.id not in unwanted
+            and (mine is None or c.author_id != mine)
+        ]
+        for name, items in pools.items()
+    }
+
+    def ordered(size: int, seen: bool) -> dict[int, str]:
+        chosen = {
+            name: _shuffle([c for c in items if (c.id in taste.seen) is seen], rng)
             for name, items in pools.items()
         }
-    )
+        return arrange(chosen, size)
+
+    # 이미 본 글은 지우지 않고, 보지 않은 글을 다 쓴 뒤에 놓는다.
+    order = ordered(MAX_CURSOR_IDS, seen=False)
+    order |= ordered(MAX_CURSOR_IDS - len(order), seen=True)
     version = f"{RULES}/dwell-{settings.feed_dwell_percent}"
+    if settings.feed_interest_percent:
+        version += f"/interest-{settings.feed_interest_percent}"
     listing = Listing(str(uuid.uuid4()), version, 1, "".join(order.values()))
     return _page(db, list(order), listing, viewer, hidden, unwanted, limit)
