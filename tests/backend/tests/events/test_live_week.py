@@ -102,17 +102,27 @@ def test_like_after_a_click_goes_to_the_linked_post(world, engine, make_ad, monk
         linked = db.scalar(select(Post.id).where(Post.author_id == owner).limit(1))
     make_ad(bid_type="cpc", bid_amount=100, cap=99, landing_type="post", landing_post_id=linked)
     monkeypatch.setattr(scenario, "AD_SLIP", 0)
-    for kind in scenario.HABITS:
+    # 광고를 누르기 전 일반 피드에서 같은 글에 반응·취소하지 않게 한다.
+    # 취소한 글은 다시 반응하지 않는 기존 정책은 유지하고 광고 랜딩만 시험한다.
+    for kind, habit in scenario.HABITS.items():
+        monkeypatch.setitem(scenario.HABITS, kind, habit._replace(like=0, detail=0))
         monkeypatch.setitem(scenario.BOOKMARK, kind, 1)
+    monkeypatch.setattr(scenario, "DISLIKE", 0)
+    monkeypatch.setattr(scenario, "READ_DISLIKE", 0)
     monkeypatch.setattr(scenario, "UNDO_TOUCH", 1)
     monkeypatch.setattr(scenario, "AD_LIKE", 1)
-    _, folder, _ = go(monkeypatch, world, [visit(n, n, ads=CLICKS, queries=[]) for n in range(4)])
+    visits = [visit(n, n, ads=CLICKS, queries=[]) for n in range(4)]
+    _, folder, _ = go(monkeypatch, world, visits)
+    assert not live.rows(folder, "errors.csv")
     clicked = {row[0] for row in live.rows(folder, "ads.csv") if "clicked" in row[5]}
+    handles = {v["member"]["handle"] for v in visits if v["id"] in clicked}
     with Session(engine) as db:
-        likes = select(func.count()).select_from(PostLike).where(PostLike.post_id == linked)
-        assert db.scalar(likes) == len(clicked) > 0
-        saves = select(func.count()).select_from(Bookmark).where(Bookmark.post_id == linked)
-        assert db.scalar(saves) == len(clicked)
+        expected = set(db.scalars(select(User.id).where(User.handle.in_(handles))))
+        assert len(expected) == len(clicked) > 0
+        likes = set(db.scalars(select(PostLike.user_id).where(PostLike.post_id == linked)))
+        saves = set(db.scalars(select(Bookmark.user_id).where(Bookmark.post_id == linked)))
+        assert likes == expected
+        assert saves == expected
 
 
 def test_a_slip_is_not_a_conversion(world, make_ad, monkeypatch):  # noqa: F811
