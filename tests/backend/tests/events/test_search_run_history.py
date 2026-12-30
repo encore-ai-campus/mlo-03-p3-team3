@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[4]
 DASHBOARD = ROOT / "infra/monitoring/tmi-search-runs.json"
 DAY = "2026-12-27"
+sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
+import search_schedule  # noqa: E402
 
 
 def kst(value, source, target):
@@ -116,3 +119,45 @@ def test_search_checks_for_selected_partition_only(db):
     latest, row = query(db, 2)
     assert latest["결과"] == row["최근 결과"] == "pass"
     assert row["검사"] == "DQ-S08" and row["결과"] == "fail"
+
+
+def test_all_gateway_schedules_have_independent_attempts(db):
+    jobs = search_schedule.DAILY_JOBS | set(search_schedule.HOURLY_JOBS.values())
+    day = search_schedule.FIRST_DAY.isoformat()
+    db.execute("PRAGMA query_only=OFF")
+    for job in sorted(jobs):
+        db.execute(
+            "INSERT INTO tmi_admin.pipeline_runs (job, partition_dt, is_backfill, status, "
+            "rows_written, started_at) VALUES (?, ?, 0, 'failed', 0, '2026-12-30 23:00')",
+            (job, day),
+        )
+    db.execute("""
+        INSERT INTO tmi_admin.pipeline_runs (job, partition_dt, is_backfill, status,
+            rows_written, started_at, ended_at) VALUES
+          ('search_rank_hourly','2026-12-30',1,'success',0,'2026-12-31 00:00','2026-12-31 00:02')
+    """)
+    db.execute("PRAGMA query_only=ON")
+
+    dashboard = json.loads(DASHBOARD.read_text("utf-8"))
+    variables = {v["name"]: v for v in dashboard["templating"]["list"]}
+    assert {opt["value"] for opt in variables["job"]["options"]} == set(
+        variables["job"]["query"].split(",")
+    )
+    for job in jobs:
+        assert f"'{job}'" in variables["day"]["query"]
+        [failed] = query(db, 1, job, "failed", day)
+        assert failed["최종 상태"] == ("success" if job == "search_rank_hourly" else "failed")
+        assert failed["기록 건수"] is None
+    [recovered] = query(db, 1, "search_rank_hourly", "success", day)
+    assert recovered["기록 건수"] == 0 and recovered["구분"] == "재처리"
+    assert recovered["시작 (KST)"] == "2026-12-31 09:00:00"
+
+
+def test_first_scheduled_day_shows_unrun_jobs_but_not_before(db):
+    first = search_schedule.FIRST_DAY
+    jobs = search_schedule.DAILY_JOBS | set(search_schedule.HOURLY_JOBS.values())
+    for job in jobs - {"search_daily", "search_quality_hourly"}:
+        assert not query(db, 1, job, day=str(first - timedelta(days=1)))
+        [missing] = query(db, 1, job, day=str(first))
+        assert missing["시도 상태"] == "missing"
+        assert missing["기록 건수"] is None

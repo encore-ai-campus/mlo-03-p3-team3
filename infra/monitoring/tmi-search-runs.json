@@ -3,7 +3,7 @@
   "title": "TMI · 검색 배치 실행 이력",
   "description": "한국 시간 기준의 대상일을 선택합니다. 시작·종료 시각은 실제 실행 시각입니다.",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "Asia/Seoul",
   "timepicker": {
     "hidden": true
@@ -43,7 +43,7 @@
           "type": "mysql",
           "uid": "${mysql}"
         },
-        "query": "WITH RECURSIVE days (dt, n) AS (\n  SELECT DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR) - INTERVAL 1 DAY, 1\n  UNION ALL\n  SELECT dt - INTERVAL 1 DAY, n + 1 FROM days WHERE n < 30\n)\nSELECT CAST(dt AS CHAR) AS target_day FROM days\nUNION\nSELECT CAST(partition_dt AS CHAR) FROM tmi_admin.pipeline_runs\nWHERE job IN ('usage_daily','trend_daily','lake_daily','search_daily','search_quality_hourly')\nORDER BY target_day DESC",
+        "query": "WITH RECURSIVE days (dt, n) AS (\n  SELECT DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR), 1\n  UNION ALL\n  SELECT dt - INTERVAL 1 DAY, n + 1 FROM days WHERE n < 31\n)\nSELECT CAST(dt AS CHAR) AS target_day FROM days\nUNION\nSELECT CAST(partition_dt AS CHAR) FROM tmi_admin.pipeline_runs\nWHERE job IN ('usage_daily','trend_daily','lake_daily','search_daily','search_quality_hourly','search_rank_hourly','search_reformulations_daily','keyword_gap_daily','search_rank_hourly_recent','content_tag_hourly')\nORDER BY target_day DESC",
         "refresh": 1,
         "sort": 0,
         "multi": false,
@@ -54,7 +54,7 @@
         "type": "custom",
         "name": "job",
         "label": "작업",
-        "query": "usage_daily,trend_daily,lake_daily,search_daily,search_quality_hourly",
+        "query": "usage_daily,trend_daily,lake_daily,search_daily,search_quality_hourly,search_rank_hourly,search_reformulations_daily,keyword_gap_daily,search_rank_hourly_recent,content_tag_hourly",
         "multi": true,
         "includeAll": true,
         "allowCustomValue": false,
@@ -88,6 +88,31 @@
           {
             "text": "search_quality_hourly",
             "value": "search_quality_hourly",
+            "selected": false
+          },
+          {
+            "text": "search_rank_hourly",
+            "value": "search_rank_hourly",
+            "selected": false
+          },
+          {
+            "text": "search_reformulations_daily",
+            "value": "search_reformulations_daily",
+            "selected": false
+          },
+          {
+            "text": "keyword_gap_daily",
+            "value": "keyword_gap_daily",
+            "selected": false
+          },
+          {
+            "text": "search_rank_hourly_recent",
+            "value": "search_rank_hourly_recent",
+            "selected": false
+          },
+          {
+            "text": "content_tag_hourly",
+            "value": "content_tag_hourly",
             "selected": false
           }
         ]
@@ -136,7 +161,7 @@
       "id": 1,
       "title": "작업별 최종 상태와 실행 이력",
       "type": "table",
-      "description": "최종 상태와 마지막 성공 시각은 시도 상태 필터를 적용하기 전 기준입니다. 미실행은 선택일의 기록이 없다는 뜻입니다. 성공한 시도의 기록 건수만 표시합니다.",
+      "description": "최종 상태와 마지막 성공 시각은 시도 상태 필터를 적용하기 전 기준입니다. 미실행은 선택일의 기록이 없다는 뜻입니다. 성공한 시도의 기록 건수만 표시합니다. 시간별 예약은 대상일의 가장 최근 시도가 최종 상태입니다. 앞선 시간의 누락·실패 여부는 개별 이력에서 확인합니다.",
       "datasource": {
         "type": "mysql",
         "uid": "${mysql}"
@@ -156,7 +181,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH jobs AS (\n  SELECT 'usage_daily' AS job UNION ALL SELECT 'trend_daily' UNION ALL SELECT 'lake_daily'\n  UNION ALL\n  SELECT DISTINCT job FROM tmi_admin.pipeline_runs\n  WHERE job IN ('search_daily','search_quality_hourly') AND partition_dt <= ${day:sqlstring}\n), attempts AS (\n  SELECT j.job, p.id, p.started_at, p.ended_at, p.is_backfill, p.rows_written,\n    COALESCE(p.status, 'missing') AS state,\n    FIRST_VALUE(COALESCE(p.status, 'missing')) OVER (\n      PARTITION BY j.job ORDER BY p.started_at DESC, p.id DESC\n    ) AS latest,\n    MAX(CASE WHEN p.status = 'success' THEN p.ended_at END) OVER (PARTITION BY j.job) AS last_ok\n  FROM jobs j LEFT JOIN tmi_admin.pipeline_runs p\n    ON p.job = j.job AND p.partition_dt = ${day:sqlstring}\n  WHERE j.job IN (${job:sqlstring})\n)\nSELECT ${day:sqlstring} AS `대상일`, job AS `작업`, latest AS `최종 상태`,\n  id AS `실행 번호`, CASE is_backfill WHEN 1 THEN '재처리' WHEN 0 THEN '정기' END AS `구분`,\n  state AS `시도 상태`, CASE WHEN state = 'success' THEN rows_written END AS `기록 건수`,\n  CAST(CONVERT_TZ(started_at, '+00:00', '+09:00') AS CHAR) AS `시작 (KST)`,\n  CAST(CONVERT_TZ(ended_at, '+00:00', '+09:00') AS CHAR) AS `종료 (KST)`,\n  CAST(CONVERT_TZ(last_ok, '+00:00', '+09:00') AS CHAR) AS `마지막 성공 (KST)`\nFROM attempts WHERE state IN (${status:sqlstring})\nORDER BY job, started_at DESC, id DESC"
+          "rawSql": "WITH scheduled AS (\n  SELECT 'search_daily' AS job UNION ALL SELECT 'search_quality_hourly'\n  UNION ALL SELECT 'search_rank_hourly' UNION ALL SELECT 'search_reformulations_daily'\n  UNION ALL SELECT 'keyword_gap_daily'\n  UNION ALL SELECT 'search_rank_hourly_recent' UNION ALL SELECT 'content_tag_hourly'\n), jobs AS (\n  SELECT 'usage_daily' AS job UNION ALL SELECT 'trend_daily' UNION ALL SELECT 'lake_daily'\n  UNION ALL\n  SELECT s.job FROM scheduled s\n  WHERE ${day:sqlstring} >= '2026-12-30' OR EXISTS (\n    SELECT 1 FROM tmi_admin.pipeline_runs h\n    WHERE h.job = s.job AND h.partition_dt <= ${day:sqlstring}\n  )\n), attempts AS (\n  SELECT j.job, p.id, p.started_at, p.ended_at, p.is_backfill, p.rows_written,\n    COALESCE(p.status, 'missing') AS state,\n    FIRST_VALUE(COALESCE(p.status, 'missing')) OVER (\n      PARTITION BY j.job ORDER BY p.started_at DESC, p.id DESC\n    ) AS latest,\n    MAX(CASE WHEN p.status = 'success' THEN p.ended_at END) OVER (PARTITION BY j.job) AS last_ok\n  FROM jobs j LEFT JOIN tmi_admin.pipeline_runs p\n    ON p.job = j.job AND p.partition_dt = ${day:sqlstring}\n  WHERE j.job IN (${job:sqlstring})\n)\nSELECT ${day:sqlstring} AS `대상일`, job AS `작업`, latest AS `최종 상태`,\n  id AS `실행 번호`, CASE is_backfill WHEN 1 THEN '재처리' WHEN 0 THEN '정기' END AS `구분`,\n  state AS `시도 상태`, CASE WHEN state = 'success' THEN rows_written END AS `기록 건수`,\n  CAST(CONVERT_TZ(started_at, '+00:00', '+09:00') AS CHAR) AS `시작 (KST)`,\n  CAST(CONVERT_TZ(ended_at, '+00:00', '+09:00') AS CHAR) AS `종료 (KST)`,\n  CAST(CONVERT_TZ(last_ok, '+00:00', '+09:00') AS CHAR) AS `마지막 성공 (KST)`\nFROM attempts WHERE state IN (${status:sqlstring})\nORDER BY job, started_at DESC, id DESC"
         }
       ],
       "fieldConfig": {
