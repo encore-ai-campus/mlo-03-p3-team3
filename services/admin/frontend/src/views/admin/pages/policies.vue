@@ -5,7 +5,7 @@ import {api} from '../../../api/admin/session'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import {label,when} from '../format'
 defineOptions({name:'ConsolePolicies'})
-const rules={N01:'댓글 작성 빈도',N02:'게시글 작성 빈도',M02:'지정 표현 포함',M03:'링크 수'}
+const rules={N01:'댓글 작성 빈도',N02:'게시글 작성 빈도',N04:'반복 검색',M02:'지정 표현 포함',M03:'링크 수'}
 const code=ref('N01')
 const {data,error,busy,reload}=useResource(()=>'admin/policies')
 const versions=computed(()=>(data.value?.items||[]).filter(p=>p.rule_code===code.value))
@@ -45,7 +45,7 @@ async function run(scan){
   <section class="stack">
     <article class="panel stack">
       <div class="line"><h2>탐지 규칙</h2>
-        <button :disabled="busy || sending || !data?.items.some(p=>p.active)" @click="run(true)">활성 규칙 검사</button>
+        <button :disabled="busy || sending || !data?.items.some(p=>p.active && p.rule_code!=='N04')" @click="run(true)">활성 규칙 검사</button>
       </div>
       <small>검사 결과는 콘텐츠 관제와 이상 행동 탐지에서 검토합니다. 계정이나 게시물의 상태는 자동으로 바뀌지 않습니다.</small>
       <div class="tools"><button v-for="(name,key) in rules" :key="key" :class="{primary:key===code}"
@@ -77,8 +77,11 @@ async function run(scan){
           <option v-if="account" value="user">회원</option>
           <template v-else><option value="post">게시글</option><option value="comment">댓글</option></template>
         </select></label>
-        <label>조회 범위(초)<input v-model.number="form.window_seconds" type="number" min="1" max="86400" required></label>
-        <label>최소 횟수<input v-model.number="form.threshold" type="number" min="1" max="100000" required></label>
+        <small v-if="code==='N04'">회원별 검색 완료 횟수를 10초 단위로 확인합니다. 탭 변경과 재전송은 제외합니다.
+          활성화하면 Spark에서 자동으로 검사하며 수동 검사에는 포함되지 않습니다. 서비스 오류는 Grafana에서 확인하세요.</small>
+        <label>조회 범위(초)<input v-model.number="form.window_seconds" type="number"
+          :min="code==='N04'?10:1" :step="code==='N04'?10:1" max="86400" required></label>
+        <label>최소 횟수<input v-model.number="form.threshold" type="number" :min="code==='N04'?2:1" max="100000" required></label>
         <label v-if="code==='M02'">탐지 표현 · 한 줄에 하나<textarea v-model="form.terms" required /></label>
         <label>심각도<select v-model="form.severity">
           <option v-for="k in ['low','medium','high','critical']" :key="k" :value="k">{{ label(k) }}</option>

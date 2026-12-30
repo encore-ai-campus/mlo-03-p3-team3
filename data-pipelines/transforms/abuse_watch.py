@@ -1,6 +1,6 @@
 """도배와 반복 활동 찾기. Spark Structured Streaming으로 항상 켜 둔다.
 
-- Kafka에서 댓글, 글, 좋아요·팔로우, 신고를 읽어 회원마다 짧은 시간에 몇 번 했는지 센다.
+- Kafka에서 댓글, 글, 좋아요·팔로우, 검색, 신고를 읽어 회원마다 짧은 시간에 몇 번 했는지 센다.
 - 관리자가 켠 탐지 정책(detection_policies)의 기준을 넘으면 사건(moderation_incidents)을 만든다.
 - 사건만 만들고 글을 숨기거나 회원을 정지하지 않는다. 판단은 운영자가 한다.
 - 켤 때마다 필요한 만큼 Kafka에서 다시 읽는다. 다시 찾은 사건은 dedup_key가 같아 하나로 남는다.
@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
+from daily import FAKE_IDS, SIMULATED
 from post_surge import kafka_options
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
@@ -22,10 +23,11 @@ from usage_hourly import BEAT, SAVE_FRESHNESS, is_behind
 
 JOB = "abuse_watch"
 GROUP = "tmi-spark-abuse"
+ACTIVITY = "tmi.activity.recorded.v1"
 TOPICS = (
     "tmi.comments.changed.v1",
     "tmi.posts.changed.v1",
-    "tmi.activity.recorded.v1",
+    ACTIVITY,
     "tmi.ops.recorded.v1",
 )
 # 규칙, 세는 이벤트, 그 일을 한 회원
@@ -34,6 +36,7 @@ RULES = (
     ("N02", ("post.created",), "author_id"),
     ("N03", ("like.added", "like.removed"), "user_id"),
     ("N03", ("follow.created", "follow.removed"), "follower_id"),
+    ("N04", ("search.completed",), "user_id"),
     ("N07", ("report.created",), "reporter_id"),
 )
 STEP = 10  # 초. 이 단위로 모아 센다.
@@ -76,9 +79,11 @@ class Policy(NamedTuple):
 class Slot:
     """회원 한 명이 10초 동안 한 일."""
 
-    __slots__ = ("total", "first", "texts")
+    __slots__ = ("first", "policy_id", "searches", "texts", "total")
 
-    def __init__(self) -> None:
+    def __init__(self, policy_id=None) -> None:
+        self.policy_id = policy_id
+        self.searches = set() if policy_id is not None else None
         self.total, self.first, self.texts = 0, None, Counter()
 
 
@@ -115,8 +120,16 @@ class Watch:
         changed: dict[tuple[str, int], int] = {}
         for row in rows:
             who = row["rule"], row["user_id"]
-            slot = self.slots[who].setdefault(row["slot"], Slot())
-            slot.total += row["total"]
+            policy_id = row.get("policy_id")
+            slot = self.slots[who].get(row["slot"])
+            if slot is None or slot.policy_id != policy_id:
+                slot = self.slots[who][row["slot"]] = Slot(policy_id)
+            if slot.searches is not None:
+                # 워터마크 이후의 재전송도 보관 중인 칸의 횟수에 더하지 않는다.
+                slot.searches.update(row["searches"])
+                slot.total = len(slot.searches)
+            else:
+                slot.total += row["total"]
             slot.first = min(filter(None, (slot.first, row["first_at"])))
             if row["text"] is not None:
                 slot.texts[row["text"]] += row["total"]
@@ -139,7 +152,11 @@ class Watch:
         slots = self.slots[policy.rule, user]
         width = max(1, policy.window // STEP)
         repeated = max(SAME_TEXT, math.ceil(policy.threshold / SAME_TEXT))
-        times = sorted(at for at in slots if at > earliest - width)
+        times = sorted(
+            at
+            for at, slot in slots.items()
+            if at > earliest - width and (slot.policy_id is None or slot.policy_id == policy.id)
+        )
         start, total, texts = 0, 0, Counter()
         for end in times:
             slot = slots[end]
@@ -152,7 +169,9 @@ class Watch:
             at = datetime.fromtimestamp(end * STEP, UTC).replace(tzinfo=None)
             same = max((texts[name] for name in slot.texts), default=0)
             many = total >= policy.threshold
-            if end < earliest or at < policy.since or not (many or same >= repeated):
+            # 검색은 정책 전환 직후의 첫 10초 칸도 개별 이벤트 시각으로 거른다.
+            first = slot.first if policy.rule == "N04" else at
+            if end < earliest or first < policy.since or not (many or same >= repeated):
                 continue
             yield {
                 "key": key_of(policy, user, at),
@@ -219,9 +238,10 @@ def acts(messages):
 
     names = sorted({who for _, _, who in RULES})
     schema = (
-        "event_id STRING, event_type STRING, occurred_at TIMESTAMP, payload STRUCT<"
+        "event_id STRING, event_type STRING, occurred_at TIMESTAMP, schema_version INT, "
+        "session_id STRING, payload STRUCT<"
         + ", ".join(f"{name}: BIGINT" for name in names)
-        + ", title: STRING, content: STRING>"
+        + ", title: STRING, content: STRING, search_id: STRING, result_count: INT, scope: STRING>"
     )
     event = F.from_json(F.col("value").cast("string"), schema).alias("e")
     kind = F.col("e.event_type")
@@ -232,19 +252,36 @@ def acts(messages):
             for _, kinds, who in RULES
         )
     )
+    search = kind == "search.completed"
+    valid_search = (
+        (F.col("topic") == ACTIVITY)
+        & (F.col("e.schema_version") == 1)
+        & (F.length(F.trim("e.event_id")) > 0)
+        & (F.length(F.trim("e.payload.search_id")) > 0)
+        & F.col("e.payload.user_id").between(1, FAKE_IDS - 1)
+        & ~F.coalesce(F.col("e.session_id"), F.lit("")).startswith(SIMULATED)
+        & F.col("e.payload.scope").isin("all", "posts", "users", "tags")
+        & (F.col("e.payload.result_count") >= 0)
+    )
+    # 같은 검색을 새 이벤트 번호로 재발행해도 검색 번호로 한 번만 센다.
+    search_key = F.xxhash64("e.payload.user_id", "e.payload.search_id")
     # 띄어쓰기, 문장 부호, 대소문자만 바꾼 것은 같은 내용이다. 내용 대신 숫자 지문만 다룬다.
     body = F.concat_ws(" ", "e.payload.title", "e.payload.content")
     plain = F.regexp_replace(F.lower(body), r"[\s\p{Punct}]+", "")
     return (
-        messages.select("timestamp", event)
+        messages.select("topic", "timestamp", event)
+        .where(~search | valid_search)
         .select(
             # 시계가 빠른 서버의 기록 하나가 기준 시각을 앞당기면 뒤의 정상 기록이 모두 버려진다.
             F.least("timestamp", F.current_timestamp()).alias("received"),
-            "e.event_id",
+            F.when(search, F.concat(F.lit("N04:"), search_key.cast("string")))
+            .otherwise(F.col("e.event_id"))
+            .alias("event_id"),
             rule.alias("rule"),
             user.alias("user_id"),
             F.col("e.occurred_at").alias("at"),
-            F.when(plain != "", F.xxhash64(plain)).alias("text"),
+            F.when(~search & (plain != ""), F.xxhash64(plain)).alias("text"),
+            F.when(search, search_key).alias("search_key"),
         )
         .where("event_id IS NOT NULL AND rule IS NOT NULL AND user_id IS NOT NULL")
         .where(F.col("at") <= F.col("received") + F.expr("INTERVAL 1 MINUTE"))
@@ -254,19 +291,31 @@ def acts(messages):
     )
 
 
-def counted(batch) -> list[dict]:
+def counted(batch, policies: Iterable[Policy] = ()) -> list[dict]:
     from pyspark.sql import functions as F
 
+    search = next((p for p in policies if p.rule == "N04"), None)
+    keep = F.col("rule") != "N04"
+    if search:
+        keep = keep | (F.col("at") >= F.lit(str(search.since)).cast("timestamp"))
     rows = (
-        batch.withColumn("slot", F.floor(F.unix_timestamp("at") / STEP))
+        batch.where(keep)
+        .withColumn("slot", F.floor(F.unix_timestamp("at") / STEP))
         .groupBy("rule", "user_id", "slot", "text")
         .agg(
             F.count("*").alias("total"),
+            F.collect_set("search_key").alias("searches"),
             F.date_format(F.min("at"), "yyyy-MM-dd HH:mm:ss.SSS").alias("first_at"),
         )
         .collect()
     )
-    return [row.asDict() | {"first_at": datetime.fromisoformat(row.first_at)} for row in rows]
+    result = []
+    for row in rows:
+        item = row.asDict() | {"first_at": datetime.fromisoformat(row.first_at)}
+        if row.rule == "N04":
+            item.update(policy_id=search.id, total=len(row.searches))
+        result.append(item)
+    return result
 
 
 def main() -> None:
@@ -296,8 +345,8 @@ def main() -> None:
     watch, state = Watch(), {"last": None}
 
     def write(batch, number: int) -> None:
-        rows = counted(batch)
         policies = load_policies(engine)
+        rows = counted(batch, policies)
         if longest(policies) + MARGIN > held:
             raise RuntimeError("기간이 더 긴 정책이 생겼습니다. 다시 켜서 앞의 기록부터 읽습니다.")
         hits = watch.judge(policies, watch.add(rows))
