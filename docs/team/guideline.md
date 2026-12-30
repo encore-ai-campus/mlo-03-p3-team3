@@ -13,7 +13,7 @@
 | 코드는 어디에 두나? | [프로젝트 구조](../project-structure.md) |
 | API 요청·응답 형식은? | 구현 후 FastAPI `/docs`. 구현 전 기획서 §5.5와 [API 초안](../design/api-spec.md) |
 | 이벤트 필드는? | [`contracts/events/` 스키마](../../contracts/events)와 [Kafka 이벤트 명세](../design/kafka-event-spec.md) |
-| 검사·배포 흐름은? | [검사와 CI](../development-guide.md#검사와-ci), [배포 경로](../../infra/jenkins/README.md). 초안은 기획서 §7.2와 이 문서 §4·§8 |
+| 검사·배포 흐름은? | [검사와 CI](../development-guide.md#검사와-ci), [배포 경로](../../infra/jenkins/README.md). 초안은 이 문서 §4·§8 |
 | 결정은 어디에? | 해당 날짜 회의록 ‘결정 사항’ |
 
 기획서 수치(용량, 글자 수, 임계값)를 바꾸면 기획서 버전을 올리고 변경 한 줄을 남기세요.
@@ -67,7 +67,7 @@
 | 저장소 | 스킬팩 검증 | `python scripts/verify_team_skills.py` |
 
 - 백엔드 개발 도구 설치: `backend`에서 `python -m pip install -r requirements-dev.txt`. 서버 배포용 `requirements.txt`에 개발 도구를 넣지 마세요.
-- **PR 전 전체 검사**: 저장소 루트에서 `python scripts/verify.py`(대상만: `backend`·`frontend`·`repo`). GitHub Actions CI가 같은 검사를 PR마다 실행합니다.
+- **PR 전 전체 검사**: 저장소 루트에서 `python scripts/verify.py`(대상만: `backend`·`frontend`·`repo`). GitHub Actions CI는 `develop` 대상 PR에서 바뀐 것과 관련된 검사만 하고, 병합한 뒤 전부 검사합니다.
 - 테스트 0건은 통과가 아닙니다. pytest·Vitest 모두 테스트를 찾지 못하면 실패합니다.
 
 ## 5. 테스트 규칙

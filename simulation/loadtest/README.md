@@ -95,14 +95,6 @@ python seed_tmi.py --grow-to 3600000                           # 1년 후 규모
 python seed_tmi.py --cleanup                                   # 부하 데이터 삭제
 ```
 
-## 시나리오 수치 (페르소나 하루 계획 시뮬레이션 기준)
-
-| 시점 | 사용자 | 하루 게시물 | 하루 검색 | 피크 검색 | 누적 게시물 |
-|---|---|---|---|---|---|
-| 현재(오픈 6개월) | 5,000 | 약 5,300 | 약 1만 | 초당 0.5~0.7 | 약 82만 |
-| 1년 후 | 1만 | 약 1.06만 | 약 2만 | 초당 1~1.4 | 약 360만 |
-| 2년 후 | 2만 | 약 2.1만 | 약 4만 | 초당 2~2.8 | 약 920만(추정) |
-
 ## 주의
 
 - 운영 대상에 부하를 줄 때는 팀과 시간을 조율하세요(AGENTS.md). 측정 중 실제 사용자 검색도 느려집니다.
@@ -125,7 +117,7 @@ python seed_tmi.py --cleanup                                   # 부하 데이�
 | 2026-12-23 | MariaDB | v0.11.0 | 위와 같음 | 12.6건/초 | - |
 | 2026-12-23 | Elasticsearch(임시 구성) | v0.11.0 | 위와 같음 | **25건/초까지 확인** | - |
 
-두 엔진의 비교 결과는 [검색 엔진 비교](../../docs/design/search-es-mariadb-comparison.md)에 있다. v0.7.0 측정은 29,003건에 실패가 없었다. 상한에서 MariaDB CPU는 100%, FastAPI는 37~47%였다. v0.7.0의 단계별 값은 [검색 성능 계획](../../docs/design/search-performance-plan.md)에 있다.
+두 엔진의 비교 결과는 [검색 엔진 비교](../../docs/design/search-es-mariadb-comparison.md)에 있다. v0.7.0 측정은 29,003건에 실패가 없었다. 상한에서 MariaDB CPU는 100%, FastAPI는 37~47%였다. v0.7.0의 단계별 값은 [검색 성능 기록](../../docs/design/search-performance-requirements.md#개선-뒤-재측정-2026-12-22-v070-mariadb-2-vcpu4gb)에 있다.
 
 ## Elasticsearch와 비교하기 ([#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144))
 
@@ -147,20 +139,7 @@ v0.7.0 결과와 바로 비교하면 **Elasticsearch만의 효과를 알 수 없
 - Elasticsearch가 응답하지 못하면 MariaDB로 대신하지 않고 503을 준다. 실패로 집계되며, 5%를 넘으면 그 단계에서 멈춘다.
 - 병목이 DB에서 FastAPI나 Elasticsearch로 옮겨 갈 수 있으므로 서버 세 대의 CPU를 모두 기록한다. ES(192.168.0.231)는 MariaDB·FastAPI와 다른 PC에서 돌기 때문에, 엔진을 바꾸면 DB의 일이 다른 PC로 옮겨 간다.
 
-## 2026-12-22 오전 측정 상세 (개선 전)
-
-운영 경로 HAProxy → fastapi-01(1 vCPU, uvicorn 1프로세스) → MariaDB(1 vCPU, 2GB). 게시물은 당시 약 2.1만 건으로 계산했으나, 같은 날 확인한 실제 수는 35,768건이다.
-
-| 측정 | 결과 |
-|---|---|
-| `burst.py` 비로그인 계단 (동시 1–48, 3회, 7,095건) | 동시 1: p50 374ms·p95 556ms. **처리량 상한 3.1건/초**, 동시 48에서 p95 15.2s |
-| `locustfile.py` steady 비로그인 0.85건/초 × 20분 | p50 350ms·p95 530ms, 오류 0. 현재 피크 수요에서는 안정 |
-| `locustfile.py` ladder 로그인 (2–24명 × 0.5건/초, 2회) | 3건/초까지 처리, **상한 3.23건/초**. 12명(6건/초)에서 p95 5.8s로 중단 |
-| 서버 CPU (ladder 중 `top`) | 상한에서 **MariaDB CPU 100%**, FastAPI 13%. 디스크 대기 0% → **병목은 DB CPU** |
-
-로그인 p50은 617ms로 비로그인 374ms보다 길었지만 원인은 확정하지 못했다. 로그인 2명 단계는 요청이 거의 모두 겹쳐 실행됐다. 개선 뒤 로그인 1명으로 잰 p50은 192ms였다.
-
-### 용량 추정 (`capacity.py`)
+## 용량 추정 (`capacity.py`)
 
 2026-12-22 개선 후 측정값(v0.7.0, MariaDB 2 vCPU, 게시물 35,768건, 상한 9.7건/초)을 기준으로 한다. 임시 MariaDB에서 게시물을 3.6만 → 28.8만 건으로 늘리니 검색 1건의 DB CPU가 59ms → 355ms로 거의 직선으로 늘었다. 모델은 실측 1~8건/초의 p95와 11% 안에서 맞는다(`--check`).
 

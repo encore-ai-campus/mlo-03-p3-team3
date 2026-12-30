@@ -22,7 +22,7 @@
 > 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3·§4·§5.5–5.8, [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), [확정 ERD v0.2](erd.md).
 > 스택: FastAPI 0.168 · SQLAlchemy 2.1 · PyMySQL → MariaDB(InnoDB, utf8mb4).
 >
-> v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고, 실험, 트렌드 분석, 데이터 품질·지표 정의를 추가했습니다(v0.3에서 사용자·관리자 문서로 나뉨). 피드·검색 응답에 `ads`, 통계 응답에 `metric_version`·`quality_warning`이 붙습니다.
+> v0.2: 채용 공고 기반 추가 요구사항에 따라 광고, 실험, 트렌드 분석, 데이터 품질·지표 정의를 추가했습니다(v0.3에서 사용자·관리자 문서로 나뉨). 피드·검색 응답에 `ads`, 통계 응답에 `metric_version`·`quality_warning`이 붙습니다.
 >
 > v0.3: 엔드포인트를 [사용자 서비스 API](api-spec-user.md)와 [관리자 API](api-spec-admin.md) 두 문서로 나눴습니다. 이 문서에는 두 문서가 같이 따르는 표기·공통 규칙·공통 스키마와 결정 사항만 남겼습니다. §0–§2 번호는 그대로라서 다른 문서의 `API §1.4` 같은 참조는 바뀌지 않습니다.
 
@@ -130,8 +130,6 @@
 ```
 
 ## 3. 서비스별 담당 범위
-
-개발 단위(기능 ID)와 마이그레이션 순서는 [SNS 백엔드 기능 분할](sns-backend-features.md)에 있습니다.
 
 | 서비스 | 사용자 서비스 API | 관리자 API | 백엔드 모듈(`services/<서비스>/backend/tmi_<서비스>/modules/`) |
 |---|---|---|---|
