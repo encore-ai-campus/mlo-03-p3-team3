@@ -585,6 +585,25 @@ def test_follower_sample_reads_the_same_sunday_and_excludes_the_cutoff(spark, st
     )
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [FOLLOWS, "user_id BIGINT, target_user_id BIGINT, created_at TIMESTAMP"],
+    ids=["followee_id", "target_user_id"],
+)
+def test_follower_count_and_sample_read_both_follow_column_names(spark, store, schema):
+    """#429 전후의 팔로우 사본을 주말 팔로워와 DQ-CR04가 같은 이름으로 읽는다."""
+    rows = [(2, 1, at(SUNDAY, 23)), (3, 1, at(SUNDAY, 24)), (1, 2, at(SUNDAY, 1))]
+    store.write(spark.createDataFrame(rows, schema), job.FOLLOWS, SUNDAY)
+    counted = job.followers(store, SUNDAY).collect()
+    assert sorted((row.author_id, row["count"]) for row in counted) == [(1, 1), (2, 1)]
+    expected = spark.createDataFrame([(1, 1), (2, 1)], "author_id BIGINT, follower_count BIGINT")
+    assert job.follower_gap(store, expected, SUNDAY) == 0
+    assert (
+        job.follower_gap(store, expected.selectExpr("author_id", "0L AS follower_count"), SUNDAY)
+        == 2
+    )
+
+
 def test_missing_member_snapshot_and_duplicate_keys_preserve_publication(
     spark, store, quality_db, monkeypatch, tmp_path
 ):

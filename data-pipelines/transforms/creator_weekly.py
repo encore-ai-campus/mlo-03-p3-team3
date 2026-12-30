@@ -223,17 +223,23 @@ def linked(lake: Lake, days: list[date], posts):
     )
 
 
+def follows(lake: Lake, day: date):
+    """팔로우 사본의 받은 회원을 author_id로 읽는다.
+
+    #429에서 followee_id를 target_user_id로 바꿨다. 그 전에 뜬 사본은 옛 이름이다.
+    """
+    found = lake.read(FOLLOWS, [day])
+    author = "target_user_id" if "target_user_id" in found.columns else "followee_id"
+    return found.selectExpr(f"{author} AS author_id", "created_at")
+
+
 def followers(lake: Lake, sunday: date):
     """그 주 일요일 24:00(한국 시간)에 있던 팔로우 수. 그날 사본이 없으면 None."""
     if not lake.has(FOLLOWS, sunday):
         return None
     end = bounds(sunday)[1].replace(tzinfo=None)
     return (
-        lake.read(FOLLOWS, [sunday])
-        .where(f"created_at < TIMESTAMP '{end}'")
-        .groupBy("followee_id")
-        .count()
-        .withColumnRenamed("followee_id", "author_id")
+        follows(lake, sunday).where(f"created_at < TIMESTAMP '{end}'").groupBy("author_id").count()
     )
 
 
@@ -592,16 +598,17 @@ def follower_gap(lake: Lake, frame, sunday: date) -> int:
     sample = frame.select("author_id", "follower_count").orderBy("author_id").take(FOLLOWER_SAMPLE)
     if not sample:
         return 0
-    end = bounds(sunday)[1].replace(tzinfo=None)
-    source = lake.read(FOLLOWS, [sunday])
+    # 시간대가 있는 값이어야 Spark가 실행 기기의 시간대로 읽지 않는다.
+    end = bounds(sunday)[1]
     rows = (
-        source.where(F.col("followee_id").isin(*[row.author_id for row in sample]))
+        follows(lake, sunday)
+        .where(F.col("author_id").isin(*[row.author_id for row in sample]))
         .where(F.col("created_at") < F.lit(end))
-        .groupBy("followee_id")
+        .groupBy("author_id")
         .count()
         .collect()
     )
-    counts = {row.followee_id: row["count"] for row in rows}
+    counts = {row.author_id: row["count"] for row in rows}
     return sum(row.follower_count != counts.get(row.author_id, 0) for row in sample)
 
 

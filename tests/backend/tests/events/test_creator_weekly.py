@@ -6,7 +6,7 @@
 import json
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -109,7 +109,8 @@ def test_each_action_is_in_the_korean_day_it_was_taken(spark, store, db):
         assert store.has(job.ACTIONS, DAY - timedelta(days=n))
     row = store.read(job.ACTIONS, [DAY]).where("id = 2").first().asDict()
     assert (row["action_type"], row["target_type"], row["target_id"]) == ("suspend", "user", 5)
-    assert row["created_at"] == datetime(2026, 12, 27, 14, 59, 24)
+    # collect()는 실행 기기의 시간대로 naive 값을 돌려준다.
+    assert row["created_at"].astimezone(UTC) == datetime(2026, 12, 27, 14, 59, 24, tzinfo=UTC)
     assert not {"reason", "operator_id", "idempotency_key"} & set(row)
 
 
@@ -152,8 +153,8 @@ FOLLOWS = "follower_id BIGINT, followee_id BIGINT, created_at TIMESTAMP"
 
 
 def at(day: date, hour: float = 12) -> datetime:
-    """한국 시간 그날 hour시의 UTC(초 단위 없는 naive)."""
-    return bounds(day)[0].replace(tzinfo=None) + timedelta(hours=hour)
+    """한국 시간 그날 hour시. 시간대가 없으면 Spark가 실행 기기의 시간대로 읽는다."""
+    return bounds(day)[0] + timedelta(hours=hour)
 
 
 class Week:
