@@ -3,6 +3,8 @@
 - engine: 테스트마다 새 SQLite 파일 DB(모든 모듈 테이블 create_all)
 - client / new_client(): 앱 TestClient. 회원마다 따로 만들어 쿠키를 나눈다.
 - auth_client / other_client: 가입·로그인을 마친 테스트 회원 T1·T2
+- split_db: tmi, tmi_admin처럼 나눠 둔 DB. 배치 시험이 쓴다
+- spark / store: 배치 시험의 Spark와 데이터 레이크. pyspark가 없으면 건너뛴다
 - check_events: 테스트 중에 생긴 모든 이벤트를 형식 파일과 대조한다(자동)
 """
 
@@ -85,6 +87,47 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
         for rate_limiter in limiters:
             rate_limiter.reset()
         test_engine.dispose()
+
+
+@pytest.fixture
+def split_db(tmp_path):
+    """이름마다 파일이 따로인 SQLite. 예: split_db("tmi", "tmi_admin", CHAR_LENGTH=len)"""
+    made = []
+
+    def connect(*names: str, **functions) -> Engine:
+        engine = create_engine("sqlite://")
+
+        @event.listens_for(engine, "connect")
+        def attach(connection, _record) -> None:
+            for name, function in functions.items():
+                connection.create_function(name, 1, function)
+            for name in names:
+                connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
+
+        made.append(engine)
+        return engine
+
+    yield connect
+    for engine in made:
+        engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def spark(request):
+    pytest.importorskip("pyspark")
+    from ad_mart import session
+
+    made = session(request.module.__name__)
+    made.sparkContext.setLogLevel("ERROR")
+    yield made
+    made.stop()
+
+
+@pytest.fixture
+def store(spark, tmp_path):
+    from lake import Lake
+
+    return Lake(spark, (tmp_path / "lake").as_uri())
 
 
 @pytest.fixture(autouse=True)

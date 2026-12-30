@@ -1,14 +1,10 @@
 """같은 한국 날짜의 태그를 시간별로 집계한다. 게시물 원문은 쓰지 않는다."""
 
 import json
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
+import hourly_tags as tags
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import hourly_tags as tags  # noqa: E402
 
 START = datetime(2026, 12, 28, 15)  # 한국 시간 자정
 

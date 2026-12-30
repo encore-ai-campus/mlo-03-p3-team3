@@ -2,17 +2,15 @@
 
 import json
 import sqlite3
-import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import search_schedule
 
 ROOT = Path(__file__).resolve().parents[4]
 DASHBOARD = ROOT / "infra/monitoring/tmi-search-runs.json"
 DAY = "2026-12-27"
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_schedule  # noqa: E402
 
 
 def kst(value, source, target):

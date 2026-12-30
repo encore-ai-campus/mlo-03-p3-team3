@@ -3,19 +3,17 @@
 import json
 import shutil
 import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+import search_metrics as metrics
 from sqlalchemy import create_engine
 
 from tmi_sns.modules.events.models import EventOutbox
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_metrics as metrics  # noqa: E402
 
 DASHBOARD = json.loads((ROOT / "infra/monitoring/tmi-pipeline.json").read_text("utf-8"))
 PANELS = {panel["id"]: panel for panel in DASHBOARD["panels"]}

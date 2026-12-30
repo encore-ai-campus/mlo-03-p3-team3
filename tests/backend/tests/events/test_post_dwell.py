@@ -6,12 +6,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import daily
+import post_dwell as dwell
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import daily  # noqa: E402
-import post_dwell as dwell  # noqa: E402
+from tests.batch import make
 
 DAY = date(2026, 12, 22)
 NOON = "2026-12-22T03:00:00.000Z"  # 한국 시간 낮 12시
@@ -39,16 +39,9 @@ def watched(post_id: int, covered: int, duration: int = 10_000) -> dict:
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     """tmi와 tmi_admin을 따로 둔 SQLite. 표의 열은 실제 SQL 파일에서 가져온다."""
-    engine = create_engine(f"sqlite:///{tmp_path / 'main.db'}")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record) -> None:
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH '{tmp_path / name}.db' AS {name}")
-        connection.create_function("CHAR_LENGTH", 1, len)
-
+    engine = split_db("tmi", "tmi_admin", CHAR_LENGTH=len)
     columns = [
         line.split("`")[1]
         for line in SQL.read_text(encoding="utf-8").splitlines()
@@ -56,19 +49,9 @@ def db(tmp_path):
     ]
     assert tuple(columns) == dwell.COLUMNS
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tmi.posts (id INTEGER PRIMARY KEY, title, content)"))
-        connection.execute(
-            text(
-                f"CREATE TABLE tmi_admin.post_dwell_daily ({', '.join(columns)}, "
-                "PRIMARY KEY (stat_date, post_id))"
-            )
-        )
-        connection.execute(
-            text(
-                "CREATE TABLE tmi_admin.pipeline_runs (id INTEGER PRIMARY KEY, job, "
-                "partition_dt, is_backfill, status, rows_written, started_at, ended_at)"
-            )
-        )
+        make(connection, "tmi.posts", "id INTEGER PRIMARY KEY, title, content")
+        make(connection, "tmi_admin.post_dwell_daily", ", ".join(columns), "stat_date, post_id")
+        make(connection, "tmi_admin.pipeline_runs")
         connection.execute(
             text("INSERT INTO tmi.posts VALUES (1, :t, :c), (2, :t, :long), (3, :t, :c)"),
             {"t": "가" * 5, "c": "나" * 21, "long": "다" * 2000},

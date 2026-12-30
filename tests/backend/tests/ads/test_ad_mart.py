@@ -6,25 +6,24 @@
 import json
 import random
 import re
-import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import ad_mart as mart
+import ad_performance as old
+import ad_training as training
+import db_daily
+import lake
+import lake_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
+
+from tests.batch import columns, make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import ad_mart as mart  # noqa: E402
-import ad_performance as old  # noqa: E402
-import ad_training as training  # noqa: E402
-import db_daily  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
 
 DAY = date(2026, 12, 10)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 SIM = "feed0257-0000-4000-8000-000000000001"
 REAL = "4f1c2d3e-0000-4000-8000-000000000001"
 
@@ -34,20 +33,9 @@ def at(day: date, hour: float = 12) -> datetime:
     return lake_daily.bounds(day)[0] + timedelta(hours=hour)
 
 
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_ads", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_ads", "tmi_admin")
     tables = {
         "tmi": ["media_assets"],
         "tmi_ads": (
@@ -58,11 +46,7 @@ def db(tmp_path):
     with engine.begin() as connection:
         for schema, names in tables.items():
             for name in names:
-                listed = ", ".join(
-                    "id INTEGER PRIMARY KEY" if column == "id" else column
-                    for column in columns(name)
-                )
-                connection.execute(text(f"CREATE TABLE {schema}.{name} ({listed})"))
+                make(connection, f"{schema}.{name}")
         connection.execute(text("CREATE UNIQUE INDEX tmi_admin.one ON dq_checks (check_id)"))
         put(connection, "tmi_ads.advertisers", id=1, profile_user_id=900, status="active")
         put(
@@ -105,8 +89,7 @@ def db(tmp_path):
                 version=1,
             )
         put(connection, "tmi.media_assets", id=5, storage_key="posts/a.jpg")
-    yield engine
-    engine.dispose()
+    return engine
 
 
 def put(connection, table: str, **row) -> None:
@@ -392,15 +375,6 @@ class World:
     def fact(self, day: date) -> dict[str, dict]:
         rows = self.lake.read(mart.FACT, [day]).drop("served_at", "exposed_at", "clicked_at")
         return {row.impression_id: row.asDict() for row in rows.collect()}
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = mart.session("test-ad-mart")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 @pytest.fixture

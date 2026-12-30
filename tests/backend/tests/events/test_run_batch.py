@@ -8,16 +8,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import ad_mart
 import pytest
+import search_daily as gold
+import search_quality_hourly as quality
+import search_rank_hourly as rank
+import search_reformulations_daily as pairs
 from sqlalchemy import create_engine, event, text
 
 TRANSFORMS = Path(__file__).resolve().parents[4] / "data-pipelines/transforms"
-sys.path.insert(0, str(TRANSFORMS))
-import ad_mart  # noqa: E402
-import search_daily as gold  # noqa: E402
-import search_quality_hourly as quality  # noqa: E402
-import search_rank_hourly as rank  # noqa: E402
-import search_reformulations_daily as pairs  # noqa: E402
 
 DAY = "2026-12-30"
 

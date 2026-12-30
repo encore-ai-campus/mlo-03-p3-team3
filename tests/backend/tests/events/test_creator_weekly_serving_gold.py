@@ -12,18 +12,15 @@ import pytest
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import make_url
 
-from tests.events import test_creator_weekly as phase3
 from tests.events.test_creator_weekly import MONDAY, SCHEMAS, SUNDAY, at, by_author, job
 from tests.events.test_creator_weekly_gold import FACT_SUNDAY, FUTURE, confirm_day, seed_inputs
 
 # isort: split
-import creator_publication as gold  # noqa: E402
-import creator_weekly_serving as serving  # noqa: E402
-import daily  # noqa: E402
-import lake_daily  # noqa: E402
+import creator_publication as gold
+import creator_weekly_serving as serving
+import daily
+import lake_daily
 
-spark = phase3.spark
-store = phase3.store
 OLDER = MONDAY - timedelta(weeks=1)
 WEEKS = [OLDER, MONDAY, FUTURE]
 CLEAN = [
