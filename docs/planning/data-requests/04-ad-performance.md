@@ -113,7 +113,7 @@ flowchart LR
 | 단계 | 표 | 한 행 | 보존 |
 | --- | --- | --- | --- |
 | Bronze | `raw.db_ad_transactions` | 그날의 거래 한 건 | 30일 |
-| Bronze | `raw.db_ad_creatives`, `db_ad_groups`, `db_ad_campaigns`, `db_advertisers`, `db_ad_media` | 그날 있던 소재, 그룹, 캠페인, 광고주, 사진 | 30일 |
+| Bronze | `raw.db_ad_creatives`, `db_ad_groups`, `db_ad_campaigns`, `db_advertisers` | 그날 있던 소재, 그룹, 캠페인, 광고주. 사진은 요청서 1의 `db_media_assets`를 읽음 | 30일 |
 | Silver | `clean.ad_ledger` | 과금이나 취소 한 건. 취소도 원래 노출 번호로 이음 | 180일 |
 | Silver | `clean.ad_catalog` | 그날의 소재 하나와 단가, 상태, 사진 위치 | 180일 |
 | Gold | `mart.fact_ad_impression` | 내보낸 광고 한 번 | 365일 |
