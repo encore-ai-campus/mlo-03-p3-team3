@@ -1,0 +1,12 @@
+# 매일 한국 시간 아침 7시에 어제와 그제의 레이크 표 폴더를 Hive Metastore에 등록한다. 하루 배치가 모두 끝난 뒤다.
+# install_spark.sh의 batches에 hive_daily를 넣어야 설치된다. 켜는 순서: data-pipelines/transforms/HIVE_CATALOG.md
+[Unit]
+Description=TMI Spark batch timer (hive_daily)
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 Asia/Seoul
+# 그 시각에 VM이 꺼져 있었으면 켜진 뒤 바로 실행한다.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

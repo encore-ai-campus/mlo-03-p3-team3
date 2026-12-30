@@ -484,6 +484,46 @@ def parity_ok(result: dict) -> bool:
     )
 
 
+def day_folder(base: str, table: str, day: date) -> str:
+    layer, short = split_name(table)
+    return f"{location(base, f'{layer}/{short}')}/dt={day}"
+
+
+def ready(spark, folder: str) -> bool:
+    """그날 폴더에 _SUCCESS가 있는지. 날짜 폴더가 없는 표(차원 표)도 False다."""
+    jvm = spark._jvm.org.apache.hadoop.fs
+    path = jvm.Path(folder + "/_SUCCESS")
+    return bool(path.getFileSystem(spark._jsc.hadoopConfiguration()).exists(path))
+
+
+def register_day(
+    spark,
+    table: str,
+    day: date,
+    base: str,
+    tables: dict,
+    *,
+    apply: bool,
+    runner: Callable[[str], None] | None = None,
+) -> list[str]:
+    """하루 폴더를 등록하는 문장. apply면 실행까지 한다. 폴더 준비 확인은 부르는 쪽이 한다."""
+    if table in TWO_LEVEL:
+        raise CatalogError(f"{table}: 두 단계 파티션 표는 아직 등록하지 않습니다")
+    table_comment(table, tables)
+    layer, _ = split_name(table)
+    folder = day_folder(base, table, day)
+    values = day_partitions(day)
+    found = _found(spark, table, folder, ["dt"], tables)
+    registered = _registered(spark, table)
+    where = _partition(spark, table, values) if registered else None
+    steps = plan(found, registered, values, True, base, _database(spark, layer), where)
+    if apply:
+        run = runner or spark.sql
+        for sql in steps:
+            run(sql)
+    return steps
+
+
 def main(argv: list[str], runner: Callable[[str], None] | None = None) -> int:
     import argparse
 
@@ -505,27 +545,16 @@ def main(argv: list[str], runner: Callable[[str], None] | None = None) -> int:
 
     spark = SparkSession.builder.enableHiveSupport().getOrCreate()
     spark.conf.set("spark.sql.session.timeZone", "UTC")  # M7
-    layer, short = split_name(table)
-    folder = f"{location(base, f'{layer}/{short}')}/dt={day}"
-    jvm = spark._jvm.org.apache.hadoop.fs
-    path = jvm.Path(folder + "/_SUCCESS")
-    if not path.getFileSystem(spark._jsc.hadoopConfiguration()).exists(path):
+    folder = day_folder(base, table, day)
+    if not ready(spark, folder):
         raise CatalogError(f"{folder}: _SUCCESS가 없어 등록하지 않습니다")
-    values = day_partitions(day)
     if args.mode == "check":
         result = {"table": table, "dt": str(day)} | _parity(spark, table, folder, day)
         print(json.dumps(result))
         return 0 if parity_ok(result) else 1
-    found = _found(spark, table, folder, ["dt"], tables)
-    registered = _registered(spark, table)
-    where = _partition(spark, table, values) if registered else None
-    steps = plan(found, registered, values, True, base, _database(spark, layer), where)
+    steps = register_day(spark, table, day, base, tables, apply=args.mode == "apply", runner=runner)
     if args.mode == "plan":
         print(";\n\n".join(steps) + (";" if steps else "-- 바꿀 것 없음"))
-        return 0
-    run = runner or spark.sql
-    for sql in steps:
-        run(sql)
     return 0
 
 
