@@ -35,7 +35,7 @@ def saved(engine) -> dict[tuple[str, str], int]:
 
 
 def test_every_column_of_the_installed_table_is_filled():
-    assert list(content.COLUMNS) == columns()
+    assert list(content.COLUMNS) == columns("content_hourly")
 
 
 def test_only_finished_hours_are_counted():

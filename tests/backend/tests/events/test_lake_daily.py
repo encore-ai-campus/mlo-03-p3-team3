@@ -10,9 +10,9 @@ import lake_daily as job
 import mart
 import pytest
 import quality
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
-from tests.batch import columns, make
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -279,19 +279,12 @@ def test_days_whose_original_is_gone_are_not_made_again():
     assert job.with_raw({DAY, first, first - timedelta(days=1)}, DAY) == [first, DAY]
 
 
-def test_backfill_is_written_in_the_run_log(monkeypatch):
+def test_backfill_is_written_in_the_run_log(monkeypatch, split_db):
     """실행기가 넘긴 재처리 여부를 실행 기록에 반영한다."""
     monkeypatch.delenv("IS_BACKFILL", raising=False)
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute("ATTACH DATABASE ':memory:' AS tmi_admin")
-
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text(f"CREATE TABLE tmi_admin.pipeline_runs ({columns('pipeline_runs')})")
-        )
+        make(connection, "tmi_admin.pipeline_runs")
     for value in (None, "1"):
         if value:
             monkeypatch.setenv("IS_BACKFILL", value)
