@@ -285,7 +285,11 @@ def test_search_clicks_reach_the_server(world, sent, searched, monkeypatch):  # 
     result, folder, _ = go(monkeypatch, world, visits)
     assert result == "오늘 계획을 마침" and not live.rows(folder, "errors.csv")
     clicks = [m["payload"] for m in sent if m["event_type"] == "search.result_clicked"]
-    assert Counter(kind for kind, _ in searched) == {"search.completed": 4, "search.refined": 4}
+    assert Counter(kind for kind, _ in searched) == {
+        "search.completed": 4,
+        "search.refined": 4,
+        "search.served": 8,
+    }
     assert len(clicks) == 4
     assert {row["search_id"] for row in clicks} == {str(row["search_id"]) for _, row in searched}
     assert sum(int(row[3]) for row in live.rows(folder, "batches.csv")) == 0
@@ -294,5 +298,5 @@ def test_search_clicks_reach_the_server(world, sent, searched, monkeypatch):  # 
 def test_old_service_gets_no_new_events(world, sent, searched, monkeypatch):  # noqa: F811
     monkeypatch.setattr(live, "abilities", lambda _: [])
     go(monkeypatch, world, [visit(1, views=3, queries=["라떼"])])
-    assert [kind for kind, _ in searched] == ["search.completed"]
+    assert [kind for kind, _ in searched] == ["search.completed", "search.served"]
     assert "search.result_clicked" not in {message["event_type"] for message in sent}
