@@ -177,7 +177,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
 | [`db_daily`](../systemd/tmi-spark-batch@db_daily.timer) | 매일 05:50 | `member_retention` 전에 DB 사본을 준비합니다. |
 | [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
-| [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) | 매일 06:10 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
+| [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) | 매일 06:14 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
 | [`feed_daily`](../systemd/tmi-spark-batch@feed_daily.timer) | 매일 06:20 | 회원 사본을 읽습니다. |
 | [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) | [매일 06:30](../systemd/tmi-spark-batch@creator_weekly.timer) | 매일 제재 사본을 만들고 월요일에는 전전 주를 확정한 뒤 직전 주의 잠정 결과를 게시합니다. |
 | [`feed_ranking`](../systemd/tmi-spark-batch@feed_ranking.timer) | 월요일 06:40 | 주 1회 실행합니다. |
@@ -186,6 +186,76 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 검색은 [별도 예약표](#검색-배치-이관)를 따릅니다. 일반 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 
 지난 날짜를 다시 계산하는 방법은 [재처리 안내](../../data-pipelines/workflows/README.md)에 있습니다.
+
+- **시각 규칙:** 매시 00~13분은 시간별 작업의 자리입니다. 하루·주간 배치를 새로 예약할 때는 14분 이후에 둡니다. 이미 06:00에 도는 `ad_mart`만 예외입니다.
+- **이름 규칙:** 예약 이름이 작업 ID입니다. Spark 앱 이름은 `tmi-` 뒤에 작업 ID의 `_`를 `-`로 바꿔 쓰고, 하루 배치에는 대상일을 붙입니다. 예: `rank_recent` → `tmi-rank-recent`
+
+이름을 맞추기 전의 앱은 다음과 같이 찾습니다.
+
+| 작업 ID | 전 앱 이름 |
+| --- | --- |
+| `rank_recent`, `search_rank_hourly` | `tmi-search-rank-hourly`. **날짜가 없으면** 두 작업이 섞인 옛 이력이므로 입력으로 구분합니다(Kafka는 잠정, `fact_search`는 확정) |
+| `hourly_tags` | `tmi-content-tag-hourly` |
+| `search_reformulations_daily` | `tmi-search-reformulations <날짜>` |
+| `member_retention` | `member-retention` |
+
+### 앞 작업 확인
+
+일반 배치는 앞 작업이 끝나야 생기는 HDFS의 `_SUCCESS`를 작업 안에서 확인합니다. 검색 예약처럼 `run_batch.sh`에서 이력까지 확인하는 검사는 아직 넣지 않았습니다. **`member_retention`과 `creator_weekly`는 나중에 되살릴 수 없는 DB 사본부터 뜨므로, 실행 전에 막으면 그날 사본을 잃습니다.**
+
+| 작업 | 지금 확인하는 것 | 이력 검사를 더할 때 |
+| --- | --- | --- |
+| `ad_mart` | `lake_daily`의 `clean/ad_events` | `lake_daily` 성공. 소재 사본을 뜬 뒤에 검사 |
+| `feed_daily` | `lake_daily`의 `clean/post_exposures`, `db_daily`의 글 사본 | `lake_daily`와 `db_daily` 성공. 시작할 때 검사 |
+| `feed_ranking` | 확정된 `feed_daily` 결과의 날 수 | 필요 없음. 빠진 날은 빼고 만듦 |
+| `safety_daily` | `lake_daily`의 `clean/post_exposures` | `lake_daily` 성공. 사건 사본을 뜬 뒤에 검사 |
+| `member_retention` | 글 사본, 회원의 활동일 | 회원 사본을 뜬 뒤에 검사 |
+| `creator_weekly` | 월요일에 `lake_daily`의 최신 성공 이력까지 확인 | 이미 있음 |
+
+남은 틈은 하나입니다. `lake_daily`가 중요 품질 검사에서 실패해도 `clean`은 이미 완성돼, 이를 읽는 작업이 그대로 돕니다. 막으려면 대상일의 최신 `pipeline_runs`가 `success`인지 보는 함수를 `daily.py`에 두고 위 위치에서 부릅니다. 예약 실행에만 적용하고 날짜를 지정한 복구는 막지 않습니다. 막힌 작업은 10분 간격으로 세 번까지만 다시 시도하므로, 그 뒤의 복구 절차와 함께 넣어야 합니다.
+
+### 동시 실행 시험 절차
+
+**아직 실행하지 않았습니다.** 2027년 1월 5일 밤 이후에 따로 승인을 받고 합니다. 운영 배치는 결과와 이력을 DB에 쓰므로 `LAKE_DIR`만 바꿔 시험하면 안 됩니다. 아래는 노출 기록을 읽어 임시 폴더에만 쓰는 조회입니다.
+
+1. 매시 14분 뒤에 시작해 55분 전에 끝냅니다. 04:00~08:30은 피합니다. 스트리밍 3개가 켜져 있고, 대기 중인 YARN 작업이 없고, `gateway`의 `available` 메모리가 2.5GB 이상인지 확인합니다.
+2. `gateway`의 root 셸에서 1건, 2건, 3건을 차례로 실행합니다. 배치 잠금을 잡고 있어 운영 배치와 섞이지 않습니다. 잠금을 얻지 못하면 바로 멈춥니다. 세 번 되풀이해 가운데 값을 씁니다.
+
+   ```bash
+   (
+   set -eu
+   exec 9< /var/lib/tmi-spark/batch.lock
+   flock -n 9
+   from=2026-12-29 to=2027-01-04
+   base=/user/tmi-spark/batch-test/$(date +%Y%m%d-%H%M%S)
+   for n in 1 2 3; do
+     (( 10#$(date +%M) >= 14 && 10#$(date +%M) < 45 )) || { echo "시간이 모자라 멈춥니다"; exit 1; }
+     (( $(free -m | awk '/^Mem/ {print $7}') >= 2500 )) || { echo "메모리가 모자라 멈춥니다"; exit 1; }
+     begun=$(date +%s) pids=()
+     for i in $(seq "$n"); do
+       systemd-run --quiet --collect --wait --unit="tmi-batch-test-$n-$i" \
+         -p User=tmi-spark -p MemoryMax=1200M -p RuntimeMaxSec=8min \
+         -E HADOOP_CONF_DIR=/etc/hadoop -E JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+         /opt/spark/bin/spark-sql --properties-file /opt/spark/conf/yarn.conf --name "tmi-batch-test-$n-$i" \
+         --conf "spark.yarn.jars=hdfs:///user/tmi-spark/spark-3.5.8/*.jar" \
+         --conf spark.sql.catalogImplementation=in-memory --conf spark.sql.shuffle.partitions=4 \
+         -e "INSERT OVERWRITE DIRECTORY '$base/$n-$i' USING parquet
+             SELECT user_id, post_id, count(*) AS n, sum(visible_ms) AS ms FROM parquet.\`/clean/post_exposures\`
+             WHERE dt BETWEEN '$from' AND '$to' GROUP BY user_id, post_id" 9<&- &
+       pids+=($!)
+     done
+     failed=0
+     for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+     echo "$n건: $(( $(date +%s) - begun ))초, 실패 $failed"
+     (( failed == 0 )) || exit 1
+   done
+   )
+   ```
+
+3. 다른 창에서 5초마다 `free -m`과 `yarn application -list -appStates ACCEPTED`를 적습니다. 전체 시간, `ACCEPTED`에 머문 시간, 가장 적었던 `available` 메모리를 표로 남깁니다.
+4. **바로 멈출 때:** `available`이 500MB 아래로 내려가거나, 스트리밍이 재시작하거나, 워커가 빠졌을 때입니다. `systemctl stop 'tmi-batch-test-*'`를 실행하고, YARN에 `tmi-batch-test-`로 시작하는 작업이 남았으면 그 작업만 끕니다.
+5. **판단:** 2건의 전체 시간이 1건의 두 배보다 30% 이상 짧고, `available`이 1GB 이상 남고, 스트리밍이 2분 넘게 밀리지 않을 때만 2건을 검토합니다. 아니면 지금처럼 1건씩 돌립니다.
+6. 결과를 적은 뒤 이번에 만든 `batch-test/<시각>` 폴더만 확인하고 지웁니다.
 
 ## 검색 배치 선배포 기록
 
