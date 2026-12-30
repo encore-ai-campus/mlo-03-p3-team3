@@ -8,7 +8,7 @@
 
 - 조치는 추가만 되고 고치지 않습니다(되돌리기도 새 행). 그래서 지난 날도 같은 값으로 다시 뜰 수 있고, [광고 거래 사본](AD_MART.md)처럼 날짜별로 그날 만든 행만 담습니다.
 - 실행마다 마지막 날을 포함한 7일 중 아직 없는 날을 뜹니다. 다 뜬 날은 바꾸지 않습니다. 작업이 일주일 넘게 멈췄다면 `--date`로 지난 날을 다시 돌립니다.
-- 사유 문장(`reason`), 운영자, 멱등 키, 만료 시각은 읽지 않습니다. 정지가 풀렸는지는 `clean.users`의 상태로 봅니다.
+- 사유 문장(`reason`), 운영자, 멱등 키, 만료 시각은 읽지 않습니다. 정지가 풀렸는지는 `clean.users`의 상태와 만료 시각으로 봅니다.
 - 이 표는 이 작업만 씁니다. [요청서 3](../../docs/planning/data-requests/03-safety-review.md)의 안전 관제도 이 표를 읽습니다.
 
 ## 한 주를 작성자에게 붙이기 (`week()`, Phase 3)
@@ -23,11 +23,13 @@
 | `clean.follows` 그 주 일요일과 지난 일요일 사본 | 주말 팔로워 수, 잃은 팔로워 = 지난주 + 새 팔로워 − 이번 주. 지난 사본이 없으면 NULL |
 | `clean.post_changes` 7일 | 쓴 글(`post.created`), 숨긴 글(`post.hidden`, 고유 글) |
 | `raw.db_moderation_actions` 7일, `clean.comment_changes` 180일 | 경고·숨김·정지를 회원·글·댓글의 작성자에게 붙임 |
-| `clean.users` 일요일 사본 | 운영자 제외, `is_virtual`, `is_suspended`. **없으면 운영자를 거르지 못하고 두 열은 NULL** |
+| `clean.users` 일요일 사본(**꼭 있어야 함**) | 운영자 제외, `is_virtual`, `is_suspended`. 없으면 운영자를 거를 수 없어 그 주를 멈춤 |
 
 - 빼는 이유는 앞의 것부터 하나만 붙습니다: 작성자를 못 찾음 → 비회원 → 피드가 아닌 노출(`post_detail`) → 광고 글 → 운영자 → 자기 글. 품질 기록 `acts`와 `received`에 이유별 수가 있습니다.
 - 가상 회원은 거르지 않습니다. 시험 회원(`fake()`)은 `acts()`와 같게 처음부터 뺍니다.
-- 원천 하나라도 그 주의 날이 비면 `ValueError`로 멈춥니다(회원 사본은 예외).
+- 원천 하나라도 그 주의 날이 비면 `ValueError`로 멈춥니다. 회원 사본도 마찬가지입니다.
+- `monday`가 월요일이 아니면 `ValueError`입니다. 다른 요일부터 7일을 읽으면 두 달력 주가 섞여 같은 (`dt`, `author_id`)가 생깁니다.
+- `is_suspended`는 일요일 24:00(한국 시간)에 유효한 정지인지입니다. 앱과 같게 `status = 'suspended'`이고 `suspended_until`이 없거나 그 뒤일 때 true입니다. 정지가 끝나도 `status`는 `suspended`로 남으므로, **지금 회원 사본처럼 `suspended_until` 열이 없으면 정지 상태 회원은 NULL(판정 못 함)** 입니다. 요청서 5에 그 열을 맨 뒤에 NULL 허용으로 더해 달라고 요청할 예정입니다(T 규칙의 열 추가). 사본 시각(월요일 새벽)까지 사이에 걸리거나 풀린 정지는 구분하지 못합니다.
 - `DQ-CR02`: 붙이기 전 활동 수가 같은 주 `acts()`와 같음. `DQ-CR03`: 작성자를 못 찾은 활동 비율 ≤ 1%.
 
 ## 받은 반응 공용 함수 (`mart.received`)
@@ -46,15 +48,30 @@ received_rows(lake, days, posts)
 - 끈 것(`removed`)과 처음 옮긴 댓글(`captured`)은 세지 않습니다(`ACTS`와 같은 조건). 좋아요·북마크는 `grain` 기간 안의 (회원, 글) 쌍마다 한 번, 댓글과 새 팔로워는 이벤트마다 셉니다.
 - 자기 글에 한 좋아요·북마크·댓글은 뺍니다. 광고 글과 운영자는 거르지 않으므로 부르는 쪽이 정합니다.
 
-**요청서 5로 옮기는 방법(담당 확인 필요, 이 PR은 `member_retention.py`를 고치지 않음).** `build()`에서 `spark.sql(RECEIVED).createOrReplaceTempView("received")`를 아래로 바꾸고, `snapshot()`의 `tmi.posts` 조회(`authors` 뷰)를 지웁니다. 열 이름은 지금과 같고 `received_bookmark_count`가 하나 늘어납니다.
+**요청서 5로 옮기는 방법(요청서 5 담당이 함. 이 PR은 `member_retention.py`와 데이터 사전을 고치지 않음).** 세 가지를 같은 PR에서 바꿉니다.
 
-```python
-from mart import received
-posts = lake.read("clean/posts", [day])
-received(lake, [day], posts).drop("dt").createOrReplaceTempView("received")
+1. `build()`에서 `spark.sql(RECEIVED).createOrReplaceTempView("received")`를 아래로 바꾸고, `snapshot()`의 `tmi.posts` 조회(`authors` 뷰)를 지웁니다.
+
+   ```python
+   from mart import received
+   posts = lake.read("clean/posts", [day])
+   received(lake, [day], posts).drop("dt").createOrReplaceTempView("received")
+   ```
+
+2. `build()`의 `counts` 최종 SELECT에 `received_bookmark_count`를 더합니다. **뷰만 바꾸면 북마크는 저장되지 않습니다.** 기존 세 열의 이름과 타입(BIGINT)은 같고, `_count`로 끝나므로 지금의 `fillna(0)`가 반응 없는 회원을 0으로 채웁니다.
+3. [데이터 사전](../../docs/data/gold-dictionary.md#martfact_member_day)의 `fact_member_day` 받은 열에 `received_bookmark_count`를 더합니다.
+
+`test_creator_weekly.py`의 `TestReceived::test_it_drops_into_fact_member_day_with_bigint_columns_and_zeros`가 같은 결합(회원 전체 LEFT JOIN, `fillna(0)`)으로 열·타입·0을 확인합니다.
+
+GRW-D2는 "받은 합계 = `reactions`·`comment_changes` 합계"가 아니라 **자기 반응을 먼저 뺀 뒤 센 값**과 비교합니다. 좋아요를 예로 들면(북마크도 같음, 댓글·팔로우는 고유 쌍 대신 건수):
+
+```sql
+SELECT count(DISTINCT r.user_id, r.post_id)
+FROM reactions r JOIN posts p USING (post_id)   -- 그날 clean.reactions, clean.posts
+WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
 ```
 
-GRW-D2는 "받은 합계 = `reactions`·`comment_changes` 합계"가 아니라 **"`fact_member_day`의 받은 합계 = 그날 켠 좋아요·북마크의 고유 쌍, 댓글, 팔로우 수 − 자기 반응"** 으로 비교합니다. 뺀 자기 반응 수는 `received_rows(lake, [day], posts)`의 `is_self` 행으로 셉니다. 로컬 한 주에서 지금 `RECEIVED`와의 차이는 자기 댓글뿐이었습니다(209건, [Phase 3 기록](../../docs/design/creator-growth-phase3-record.md)).
+= 그날 `fact_member_day.received_like_count`의 합. "고유 쌍 − 자기 반응 행"은 쓰지 않습니다. 자기 좋아요를 여러 번 켠 날 모자라거나 0이 됩니다(`test_the_grw_d2_check_removes_self_rows_before_counting_pairs`). 로컬 한 주에서 지금 `RECEIVED`와의 차이는 자기 댓글뿐이었습니다(209건, [Phase 3 기록](../../docs/design/creator-growth-phase3-record.md)).
 
 ## 켜기
 

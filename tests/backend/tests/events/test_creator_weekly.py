@@ -308,7 +308,6 @@ def test_week_attaches_activity_to_authors_and_excludes_the_agreed_cases(spark, 
     assert quality["DQ-CR02"] is True
     assert quality["DQ-CR03"]["unmatched"] == 1
     assert quality["DQ-CR03"]["passed"] is False  # 1/20 = 5%로 기준 1%를 넘음
-    assert quality["has_users"] is True
 
 
 def test_week_is_the_same_when_run_again(spark, store):
@@ -338,14 +337,61 @@ def test_the_first_week_without_a_previous_snapshot_has_no_lost_followers(spark,
     assert found[1]["lost_follower_count"] is None
 
 
-def test_without_the_member_copy_operators_stay_and_is_virtual_is_null(spark, store):
+def test_a_week_without_the_sunday_member_copy_stops(spark, store):
+    """회원 사본이 없으면 운영자를 가릴 수 없으므로 세지 않는다(리뷰 1)."""
     sample(spark, store, users=False)
+    with pytest.raises(ValueError, match="clean/users 2026-12-27"):
+        job.week(spark, store, MONDAY)
+
+
+def test_operators_are_excluded_and_members_stay_with_the_member_copy(spark, store):
+    sample(spark, store)
     frame, quality = job.week(spark, store, MONDAY)
     found = by_author(frame)
-    assert quality["has_users"] is False
-    assert 9 in found  # 운영자를 가릴 수 없음
-    assert {row["is_virtual"] for row in found.values()} == {None}
-    assert "operator" not in quality["acts"]["exposures"]
+    assert 9 not in found  # 운영자 9의 글 900이 받은 노출
+    assert {1, 2} <= set(found)  # 일반 회원과 가상 회원은 남음
+    assert quality["acts"]["exposures"]["operator"] == 1
+
+
+def suspensions(spark, store, rows, schema=USERS + ", suspended_until TIMESTAMP"):
+    store.write(spark.createDataFrame(rows, schema), "clean/users", SUNDAY)
+    return by_author(job.week(spark, store, MONDAY)[0])
+
+
+def test_only_suspensions_still_valid_at_the_week_end_count(spark, store):
+    """정지가 끝나도 status는 suspended로 남는다. 일요일 24:00에 유효한 정지만 센다(리뷰 2)."""
+    sample(spark, store)
+    end = at(SUNDAY, 24)
+    found = suspensions(
+        spark,
+        store,
+        [
+            (1, "suspended", False, end + timedelta(seconds=1)),  # 주말 뒤까지 정지
+            (2, "suspended", True, end),  # 정확히 주말에 끝남: 정지 아님
+            (3, "suspended", False, None),  # 만료 없는 정지
+            *((n, "active", False, None) for n in (4, 5, 6, 7)),
+        ],
+    )
+    assert (found[1]["is_suspended"], found[2]["is_suspended"]) == (True, False)
+    assert found[3]["is_suspended"] is True
+
+
+def test_a_suspension_without_an_expiry_column_is_unknown(spark, store):
+    """지금 회원 사본에는 만료 시각이 없다. 정지 상태면 판정할 수 없어 NULL이다."""
+    sample(spark, store)
+    rows = [(1, "suspended", False), *((n, "active", n == 2) for n in (2, 3, 4, 5, 6, 7))]
+    found = suspensions(spark, store, rows, USERS)
+    assert found[1]["is_suspended"] is None
+    assert found[2]["is_suspended"] is False
+
+
+def test_a_week_must_start_on_monday(spark, store):
+    """화요일부터 7일을 읽으면 두 달력 주가 섞여 같은 (dt, author_id)가 생긴다(리뷰 3)."""
+    sample(spark, store)
+    with pytest.raises(ValueError, match="월요일"):
+        job.week(spark, store, MONDAY + timedelta(days=1))
+    frame = job.week(spark, store, MONDAY)[0]
+    assert frame.count() == frame.select("dt", "author_id").distinct().count()
 
 
 def test_a_week_with_a_missing_source_is_not_counted(spark, store):
@@ -391,6 +437,71 @@ class TestReceived:
             "received_comment_count",
             "received_follow_count",
         ]
+
+    def test_a_year_end_week_is_one_key(self, spark, store):
+        """연말 주(2026-12-28~2027-01-03)도 dt가 월요일 하나다(리뷰 3)."""
+        import mart
+
+        monday = date(2026, 12, 28)
+        days = job.week_days(monday)
+        for day in days:
+            rows = [("like", True, 3, 100, at(day))] if day in (monday, days[-1]) else []
+            rows += [("like", True, 4, 100, at(day))] if day == days[-1] else []
+            store.write(spark.createDataFrame(rows, SCHEMAS["reactions"]), "clean/reactions", day)
+            for table in ("comment_changes", "relations"):
+                store.write(spark.createDataFrame([], SCHEMAS[table]), f"clean/{table}", day)
+        posts = spark.createDataFrame([(100, 1, "active")], POSTS)
+        weekly = mart.received(store, days, posts, "week").collect()
+        assert [(row.dt, row.user_id, row.received_like_count) for row in weekly] == [
+            (monday, 1, 2)
+        ]
+
+    def test_it_drops_into_fact_member_day_with_bigint_columns_and_zeros(self, spark, store):
+        """요청서 5의 일별 팩트처럼 회원 전체에 붙이면 기존 열·타입이 같고 북마크 열이 늘며,
+        반응이 없는 회원은 0이다(리뷰 4)."""
+        import mart
+
+        wed = MONDAY + timedelta(days=2)
+        sample(spark, store)
+        posts = store.read("clean/posts", [SUNDAY])
+        mart.received(store, [wed], posts).drop("dt").createOrReplaceTempView("received")
+        store.read("clean/users", [SUNDAY]).createOrReplaceTempView("members")
+        columns = [f"received_{kind}_count" for kind in ("like", "bookmark", "comment", "follow")]
+        joined = spark.sql(
+            f"SELECT user_id, {', '.join(columns)} FROM members LEFT JOIN received USING(user_id)"
+        ).fillna(0, subset=columns)
+        assert {name: kind for name, kind in joined.dtypes if name in columns} == dict.fromkeys(
+            columns, "bigint"
+        )
+        found = {row.user_id: row for row in joined.collect()}
+        assert [found[6][name] for name in columns] == [0, 0, 0, 0]  # 반응 없는 회원
+        assert found[1].received_bookmark_count == 1
+
+    def test_the_grw_d2_check_removes_self_rows_before_counting_pairs(self, spark, store):
+        """GRW-D2 검증식: 자기 반응을 먼저 빼고 고유 쌍을 센다. 고유 쌍에서 원시 자기 행을
+        빼면 자기 좋아요를 여러 번 켠 날 값이 모자란다(리뷰 4)."""
+        import mart
+
+        wed = MONDAY + timedelta(days=2)
+        w = sample(spark, store)
+        w.add("reactions", wed, *(("like", True, 1, 100, at(wed, h)) for h in (4, 5, 6)))
+        w.save(days=[wed])
+        posts = store.read("clean/posts", [SUNDAY])
+        posts.createOrReplaceTempView("posts")
+        store.read("clean/reactions", [wed]).createOrReplaceTempView("reactions")
+        expected = spark.sql(
+            "SELECT count(DISTINCT r.user_id, r.post_id) AS n FROM reactions r "
+            "JOIN posts p USING(post_id) "
+            "WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id"
+        ).first()["n"]
+        got = mart.received(store, [wed], posts).groupBy().sum("received_like_count").first()[0]
+        assert got == expected == 3  # (3, 100), (4, 200), (3, 300)
+        pairs = spark.sql(
+            "SELECT count(DISTINCT user_id, post_id) FROM reactions "
+            "WHERE is_added AND reaction_type = 'like'"
+        ).first()[0]
+        self_rows = mart.received_rows(store, [wed], posts).where("kind = 'like' AND is_self")
+        assert pairs - self_rows.count() == 0  # 틀린 식: 4쌍 − 자기 행 4 = 0
 
     def test_against_member_retention_received_the_only_gap_is_self_and_repeats(self, spark, store):
         """지금 member_retention.RECEIVED와 같은 날을 셈. 차이는 자기 반응과 다시 켠 좋아요뿐."""

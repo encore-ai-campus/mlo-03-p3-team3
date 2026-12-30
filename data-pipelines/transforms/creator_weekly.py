@@ -31,7 +31,7 @@ COPY = (
 
 POSTS = f"{CLEAN}/posts"
 FOLLOWS = f"{CLEAN}/follows"
-USERS = f"{CLEAN}/users"  # 요청서 5가 만듦. 아직 없으면 운영자를 거르지 못하고 is_virtual은 NULL
+USERS = f"{CLEAN}/users"  # 요청서 5가 만듦. 운영자를 거르려면 꼭 있어야 한다
 COMMENT_DAYS = 180  # 제재 받은 댓글의 작성자를 찾는 기간. clean 보존 기간과 같다.
 FEEDS = ("home_recommended", "home_latest", "home_following")  # 받은 노출로 세는 곳
 SANCTIONS = ("warn", "hide", "suspend")
@@ -73,7 +73,7 @@ def saved_days(lake: Lake, table: str) -> list[date]:
 
 
 def missing(lake: Lake, monday: date) -> list[str]:
-    """이 주를 셀 수 없게 하는 빈 원천. 회원 사본(clean.users)은 없어도 센다."""
+    """이 주를 셀 수 없게 하는 빈 원천. 회원 사본이 없으면 운영자를 거를 수 없어 멈춘다."""
     days, sunday = week_days(monday), monday + timedelta(days=6)
     tables = {table for table, *_ in SEEN.values()} | {"post_changes", "relations", "searches"}
     gaps = [
@@ -87,6 +87,8 @@ def missing(lake: Lake, monday: date) -> list[str]:
         gaps.append(f"{POSTS} {sunday} 이후")
     if not lake.has(FOLLOWS, sunday):
         gaps.append(f"{FOLLOWS} {sunday}")
+    if not lake.has(USERS, sunday):
+        gaps.append(f"{USERS} {sunday}")
     return gaps
 
 
@@ -102,14 +104,25 @@ def authors(lake: Lake, sunday: date):
 
 
 def members(lake: Lake, sunday: date):
-    """회원 사본의 주말 값(author_id, is_member, is_virtual, status). 사본이 없으면 빈 표."""
-    if lake.has(USERS, sunday):
-        return lake.read(USERS, [sunday]).selectExpr(
-            "user_id AS author_id", "true AS is_member", "is_virtual", "status"
-        )
-    return lake.spark.createDataFrame(
-        [], "author_id BIGINT, is_member BOOLEAN, is_virtual BOOLEAN, status STRING"
+    """회원 사본의 주말 값: author_id, is_member, is_virtual, is_suspended."""
+    found = lake.read(USERS, [sunday])
+    return found.selectExpr(
+        "user_id AS author_id", "true AS is_member", "is_virtual", suspended(found, sunday)
     )
+
+
+def suspended(found, sunday: date) -> str:
+    """일요일 24:00(한국 시간)에 정지 중이었는지. 앱의 판정(정지 상태이고 만료가 없거나 뒤)과 같다.
+
+    정지가 끝나도 status는 'suspended'로 남으므로 만료 시각(suspended_until)이 있어야 판정한다.
+    사본에 그 열이 없으면 정지 상태인 회원은 판정할 수 없어 NULL이다.
+    """
+    end = bounds(sunday)[1].replace(tzinfo=None)
+    if "suspended_until" in found.columns:
+        valid = f"suspended_until IS NULL OR suspended_until > TIMESTAMP '{end}'"
+    else:
+        valid = "NULL"
+    return f"CASE WHEN status = 'suspended' THEN {valid} ELSE false END AS is_suspended"
 
 
 def with_members(frame, lake: Lake, sunday: date, on: str):
@@ -121,9 +134,7 @@ def with_members(frame, lake: Lake, sunday: date, on: str):
 
     people = members(lake, sunday).withColumnRenamed("author_id", on)
     joined = frame.join(people, on, "left")
-    if lake.has(USERS, sunday):
-        joined = joined.withColumn("is_member", F.coalesce("is_member", F.lit(False)))
-    return joined
+    return joined.withColumn("is_member", F.coalesce("is_member", F.lit(False)))
 
 
 def linked(lake: Lake, days: list[date], posts):
@@ -203,11 +214,13 @@ def week(spark, lake: Lake, monday: date):
     """
     from pyspark.sql import functions as F
 
+    if monday.weekday() != 0:
+        # 다른 요일부터 7일을 읽으면 두 달력 주가 섞여 (dt, author_id)가 겹친다.
+        raise ValueError(f"주는 월요일부터 셉니다: {monday}")
     if gaps := missing(lake, monday):
         raise ValueError("원천이 비었습니다: " + ", ".join(gaps))
     days, sunday = week_days(monday), monday + timedelta(days=6)
     posts = authors(lake, sunday).cache()
-    has_users = lake.has(USERS, sunday)
 
     seen = linked(lake, days, posts).cache()
     kept = seen.where("reason IS NULL")
@@ -277,8 +290,7 @@ def week(spark, lake: Lake, monday: date):
     for part in (hidden, exposure, got, punished, base):
         frame = frame.join(part, "author_id", "full")
     frame = with_members(frame, lake, sunday, "author_id").fillna(0, subset=COUNTS)
-    if has_users:
-        frame = frame.where("is_member")  # 운영자와 DB에 없는 번호는 뺀다
+    frame = frame.where("is_member")  # 운영자와 DB에 없는 번호는 뺀다
     previous = "coalesce(last_follower_count, 0)" if before is not None else "CAST(NULL AS BIGINT)"
     frame = (
         frame.withColumn("follower_count", F.coalesce("follower_count", F.lit(0)))
@@ -286,7 +298,6 @@ def week(spark, lake: Lake, monday: date):
             "lost_follower_count",
             F.expr(f"{previous} + received_follow_count - follower_count"),
         )
-        .withColumn("is_suspended", F.expr("status = 'suspended'"))
         .withColumn("dt", F.lit(monday))
         .select(
             "dt",
@@ -302,13 +313,13 @@ def week(spark, lake: Lake, monday: date):
     frame = frame.where(
         " OR ".join(f"{name} > 0" for name in COUNTS) + " OR lost_follower_count != 0"
     )
-    quality = measure(spark, lake, days, seen, gave, sanctioned, has_users)
+    quality = measure(spark, lake, days, seen, gave, sanctioned)
     for cached in (posts, seen, gave, sanctioned):
         cached.unpersist()
     return frame, quality
 
 
-def measure(spark, lake: Lake, days, seen, gave, sanctioned, has_users: bool) -> dict:
+def measure(spark, lake: Lake, days, seen, gave, sanctioned) -> dict:
     """빼기 전후의 수와 검사 결과. DQ-CR02는 붙이기 전 합이 acts()와 같은지다."""
     from pyspark.sql import functions as F
 
@@ -341,7 +352,6 @@ def measure(spark, lake: Lake, days, seen, gave, sanctioned, has_users: bool) ->
             for kind in ("like", "bookmark", "comment", "follow")
         },
         "sanctions": {"matched": matched.matched, "unmatched": matched.total - matched.matched},
-        "has_users": has_users,
         "DQ-CR02": all(kinds[act]["total"] == acts_total.get(act, 0) for act in SEEN),
         "DQ-CR03": {
             "unmatched": unmatched,
