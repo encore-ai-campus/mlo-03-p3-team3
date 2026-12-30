@@ -67,6 +67,7 @@ KNOWN: dict[tuple[str, int], list[str]] = {
     **{(f"post.{change}", 2): POST for change in CHANGES},
     **{(f"comment.{change}", 2): COMMENT for change in CHANGES},
     ("account.created", 1): ["user_id"],
+    ("account.nickname_changed", 1): ["user_id"],
     ("account.withdrawn", 1): ["user_id"],
     ("report.created", 1): "report_id reporter_id target_type target_id reason_code".split(),
     ("moderation.action_applied", 1): ["action_id", "type", "target_id"],
@@ -235,7 +236,10 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         + ["p.created_at AS comment_created_at", "p.updated_at AS comment_updated_at"]
         + ["p.impression_id"],
     ),
-    "account_events": (("account.created", "account.withdrawn"), [*OUTBOX, "p.user_id"]),
+    "account_events": (
+        ("account.created", "account.nickname_changed", "account.withdrawn"),
+        [*OUTBOX, "p.user_id"],
+    ),
     "safety_events": (
         ("report.created", "moderation.action_applied", "moderation.appealed"),
         [*OUTBOX, "p.report_id", "p.action_id", "p.appeal_id"]
