@@ -42,8 +42,6 @@ export function permitted(page, allowed, role) {
 }
 // 메뉴에서 숨기는 화면. 권한이 없으면 '권한 없음'으로도 보이지 않는다.
 export const hiddenUnlessPermitted = ['keywords','creators']
-// 개발 서버의 모의 자료(VITE_CREATOR_MOCK=1)는 백엔드 없이 화면을 보려는 것이라 준비 신호를 대신한다.
-export const withDevSections = (allowed, mock) => mock && !allowed.includes('creators') ? [...allowed,'creators'] : allowed
 export function sectionFor(hash, allowed, role) {
   const key = hash.slice(1).split('?')[0]
   return permitted(key,allowed,role) ? key : 'overview'

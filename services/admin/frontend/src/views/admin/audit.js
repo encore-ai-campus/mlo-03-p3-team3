@@ -4,6 +4,7 @@ import { label, when } from './format'
 // 감사 기록의 조치와 대상. 나머지는 format.js의 이름을 쓴다.
 export const AUDIT = {
   'keyword.review': '검색어 심사', search_keyword: '검색어',
+  'creator.review': label('creator.review'),
   'ad.create': '광고 등록', 'ad.update': '광고 수정', 'ad.submit': '광고 시작', 'ad.pause': '광고 멈춤',
   'ad.resume': '광고 다시 시작', 'ad.end': '광고 끝내기', 'ad.suspend': '강제 중단', 'ad.restore': '중단 해제',
   'ad.review': '광고 심사', 'ad.credit': '크레딧 지급', 'ad.reversal': '과금 취소',
@@ -19,6 +20,8 @@ const FIELDS = {
   headline: '제목', body: '설명', image_url: '사진', landing_type: '연결 종류', landing_url: '연결 주소', link_type: '광고 유형',
   landing_post_id: '연결 게시글', enabled: '사용', version: '버전', frequency_cap_daily: '하루 노출 한도', use_interest: '관심사 사용',
   campaign_id: '캠페인 번호', creative_id: '소재 번호', original_transaction_id: '취소한 거래 번호',
+  review_id: '심사 번호', decision: '결정', week_start: '기준 주', publication_id: '게시 번호',
+  metric_version: '지표 버전', metric_computed_at: '지표 계산 시각',
 }
 const MONEY_FIELDS = ['amount', 'balance', 'daily_budget', 'total_budget', 'bid_amount', 'spend']
 // 화면의 다른 곳에 이미 나오거나 늘 같은 값이다.
@@ -29,6 +32,7 @@ function show(field, value, isAccount) {
   if (MONEY_FIELDS.includes(field)) return won(value)
   if (field.endsWith('_at')) return when(value)
   if (field === 'type') return MONEY[value] ?? value
+  if (field === 'decision') return label(value)
   // 광고주 계정은 정상·정지, 캠페인과 그룹은 진행 중·멈춤으로 읽는다.
   if (field === 'status' && isAccount) return label(value)
   if (field === 'status') return CAMPAIGN[value.toUpperCase()] ?? label(value)
