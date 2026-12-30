@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.30.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.30.0) 기준 · 2026-12-30
-> 광고를 선택하면 광고 주제에 맞춘 가상 상품·서비스 소개 화면을 볼 수 있습니다. 광고 운영 집계와 회원 분석용 데이터 준비도 포함합니다. Spark 회원 배치는 운영 사전 조건을 확인한 뒤 별도로 켭니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.31.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.31.0) 기준 · 2026-12-30
+> 피드에서 같은 광고를 마지막 집계 후 30분 안에 다시 받아도 하루 노출 횟수가 늘지 않습니다. 광고주와 제목이 모두 일치하면 해당 상품의 시연 화면이 열리고, 그 외 URL 광고는 가상 광고 모음으로 연결됩니다. 검색 결과에도 광고를 표시할 수 있습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 주요 기능
 
