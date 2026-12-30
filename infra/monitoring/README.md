@@ -5,7 +5,7 @@
 1. 개인 검증용 Grafana의 대시보드 가져오기에서 각 JSON을 선택한다. 동일 UID의 기존 대시보드를 덮어쓰지 않는다.
 2. 상단 메트릭 저장소에서 Prometheus를 선택한다. 권한은 Grafana 폴더 단위로 설정한다.
 3. 실제 수집기의 이름과 라벨을 대조한다. 서버는 node_exporter 계열, DB는 mysqld_exporter 계열, Kafka는 kafka_exporter 계열, API는 status 라벨이 있는 요청 카운터와 초 단위 지연 히스토그램을 가정한다. HAProxy는 proxy와 state 라벨을 사용한다. 전체 P95는 히스토그램 버킷을 합친 뒤 계산한다.
-4. 파이프라인의 `tmi_*` 이름은 생산자와 합의할 지표 후보이다. 수집기가 제공하지 않는 항목은 비어 있다. 개발 Compose에는 Grafana, Prometheus와 수집기를 포함하지 않는다.
+4. [검색 경로별 관제](SEARCH_PIPELINE.md)에서 게시물 색인과 검색 행동 통계를 나누어 확인한다. 기존 Kafka·경보 지표를 재사용하며 `tmi_search_*`는 선택 수집기를 구성한 경우에만 보인다. 개발 Compose에는 Grafana, Prometheus와 수집기를 포함하지 않는다.
 
 누락 지표와 대상 중단을 구별한다. 예를 들어 `up == 0`과 `absent(up{job="api"})`를 실제 job 이름에 맞춰 별도 규칙으로 검증한다. 미수집 구간을 0으로 채우지 않는다. 운영 경보 수신처, 재알림 주기 및 재처리 승인은 운영 환경에서 별도로 정한다.
 
@@ -41,3 +41,20 @@
 3. `promtool check config`와 `amtool check-config`로 확인한 뒤 두 서비스를 다시 읽힌다.
 
 규칙을 고치면 `promtool test rules infra/monitoring/tests/tmi-pipeline.test.yml`을 통과해야 한다.
+
+## 검색 배치 실행 이력
+
+[검색 배치 대시보드](tmi-search-runs.json)는 MariaDB의 실행 기록을 읽는다. 정기 실행과 재처리를 같은 대상일에 모아 보여 준다. 배치 실행 버튼이나 관리자 API는 없다.
+
+1. 검증용 Grafana에서 MySQL 데이터 소스를 연결한다. `tmi_admin`의 `pipeline_runs`, `dq_checks`, `dq_check_runs`에만 SELECT 권한이 있는 계정을 쓴다. 데이터 소스와 대시보드의 접근 대상은 관제 담당자로 제한한다.
+2. JSON을 가져오고 **조회 전용 DB**를 선택한다. 기존 UID `tmi-search-runs`가 있으면 덮어쓰기 전에 확인한다.
+3. **대상일**은 실행 시각과 무관한 한국 시간의 `partition_dt`다. 어제부터 최근 30일과 그 밖의 실행 기록이 있는 날짜를 고를 수 있다. 작업은 이용 집계 확정(`usage_daily`), 트렌드(`trend_daily`), 레이크(`lake_daily`)를 기본으로 표시한다. 검색 Gold(`search_daily`)와 시간별 검색 품질(`search_quality_hourly`)은 각 작업의 첫 기록이 있는 대상일부터 표시한다. 수동 실행 작업의 미실행은 예약 누락을 뜻하지 않는다.
+4. **시도 상태**에서 실패를 고른다. 같은 날의 최종 상태와 마지막 성공 시각은 필터 전 기준이다. 재처리 결과까지 모두 보려면 시도 상태를 전체로 바꾼다. 실패가 이어지면 아래의 검색 품질 검사와 [재처리 절차](../../data-pipelines/workflows/README.md)를 확인한다.
+
+- 미실행은 해당 작업과 대상일의 기록이 없다는 뜻이다. 예약 시각 전이나 실행 기록 저장 전의 실패도 포함할 수 있다. 진행 중이 오래 지속되면 실제 프로세스와 작업 로그를 확인한다.
+- 기록 건수는 성공한 작업이 쓴 행 수다. 정상 0건과 집계 미완료(—)를 구분한다. 지연 자료의 자동 재계산과 날짜를 지정한 재실행은 재처리로 표시한다. 변경 전의 자동 재계산 기록은 소급해 바꾸지 않는다.
+- 품질 패널은 선택한 대상일의 검색 관련 검사만 보여 준다. 작업·시도 필터는 적용되지 않는다. 검색 관련 검사는 이전 실패와 재검사 결과를 모두 보존한다. 같은 날짜·규칙에서 번호가 가장 큰 결과가 현재 상태다. 배치 실행 번호와 직접 연결하지 않는다.
+
+### 검증
+
+`tests/backend`에서 `python -m pytest tests/events/test_search_run_history.py tests/events/test_late.py`로 조회문과 자동 재처리 표시를 검사한다. 실제 연동은 격리된 MariaDB와 Grafana에서 합성 자료로 확인한다. 하루의 정기 실패와 이틀 뒤의 재처리 성공을 넣고 대상일로 조회한다. 실패만 선택해도 최종 상태는 성공이어야 한다. 조회 권한 오류나 연결 실패를 미실행으로 판정하지 않는다.

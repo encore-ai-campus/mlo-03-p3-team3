@@ -16,6 +16,12 @@
 | GET | /api/admin/stats/{metric}/export | 분석가·관리자 | P1 | CSV(C07) |
 | GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | 집계 최신성(C06·O05) |
 
+### GET /api/admin/stats/search/export
+
+분석가와 관리자는 검색 화면의 기간·비교 조건과 함께 `format=csv|xlsx`, `ranking=popular|rising|new`를 선택합니다. 둘 다 생략하면 기존 5열 CSV입니다. 내보낼 때 승인 여부, 시간별 고유 검색자 5명, 상위 100개를 다시 확인하고 선택한 탭 순서대로 순위를 매깁니다. 검색어와 회원 정보는 포함하지 않습니다.
+
+숫자는 기간 합계이며 비율은 백분율입니다. 조회 구간은 한국 시간 시작 이상, 종료 미만입니다. 미집계·조회 오류 시 클릭 값은 비어 있고 무결과율은 순위 기준입니다. 집계가 있어도 분모 없는 비율은 빈칸입니다. 파일의 품질 집계 열과 함께 확인합니다.
+
 ### GET /api/admin/stats/{metric}
 
 | 쿼리 | 예 | 규칙 |
@@ -52,6 +58,18 @@
 | GET · POST | /api/admin/policies | 조회 운영자·관리자, 생성 관리자 | P0(조회), P1(UI) | 탐지 정책(A03) |
 | GET | /api/admin/audit | 관리자(운영자는 본인 기록) | P0 | 감사 로그(A05) |
 | GET | /api/admin/search-keywords · PATCH …/{id} | 운영자·관리자 | P0 | 검색어 노출 심사(기획서 §4.6) |
+
+### 검색어 노출 심사
+
+`GET /api/admin/search-keywords`는 운영자와 관리자에게 검색어 사전을 최신 등록순으로 제공합니다. `q`(최대 80자)와 `status`로 필터링하며 `limit`·`cursor`를 지원합니다. 응답은 `items`와 `next_cursor`입니다. 각 항목은 `id`, `word`, `masked`, `review_status`, `first_seen_at`, `reviewed_at`을 담습니다. 연락처·URL이 의심되는 항목은 가리고 문자열 검색 대상에서 제외합니다. 회원별 이력은 제공하지 않습니다.
+
+`PATCH /api/admin/search-keywords/{id}`는 변경한 항목을 반환합니다. 목록에 나온 심사 상태와 시각을 그대로 보냅니다.
+
+```json
+{"expected_status":"pending","expected_reviewed_at":null,"review_status":"approved","reason":"공개 가능한 일반 주제"}
+```
+
+상태는 대기(`pending`), 승인(`approved`), 반려(`rejected`), 제외(`excluded`)입니다. 최초 심사 전 시각은 `null`이고 이후에는 UTC 밀리초 시각입니다. 사유는 앞뒤 공백을 제외하고 1~500자입니다. 가린 검색어의 승인과 연락처가 포함된 사유는 422, 중복 처리나 오래된 상태로 제출하면 409를 반환합니다. 검색어는 승인 후에도 순위 공개 인원 기준을 충족해야 합니다. 변경은 감사 기록에서 `action=keyword.review`로 조회합니다. 운영자는 본인의 처리 이력만 봅니다.
 
 ### GET /api/admin/incidents
 
@@ -240,7 +258,7 @@
 |---|---|---|---|---|
 | GET | /api/admin/trends/keywords | 운영자·분석가·관리자 | P0 | 키워드 트렌드(TR02) |
 | GET | /api/admin/trends/topics | 운영자·분석가·관리자 | P0 | 토픽 목록과 심사 상태 |
-| PATCH | /api/admin/trends/topics/{id} | 운영자·관리자 | P0 | 심사 `{ "review_status": "approved" }`(TR06) |
+| PATCH | /api/admin/trends/topics/{id} | 운영자·관리자 | P0 | 심사 상태 변경과 감사 기록(TR06) |
 | GET | /api/admin/trends/keywords/{term}/related | 운영자·분석가·관리자 | P1 | 연관어(TR03) |
 | GET | /api/admin/trends/gaps | 분석가·관리자 | P1 | 콘텐츠 갭(TR04) |
 | GET | /api/admin/trends/reports?week=2026-W51 | 분석가·관리자 | P1 | 주간 리포트(TR07). `Accept: text/csv` 지원 |
@@ -257,9 +275,30 @@
 - 고유 작성자가 5명 미만인 키워드는 결과에 나오지 않습니다(TR06).
 - `status` 값: `rising`(기획서 §4.6 기준 충족), `new`(직전 0건), `insufficient`(표본 부족), `steady`.
 
-### GET /api/admin/trends/gaps
+### GET /api/admin/trends/gaps 및 GET /api/admin/trends/topics
 
-`{ "items": [{ "term": "연말정산", "searches": 820, "posts": 12, "search_to_post_ratio": 68.3 }] }`. 검색어 노출 심사(기획서 §4.6)를 통과한 키워드만 줍니다.
+`day=YYYY-MM-DD`는 한국 시간 어제까지(기본 어제), `limit`은 1~100(기본 50)입니다. [글감 순위 산식](../data/gold-dictionary.md#martkeyword_gap_daily)에 따라 정렬합니다. 조회 시점에도 사전에서 승인한 검색어만 줍니다.
+
+```json
+{"day":"2026-12-28","items":[{"id":17,"term":"연말정산","review_status":"pending",
+ "reviewed_at":null,"computed_at":"2026-12-28T16:30:00.000Z","content_state":"available",
+ "searches":820,"posts":12,"search_to_post_ratio":68.3333333333,"growth_rate":0.25,"zero_rate":0.1}]}
+```
+
+- `gaps`는 분석가·관리자용입니다. 증가율과 무결과율은 0.1이 10%입니다. 글이 없으면 `empty`와 0건이며 글당 검색 수는 null입니다. 소수 작성자 보호(`protected`)와 원천 누락(`missing`)은 글 수와 글당 검색 수가 모두 null입니다.
+- `growth_rate`는 전일 같은 검색어의 확정치가 10건 이상이고 고유 회원이 5명 이상일 때만 제공합니다. 전일 표본을 검증하지 않은 기존 글감은 `keyword_gap_daily`로 재계산하기 전까지 null을 반환합니다.
+- `topics`는 운영자도 조회 가능한 글감 심사 목록입니다. 위 예시에서 `searches`, `posts`, `search_to_post_ratio`, `growth_rate`, `zero_rate`는 제외합니다.
+
+### PATCH /api/admin/trends/topics/{id}
+
+운영자·관리자는 `approved`(승인)와 `held`(보류)를 선택할 수 있습니다. 사유는 1~500자이며 감사 기록에 남습니다. 사전의 검색어 심사는 별개로 유지됩니다.
+
+```json
+{"review_status":"approved","expected_status":"pending","expected_reviewed_at":null,
+ "expected_computed_at":"2026-12-28T16:30:00.000Z","reason":"글감으로 적절함"}
+```
+
+성공하면 변경된 심사 목록의 한 항목을 돌려줍니다. 사전에서 제외됐거나 비활성인 주제는 404, 조회 후 심사나 집계가 바뀌면 409, 보호·미집계 주제의 승인은 422입니다.
 
 ### GET /api/admin/trends/external (P1)
 

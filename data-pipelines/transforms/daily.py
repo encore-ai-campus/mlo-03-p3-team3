@@ -118,10 +118,11 @@ def events_of(
 
 
 @contextmanager
-def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
+def recorded(engine: Engine, job: str, day: date, *, backfill: bool = False) -> Iterator[dict]:
     """실행을 pipeline_runs에 남긴다. 안에서 run["rows"]에 쓴 행 수를 넣는다."""
     run = {"rows": 0}
-    again = os.environ.get("IS_BACKFILL") == "1"  # run_batch.sh가 날짜를 받으면 넣는다.
+    # 날짜 지정 실행과 지연 기록의 자동 재계산 모두 재처리로 남긴다.
+    again = backfill or os.environ.get("IS_BACKFILL") == "1"
     with engine.begin() as db:
         run_id = db.execute(
             text(

@@ -3,9 +3,11 @@ defineOptions({name:"ConsoleDashboard"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
-import {computed} from 'vue'
+import {computed,ref,defineAsyncComponent} from 'vue'
 import {label,when} from '../format'
 import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
+const ContentGaps = defineAsyncComponent(() => import('../../../components/admin/ContentGaps.vue'))
+const showGaps = ref(false)
 const {data,busy,error,reload}=useReport("dashboard")
 const severity={critical:'긴급',high:'높음',medium:'검토',low:'참고',unrated:'미분류'}
 const cards=computed(()=>{
@@ -21,6 +23,18 @@ const cards=computed(()=>{
 })
 </script>
 <template>
+  <section class="stack">
+    <div class="panel line">
+      <div>
+        <h2>글이 부족한 주제</h2>
+        <p class="muted">검색에 비해 공개 글이 적은 주제를 하루 단위로 확인합니다.</p>
+      </div>
+      <button :aria-expanded="showGaps" @click="showGaps = !showGaps">
+        {{ showGaps ? '목록 닫기' : '글감 목록 보기' }}
+      </button>
+    </div>
+    <ContentGaps v-if="showGaps" />
+  </section>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <section v-if="data" class="stack">
     <MetricCards :items="cards" />
