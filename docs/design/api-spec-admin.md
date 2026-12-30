@@ -1,5 +1,23 @@
 # TMI 관리자 API 명세서 초안 (v0.3)
 
+[관리자 OpenAPI](http://localhost:18001/docs)에서 운영·통계·광고 관리 경로를 확인하세요. `GET /api/admin/access`는 현재 관제 계정의 역할과 메뉴를 반환합니다. 광고 관리 API는 각 요청에서 별도로 역할을 검사합니다.
+
+## 앱과 권한 선택
+
+| 작업 | 구현 경로 예시 | 허용 범위 |
+| --- | --- | --- |
+| [회원·신고 관제](../../services/admin/backend/tmi_admin/modules/admin/router.py) | `GET /api/admin/users`, `GET /api/admin/reports` | 관리자·운영자 |
+| [서비스 통계](../../services/admin/backend/tmi_admin/modules/analytics/router.py) | `GET /api/admin/members`, `GET /api/admin/content` | 관리자·분석가 |
+| [광고주 관리](../../services/admin/backend/tmi_admin/modules/ads/admin/router.py) | `POST /api/admin/advertisers` | 관리자·광고관리자 |
+| 캠페인 심사 | `PATCH /api/admin/ad-campaigns/{campaign_id}/review` | 관리자·운영자 |
+| [광고주 본인의 심사 요청](../../services/advertiser/README.md) | `POST /api/advertiser/campaigns/{campaign_id}/submit` | 연결된 활성 광고주 |
+
+광고주가 직접 조회하는 캠페인, 보고서와 청구 내역은 [광고주 OpenAPI](http://localhost:18002/docs)에 있습니다. 관리자 계정의 신고 상태와 감사 기록은 [안전 관제 API](../admin-safety.md)를 참고하세요.
+
+## 설계 당시의 범위와 우선순위
+
+아래의 `P0`·`P1`, 착수 일정과 권한 검사 방식은 설계 당시의 제안입니다. 현재 역할 검사는 [접근 제어 코드](../../services/admin/backend/tmi_admin/modules/admin/access.py)와 각 라우터를 따릅니다.
+
 > [개인 개발 환경의 프로토타입](../admin-prototype.md)에서 현재 구현된 조회·조치 범위와 요청 형식을 확인할 수 있습니다. 이 문서에는 향후 구현할 항목도 포함합니다.
 
 > 상태: **초안, 후순위**. 관리자 페이지(통합 관제)가 쓰는 `/api/admin/*` 엔드포인트입니다. 관리자 사이트 프론트·백엔드가 맡고, 사용자 서비스가 끝난 뒤(W5 이후) 시작합니다(2026-12-18 결정).
