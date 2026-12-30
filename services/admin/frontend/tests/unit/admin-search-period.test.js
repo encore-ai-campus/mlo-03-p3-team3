@@ -6,6 +6,7 @@ import { useReport } from '../../src/api/admin/reports'
 import ConsoleBar from '../../src/components/admin/ConsoleBar.vue'
 
 let scope
+let report
 const requests = () => fetch.mock.calls.filter(([url]) => url.startsWith('/api/admin/keywords?')).map(([url]) => url)
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -16,7 +17,7 @@ beforeEach(() => {
   Object.assign(filters, { start: '2026-12-27', end: '2026-12-28', compare: 'previous', auto: true })
   selectPeriod(1)
   scope = effectScope()
-  scope.run(() => useReport('keywords'))
+  report = scope.run(() => useReport('keywords'))
 })
 afterEach(() => {
   scope.stop()
@@ -48,6 +49,18 @@ it('같은 시간에도 새로고침하며 정각에 한 번만 다음 구간으
   await flush()
   expect(requests()).toHaveLength(3)
   expect(new URL(requests()[2], 'http://localhost').searchParams.get('from')).toBe('2026-12-29T08:00:00.000Z')
+})
+
+it('같은 기간의 잠정값도 새로고침하면 확정된 클릭 수와 비율로 바뀐다', async () => {
+  const [initial] = requests()
+  for (const [quality_state, clicks, click_rate] of [['provisional', 3, 37.5], ['final', 5, 50]]) {
+    const row = { word: '커피', quality_state, clicks, click_rate }
+    fetch.mockResolvedValueOnce(Response.json({ items: [row], available: true }))
+    refresh()
+    await flush()
+    expect(requests().at(-1)).toBe(initial)
+    expect(report.data.value.items).toEqual([row])
+  }
 })
 
 it('직접 지정한 한국 날짜와 비교 기준을 유지해 재조회하고 잘못된 기간은 요청하지 않는다', async () => {

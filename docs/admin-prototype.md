@@ -101,6 +101,18 @@
 
 공개 승인과 시간당 고유 5명 기준을 만족한 검색어 상위 100개를 제공합니다. 비교 기간에 검색 집계 행이 없는 시간이 하나라도 있거나 공개 집계가 없으면 비교값은 `null`입니다. 검색이 없던 시간과 집계 누락을 구분할 수 없으므로 신규·급상승 분류를 보류합니다. 급상승은 비교 기간 10건 이상, 순증 5건 이상입니다.
 
+분석가와 관리자는 검색어별 품질을 함께 조회합니다. 순위와 비교는 기존 `search_hourly`의 `volume`과 `empty`를 유지합니다. 품질은 같은 시간·검색어의 `search_quality_hourly`를 연결하고, 기간 합계로 비율을 계산한 뒤 백분율 소수점 한 자리로 반올림합니다.
+
+| 항목 | 계산 기준 |
+| --- | --- |
+| 무결과율 `zero_rate` | 결과 없는 검색 수 `quality_zero_results` ÷ 정상 검색 수 `quality_searches` |
+| 클릭률 `click_rate` | 10분 안에 클릭한 검색 수 `clicked_searches` ÷ 결과가 있는 검색 수 |
+| 검색 후 반응률 `reaction_rate` | 클릭 후 30분 안에 같은 글에 반응한 검색 수 `reacted_searches` ÷ 클릭한 검색 수 |
+
+검색 10건 중 무결과가 2건이고 4건의 검색에서 5번 클릭하고 1건에서 반응했다면 무결과율은 20%, 클릭률은 50%, 검색 후 반응률은 25%입니다. `clicks`는 5입니다. 분모가 0인 비율은 `null`이고 분모가 양수이며 분자가 0인 비율은 0%입니다.
+
+현재 기간에 해당 검색어의 순위 집계가 있는 시간마다 품질 값이 있어야 합니다. `quality_state`는 모두 확정이면 `final`, 하나라도 잠정이면 `provisional`입니다. 한 시간이라도 품질 자료가 빠지면 `missing`, 품질 표가 미설치이거나 조회에 실패하면 `error`입니다. 두 경우 모두 품질 전용 필드는 `null`이며 기존 화면과 CSV 호환을 위해 `zero_rate`와 `clicks`는 순위 집계에서 가져옵니다. 이때 `clicks`를 실제 클릭 수로 표시하지 않습니다.
+
 ### 전환·리텐션
 
 `GET /api/admin/retention`에 관제 공통 기간 조건을 전달한다. 가입 후 기간 내 첫 글 작성 전환은 업무 DB에서 집계한다. KST 가입일별 D1·D7·D30은 retention_cohort의 확정값만 표시한다. activity_hourly의 dimension=all인 마지막 동일 구간의 funnel_signup, funnel_view, funnel_create, funnel_react 고유 인원만 함께 표시한다. 이 값과 재방문율은 [Spark 배치](../data-pipelines/transforms/README.md)가 채운다. GET /api/admin/stats/{metric}/export는 관리자·분석가에게만 joins, posts, comments, retention, traffic, search 집계 CSV를 제공한다. 검색어 원문과 사용자 정보는 제외한다.
