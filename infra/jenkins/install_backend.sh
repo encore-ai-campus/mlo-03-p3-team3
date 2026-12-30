@@ -15,6 +15,8 @@ units=/etc/systemd/system
 override=50-tmi-service.conf
 # 관리자와 광고주의 의존성은 SNS에 모두 들어 있어 가상환경 하나를 함께 쓴다.
 venv=/opt/sns/.venv
+# 서버의 코어는 2개이고 파이썬 프로세스 하나는 코어 하나만 쓴다. 요청이 많은 SNS만 둘로 나눈다.
+declare -A workers=([sns]=2 [admin]=1 [advertiser]=1)
 
 if ! hostname -I | tr ' ' '\n' | grep -Fxq "$host"; then
     echo "SSH target does not match $host" >&2
@@ -120,7 +122,7 @@ for name in "${names[@]}"; do
 Description=TMI $name FastAPI
 [Service]
 WorkingDirectory=${dir[$name]}
-Environment=SESSION_COOKIE_NAME=${cookie[$name]}
+Environment=SESSION_COOKIE_NAME=${cookie[$name]} WEB_CONCURRENCY=${workers[$name]}
 ExecStart=
 ExecStart=$command --port ${port[$name]}
 EOF
