@@ -5,6 +5,7 @@
     python scripts/verify.py backend    # backend | frontend | repo 중 선택
     python scripts/verify.py backend --since origin/develop   # 바뀐 것과 관련된 검사만(PR의 CI)
     python scripts/verify.py backend --part 1/2   # 시험 파일을 둘로 나눈 것 중 첫째(CI)
+    python scripts/verify.py spark --since origin/develop   # 관련 Spark 시험. pyspark와 Java 17 필요
 """
 
 import argparse
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND_TESTS = ROOT / "tests/backend"
 SERVICES = ROOT / "services"
 SERVICE_NAMES = ("sns", "admin", "advertiser")
+# 시험 자료가 작아 Spark 하나에 CPU 두 개면 충분하다. 대신 여러 개를 동시에 켠다.
+SPARK_ARGS = "--master local[2] --driver-memory 1g --conf spark.ui.enabled=false pyspark-shell"
 
 
 def backend_python() -> str:
@@ -42,6 +45,14 @@ def npm() -> str:
 def steps(target: str, base: str = "", part: str = "1/1") -> list[tuple[str, list[str], Path]]:
     py = backend_python()
     changed = affected.since(base) if base else None
+    if target == "spark":
+        files = affected.spark(changed)
+        if not files:
+            raise SystemExit("FAIL: 바뀐 것과 관련된 Spark 시험이 없습니다.")
+        run = [py, "-m", "pytest", "-p", "no:cacheprovider", "-n", "4", "--maxschedchunk=1"]
+        run += ["--durations=15", f"--spark-part={part}"]
+        chosen = [str((ROOT / path).relative_to(BACKEND_TESTS)) for path in files]
+        return [("Spark pytest", [*run, *chosen], BACKEND_TESTS)]
     backend = []
     for service in SERVICE_NAMES:
         cwd = SERVICES / service / "backend"
@@ -93,7 +104,7 @@ def steps(target: str, base: str = "", part: str = "1/1") -> list[tuple[str, lis
     if target == "all":
         return backend + frontend + repo
     if target not in groups:
-        raise SystemExit(f"알 수 없는 대상: {target} (backend | frontend | repo | all)")
+        raise SystemExit(f"알 수 없는 대상: {target} (backend | frontend | repo | spark | all)")
     return groups[target]
 
 
@@ -104,6 +115,7 @@ def main() -> int:
     args.add_argument("--part", default="1/1")
     args = args.parse_args()
     env = {**os.environ, "PYTHONUTF8": "1"}
+    env.setdefault("PYSPARK_SUBMIT_ARGS", SPARK_ARGS)
     for name, argv, cwd in steps(args.target, args.since, args.part):
         shown = " ".join([Path(argv[0]).name, *argv[1:]])
         print(f"== {name}: {shown}")

@@ -2,12 +2,15 @@
 
     python scripts/affected.py backend origin/develop    # 돌릴 시험 파일. 전부면 all
     python scripts/affected.py frontend origin/develop   # 검사할 화면
+    python scripts/affected.py spark origin/develop      # Spark 시험을 나눈 묶음. 없으면 []
 
 바뀐 파일을 부르는 코드로 넓혀 가며 백엔드 시험을 고른다. 따로 관리하는 목록은 없다.
 서비스, 계약, DB, 공용 시험 도구가 바뀌면 전부 돌린다.
 develop 푸시도 항상 전부 돌려, 여기서 놓친 것이 있으면 병합 직후에 드러난다.
+Spark 시험은 오래 걸려 배치 코드, 그 시험, 레이크 표 목록이 바뀐 PR에서만 관련된 것을 돌린다.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -22,6 +25,17 @@ LINKED = ("data-pipelines", "simulation", "infra", "scripts", "docs", "meetings"
 COMMON = {"README.md", "__init__.py", "conftest.py", "config.json", "package.json"}
 CODE = {".py", ".sh", ".rb", ".conf", ".json", ".yml", ".sql", ".service", ".timer"}
 IMPORT = re.compile(r"^\s*(?:from|import)\s.+|import_module\(.+|import_or\w+\(.+", re.M)
+# Spark를 켜는 시험은 pyspark를 직접 찾거나 conftest의 spark를 받는다.
+SPARK = re.compile(r"importorskip\(.pyspark|def \w+\([^)]*\bspark\b")
+SPARK_FROM = ("data-pipelines/transforms/", "contracts/lake/", TESTS)
+SPARK_ALL = (
+    *CHECKS,
+    ".github/workflows/ci.yml",
+    "tests/backend/pyproject.toml",
+    "tests/backend/requirements-spark.txt",
+    TESTS + "conftest.py",
+)
+SPARK_EACH, SPARK_MOST = 20, 10  # 한 묶음의 시험 수와 묶음의 최대 개수
 FILE = re.compile(r"[\w@.-]+\.\w+")
 
 
@@ -63,7 +77,11 @@ def backend(changed: list[str], root: Path = ROOT) -> list[str] | None:
         if not (test or readme or pure.parts[0] in LINKED) or path in CHECKS:
             return None
         seeds.append(path)
-    text = sources(root)
+    return linked(seeds, sources(root))
+
+
+def linked(seeds: list[str], text: dict[str, str]) -> list[str]:
+    """바뀐 파일을 부르는 코드로 넓혀 가며 찾은 시험 파일."""
     used = {path: uses(path, body) for path, body in text.items()}
     picked = {path for path in seeds if path in text}
     for path in seeds:
@@ -85,6 +103,31 @@ def backend(changed: list[str], root: Path = ROOT) -> list[str] | None:
         for path in picked
         if path.startswith(TESTS) and PurePosixPath(path).name.startswith("test_")
     )
+
+
+def spark(changed: list[str] | None, root: Path = ROOT) -> list[str]:
+    """돌릴 Spark 시험 파일. changed가 None이면 전부."""
+    text = sources(root)
+    if changed is None or set(changed) & set(SPARK_ALL):
+        found = sorted(path for path in text if PurePosixPath(path).name.startswith("test_"))
+    else:
+        # 배치 코드의 설명에 적힌 파일 이름은 빼고, 실제로 import한 것만 따라간다.
+        calls = {
+            path: "\n".join(IMPORT.findall(body))
+            if path.endswith(".py") and not path.startswith(TESTS)
+            else body
+            for path, body in text.items()
+        }
+        seeds = [path for path in changed if path.startswith(SPARK_FROM)]
+        found = linked([path for path in seeds if not path.endswith(".md")], calls)
+    return [path for path in found if path.startswith(TESTS) and SPARK.search(text[path])]
+
+
+def spark_parts(files: list[str], root: Path = ROOT) -> list[str]:
+    """Spark 시험을 나눠 돌릴 묶음. 예: ["1/2", "2/2"]"""
+    tests = sum((root / path).read_text("utf-8").count("\ndef test_") for path in files)
+    parts = min(-(-tests // SPARK_EACH), SPARK_MOST)
+    return [f"{turn}/{parts}" for turn in range(1, parts + 1)]
 
 
 def frontend(changed: list[str]) -> list[str]:
@@ -117,6 +160,8 @@ def main() -> int:
     changed = since(base[0]) if base and base[0] else None
     if target == "frontend":
         print("\n".join(SERVICES if changed is None else frontend(changed)))
+    elif target == "spark":
+        print(json.dumps(spark_parts(spark(changed))))
     else:
         tests = None if changed is None else backend(changed)
         print("all" if tests is None else "\n".join(tests))
