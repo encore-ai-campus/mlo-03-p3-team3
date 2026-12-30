@@ -89,7 +89,8 @@ class Saved:
 
 
 def test_a_day_is_read_only_after_lake_daily_passed(db):
-    assert "clean.events" in silver.problem(Saved(), db, DAY)
+    assert "clean/events" in silver.problem(Saved(), db, DAY)
+    assert "clean/x" in silver.problem(Saved(), db, DAY, "clean/x")
     assert "기록 없음" in silver.problem(Saved(DAY), db, DAY)
     ran(db, "lake_daily", DAY)
     assert "DQ-C03" in silver.problem(Saved(DAY), db, DAY)  # 검사 결과가 없다.

@@ -375,7 +375,7 @@ def build_interest(spark, lake: Lake, engine: Engine, day: date) -> int:
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
     from pyspark.sql import functions as F
 
-    require(lake, engine, day)
+    require(lake, engine, day, EXPOSURES)
     copied = latest(lake, POSTS, yesterday())
     if copied is None or (day == yesterday() and copied != day):
         raise SystemExit("어제의 글 사본이 없습니다. db_daily를 먼저 실행하세요.")

@@ -489,7 +489,7 @@ def build(
     first = first_day(day, reversed_since(engine, day))
     ready = {past for past in days_between(first, newest) if lake.has(EVENTS, past)}
     copy(spark, lake, engine, days_between(first - timedelta(days=1), newest), day)
-    require(lake, engine, day)  # 소재 사본은 나중에 다시 뜰 수 없어 먼저 저장한다.
+    require(lake, engine, day, EVENTS)  # 소재 사본은 나중에 다시 뜰 수 없어 먼저 저장한다.
     frame, ads = impressions(spark, lake, first, day, newest, ready)
     frame = frame.cache()
     counted = frame.groupBy("dt").agg(

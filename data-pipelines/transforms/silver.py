@@ -47,10 +47,10 @@ ACTED = {
 EXTRA = {"keyword_id": "BIGINT", "result_count": "BIGINT", "surface": "STRING"}
 
 
-def problem(lake: Lake, engine: Engine, day: date) -> str | None:
+def problem(lake: Lake, engine: Engine, day: date, table: str = EVENTS) -> str | None:
     """그날의 clean을 쓰면 안 되는 이유. 쓸 수 있으면 비어 있다."""
-    if not lake.has(EVENTS, day):
-        return "clean.events가 없습니다"
+    if not lake.has(table, day):
+        return f"{table}가 없습니다"
     with engine.connect() as db:
         run = db.scalar(RUN, {"job": JOB, "day": day})
         passed = dict(db.execute(CHECKED, {"day": day, "checks": CRITICAL}).all())
@@ -62,8 +62,8 @@ def problem(lake: Lake, engine: Engine, day: date) -> str | None:
     return None
 
 
-def require(lake: Lake, engine: Engine, day: date) -> None:
-    if reason := problem(lake, engine, day):
+def require(lake: Lake, engine: Engine, day: date, table: str = EVENTS) -> None:
+    if reason := problem(lake, engine, day, table):
         raise SystemExit(
             f"{day}: {reason}. 저장된 결과는 바꾸지 않았습니다. lake_daily를 먼저 확인하세요."
         )

@@ -217,7 +217,7 @@ def preserve_counts(current, previous, day):
 def run_day(spark, lake, engine, day: date):
     # 지난 사건 상태는 다시 뜰 수 없어 먼저 저장한다.
     incidents, reports, appeals = snapshot(spark, lake, engine, day)
-    require(lake, engine, day)
+    require(lake, engine, day, EXPOSURES)
     days = [
         d
         for d in days_between(day - timedelta(days=KEEP_DAYS[CLEAN] - 1), day)
