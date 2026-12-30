@@ -1,6 +1,9 @@
 # Spark VM 준비와 배포
 
-Spark 작업은 모두 [HDFS·YARN 클러스터](#클러스터yarn에서-돌리기)에서 돕니다. 작업을 보내고 지켜보는 곳은 `gateway` VM 한 대이고, 계산은 워커가 나눠 맡습니다. Docker 없이 systemd 서비스로 켭니다.
+`gateway` VM 한 대에서 systemd로 Spark 작업을 제출하고 상태를 확인합니다. [HDFS·YARN 클러스터](#클러스터yarn에서-돌리기)의 워커가 계산을 나눠 맡습니다. Docker는 사용하지 않습니다.
+
+- 새로 배포할 때는 [설치 순서](#설치-순서)와 [전환 후 확인과 복구](#전환-후-확인과-복구)를 따르세요.
+- 작업별 예약은 [실행 간격](#실행-간격)에서 확인하세요. [2026년 12월 30일 조사](#2026-12-30-gateway-읽기-전용-조사)는 검색 배치를 선배포했을 당시의 기록입니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -45,9 +48,9 @@ Spark 작업은 모두 [HDFS·YARN 클러스터](#클러스터yarn에서-돌리�
 
 ## 배포
 
-FastAPI의 blue/green과 관계없으므로 따로 배포합니다. [Gateway 패키지 생성기](../jenkins/package_spark.sh)로 서비스 파일과 작업 코드가 있는 두 폴더를 묶습니다. 승인된 배포 단계에서 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
+FastAPI의 blue/green과 관계없으므로 따로 배포합니다. [Gateway 패키지 생성기](../jenkins/package_spark.sh)로 서비스 파일과 작업 코드를 묶습니다. 패키지에 포함할 경로는 같은 커밋의 생성 스크립트에서 확인하세요. 승인된 배포 단계에서 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
 
-[설치 순서](#설치-순서)에 따라 `infra/systemd`와 `data-pipelines/transforms`를 담은 묶음과 같은 커밋의 설치기를 함께 준비합니다.
+[설치 순서](#설치-순서)에 따라 `infra/systemd`, `data-pipelines/transforms`, [표 목록](../../contracts/lake/tables.json)을 담은 묶음과 같은 커밋의 설치기를 함께 준비합니다.
 
 ```text
 /opt/spark                        Spark. prepare_vm.sh가 설치
@@ -75,29 +78,10 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 [검색 정식 예약표](../../data-pipelines/transforms/README.md#검색-배치-예약)와 [#509 선배포 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/509#issuecomment-8208303274)을 기준으로 합니다. 설치기는 **기존 검색 타이머와 같은 이름과 시각**을 씁니다. 타이머를 하나 더 켜거나 기존 검색 타이머를 껐다 켜지 않습니다. `rank_recent`와 `search_rank_hourly`는 서로 다른 인스턴스입니다.
 
-### 2026-12-30 Gateway 읽기 전용 조사
-
-16:10~16:12 KST, systemd 255에서 전체 타이머 33개와 서비스 181개를 조회했습니다. 아래 7개 모두 `enabled`·`active`, `AccuracySec=5s`, `Persistent=false`였습니다. 서비스는 `Restart=no`이고 별도 재시도 대기는 없었습니다. 이름 앞에는 `tmi-search-batch@`, 뒤에는 `.timer` 또는 `.service`가 붙습니다. D는 실행일 기준 KST 어제입니다.
-
-| 인스턴스 | Python 작업과 인자 | OnCalendar (KST) | 마지막 → 다음 예약 (KST) | 실행 이력 |
-|---|---|---|---|---|
-| rank_recent | search_rank_hourly --recent 2 | 매시 02분 | 12/30 16:02 → 17:02 | 5회 성공 |
-| hourly_tags | hourly_tags 무인자 | 매시 06분 | 12/30 16:06 → 17:06 | 3회 성공, 2회 실패 |
-| search_daily | search_daily --date D | 07:16 | 없음 → 12/31 07:16 | 미실행 |
-| search_quality_hourly | search_quality_hourly --date D | 07:28 | 없음 → 12/31 07:28 | 미실행 |
-| search_rank_hourly | search_rank_hourly --date D | 07:37 | 없음 → 12/31 07:37 | 미실행 |
-| search_reformulations_daily | search_reformulations_daily --date D | 07:45 | 없음 → 12/31 07:45 | 미실행 |
-| keyword_gap_daily | keyword_gap_daily --date D | 07:52 | 없음 → 12/31 07:52 | 미실행 |
-
-- `/etc/systemd/system/tmi-search-batch@.service`는 `/opt/tmi-spark/search-f8150c4`에서 `/bin/bash scheduled.sh %i`를 실행했습니다. 검색 타이머·서비스에는 추가 설정이 없었습니다. `lake_daily`에만 `tmi-spark-batch@lake_daily.service.d/509-search-release.conf`가 같은 디렉터리를 지정했습니다. 기존 `current`는 `releases/tmi-spark-1bc128004a4e`였고 검색 모듈 6개가 없었습니다. 새 파서인 `lake.py`와 검색 모듈 6개는 선배포본과 정식 후보의 해시가 일치했습니다.
-- YARN에서는 스트리밍 세 작업과 당시의 `content_hourly`가 실행 중이었습니다. 기존 일반 예약은 9개였습니다. 05:20 `lake_daily`는 성공했지만 신규 파서 지정 전 실행이었습니다. 신규 파서의 첫 정기 결과와 일별 5건의 성공은 이 조사에서 확인할 수 없었습니다.
-- [#509 당시 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/509#issuecomment-8208251513)과 같은 시각과 순서였습니다. 12시부터 16시까지 잠정 순위 이력 5건과 태그 이력 5건 모두 재처리 표시가 0이었습니다. 태그 작업은 12시와 16시에 게시글 입력 없음으로 종료됐습니다. 실패한 서비스와 다음 예약이 있는 타이머의 상태를 구분합니다.
-- Gateway의 시스템·사용자 cron에서 관련 실행 명령이 발견되지 않았습니다. 16:22경 Jenkins에서 조회 가능한 `mlo-03` Job 4개의 트리거와 파이프라인을 대조했습니다. 검색 배치 직접 실행과 Spark 중복 예약은 없었습니다. 예약이 있는 배포 보고 Job은 검색 배치를 호출하지 않습니다. `data-pipelines` 최신 빌드 9는 수동으로 시작된 `f8150c4d5b3d`의 수집 서버 배포입니다. 이 Job은 transforms를 포함하지만 systemd와 Spark 설치기를 묶지 않으며 Gateway로 보내지 않습니다. 별도 Spark Job도 보이지 않았습니다. **향후 운영 배포 시** 별도의 Gateway 배포 단계에서 아래 명령을 사용하고 Job 설정 변경 여부를 대조합니다. 임의의 외부 래퍼까지 systemd 목록만으로 판별할 수 없습니다.
-
 ### 설치 순서
 
-1. 향후 승인된 배포에서만 실행합니다. 기존 `current` 대상, 타이머의 활성·사용 설정과 시각, 서비스·추가 설정 경로, 진행 중인 YARN 작업 및 최근 실행 결과를 기록합니다. 기존 버전 묶음을 보관합니다. 운영에 없던 `member_retention`, `creator_weekly`, `safety_daily` 등 신규 일반 예약은 업그레이드에서 유닛만 설치하고 비활성으로 유지합니다. 각각 DB 권한·원천 및 데이터 품질·선행 작업·설정·담당자 일정을 확인한 뒤 별도 승인으로 활성화합니다.
-2. Jenkins 작업공간에서 승인된 커밋을 체크아웃합니다. 같은 SHA를 다시 빌드할 때도 출력 경로는 새 폴더여야 합니다. 위 두 디렉터리에는 검색 Python 코드, 공용 실행기, 이력 검사기, 타이머와 설치 보조 코드가 모두 들어가야 합니다.
+1. 향후 승인된 배포에서만 실행합니다. 기존 `current` 대상, 타이머의 활성·사용 설정과 시각, 서비스·추가 설정 경로, 진행 중인 YARN 작업 및 최근 실행 결과를 기록합니다. 기존 버전 묶음을 보관합니다. `member_retention`과 `creator_weekly`의 DB 권한, 회원 사본 준비, `RETENTION_START` 설정과 담당자 일정을 먼저 확인합니다. [안전 관제 일 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)의 입력과 권한도 확인하세요. 업그레이드에서 미설치 일반 예약은 비활성으로 등록하며 원천·권한·설정·선행 작업을 확인한 뒤 별도 승인으로 활성화합니다.
+2. Jenkins 작업공간에서 승인된 커밋을 체크아웃합니다. 같은 SHA를 다시 빌드할 때도 출력 경로는 새 폴더여야 합니다. 묶음에는 검색 Python 코드, 공용 실행기, 이력 검사기, 타이머와 설치 보조 코드가 모두 들어가야 합니다.
 
    ```bash
    SHA=$(git rev-parse HEAD)
@@ -130,7 +114,7 @@ systemctl list-jobs
 /opt/hadoop/bin/yarn application -list
 ```
 
-처음부터 예약을 모두 켜는 신규 설치는 스트리밍 3개, 일반 예약 12개와 검색 예약 7개입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약의 상태가 각각 보존되고 미설치 일반 예약은 비활성으로 등록됩니다. 따라서 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 12개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
 
 ```sql
 SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
@@ -148,11 +132,7 @@ ORDER BY id DESC LIMIT 100;
 
 ## 클러스터(YARN)에서 돌리기
 
-`install_spark.sh`는 `gateway`에 아래 작업을 설치합니다. 신규 설치와 달리 업그레이드에서는 신규 일반 타이머를 자동으로 켜지 않습니다.
-
-| 항상 켜 두는 작업 | 정해진 시각의 배치 |
-| --- | --- |
-| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분, [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) 새벽 5시 40분, [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) 새벽 6시, [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) 새벽 6시 10분, [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) 새벽 6시 30분 |
+[설치기](../jenkins/install_spark.sh)의 `streams`는 상시 실행할 작업, `batches`는 일반 배치 목록입니다. 검색 예약은 [검색 배치 이관](#검색-배치-이관)에서 별도로 다룹니다. 신규 설치와 달리 업그레이드에서는 신규 일반 타이머를 자동으로 켜지 않습니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -181,21 +161,51 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 ### 실행 간격
 
-처음 정한 값입니다. 운영에서 걸리는 시간을 본 뒤 조정합니다. 대부분 한 번에 30초 안팎이 걸립니다.
+[Hive 등록 도구](../../data-pipelines/transforms/HIVE_CATALOG.md#매일-자동-등록)는 패키지에 포함됩니다. `hive_daily`의 등록 대상과 적용 모드는 따로 설정합니다. 현재 설치기에는 이 작업의 타이머가 없습니다.
 
-| 작업 | 간격 | 이유 |
+처음 정한 간격의 근거와 [일반 타이머](../systemd)의 `OnCalendar`를 함께 정리했습니다. 일별·주별 시각은 한국 시간입니다. 초기 예상 소요 시간은 대부분 회당 30초 안팎입니다. 실제 소요 시간을 확인한 뒤 간격을 조정하세요.
+
+| 작업 | 간격 | 실행 기준 |
 | --- | --- | --- |
-| `usage_hourly` | 1분 | 화면의 현재 값 |
-| `abuse_watch` | 1분 | 도배를 빨리 알립니다 |
-| `post_surge` | 1분 | 최근 5분의 변화를 봅니다 |
-| `content_hourly` | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
-| `members_daily` | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
-| `trend_daily` | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
-| `lake_daily` | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
-| `usage_daily` | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
-| `ad_mart` | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
-| `member_retention` | 매일 06:10 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
+| [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | 1분 | 화면의 현재 값 |
+| [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | 1분 | 도배를 빨리 알립니다 |
+| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 1분 | 최근 5분의 변화를 봅니다 |
+| [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
+| [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
+| [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
+| [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
+| [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
+| [`db_daily`](../systemd/tmi-spark-batch@db_daily.timer) | 매일 05:50 | `member_retention` 전에 DB 사본을 준비합니다. |
+| [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
+| [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) | 매일 06:10 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
+| [`feed_daily`](../systemd/tmi-spark-batch@feed_daily.timer) | 매일 06:20 | 회원 사본을 읽습니다. |
+| [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) | [매일 06:30](../systemd/tmi-spark-batch@creator_weekly.timer) | 매일 제재 사본을 만들고 월요일에는 전전 주를 확정한 뒤 직전 주의 잠정 결과를 게시합니다. |
+| [`feed_ranking`](../systemd/tmi-spark-batch@feed_ranking.timer) | 월요일 06:40 | 주 1회 실행합니다. |
+| [`safety_daily`](../../data-pipelines/transforms/SAFETY_DAILY.md) | [매일 06:50](../systemd/tmi-spark-batch@safety_daily.timer) | `lake_daily`의 정제 결과와 DB 사건 정보를 사용합니다. |
 
 검색은 [별도 예약표](#검색-배치-이관)를 따릅니다. 일반 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 
 지난 날짜를 다시 계산하는 방법은 [재처리 안내](../../data-pipelines/workflows/README.md)에 있습니다.
+
+## 검색 배치 선배포 기록
+
+당시 일반 예약은 Gateway에서 9개를 확인했고 정식 배포 후보에는 `member_retention`과 `creator_weekly`를 포함해 11개가 있었습니다. 이후 [`safety_daily` 예약](../systemd/tmi-spark-batch@safety_daily.timer)이 추가됐습니다. 설치기 목록과 실제로 활성화된 예약 수는 다를 수 있습니다.
+
+### 2026-12-30 Gateway 읽기 전용 조사
+
+16:10~16:12 KST, systemd 255에서 전체 타이머 33개와 서비스 181개를 조회했습니다. 아래 7개 모두 `enabled`·`active`, `AccuracySec=5s`, `Persistent=false`였습니다. 서비스는 `Restart=no`이고 별도 재시도 대기는 없었습니다. 이름 앞에는 `tmi-search-batch@`, 뒤에는 `.timer` 또는 `.service`가 붙습니다. D는 실행일 기준 KST 어제입니다.
+
+| 인스턴스 | Python 작업과 인자 | OnCalendar (KST) | 마지막 → 다음 예약 (KST) | 실행 이력 |
+|---|---|---|---|---|
+| rank_recent | search_rank_hourly --recent 2 | 매시 02분 | 12/30 16:02 → 17:02 | 5회 성공 |
+| hourly_tags | hourly_tags 무인자 | 매시 06분 | 12/30 16:06 → 17:06 | 3회 성공, 2회 실패 |
+| search_daily | search_daily --date D | 07:16 | 없음 → 12/31 07:16 | 미실행 |
+| search_quality_hourly | search_quality_hourly --date D | 07:28 | 없음 → 12/31 07:28 | 미실행 |
+| search_rank_hourly | search_rank_hourly --date D | 07:37 | 없음 → 12/31 07:37 | 미실행 |
+| search_reformulations_daily | search_reformulations_daily --date D | 07:45 | 없음 → 12/31 07:45 | 미실행 |
+| keyword_gap_daily | keyword_gap_daily --date D | 07:52 | 없음 → 12/31 07:52 | 미실행 |
+
+- `/etc/systemd/system/tmi-search-batch@.service`는 `/opt/tmi-spark/search-f8150c4`에서 `/bin/bash scheduled.sh %i`를 실행했습니다. 검색 타이머·서비스에는 추가 설정이 없었습니다. `lake_daily`에만 `tmi-spark-batch@lake_daily.service.d/509-search-release.conf`가 같은 디렉터리를 지정했습니다. 기존 `current`는 `releases/tmi-spark-1bc128004a4e`였고 검색 모듈 6개가 없었습니다. 새 파서인 `lake.py`와 검색 모듈 6개는 선배포본과 정식 후보의 해시가 일치했습니다.
+- YARN에서는 스트리밍 세 작업과 당시의 `content_hourly`가 실행 중이었습니다. 기존 일반 예약은 9개였습니다. 05:20 `lake_daily`는 성공했지만 신규 파서 지정 전 실행이었습니다. 신규 파서의 첫 정기 결과와 일별 5건의 성공은 이 조사에서 확인할 수 없었습니다.
+- [#509 당시 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/509#issuecomment-8208251513)과 같은 시각과 순서였습니다. 12시부터 16시까지 잠정 순위 이력 5건과 태그 이력 5건 모두 재처리 표시가 0이었습니다. 태그 작업은 12시와 16시에 게시글 입력 없음으로 종료됐습니다. 실패한 서비스와 다음 예약이 있는 타이머의 상태를 구분합니다.
+- Gateway의 시스템·사용자 cron에서 관련 실행 명령이 발견되지 않았습니다. 16:22경 Jenkins에서 조회 가능한 `mlo-03` Job 4개의 트리거와 파이프라인을 대조했습니다. 검색 배치 직접 실행과 Spark 중복 예약은 없었습니다. 예약이 있는 배포 보고 Job은 검색 배치를 호출하지 않습니다. `data-pipelines` 최신 빌드 9는 수동으로 시작된 `f8150c4d5b3d`의 수집 서버 배포입니다. 이 Job은 transforms를 포함하지만 systemd와 Spark 설치기를 묶지 않으며 Gateway로 보내지 않습니다. 별도 Spark Job도 보이지 않았습니다. **향후 운영 배포 시** 별도의 Gateway 배포 단계에서 [설치 순서](#설치-순서)의 명령을 사용하고 Job 설정 변경 여부를 대조합니다. 임의의 외부 래퍼까지 systemd 목록만으로 판별할 수 없습니다.
