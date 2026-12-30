@@ -465,6 +465,7 @@ CREATE TABLE `ad_user_frequency` (
     `campaign_id` BIGINT UNSIGNED NOT NULL,
     `delivery_date` DATE NOT NULL,
     `served` SMALLINT NOT NULL DEFAULT 0,
+    `last_counted_at` DATETIME(3) NULL COMMENT '마지막으로 served를 올린 시각',
     PRIMARY KEY (`user_id`, `campaign_id`, `delivery_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
