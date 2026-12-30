@@ -299,3 +299,14 @@ def test_planned_table_is_not_registered():
 )
 def test_check_needs_same_columns_and_rows_not_only_counts(result, ok):
     assert hive.parity_ok(result) is ok
+
+
+def test_partition_lookup_matches_exact_names_only():
+    """SHOW PARTITIONS에 필터를 붙이지 않고, 돌려받은 이름을 정확히 견준다."""
+    listed = ["dt=2026-12-28", "dt=2026-12-29 ", "dt=2026-12-290"]
+    assert hive.has_partition(listed, {"dt": "2026-12-29"})
+    assert not hive.has_partition(listed, {"dt": "2026-12-2"})
+    assert not hive.has_partition(["dt=2026-12-29/event_type=a"], {"dt": "2026-12-29"})
+    assert hive.has_partition(
+        ["dt=2026-12-29/event_type=a"], {"dt": "2026-12-29", "event_type": "a"}
+    )

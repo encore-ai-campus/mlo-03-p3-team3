@@ -299,6 +299,12 @@ def verify_partition(
     return True
 
 
+def has_partition(listed: Iterable[str], values: dict[str, str]) -> bool:
+    """SHOW PARTITIONS가 돌려준 이름(dt=2026-12-29, a=1/b=2)에 정확히 같은 것이 있는가."""
+    _, folder = partition_spec(values)
+    return folder in {item.strip() for item in listed}
+
+
 def same_files_schema(
     one: list[tuple[str, str]], merged: list[tuple[str, str]], where: str
 ) -> None:
@@ -406,11 +412,15 @@ def _registered(spark, table: str) -> Registered | None:
 
 
 def _partition(spark, table: str, values: dict[str, str]) -> str | None:
+    """SHOW PARTITIONS에 PARTITION 필터를 붙이면 Hive 3.1.3 + MariaDB에서 MetaException이 난다.
+    그래서 필터 없이 목록을 받아 정확히 같은 이름이 있을 때만 위치를 묻는다(hive-01, 2026-12-30).
+    """
     layer, short = split_name(table)
-    spec, _ = partition_spec(values)
     name = f"{quote(layer)}.{quote(short)}"
-    if not spark.sql(f"SHOW PARTITIONS {name} PARTITION ({spec})").collect():
+    listed = [r[0] for r in spark.sql(f"SHOW PARTITIONS {name}").collect()]
+    if not has_partition(listed, values):
         return None
+    spec, _ = partition_spec(values)
     return _described(spark, f"DESCRIBE FORMATTED {name} PARTITION ({spec})").get("Location", "")
 
 
