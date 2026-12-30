@@ -10,7 +10,7 @@ from io import BytesIO
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from tests.events.test_live_simulator import (
@@ -85,7 +85,25 @@ def test_server_answers_badges(world, monkeypatch):  # noqa: F811
 
 
 @pytest.fixture
-def chatting(world, monkeypatch, tmp_path):  # noqa: F811
+def room_lock():
+    """운영의 MariaDB처럼, 방을 잠그고 읽을 때부터 커밋할 때까지 다른 쓰기를 기다리게 한다.
+
+    SQLite는 FOR UPDATE를 무시한다. 그러면 사진을 저장하는 사이 온 메시지와 번호가 겹친다.
+    """
+
+    def lock(state) -> None:
+        if state.is_select and state.statement._for_update_arg is not None:
+            connection = state.session.connection(state.bind_arguments).connection
+            if not connection.in_transaction:
+                connection.execute("BEGIN IMMEDIATE")
+
+    event.listen(Session, "do_orm_execute", lock)
+    yield
+    event.remove(Session, "do_orm_execute", lock)
+
+
+@pytest.fixture
+def chatting(world, room_lock, monkeypatch, tmp_path):  # noqa: F811
     """이야기가 있는 다섯 명 방. 하루치를 돌리는 함수를 준다."""
     config, root = world
     lines = [{"who": n % 5, "text": f"{n}번째 말"} for n in range(6)]
