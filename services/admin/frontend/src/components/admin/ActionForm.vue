@@ -1,14 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { api } from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 import { label } from '../../views/admin/format'
 
 const props = defineProps({ target:String, id:Number, action:String, incident:Number })
 const emit = defineEmits(['changed'])
 const reason = ref('')
 const days = ref(1)
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit: send } = useSubmit()
 const confirm = ref(false)
 const destructive = computed(() => ['suspend','hide'].includes(props.action))
 let attempt
@@ -17,12 +17,10 @@ watch([reason, days, () => props.action], () => {
   attempt = null
   error.value = ''
 })
-async function submit() {
+function submit() {
   if (busy.value || !reason.value.trim()) return
   if (!confirm.value) { confirm.value = true; return }
-  busy.value = true
-  error.value = ''
-  try {
+  send(async () => {
     const body = {target_type:props.target, target_id:props.id,
       action_type:props.action, reason:reason.value.trim()}
     if (props.action === 'suspend') body.expires_at = new Date(Date.now()+days.value*86400000).toISOString()
@@ -30,9 +28,7 @@ async function submit() {
     attempt ??= {method:'POST', key:crypto.randomUUID(), body}
     await api('admin/actions', attempt)
     emit('changed', label(props.action) + ' 처리를 완료했습니다.')
-  } catch (err) {
-    error.value = err.message
-  } finally { busy.value = false }
+  })
 }
 </script>
 <template>

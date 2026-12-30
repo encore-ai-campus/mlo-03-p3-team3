@@ -1,29 +1,14 @@
 """순위의 분 단위 중복 제거와 품질의 검색별 원본을 구분한다."""
 
 import json
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import search_rank_hourly as job
 from sqlalchemy import create_engine, text
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_rank_hourly as job  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 AT = datetime(2026, 12, 28, 15)
 HOUR = timedelta(hours=1)
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    created = session("search-rank-test")
-    created.sparkContext.setLogLevel("ERROR")
-    yield created
-    created.stop()
 
 
 def fact(number, second, who=1, term=71, scope="posts"):

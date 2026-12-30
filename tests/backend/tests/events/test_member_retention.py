@@ -2,16 +2,12 @@
 
 import shutil
 import sqlite3
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import member_retention as job
 import pytest
 from sqlalchemy import create_engine, event, text
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import member_retention as job  # noqa: E402
-from lake import Lake  # noqa: E402
 
 SUNDAY = date(2026, 12, 27)
 SATURDAY = SUNDAY - timedelta(days=1)
@@ -79,11 +75,6 @@ def spark():
     session.sparkContext.setLogLevel("ERROR")
     yield session
     session.stop()
-
-
-@pytest.fixture
-def store(spark, tmp_path):
-    return Lake(spark, (tmp_path / "lake").as_uri())
 
 
 @pytest.fixture

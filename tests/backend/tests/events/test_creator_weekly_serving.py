@@ -1,17 +1,16 @@
 """Gold 완료본과 MariaDB 게시 트랜잭션의 계약 검증."""
 
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
+import creator_weekly_serving as serving
 import pytest
 from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.engine import make_url
@@ -23,10 +22,6 @@ from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.creators import schemas, service
 from tmi_admin.modules.admin.creators.models import CreatorReview
 from tmi_admin.modules.admin.models import AuditLog
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import creator_weekly_serving as serving  # noqa: E402
 
 WEEK = date(2026, 12, 7)
 CLOSED = date(2026, 12, 27)

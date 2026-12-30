@@ -1,29 +1,23 @@
 <script setup>
 import { ref } from 'vue'
+import { useSubmit } from '../../api/admin/submit'
 
 // steps: [[key, 이름]], run(key, reason)이 실제 요청을 보낸다. 승인이 아니면 이유가 꼭 있어야 한다.
 const props = defineProps({ steps: { type: Array, required: true }, run: { type: Function, required: true } })
 const emit = defineEmits(['done'])
 const note = ref('')
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit } = useSubmit()
 
-async function decide(decision, name) {
+function decide(decision, name) {
   if (busy.value) return
   if (decision !== 'approved' && !note.value.trim()) {
     error.value = `${name}하는 이유를 적어 주세요. 광고주에게 그대로 보입니다.`
     return
   }
-  busy.value = true
-  error.value = ''
-  try {
+  submit(async () => {
     await props.run(decision, note.value)
     emit('done', name)
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 <template>

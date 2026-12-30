@@ -1,17 +1,13 @@
 """안전 관제 사건의 원천 연결과 조치 전 노출 집계."""
 
-import sys
 from datetime import date, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import safety_daily as job
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import safety_daily as job  # noqa: E402
 
 DAY = date(2026, 12, 29)
 
@@ -89,14 +85,6 @@ def test_summary_write_failure_rolls_back(sources):
             "FROM tmi_admin.incident_summary"
         ).all()
     assert result == [(1, 4, 1, 0)]
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    spark = job.session("test-safety-daily")
-    yield spark
-    spark.stop()
 
 
 def test_safety_case_grain_and_cutoff(spark):

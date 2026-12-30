@@ -1,33 +1,24 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { api } from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 import { won } from '../../views/admin/ads'
 
 const props = defineProps({ advertiserId: { type: Number, required: true } })
 const emit = defineEmits(['done'])
 const amount = ref(null)
 const reason = ref('')
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit } = useSubmit()
 // 같은 내용을 다시 보내도 한 번만 지급되도록 내용이 바뀔 때만 새 키를 만든다.
 let key = crypto.randomUUID()
 watch([amount, reason], () => { key = crypto.randomUUID() })
 
-async function give() {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    const row = await api('admin/ads/billing/adjustments', {
-      method: 'POST', key, body: { type: 'VIRTUAL_CREDIT', advertiser_id: props.advertiserId, amount: amount.value, reason: reason.value },
-    })
-    emit('done', `${won(row.amount)}을 지급했습니다. 잔액은 ${won(row.balance_after)}입니다.`)
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
+const give = () => submit(async () => {
+  const row = await api('admin/ads/billing/adjustments', {
+    method: 'POST', key, body: { type: 'VIRTUAL_CREDIT', advertiser_id: props.advertiserId, amount: amount.value, reason: reason.value },
+  })
+  emit('done', `${won(row.amount)}을 지급했습니다. 잔액은 ${won(row.balance_after)}입니다.`)
+})
 </script>
 <template>
   <form class="stack" @submit.prevent="give">

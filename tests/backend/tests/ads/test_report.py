@@ -2,13 +2,13 @@
 
 import json
 import random
-import sys
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from statistics import median
 from uuid import UUID, uuid4
 
+import ad_performance as ads
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
@@ -26,8 +26,6 @@ from tmi_admin.modules.ads.models import (
 )
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import ad_performance as ads  # noqa: E402
 
 DAY = date(2026, 12, 22)
 NOON = datetime(2026, 12, 22, 3, tzinfo=UTC)  # 한국 시간 낮 12시

@@ -3,30 +3,18 @@ import { computed, ref } from 'vue'
 import { editProfile, profile } from '../api'
 import { changed } from '../campaign'
 import PasswordForm from '../components/PasswordForm.vue'
+import { useTask } from '../task'
 
 const emit = defineEmits(['changed', 'expired', 'notify', 'password-changed'])
 const data = ref(null)
 const form = ref(null)
-const busy = ref(false)
-const error = ref('')
+const { busy, error, run } = useTask(emit)
 
 const fill = row => ({ company_name: row.company_name, contact_name: row.contact_name ?? '', contact_phone: row.contact_phone ?? '' })
 const edits = computed(() => changed(form.value, fill(data.value)))
 function show(row) {
   data.value = row
   form.value = fill(row)
-}
-async function run(work) {
-  busy.value = true
-  error.value = ''
-  try {
-    await work()
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else error.value = err.message
-  } finally {
-    busy.value = false
-  }
 }
 const load = () => run(async () => show(await profile()))
 const save = () => run(async () => {

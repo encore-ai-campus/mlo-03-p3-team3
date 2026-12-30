@@ -1,20 +1,14 @@
 """#449가 연결한 5분 안의 재검색만 한국 시간 하루·방향별로 센다."""
 
-import sys
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import search_reformulations_daily as job
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tmi_sns.modules.search.models import SearchReformulationDaily
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_reformulations_daily as job  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 DAY = date(2026, 12, 28)
 LAST = datetime(2026, 12, 28, 14, 59, 59, tzinfo=UTC)
@@ -22,15 +16,6 @@ SCHEMA = (
     "search_id STRING, user_id BIGINT, keyword_id BIGINT, "
     "requery_keyword_id BIGINT, searched_at TIMESTAMP"
 )
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = session("test-search-reformulations")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 @pytest.fixture

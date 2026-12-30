@@ -6,57 +6,30 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import lake
+import lake_daily
 import pytest
-from sqlalchemy import create_engine, text
+import search_daily as job
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
-import search_daily as job  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 DAY = date(2026, 12, 28)
 NEXT = DAY + timedelta(days=1)
 MIDNIGHT = datetime(2026, 12, 28, 15, tzinfo=UTC)
 
 
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = session("test-search-daily")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
-
-
 @pytest.fixture
-def db():
-    engine = create_engine("sqlite://")
-    with engine.begin() as conn:
-        conn.execute(text("ATTACH DATABASE ':memory:' AS tmi_admin"))
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.pipeline_runs "
-                "(id INTEGER PRIMARY KEY, job, partition_dt, is_backfill, status, "
-                "rows_written, started_at, ended_at)"
-            )
-        )
-        conn.execute(text("CREATE TABLE tmi_admin.search_hourly (bucket_start, searches)"))
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.dq_checks "
-                "(check_id PRIMARY KEY, dataset, rule, threshold, severity, affects_metrics)"
-            )
-        )
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.dq_check_runs "
-                "(check_id, partition_dt, status, observed, expected, run_at)"
-            )
-        )
-    yield engine
-    engine.dispose()
+def db(split_db):
+    engine = split_db("tmi_admin")
+    with engine.begin() as connection:
+        make(connection, "tmi_admin.search_hourly", "bucket_start, searches")
+        make(connection, "tmi_admin.dq_checks", key="check_id")
+        for table in ("pipeline_runs", "dq_check_runs"):
+            make(connection, f"tmi_admin.{table}")
+    return engine
 
 
 def test_quality_compares_the_korean_day(db):

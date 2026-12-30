@@ -6,12 +6,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+import virtual_members as job
+from lake import Lake
 from sqlalchemy import create_engine, event, text
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import virtual_members as job  # noqa: E402
-from lake import Lake  # noqa: E402
 
 DAY = date(2026, 12, 29)
 
