@@ -1,14 +1,9 @@
 """통계에서 빼는 기록 (transforms/daily.py의 fake). Spark와 SQLite가 같게 읽는 조건이다."""
 
 import sqlite3
-import sys
-from pathlib import Path
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-from daily import fake  # noqa: E402
+from daily import fake
 
 
 @pytest.mark.parametrize(

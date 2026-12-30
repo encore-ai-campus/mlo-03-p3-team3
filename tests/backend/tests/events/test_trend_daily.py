@@ -1,59 +1,32 @@
 """하루 트렌드 (transforms/trend_daily.py). 일별 점수와 저장, 시간별 집계와의 일관성을 본다."""
 
 import json
-import re
-import sys
 from datetime import date, timedelta
 from math import log
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event, text
+import trend_daily as trend
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import trend_daily as trend  # noqa: E402
+from tests.batch import columns, make, rows
 
 DAY = date(2026, 12, 27)
 PAST = [DAY - timedelta(days=back) for back in range(1, trend.BASELINE + 1)]
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 KEYS = {
     trend.KEYWORDS: "bucket_start, source, term COLLATE NOCASE",
     trend.PAIRS: "day, term_a, term_b",
 }
 
 
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text("CREATE TABLE tmi.search_keywords (id INTEGER, normalized, review_status)")
-        )
-        for table in KEYS:
-            names = ", ".join(columns(table)).replace(", term,", ", term COLLATE NOCASE,")
-            connection.execute(
-                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({KEYS[table]}))")
-            )
-    yield engine
-    engine.dispose()
-
-
-def rows(engine, table: str) -> list[dict]:
-    with engine.connect() as connection:
-        found = connection.execute(text(f"SELECT * FROM tmi_admin.{table}")).mappings()
-        return [dict(row) for row in found]
+        make(connection, "tmi.search_keywords", "id INTEGER, normalized, review_status")
+        for table, key in KEYS.items():
+            listed = ", ".join(columns(table)).replace(", term,", ", term COLLATE NOCASE,")
+            make(connection, f"tmi_admin.{table}", listed, key)
+    return engine
 
 
 def scored(today: dict, *before: dict) -> dict[str, dict]:
@@ -140,18 +113,6 @@ def test_a_day_is_replaced_and_look_alike_words_do_not_stop_it(db):
 def test_the_days_compared_do_not_depend_on_when_it_runs(hour):
     now = trend.bounds(DAY)[1].replace(tzinfo=None) + timedelta(hours=hour, minutes=50)
     assert all(trend.readable(day, now) for day in [DAY, *PAST])
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    from ad_mart import session
-
-    app = session("daily-trend-test")
-    try:
-        yield app
-    finally:
-        app.stop()
 
 
 def test_day_matches_hourly_search_population_and_kst_boundary(spark):

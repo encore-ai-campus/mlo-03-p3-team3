@@ -1,15 +1,10 @@
 """매일 자동 등록 (transforms/hive_daily.py). Spark 없이 표·날짜 고르기와 실패 처리만 본다."""
 
-import sys
 from datetime import date, timedelta
-from pathlib import Path
 
+import hive_catalog as hive
+import hive_daily as daily_reg
 import pytest
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import hive_catalog as hive  # noqa: E402
-import hive_daily as daily_reg  # noqa: E402
 
 D = date(2026, 12, 29)
 

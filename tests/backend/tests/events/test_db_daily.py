@@ -5,31 +5,25 @@
 
 import json
 import re
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import creator_weekly
+import db_daily as job
+import lake
+import lake_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+from daily import FAKE_IDS, SERVED
+from members_daily import members_of
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import creator_weekly  # noqa: E402
-import db_daily as job  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
-from daily import FAKE_IDS, SERVED  # noqa: E402
-from members_daily import members_of  # noqa: E402
 
 DAY = date(2026, 12, 30)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 EXAMPLES = ROOT / "contracts/events/examples"
 DB_TABLES = "posts post_hashtags hashtags media_assets post_likes bookmarks follows".split()
-
-
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 def put(db, table: str, **values) -> None:
@@ -41,24 +35,15 @@ def put(db, table: str, **values) -> None:
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     """설치 SQL과 열이 같은 DB. 없는 열을 읽으면 여기서 실패한다."""
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.create_function("CHAR_LENGTH", 1, len)
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+    engine = split_db("tmi", "tmi_admin", CHAR_LENGTH=len)
     with engine.begin() as connection:
         for name in DB_TABLES:
-            connection.execute(text(f"CREATE TABLE tmi.{name} ({', '.join(columns(name))})"))
+            make(connection, f"tmi.{name}")
         for name in ("dq_checks", "dq_check_runs"):
-            made = ", ".join(columns(name))
-            connection.execute(text(f"CREATE TABLE tmi_admin.{name} ({made})"))
-    yield engine
-    engine.dispose()
+            make(connection, f"tmi_admin.{name}")
+    return engine
 
 
 def fill(db) -> None:
@@ -112,20 +97,6 @@ def test_every_event_the_server_shows_exists():
 
 
 # ---- Spark ----
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = job.session("test-db-daily")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
-
-
-@pytest.fixture
-def store(spark, tmp_path) -> lake.Lake:
-    return lake.Lake(spark, (tmp_path / "lake").as_uri())
 
 
 def rows(store, table: str, day: date = DAY) -> list[dict]:

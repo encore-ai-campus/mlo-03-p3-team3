@@ -1,40 +1,29 @@
 """배치가 돈 뒤에 도착한 기록 (transforms/late.py). Spark 없이 날짜와 실행 기록만 본다."""
 
 import re
-import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import content_hourly as content
+import late
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
 TRANSFORMS = ROOT / "data-pipelines/transforms"
-sys.path.insert(0, str(TRANSFORMS))
-import content_hourly as content  # noqa: E402
-import late  # noqa: E402
 
 NOW = datetime(2026, 12, 29, 3, 10)
 START = datetime(2026, 12, 28, 3)  # 지난 24시간의 처음
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{(tmp_path / 'a.db').as_posix()}' AS tmi_admin")
-
+def db(split_db):
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text(
-                "CREATE TABLE tmi_admin.pipeline_runs (id INTEGER PRIMARY KEY, job, partition_dt, "
-                "is_backfill, status, rows_written, started_at, ended_at)"
-            )
-        )
-    yield engine
-    engine.dispose()
+        make(connection, "tmi_admin.pipeline_runs")
+    return engine
 
 
 def test_a_day_without_anything_to_count_does_not_stop_the_rest(db):

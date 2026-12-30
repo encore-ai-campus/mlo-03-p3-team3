@@ -1,30 +1,20 @@
 """관리자 통계 화면의 시간별 이용 집계 (transforms/usage_hourly.py). Spark 없이 저장만 본다."""
 
 import re
-import sys
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event, text
+import usage_hourly as usage
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import usage_hourly as usage  # noqa: E402
+from tests.batch import columns, make, rows
 
 HOUR = datetime(2026, 12, 28, 3)
 NOW = HOUR + timedelta(minutes=30)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 KEYS = {
     "activity_hourly": "bucket_start, metric, dimension",
     "search_hourly": "bucket_start, keyword_id",
     "aggregation_freshness": "pipeline",
 }
-
-
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 def counted(kind: str, people: int, **changes) -> dict:
@@ -33,28 +23,12 @@ def counted(kind: str, people: int, **changes) -> dict:
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-    path = (tmp_path / "analytics.db").as_posix()
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_admin")
-
+def db(split_db):
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
         for table, key in KEYS.items():
-            names = ", ".join(columns(table))
-            connection.execute(
-                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({key}))")
-            )
-    yield engine
-    engine.dispose()
-
-
-def rows(engine, table: str) -> list[dict]:
-    with engine.connect() as connection:
-        found = connection.execute(text(f"SELECT * FROM tmi_admin.{table}")).mappings()
-        return [dict(row) for row in found]
+            make(connection, f"tmi_admin.{table}", key=key)
+    return engine
 
 
 def test_statements_fill_every_column_of_the_installed_tables():

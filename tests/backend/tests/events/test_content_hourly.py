@@ -1,46 +1,24 @@
 """유형별 게시글과 반응 (transforms/content_hourly.py). Spark 없이 시간 계산과 저장만 본다."""
 
-import re
-import sys
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
+import content_hourly as content
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import content_hourly as content  # noqa: E402
+from tests.batch import columns, make
 
 NOW = datetime(2026, 12, 28, 3, 10)
 HOUR = datetime(2026, 12, 28, 2)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
-
-
-def columns() -> list[str]:
-    body = INSTALL[INSTALL.index("CREATE TABLE `content_hourly`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tmi.media_assets (post_id INTEGER, kind)"))
-        connection.execute(
-            text(
-                f"CREATE TABLE tmi_admin.content_hourly ({', '.join(columns())}, "
-                "PRIMARY KEY (bucket_start, content_type))"
-            )
-        )
-    yield engine
-    engine.dispose()
+        make(connection, "tmi.media_assets", "post_id INTEGER, kind")
+        make(connection, "tmi_admin.content_hourly", key="bucket_start, content_type")
+    return engine
 
 
 def counted(hour: datetime, kind: str, posts: int) -> dict:

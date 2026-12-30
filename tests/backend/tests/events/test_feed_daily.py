@@ -6,18 +6,15 @@
 import itertools
 import json
 import re
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import feed_daily as job
+import lake
+import lake_daily
 import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import feed_daily as job  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 DAY = date(2026, 12, 28)
 NEXT = DAY + timedelta(days=1)
@@ -25,15 +22,6 @@ ME, AUTHOR = 16301, 7
 EXAMPLES = ROOT / "contracts/events/examples"
 NOON = datetime(2026, 12, 28, 3, tzinfo=UTC)
 number = itertools.count(1)
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = session("test-feed-daily")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 def message(name: str, at: datetime, event_seq=None, session_id=None, **payload) -> dict:

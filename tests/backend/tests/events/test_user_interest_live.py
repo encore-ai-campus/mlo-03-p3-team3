@@ -6,20 +6,20 @@
 import json
 import re
 import sqlite3
-import sys
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import feed_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+import user_interest_live as job
+from sqlalchemy import text
+
+from tests.batch import make
+from tests.events import test_feed_daily as batch
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import feed_daily  # noqa: E402
-import user_interest_live as job  # noqa: E402
 
-from tests.events import test_feed_daily as batch  # noqa: E402
 
 AUTHOR, DAY, ME, NEXT, NOON = batch.AUTHOR, batch.DAY, batch.ME, batch.NEXT, batch.NOON
 like, message, seconds, shown = batch.like, batch.message, batch.seconds, batch.shown
@@ -30,33 +30,23 @@ SQL = (ROOT / "database/migrations/033_add_user_interest_scores.sql").read_text(
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     sqlite3.register_adapter(Decimal, str)  # SQLite에는 DECIMAL이 없다.
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{tmp_path / name}.db' AS {name}")
-
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as made:
-        for table in (
-            "tmi.users (id, status)",
-            "tmi.posts (id, author_id, status)",
-            "tmi.hashtags (id, name)",
-            "tmi.post_hashtags (post_id, hashtag_id)",
-            f"tmi_admin.user_interest_scores ({', '.join(job.COLUMNS)}, "
-            "PRIMARY KEY (user_id, interest_type, interest_id))",
-        ):
-            made.execute(text(f"CREATE TABLE {table}"))
+        make(made, "tmi.users", "id, status")
+        make(made, "tmi.posts", "id, author_id, status")
+        make(made, "tmi.hashtags", "id, name")
+        make(made, "tmi.post_hashtags", "post_id, hashtag_id")
+        key = "user_id, interest_type, interest_id"
+        make(made, "tmi_admin.user_interest_scores", ", ".join(job.COLUMNS), key)
         for post in ((1, AUTHOR, "active"), (2, 8, "active"), (3, AUTHOR, "ad")):
             made.execute(text(f"INSERT INTO tmi.posts VALUES {post}"))
         for number, name in {tag: name for _, tag, name in TAGS}.items():
             made.execute(text(f"INSERT INTO tmi.hashtags VALUES {number, name}"))
         for post, number, _ in TAGS:
             made.execute(text(f"INSERT INTO tmi.post_hashtags VALUES {post, number}"))
-    yield engine
-    engine.dispose()
+    return engine
 
 
 def saved(engine) -> dict:
