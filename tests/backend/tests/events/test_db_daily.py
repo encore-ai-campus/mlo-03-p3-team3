@@ -241,3 +241,63 @@ def test_receiving_a_feed_is_not_an_activity(spark):
     assert served["payload"]["user_id"] < FAKE_IDS
     frame = spark.createDataFrame([(json.dumps(body),) for body in (served, shown)], "value STRING")
     assert [row.user_id for row in members_of(frame, DAY).collect()] == [77]
+
+
+def test_search_pages_keep_ranks_without_multiplying_searches(spark, store):
+    """서버 재요청·전송 재시도·정렬 전환을 구분하고 게시글 클릭과 연결한다."""
+    from pyspark.sql import functions as F
+
+    def page(n, **changes):
+        return example(
+            "search.served.v1",
+            event_id=f"1306dc83-aedb-40cb-8c11-{n:012d}",
+            payload=changes,
+        )
+
+    first = page(1, first_position=1, post_ids=[50607, 50606])
+    second = page(2)
+    events = [
+        example("search.completed.v1"),
+        page(3, first_position=1, sort="latest", post_ids=[50607]),
+        example("search.refined.v1"),
+        first,
+        second,
+        second,  # 같은 event_id를 재전송
+        page(4),  # 응답 내용이 같은 재요청
+        page(5, post_ids=[]),
+        example("search.result_clicked.v1"),
+    ]
+    raw = spark.createDataFrame(
+        [("t", 0, i, json.dumps(body)) for i, body in enumerate(events)],
+        "topic STRING, partition INT, offset BIGINT, value_text STRING",
+    )
+    judged = lake_daily.judged(raw.withColumn("dt", F.lit(DAY)), DAY).cache()
+    try:
+        lake_daily.refine(store, judged, [DAY], [DAY])
+    finally:
+        judged.unpersist()
+
+    [search] = rows(store, "clean/searches")
+    [change] = rows(store, "clean/search_refinements")
+    [click] = rows(store, "clean/search_clicks")
+    assert search["search_id"] == change["search_id"] == click["search_id"]
+    [excluded] = rows(store, "clean/excluded_rows")
+    assert excluded["offset"] == 5 and excluded["rule_id"] == "DQ-U01"
+    recorded = rows(store, "clean/events")
+    assert sum(e["event_type"] == "search.served" for e in recorded) == 5
+    results = rows(store, "clean/search_results")
+    assert len(results) == 5
+    assert {r["search_id"] for r in results} == {search["search_id"]}
+    assert all(r["rank_basis"] == "search" and r["search_scope"] == "posts" for r in results)
+    assert not {"user_id", "keyword_id", "query", "session_id", "token"} & set(results[0])
+    popular = sorted((r for r in results if r["sort"] == click["sort"]), key=lambda r: r["rank"])
+    assert [(r["post_id"], r["rank"]) for r in popular] == [
+        (50607, 1),
+        (50606, 2),
+        (50605, 3),
+        (50602, 4),
+    ]
+    assert click["object_type"] == "post"
+    assert popular[click["rank"] - 1]["post_id"] == click["object_id"]
+    assert popular[click["rank"] - 1]["event_id"] == second["event_id"]
+    assert "search.served" in SERVED

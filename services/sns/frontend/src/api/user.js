@@ -76,6 +76,9 @@ export async function collectPages(load, pages = 5) {
 
 export const discovery = {
   search: (q, scope = 'all', cursor, sort, headers) => api('search' + query({ q, scope, cursor, sort }), { headers }),
+  autocomplete: (q, signal) => api('search/autocomplete', {
+    headers: { 'X-Search-Prefix': encodeURIComponent(q) }, signal,
+  }),
   // @ 자동 완성과 채팅 상대 찾기는 통합 검색 횟수와 분리한다.
   suggestPeople: async (q, limit = 6) => (await api('search' + query({ q, scope: 'users', suggest: true, limit }))).items,
   trendingTags: () => api('trends/tags'),

@@ -47,6 +47,7 @@ KEYS = {
     "searches": "search_id",
     "post_change_tags": "event_id, tag_name",
     "feed_served": "event_id, post_id",
+    "search_results": "event_id, rank",
 }
 
 
@@ -62,6 +63,7 @@ class Check(NamedTuple):
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
 # 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
 # U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
+# U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -105,6 +107,9 @@ CHECKS = {
     "DQ-S10": Check("mart.fact_feed_impression", "consistency", 0, "critical", "feed"),
     "DQ-S11": Check("mart.user_interest_daily", "consistency", 0, "warning", "feed"),
     "DQ-S12": Check("mart.fact_feed_impression", "not_null", 0.01, "warning", "feed"),
+    "DQ-U08": Check("mart.fact_search", "unique", 0, "critical", "searches"),
+    "DQ-C08": Check("mart.fact_search", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S13": Check("mart.fact_search", "consistency", 0.01, "warning", "searches"),
     "DQ-T06": Check("ai.feed_ranking", "freshness", 0, "critical", "feed"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
@@ -292,6 +297,17 @@ def judged(raw, newest: date):
     )
 
 
+def first_search_pages(rows):
+    """같은 조건·시작 순위에서 같은 목록을 재요청한 경우 처음 반환한 쪽만 펼친다."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
+
+    page = Window.partitionBy(
+        "p.search_id", "p.scope", "p.sort", "p.rank_basis", "p.first_position", "p.post_ids"
+    ).orderBy("occurred_at", "event_id")
+    return rows.withColumn("page_n", F.row_number().over(page)).where("page_n = 1")
+
+
 def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
     """일어난 날마다 clean의 표를, 받은 날마다 제외한 행을 새로 쓴다."""
     from pyspark.sql import functions as F
@@ -300,8 +316,10 @@ def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
         good = rows.where(F.col("rule_id").isNull() & (F.col("dt") == F.lit(day)))
         lake.write(good.selectExpr(*EVENTS), f"{CLEAN}/events", day)
         for name, (kinds, columns) in TABLES.items():
-            table = good.where(F.col("event_type").isin(*kinds)).selectExpr(*columns)
-            lake.write(table, f"{CLEAN}/{name}", day)
+            source = good.where(F.col("event_type").isin(*kinds))
+            if name == "search_results":
+                source = first_search_pages(source)
+            lake.write(source.selectExpr(*columns), f"{CLEAN}/{name}", day)
     for day in raw_days:
         out = rows.where(F.col("rule_id").isNotNull() & (F.col("raw_dt") == F.lit(day)))
         kept = F.when(F.col("rule_id").startswith("DQ-U"), F.col("event_id"))

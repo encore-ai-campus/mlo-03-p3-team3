@@ -188,6 +188,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | `bookmark.added`, `bookmark.removed` | Outbox | `user_id`, `post_id`. 새로 추가 |
 | `search.completed` | FastAPI | `user_id`, `search_id`, `keyword_id`, `scope`, `result_count`, `latency_ms` |
 | `search.refined` | FastAPI | `search.completed` 필드와 `change`, `sort` |
+| [`search.served`](../../contracts/events/search.served.v1.json) | FastAPI | `user_id=null`, `search_id`, `scope`, `sort`, `rank_basis`, `first_position`, `post_ids` |
 | `post.exposed`, `post.viewed`, `video.watched` | `POST /api/events` | [사용자 행동 이벤트 명세](behavior-events.md) |
 | `search.result_clicked` | `POST /api/events` | `user_id`, `search_id`, `scope`, `sort`, `object_type`, `object_id`, `rank` |
 | `ad.served`, `ad.hidden` | FastAPI가 바로 | `user_id`, `impression_id`, `creative_id`, `campaign_id`, `placement`. 2026-12-29부터 `ad.served`에 `slot_index`(광고 칸), `match_reason`(`interest`, `general`), `is_personalized`(맞춤형 광고를 켰는지)를 더함 |
@@ -196,6 +197,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 - 화면에서 보낸 행동 이벤트의 `event_id`는 화면이 만들고, `session_id`와 `received_at`이 더 있습니다.
 - `user_id`는 서버가 로그인 정보로 채웁니다. 비회원은 `null`입니다. 팔로우의 메시지 키는 `follower_id`입니다.
 - 검색어 원문은 넣지 않습니다. 완료와 변경은 `keyword_id`를 포함하며 클릭과는 `search_id`로 연결합니다. [행동 명세](behavior-events.md#33-검색-행동)에 따라 서명 검증을 마친 클릭만 발행합니다.
+- `search.served`의 `aggregate_type`은 `search`, `aggregate_id`는 0입니다. 회원 여부와 관계없이 메시지 키와 `user_id`는 `null`입니다. 기존 완료·변경 기록과 분리해 응답을 보낸 뒤에 수집하며, 행동 Outbox를 쓰는 경우에도 별도 트랜잭션을 씁니다. 수집 실패 시 예외 종류만 기록하고 검색 응답을 유지합니다.
 - FastAPI가 바로 보내는 이벤트는 **유실될 수 있습니다.** 응답을 늦추지 않으려고 전송 대기열에 넣고 바로 응답하며, 잃어버린 수를 지표로 봅니다. 업무 데이터가 아니므로 받아들입니다.
 
 ### 6.5 `tmi.ops.recorded.v1`
