@@ -126,4 +126,3 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 1. 기존 DB는 031까지 적용했는지 확인하고 `tmi_ads.ad_user_frequency`의 스키마와 행 수를 기록한 뒤 [032번 SQL](../migrations/032_add_ad_frequency_last_counted.sql)을 **새 SNS 백엔드 배포 전에** 한 번 적용한다. NULL 허용 열 하나만 더하고 기존 행은 바꾸지 않는다. DDL은 자동 커밋되며 잠금 대기나 오류가 발생하면 중단한다. Jenkins는 이 SQL을 실행하지 않는다.
 2. `SHOW CREATE TABLE tmi_ads.ad_user_frequency`로 `last_counted_at DATETIME(3) NULL`을 확인한다. 이전 백엔드는 이 열을 쓰지 않아 두 슬롯이 함께 돌아도 된다.
 3. 적용하지 않고 새 백엔드를 배포하면 피드 광고만 나오지 않고(오류 기록 후 빈 목록) 피드는 그대로다. 되돌릴 때는 백엔드만 이전 버전으로 돌리고 열은 그대로 둔다.
-
