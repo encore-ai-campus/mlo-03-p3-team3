@@ -14,15 +14,19 @@ HDFS 권한은 바꾸지 않는다. /raw를 등록해도 작업 계정만 읽는
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 LAYERS = ("raw", "clean", "mart", "ai")
 TWO_LEVEL = {"raw.events"}
+# 표 목록. Spark 배포 묶음에 contracts/가 없을 수 있어 환경 변수나 --registry로도 받는다.
+REGISTRY_ENV = "TMI_LAKE_REGISTRY"
 REGISTRY = Path(__file__).resolve().parents[2] / "contracts/lake/tables.json"
 # Hive에서 따로 쓰는 낱말이라 이름으로 쓸 때 백틱이 꼭 필요한 것(M6). 모든 이름을 백틱으로 감싸므로
 # 목록은 시험에서 빠뜨리지 않았는지 보는 데만 쓴다.
@@ -232,22 +236,105 @@ def add_columns_sql(table: Table, added: list[Column]) -> str:
     return f"ALTER TABLE {quote(layer)}.{quote(short)} ADD COLUMNS (\n" + _columns(added) + "\n)"
 
 
+def create_database_sql(layer: str, base: str = "") -> str:
+    """raw, clean, mart, ai 데이터베이스. 위치는 그 단계의 폴더다."""
+    if layer not in LAYERS:
+        raise CatalogError(f"{layer}: raw, clean, mart, ai 가운데 하나입니다")
+    return f"CREATE DATABASE IF NOT EXISTS {quote(layer)} LOCATION {text(location(base, layer))}"
+
+
+def same_location(found: str, expected: str) -> bool:
+    """경로가 같고, 기대한 쪽에 nameservice가 있으면 그것도 같아야 한다. 끝의 /는 무시한다."""
+    a, b = urlsplit(found or ""), urlsplit(expected)
+    if a.path.rstrip("/") != b.path.rstrip("/"):
+        return False
+    if b.scheme and (a.scheme, a.netloc) != (b.scheme, b.netloc):
+        return False
+    return a.scheme in ("", "hdfs")
+
+
+@dataclass(frozen=True)
+class Registered:
+    """Metastore에 이미 있는 것. kind는 EXTERNAL_TABLE 등, purge는 external.table.purge 값."""
+
+    table: Table
+    kind: str
+    location: str
+    purge: str | None = None
+
+
+def verify_database(layer: str, found_location: str | None, base: str = "") -> None:
+    if found_location is not None and not same_location(found_location, location(base, layer)):
+        raise CatalogError(
+            f"{layer}: 데이터베이스 위치가 {found_location}입니다({location(base, layer)}가 아님)"
+        )
+
+
+def verify_registered(old: Registered, base: str = "") -> None:
+    """관리형 표, 다른 폴더, purge가 켜진 표에는 더 등록하지 않는다(fail-closed)."""
+    want = location(base, old.table.folder)
+    problems = []
+    if old.kind.upper() not in ("EXTERNAL", "EXTERNAL_TABLE"):
+        problems.append(f"EXTERNAL이 아닙니다({old.kind})")
+    if not same_location(old.location, want):
+        problems.append(f"위치가 {old.location}입니다({want}가 아님)")
+    if (old.purge or "false").lower() != "false":
+        problems.append("external.table.purge가 켜져 있습니다")
+    if problems:
+        raise CatalogError(f"{old.table.name}: " + "; ".join(problems))
+
+
+def verify_partition(
+    table: Table, values: dict[str, str], found_location: str | None, base: str = ""
+) -> bool:
+    """이미 등록된 날이면 True. 등록됐는데 다른 폴더를 가리키면 멈춘다."""
+    if found_location is None:
+        return False
+    _, folder = partition_spec(values)
+    want = location(base, f"{table.folder}/{folder}")
+    if not same_location(found_location, want):
+        raise CatalogError(
+            f"{table.name} {values}: 파티션 위치가 {found_location}입니다({want}가 아님)"
+        )
+    return True
+
+
+def same_files_schema(
+    one: list[tuple[str, str]], merged: list[tuple[str, str]], where: str
+) -> None:
+    """한 날짜의 파일끼리 스키마가 다르면 mergeSchema 결과가 달라진다. 그러면 멈춘다."""
+    if one != merged:
+        raise CatalogError(f"{where}: 같은 날 파일끼리 스키마가 다릅니다")
+
+
 def plan(
     found: Table,
-    registered: Table | None,
+    registered: Registered | Table | None,
     day_values: dict[str, str] | None,
     done: bool,
     base: str = "",
+    database: str | None | bool = True,
+    partition_location: str | None = None,
 ) -> list[str]:
-    """실행할 문장 목록. 그날 폴더에 _SUCCESS가 없으면(done=False) 파티션은 등록하지 않는다."""
+    """실행할 문장 목록. 그날 폴더에 _SUCCESS가 없으면(done=False) 아무것도 하지 않고 멈춘다.
+
+    database는 데이터베이스의 위치(있을 때), 없으면 None. True는 확인하지 않은 것으로 본다.
+    """
+    if day_values is not None and not done:
+        raise CatalogError(f"{found.name} {day_values}: 다 쓰지 않은 폴더(_SUCCESS 없음)입니다")
     steps = []
+    if database is None:
+        steps.append(create_database_sql(found.layer, base))
+    elif isinstance(database, str):
+        verify_database(found.layer, database, base)
+    if isinstance(registered, Registered):
+        verify_registered(registered, base)
+        registered = registered.table
     if registered is None:
         steps.append(create_sql(found, base))
     elif added := drift(registered, found):
         steps.append(add_columns_sql(registered, added))
-    if day_values is not None:
-        if not done:
-            raise CatalogError(f"{found.name} {day_values}: 다 쓰지 않은 폴더(_SUCCESS 없음)입니다")
+    if day_values is not None and not verify_partition(found, day_values, partition_location, base):
         steps.append(add_partition_sql(found, day_values, base))
     return steps
 
@@ -257,8 +344,19 @@ def day_partitions(day: date, extra: dict[str, str] | None = None) -> dict[str, 
     return {"dt": day.isoformat()} | (extra or {})
 
 
-def registry(path: Path = REGISTRY) -> dict[str, dict]:
-    return json.loads(path.read_text(encoding="utf-8"))
+def registry_path(given: str | None = None, env: dict[str, str] | None = None) -> Path:
+    """--registry, 환경 변수, 저장소의 contracts 순서로 찾는다. 없으면 등록하지 않고 멈춘다."""
+    env = os.environ if env is None else env
+    for candidate in (given, env.get(REGISTRY_ENV), str(REGISTRY)):
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    raise CatalogError(
+        f"표 목록(tables.json)을 찾지 못했습니다. --registry나 {REGISTRY_ENV}로 정본 경로를 주세요"
+    )
+
+
+def registry(path: Path | None = None) -> dict[str, dict]:
+    return json.loads((path or registry_path()).read_text(encoding="utf-8"))
 
 
 def table_comment(table: str, tables: dict[str, dict] | None = None) -> str:
@@ -269,66 +367,130 @@ def table_comment(table: str, tables: dict[str, dict] | None = None) -> str:
         raise CatalogError(f"{table}: contracts/lake/tables.json에 없는 표입니다")
     if entry.get("status") == "retiring":
         raise CatalogError(f"{table}: 없애는 중인 표라 등록하지 않습니다({entry.get('use')})")
+    if entry.get("status") != "built":
+        raise CatalogError(f"{table}: 아직 만들지 않은 표(status={entry.get('status')})입니다")
     return f"한 행: {entry['row']}"
 
 
 # ---- Spark (운영에서만) ----
 
 
-def _registered(spark, table: str) -> Table | None:
+def _described(spark, sql: str) -> dict[str, str]:
+    """DESCRIBE ... EXTENDED/FORMATTED의 (이름, 값) 줄."""
+    return {(r[0] or "").strip(): (r[1] or "").strip() for r in spark.sql(sql).collect()}
+
+
+def _database(spark, layer: str) -> str | None:
+    if not spark.catalog.databaseExists(layer):
+        return None
+    info = _described(spark, f"DESCRIBE DATABASE {quote(layer)}")
+    return info.get("Location") or info.get("Database Location") or ""
+
+
+def _registered(spark, table: str) -> Registered | None:
     layer, short = split_name(table)
     if not spark.catalog.tableExists(short, layer):
         return None
     cols = spark.catalog.listColumns(short, layer)
     body = [(c.name, c.dataType) for c in cols if not c.isPartition]
     parts = [(c.name, c.dataType) for c in cols if c.isPartition]
-    return from_schema(table, body, parts)
+    info = _described(spark, f"DESCRIBE TABLE EXTENDED {quote(layer)}.{quote(short)}")
+    props = info.get("Table Properties", "")
+    purge = re.search(r"external\.table\.purge=(\w+)", props)
+    return Registered(
+        from_schema(table, body, parts),
+        info.get("Type", ""),
+        info.get("Location", ""),
+        purge[1] if purge else None,
+    )
 
 
-def _found(spark, table: str, folder: str, partitions: list[str]) -> Table:
-    schema = spark.read.parquet(folder).schema
-    fields = [(f.name, f.dataType.simpleString()) for f in schema.fields]
+def _partition(spark, table: str, values: dict[str, str]) -> str | None:
+    layer, short = split_name(table)
+    spec, _ = partition_spec(values)
+    name = f"{quote(layer)}.{quote(short)}"
+    if not spark.sql(f"SHOW PARTITIONS {name} PARTITION ({spec})").collect():
+        return None
+    return _described(spark, f"DESCRIBE FORMATTED {name} PARTITION ({spec})").get("Location", "")
+
+
+def _found(spark, table: str, folder: str, partitions: list[str], tables: dict) -> Table:
+    one = spark.read.parquet(folder).schema
+    merged = spark.read.option("mergeSchema", "true").parquet(folder).schema
+    pairs = [(f.name, f.dataType.simpleString()) for f in one.fields]
+    same_files_schema(pairs, [(f.name, f.dataType.simpleString()) for f in merged.fields], folder)
     parts = [(p, "date" if p == "dt" else "string") for p in partitions]
-    return from_schema(table, fields, parts, table_comment(table))
+    return from_schema(table, pairs, parts, table_comment(table, tables))
+
+
+def _parity(spark, table: str, folder: str, day: date) -> dict:
+    """폴더와 표가 열·행 모두 같은지. 한쪽에만 있는 행 수를 센다."""
+    layer, short = split_name(table)
+    direct = spark.read.parquet(folder)
+    listed = spark.table(f"{layer}.{short}").where(f"dt = DATE {text(str(day))}").drop("dt")
+    same_columns = [(f.name, f.dataType) for f in direct.schema.fields if f.name != "dt"] == [
+        (f.name, f.dataType) for f in listed.schema.fields
+    ]
+    result = {"folder": direct.count(), "catalog": listed.count(), "same_columns": same_columns}
+    if same_columns:
+        cols = [c for c in direct.columns if c != "dt"]
+        result["only_folder"] = direct.select(cols).exceptAll(listed.select(cols)).count()
+        result["only_catalog"] = listed.select(cols).exceptAll(direct.select(cols)).count()
+    return result
+
+
+def parity_ok(result: dict) -> bool:
+    return (
+        result.get("same_columns") is True
+        and result.get("folder") == result.get("catalog")
+        and result.get("only_folder") == 0
+        and result.get("only_catalog") == 0
+    )
 
 
 def main(argv: list[str], runner: Callable[[str], None] | None = None) -> int:
-    from pyspark.sql import SparkSession  # 운영 gateway에서만 있음
+    import argparse
 
-    mode, table, day = argv[0], argv[1], date.fromisoformat(argv[2])
-    base = argv[3] if len(argv) > 3 else ""
+    parser = argparse.ArgumentParser(description="레이크 표를 Hive Metastore에 등록")
+    parser.add_argument("mode", choices=["plan", "apply", "check"])
+    parser.add_argument("table")
+    parser.add_argument("day", type=date.fromisoformat)
+    parser.add_argument("base", nargs="?", default="", help="hdfs://이름 (없으면 경로만)")
+    parser.add_argument("--registry", help=f"tables.json 경로(없으면 {REGISTRY_ENV}, 저장소 순)")
+    args = parser.parse_args(argv)
+    table, day, base = args.table, args.day, args.base
     if table in TWO_LEVEL:
         # 폴더가 dt/event_type 두 단계라 event_type마다 등록해야 한다(5장). 아직 만들지 않았다.
         raise CatalogError(f"{table}: 두 단계 파티션 표는 아직 등록하지 않습니다")
+    tables = registry(registry_path(args.registry))
+    table_comment(table, tables)  # 목록에 없거나 만들지 않은 표는 Spark를 켜기 전에 멈춘다
+
+    from pyspark.sql import SparkSession  # 운영 gateway에서만 있음
+
     spark = SparkSession.builder.enableHiveSupport().getOrCreate()
     spark.conf.set("spark.sql.session.timeZone", "UTC")  # M7
     layer, short = split_name(table)
-    root = location(base, f"{layer}/{short}")
-    folder = f"{root}/dt={day}"
+    folder = f"{location(base, f'{layer}/{short}')}/dt={day}"
     jvm = spark._jvm.org.apache.hadoop.fs
     path = jvm.Path(folder + "/_SUCCESS")
-    done = path.getFileSystem(spark._jsc.hadoopConfiguration()).exists(path)
-    if not done:
+    if not path.getFileSystem(spark._jsc.hadoopConfiguration()).exists(path):
         raise CatalogError(f"{folder}: _SUCCESS가 없어 등록하지 않습니다")
-    found = _found(spark, table, folder, ["dt"])
+    values = day_partitions(day)
+    if args.mode == "check":
+        result = {"table": table, "dt": str(day)} | _parity(spark, table, folder, day)
+        print(json.dumps(result))
+        return 0 if parity_ok(result) else 1
+    found = _found(spark, table, folder, ["dt"], tables)
     registered = _registered(spark, table)
-    steps = plan(found, registered, day_partitions(day), done, base)
-    if mode == "plan":
-        print(";\n\n".join(steps) + ";")
+    where = _partition(spark, table, values) if registered else None
+    steps = plan(found, registered, values, True, base, _database(spark, layer), where)
+    if args.mode == "plan":
+        print(";\n\n".join(steps) + (";" if steps else "-- 바꿀 것 없음"))
         return 0
-    if mode == "apply":
-        run = runner or spark.sql
-        for sql in steps:
-            run(sql)
-        return 0
-    if mode == "check":
-        direct = spark.read.parquet(folder).count()
-        listed = spark.sql(
-            f"SELECT COUNT(*) FROM {quote(layer)}.{quote(short)} WHERE `dt` = DATE {text(str(day))}"
-        ).first()[0]
-        print(json.dumps({"table": table, "dt": str(day), "folder": direct, "catalog": listed}))
-        return 0 if direct == listed else 1
-    raise CatalogError(f"{mode}: plan, apply, check 가운데 하나입니다")
+    run = runner or spark.sql
+    for sql in steps:
+        run(sql)
+    return 0
 
 
 if __name__ == "__main__":

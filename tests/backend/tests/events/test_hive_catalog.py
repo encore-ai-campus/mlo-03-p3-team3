@@ -163,3 +163,139 @@ def test_comment_comes_from_registry_and_retiring_tables_are_refused():
 def test_every_registered_table_name_is_valid():
     for name in hive.registry():
         hive.split_name(name)
+
+
+def registered(**changes) -> hive.Registered:
+    values = {
+        "table": searches(),
+        "kind": "EXTERNAL",
+        "location": "hdfs://tmi/clean/searches",
+        "purge": "false",
+    }
+    return hive.Registered(**(values | changes))
+
+
+def test_missing_database_is_created_at_layer_folder():
+    steps = hive.plan(searches(), None, {"dt": "2026-12-29"}, True, database=None)
+    assert steps[0] == "CREATE DATABASE IF NOT EXISTS `clean` LOCATION '/clean'"
+    assert steps[1].startswith("CREATE EXTERNAL TABLE") and len(steps) == 3
+
+
+def test_database_in_another_folder_stops():
+    hive.plan(searches(), None, None, True, database="hdfs://tmi/clean")
+    with pytest.raises(hive.CatalogError, match="데이터베이스 위치"):
+        hive.plan(searches(), None, None, True, database="hdfs://tmi/user/hive/warehouse/clean.db")
+
+
+def test_existing_external_table_with_nameservice_location_passes():
+    steps = hive.plan(searches(), registered(), {"dt": "2026-12-29"}, True, database="/clean")
+    assert len(steps) == 1 and "ADD IF NOT EXISTS" in steps[0]
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"kind": "MANAGED"}, "EXTERNAL"),
+        ({"location": "hdfs://tmi/user/hive/warehouse/clean.db/searches"}, "위치"),
+        ({"location": "file:/clean/searches"}, "위치"),
+        ({"purge": "true"}, "purge"),
+    ],
+)
+def test_existing_table_that_could_lose_or_misread_files_stops(changes, why):
+    with pytest.raises(hive.CatalogError, match=why):
+        hive.plan(searches(), registered(**changes), {"dt": "2026-12-29"}, True)
+
+
+def test_nameservice_must_match_when_given():
+    old = registered(location="hdfs://other/clean/searches")
+    with pytest.raises(hive.CatalogError, match="위치"):
+        hive.plan(searches(), old, None, True, base="hdfs://tmi")
+    hive.plan(searches(), registered(), None, True, base="hdfs://tmi")
+
+
+def test_registered_day_is_left_alone_but_wrong_folder_stops():
+    day = {"dt": "2026-12-29"}
+    same = "hdfs://tmi/clean/searches/dt=2026-12-29"
+    assert hive.plan(searches(), registered(), day, True, partition_location=same) == []
+    with pytest.raises(hive.CatalogError, match="파티션 위치"):
+        hive.plan(
+            searches(),
+            registered(),
+            day,
+            True,
+            partition_location="hdfs://tmi/clean/x/dt=2026-12-29",
+        )
+    with pytest.raises(hive.CatalogError, match="파티션 위치"):
+        hive.plan(
+            searches(),
+            registered(),
+            day,
+            True,
+            partition_location="hdfs://tmi/clean/searches/dt%3D2026-12-29",
+        )
+
+
+def test_files_of_one_day_must_share_a_schema():
+    one = [("a", "int")]
+    hive.same_files_schema(one, list(one), "/clean/x/dt=2026-12-29")
+    with pytest.raises(hive.CatalogError, match="파일끼리"):
+        hive.same_files_schema(one, [*one, ("b", "string")], "/clean/x/dt=2026-12-29")
+
+
+def test_registry_is_found_from_option_env_or_repo(tmp_path, monkeypatch):
+    given = tmp_path / "given.json"
+    given.write_text("{}", encoding="utf-8")
+    env = tmp_path / "env.json"
+    env.write_text("{}", encoding="utf-8")
+    assert hive.registry_path(str(given), {hive.REGISTRY_ENV: str(env)}) == given
+    assert hive.registry_path(None, {hive.REGISTRY_ENV: str(env)}) == env
+    assert hive.registry_path(None, {}) == hive.REGISTRY
+    monkeypatch.setattr(hive, "REGISTRY", tmp_path / "none.json")
+    with pytest.raises(hive.CatalogError, match="tables.json"):
+        hive.registry_path(str(tmp_path / "missing.json"), {})
+
+
+def test_planned_table_is_not_registered():
+    tables = {"clean.future": {"row": "아직 없음", "status": "planned"}}
+    with pytest.raises(hive.CatalogError, match="만들지 않은"):
+        hive.table_comment("clean.future", tables)
+
+
+@pytest.mark.parametrize(
+    ("result", "ok"),
+    [
+        (
+            {
+                "same_columns": True,
+                "folder": 87,
+                "catalog": 87,
+                "only_folder": 0,
+                "only_catalog": 0,
+            },
+            True,
+        ),
+        (
+            {
+                "same_columns": True,
+                "folder": 87,
+                "catalog": 87,
+                "only_folder": 1,
+                "only_catalog": 1,
+            },
+            False,
+        ),
+        ({"same_columns": False, "folder": 87, "catalog": 87}, False),
+        (
+            {
+                "same_columns": True,
+                "folder": 87,
+                "catalog": 86,
+                "only_folder": 1,
+                "only_catalog": 0,
+            },
+            False,
+        ),
+    ],
+)
+def test_check_needs_same_columns_and_rows_not_only_counts(result, ok):
+    assert hive.parity_ok(result) is ok
