@@ -258,9 +258,8 @@ def test_a_served_page_becomes_one_row_for_each_post(spark, store):
 def test_receiving_a_feed_is_not_an_activity(spark):
     served, shown = example("feed.served.v1"), example("post.exposed.v1", payload={"user_id": 77})
     assert served["payload"]["user_id"] < FAKE_IDS
-    events = [(body["event_type"], body["payload"]["user_id"]) for body in (served, shown)]
-    frame = spark.createDataFrame(events, "event_type STRING, user_id BIGINT")
-    assert [row.user_id for row in members_of(frame).collect()] == [77]
+    frame = spark.createDataFrame([(json.dumps(body),) for body in (served, shown)], "value STRING")
+    assert [row.user_id for row in members_of(frame, DAY).collect()] == [77]
 
 
 def test_search_pages_keep_ranks_without_multiplying_searches(spark, store):

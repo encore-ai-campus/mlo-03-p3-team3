@@ -73,7 +73,8 @@ def test_publish_and_repair():
         totals = [(START, "영상", n, 5), (START, "검색", 10, 8)]
         assert tags.publish(engine, hours, totals, now) == 1
     assert tags.publish(engine, hours, [], now - tags.HOUR) == 0
-    assert tags.publish(engine, [], [], now) == 0  # 글이 없는 시간은 실패가 아니다.
+    with pytest.raises(SystemExit):
+        tags.publish(engine, [], [], now)
     with pytest.raises(IntegrityError):
         tags.publish(engine, hours, totals * 2, now)
     with engine.begin() as db:
