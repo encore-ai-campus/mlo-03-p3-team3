@@ -67,6 +67,9 @@ def steps(target: str, base: str = "", part: str = "1/1") -> list[tuple[str, lis
     if tests == []:
         print("백엔드 pytest: 여기서 돌릴 시험이 없습니다(NOT_RUN).")
     else:
+        # 가상 회원 표는 처음 쓰는 시험이 만든다. 나눠 돌리면 동시에 만들다 깨지므로 먼저 만든다.
+        people = ROOT / "simulation/live/prepare.py"
+        backend.append(("시험용 회원 표", [py, str(people)], ROOT))
         # 시험마다 DB 파일을 따로 써서 동시에 돌려도 섞이지 않는다.
         run = [py, "-m", "pytest", "-p", "no:cacheprovider", "-n", "auto", "--maxprocesses=8"]
         chosen = [str((ROOT / path).relative_to(BACKEND_TESTS)) for path in tests or ()]
