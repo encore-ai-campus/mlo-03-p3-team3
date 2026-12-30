@@ -1,0 +1,69 @@
+// 발행기·컨슈머(TARGET=data)와 Spark(TARGET=spark)를 main의 새 코드로 자동 설치한다.
+// 작업마다 다른 값(TARGET, HOSTS)과 시작 시각은 Jenkins 작업 설정에 둔다: infra/jenkins/README.md
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '60'))
+    }
+    stages {
+        stage('Decide') {
+            steps {
+                script {
+                    env.STEP = '코드 준비'
+                    def found = checkout(scm)
+                    env.SHA = found.GIT_COMMIT
+                    // 미룬 빌드와 실패한 빌드는 성공이 아니므로 다음 빌드가 다시 설치한다.
+                    env.BEFORE = found.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: '-'
+                    env.DECISION = sh(returnStdout: true, script: 'python3 scripts/data_deploy.py decide "$TARGET" "$BEFORE" "$SHA"').trim()
+                    // 사람이 직접 누르면 바뀐 것이 없어도 설치한다. 쉬는 시간은 그대로 지킨다.
+                    if (env.DECISION == 'skip' && currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')) {
+                        env.DECISION = sh(returnStdout: true, script: 'python3 scripts/data_deploy.py decide "$TARGET" - "$SHA"').trim()
+                    }
+                    if (!(env.DECISION in ['deploy', 'skip', 'hold'])) { error('Invalid decision') }
+                    currentBuild.description = "${env.DECISION} ${env.SHA.take(8)}"
+                    if (env.DECISION == 'hold') { currentBuild.result = 'NOT_BUILT' }
+                }
+            }
+        }
+        stage('Install') {
+            when { environment name: 'DECISION', value: 'deploy' }
+            steps {
+                script {
+                    env.STEP = '묶음 만들기'
+                    env.PKG = "tmi-${params.TARGET}-${env.SHA}-${env.BUILD_NUMBER}"
+                    sh 'python3 scripts/data_deploy.py package "$TARGET" "$SHA" "$PKG"'
+                    // HOSTS: 'SSH 이름=IP' 를 쉼표로 잇는다. 앞에서 실패하면 뒤 서버는 건드리지 않는다.
+                    for (def entry in params.HOSTS.tokenize(',')) {
+                        def (name, ip) = entry.trim().tokenize('=')
+                        env.STEP = "${name} 설치"
+                        // 설치에는 root가 필요하다. root로 접속하지 않는 서버에서는 비밀번호 없는 sudo를 쓴다.
+                        def run = "\$([ \$(id -u) = 0 ] || echo sudo -n) env READY_SECONDS=1800 bash install.sh *.tar.gz '${ip}'"
+                        if (params.TARGET == 'spark') { run = "${run} --check && ${run}" }
+                        // 연결이 끊겨도 설치가 중간에 멈추지 않게 출력은 서버의 파일에 쓴다.
+                        sshPublisher(failOnError: true, continueOnError: false, publishers: [
+                            sshPublisherDesc(configName: name, verbose: true, transfers: [
+                                sshTransfer(sourceFiles: "${env.PKG}/*", remoteDirectory: 'team3-staging',
+                                    execCommand: "cd 'team3-staging/${env.PKG}' && { ( ${run} ) > install.log 2>&1; code=\$?; tail -n 60 install.log; exit \$code; }",
+                                    execTimeout: 2700000)
+                            ])
+                        ])
+                    }
+                    currentBuild.description = "installed ${env.SHA.take(8)}"
+                }
+            }
+        }
+    }
+    post {
+        failure {
+            withCredentials([string(credentialsId: 'tmi-discord-deploy', variable: 'TMI_DISCORD_URL')]) {
+                sh 'set +x; python3 scripts/data_deploy.py notify "$TARGET" "$STEP"'
+            }
+        }
+        cleanup {
+            sh 'rm -rf -- "tmi-$TARGET-"*'
+        }
+    }
+}
