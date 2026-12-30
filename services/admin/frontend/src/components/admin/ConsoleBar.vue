@@ -1,4 +1,5 @@
 <script setup>
+import SearchFreshness from "./SearchFreshness.vue"
 import {computed,onUnmounted} from 'vue'
 import {filters as f,query as defaultQuery,searchQuery,refresh,selectPeriod} from '../../api/admin/filters'
 import {useResource} from '../../api/admin/resource'
@@ -47,6 +48,7 @@ onUnmounted(()=>clearInterval(timer))
       <p v-if="!query" role="alert">시작일과 종료일을 31일 이내로 선택하세요.</p>
     </div>
   </header>
+  <SearchFreshness v-if="page==='search' && query" />
 </template>
 <style scoped>
 .filters {width:100%;color:#606674;font-size:13px}
