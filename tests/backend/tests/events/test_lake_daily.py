@@ -74,6 +74,7 @@ def test_every_event_in_the_contracts_is_known():
             name
             for name, value in contract["payload"]["properties"].items()
             if name in contract["payload"]["required"]
+            and value.get("type") != "null"
             and {"type": "null"} not in value.get("anyOf", [])
         }
         assert set(lake.KNOWN[key]) == filled, key
@@ -105,6 +106,8 @@ def test_only_first_results_count_as_searches():
     # 같은 검색에서 탭을 바꾸고 여러 결과를 열어도 searches에는 한 건만 넣는다.
     assert lake.TABLES["searches"][0] == ("search.completed",)
     assert job.KEYS["searches"] == "search_id"
+    assert lake.TABLES["search_results"][0] == ("search.served",)
+    assert job.KEYS["search_results"] == "event_id, rank"
     for name, kind in (
         ("search_refinements", "search.refined"),
         ("search_clicks", "search.result_clicked"),

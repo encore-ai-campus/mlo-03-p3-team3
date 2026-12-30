@@ -25,6 +25,7 @@ from tmi_sns.core.errors import AppError, not_found, service_unavailable
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import Profile, User
+from tmi_sns.modules.events.payloads import SearchServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from tmi_sns.modules.posts.tags import normalize_tag
@@ -261,8 +262,8 @@ def search(
     es: httpx2.Client | None = None,
     visit: UUID | None = None,
     context: str | None = None,
-) -> tuple[SearchResponse, SearchRecord | None]:
-    """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
+) -> tuple[SearchResponse, SearchRecord | None, dict]:
+    """검색 응답, 첫 조회·조건 변경 기록, 검색어와 회원 정보가 없는 페이지 기록을 준다."""
     started = time.perf_counter()
     q = normalize_query(raw_q)
     if len(q) == 1:
@@ -319,10 +320,26 @@ def search(
         cursor = None
 
     sort = sort if scope == "posts" else "latest"
-    action = tracking.track(response, user_id, visit, context, sort, cursor, user_ids, tag_ids)
+    # 최종 응답의 글 순서대로 클릭 증명과 페이지 기록을 만든다.
+    posts = (
+        response.sections.posts if response.sections else response.items if scope == "posts" else []
+    )
+    served_ids = [post.id for post in posts]
+    action, first_position = tracking.track(
+        response, user_id, visit, context, sort, cursor, served_ids, user_ids, tag_ids
+    )
+    served = {
+        "user_id": None,
+        "search_id": response.search_id,
+        "scope": scope,
+        "sort": sort,
+        "rank_basis": "search" if first_position is not None else "page",
+        "first_position": first_position or 1,
+        "post_ids": served_ids,
+    }
     if cursor:
-        # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
-        return response, None
+        # 이어 받기는 새 검색이 아니므로 반환한 쪽만 남긴다.
+        return response, None, served
 
     response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
     response.counts = SearchCounts(
@@ -334,11 +351,21 @@ def search(
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     if action is None:
-        return response, None
+        return response, None, served
     record = SearchRecord(
         response.search_id, q, scope, result_count, latency_ms, user_id, action, sort
     )
-    return response, record
+    return response, record, served
+
+
+def record_served(bind, served: dict) -> None:
+    """페이지 기록은 응답 뒤 별도 트랜잭션으로 남긴다. 실패해도 검색을 다시 시키지 않는다."""
+    try:
+        SearchServedPayload.model_validate(served)
+        with Session(bind) as db:
+            log_event("search.served", "search", 0, served, db=db)
+    except Exception as error:
+        logger.error("search served failed: %s", type(error).__name__)
 
 
 def record_search(bind, record: SearchRecord) -> None:

@@ -29,6 +29,7 @@ from tmi_sns.modules.events.payloads import (
     ReportPayload,
     SearchPayload,
     SearchRefinedPayload,
+    SearchServedPayload,
 )
 from tmi_sns.modules.events.schemas import EVENT_TYPES, Strict, contract
 from tmi_sns.modules.posts.events import (
@@ -71,6 +72,7 @@ OUTBOX_EVENTS = (
 LOGGED_EVENTS = (
     ("search.completed", 1, "search_keyword", SearchPayload),
     ("search.refined", 1, "search_keyword", SearchRefinedPayload),
+    ("search.served", 1, "search", SearchServedPayload),
     ("ad.served", 1, "ad_creative", AdServedPayload),
     ("ad.hidden", 1, "ad_creative", AdHiddenPayload),
     ("feed.served", 1, "feed", FeedServedPayload),
