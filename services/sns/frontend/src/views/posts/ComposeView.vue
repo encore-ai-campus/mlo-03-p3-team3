@@ -9,7 +9,7 @@ import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import WritingTopics from './WritingTopics.vue'
-import { withTopic, stillApproved } from './writingTopics'
+import { composeTags, withTopic, stillApproved } from './writingTopics'
 import { MAX_IMAGES, pickImages } from './images'
 
 const props = defineProps({ edit: Boolean, param: { type: String, default: '' } })
@@ -20,10 +20,7 @@ const content = ref('')
 const contentField = ref(null)
 const labels = ref(props.edit ? '' : props.param)
 const topic = ref(null)
-const typedTags = computed(() => [...new Set([
-  ...labels.value.split(/[\s,#]+/),
-  ...(content.value.match(/#[\p{L}\p{N}_]+/gu) || []).map(tag => tag.slice(1)),
-].filter(Boolean).map(tag => tag.toLowerCase()))])
+const typedTags = computed(() => composeTags(labels.value, content.value, original.value?.tags))
 const tags = computed(() => withTopic(typedTags.value, topic.value))
 const error = ref('')
 const warning = ref(false)
