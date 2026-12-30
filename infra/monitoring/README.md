@@ -58,3 +58,25 @@
 ### 검증
 
 `tests/backend`에서 `python -m pytest tests/events/test_search_run_history.py tests/events/test_late.py`로 조회문과 자동 재처리 표시를 검사한다. 실제 연동은 격리된 MariaDB와 Grafana에서 합성 자료로 확인한다. 하루의 정기 실패와 이틀 뒤의 재처리 성공을 넣고 대상일로 조회한다. 실패만 선택해도 최종 상태는 성공이어야 한다. 조회 권한 오류나 연결 실패를 미실행으로 판정하지 않는다.
+
+## 검색 API 실패율 경보 (N04)
+
+[회원별 반복 검색](../../data-pipelines/transforms/ABUSE_WATCH.md#n04-반복-검색)은 검색을 완료한 회원의 행동을 살핀다. `SearchApiHighFailureRate`는 서비스 전체의 HTTP 응답으로 판단하고 기존 Alertmanager로만 보낸다. 회원 사건을 만들지 않는다.
+
+- **분모**는 SNS Uvicorn이 직접 응답한 `GET /api/search`의 2xx와 5xx 합계다. 무결과 200, 탭 변경, 이어 받기, 같은 경로의 사용자 제안도 API의 응답에 포함한다. 다른 경로, 잘못된 입력(422), 요청 제한(429) 등 4xx는 제외한다.
+- **분자**는 그중 5xx 응답이다. ES 시간 초과를 처리한 503을 포함한다. 요청이 SNS까지 도달하기 전에 발생한 HAProxy 오류나 연결 중단은 서버와 프록시 생존 지표로 따로 확인한다.
+- 최근 5분의 인스턴스별 카운터 증가량을 합산한다. 응답 50건 이상, 실패율 10% 이상이 2분 동안 이어지면 경고한다. 50건 중 5건 수준의 실패부터 확인하고 한두 건의 일시 오류는 걸러내기 위한 시험 기준이다. Prometheus의 구간 경계 보간으로 증가량은 추정값이다. 실제 트래픽과 정상 시간대의 오류 분포를 확인해 조정한다.
+
+### 격리 환경에서 수집 확인
+
+기존 수집 설정은 자동으로 변경되지 않는다. [예시 로그 설정](search-uvicorn.json)은 Uvicorn 접근 로그를 [응답 집계기](../../data-pipelines/transforms/search_http_metrics.py)로 대체하므로 다른 경로의 접근 로그도 출력하지 않는다. 기존 접근 로그를 보존해야 하는 환경에서는 바로 적용하지 않는다. SNS 백엔드 의존성을 설치한 뒤 저장소 최상위에서 실행한다.
+
+```bash
+export PYTHONPATH="$PWD/services/sns/backend:$PWD/data-pipelines/transforms"
+export SEARCH_HTTP_METRICS_FILE="$(mktemp -d)/search-api.prom"
+python -m uvicorn tmi_sns.main:app --host 127.0.0.1 --port 18000 --workers 1 --log-config infra/monitoring/search-uvicorn.json
+```
+
+1. 요청 원문·토큰·주소를 기록하지 않고 Uvicorn 0.58의 응답 인자에서 경로·메서드·HTTP 상태만 검사한다. 15초마다 `tmi_search_api_requests_total`, `tmi_search_api_failures_total`, `tmi_search_api_collected_timestamp_seconds`만 원자적으로 쓴다. 테스트에서 200 두 건, 503과 500 각 한 건, 422와 429 각 한 건을 반환하면 분모 4건, 분자 2건이다.
+2. 한 호스트의 수집 경로마다 단일 프로세스만 쓴다. 자동 재시작 개발 모드와 여러 워커가 같은 경로를 공유하면 카운터가 섞인다. 적용 시 node_exporter의 전용 textfile 디렉터리를 사용하고 인스턴스별 세 지표의 수집 시각과 값이 맞는지 먼저 대조한다. 90초 이상 오래된 자료는 제외한다. 수집 누락이나 분모 0은 정상 판정 근거가 아니다.
+3. `promtool check rules infra/monitoring/tmi-pipeline.rules.yml`과 `promtool test rules infra/monitoring/tests/tmi-pipeline.test.yml`로 경보·복구와 소량 표본을 확인한다. 중단할 때는 기존 로그 설정을 복구하고 해당 수집이 중지됐는지 확인한다.

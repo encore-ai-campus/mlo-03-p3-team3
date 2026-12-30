@@ -198,3 +198,38 @@ def test_actual_promql_distinguishes_index_and_stream_delay(tmp_path):
     path = tmp_path / "dashboard.test.yml"
     path.write_text(json.dumps({"tests": tests}, ensure_ascii=False))
     subprocess.run(["promtool", "test", "rules", str(path)], check=True)
+
+
+def test_search_http_counts_responses_without_logging_request_content(
+    tmp_path, monkeypatch, capsys
+):
+    import logging
+
+    from search_http_metrics import SearchResponses
+
+    output = tmp_path / "search.prom"
+    monkeypatch.setenv("SEARCH_HTTP_METRICS_FILE", str(output))
+    handler = SearchResponses()
+    try:
+        for method, path, code in [
+            ("GET", "/api/search?q=private&visit=secret", 200),
+            ("GET", "/api/search", 503),
+            ("GET", "/api/search", 500),
+            ("GET", "/api/search", 429),
+            ("GET", "/api/search", 422),
+            ("GET", "/api/search/corrections", 500),
+            ("POST", "/api/search", 500),
+        ]:
+            args = ("private", method, path, "1.1", code)
+            handler.handle(logging.LogRecord("uvicorn.access", 20, "", 0, "%s", args, None))
+        handler.snapshot()
+        contents = output.read_text()
+        assert "tmi_search_api_requests_total 3.0" in contents
+        assert "tmi_search_api_failures_total 2.0" in contents
+        assert "tmi_search_api_collected_timestamp_seconds" in contents
+        assert not any(item in contents for item in ("private", "secret", "/api", "?"))
+        assert capsys.readouterr() == ("", "")
+    finally:
+        handler.close()
+    handler.worker.join(timeout=1)
+    assert not handler.worker.is_alive()

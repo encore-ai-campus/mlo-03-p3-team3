@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "handlers": {
+    "stderr": {"class": "logging.StreamHandler", "stream": "ext://sys.stderr"},
+    "search": {"class": "search_http_metrics.SearchResponses"}
+  },
+  "loggers": {
+    "uvicorn": {"handlers": ["stderr"], "level": "INFO", "propagate": false},
+    "uvicorn.access": {"handlers": ["search"], "level": "INFO", "propagate": false}
+  }
+}
