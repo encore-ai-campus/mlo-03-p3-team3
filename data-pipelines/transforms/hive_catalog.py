@@ -367,6 +367,10 @@ def plan(
         steps.append(add_columns_sql(registered, added))
     if day_values is not None and not verify_partition(found, day_values, partition_location, base):
         steps.append(add_partition_sql(found, day_values, base))
+    for sql in steps:
+        if not sql.isascii():
+            # latin1 Metastore에 넣으면 실패하거나 글자가 깨진다. 실행하기 전에 멈춘다.
+            raise CatalogError(f"{found.name}: 영문이 아닌 글자가 있는 문장은 실행하지 않습니다")
     return steps
 
 
@@ -391,7 +395,12 @@ def registry(path: Path | None = None) -> dict[str, dict]:
 
 
 def table_comment(table: str, tables: dict[str, dict] | None = None) -> str:
-    """표 설명은 표 목록의 '한 행'을 쓴다(M3). 목록에 없는 표는 등록하지 않는다."""
+    """표 설명. 목록에 없거나 만들지 않은 표는 등록하지 않는다.
+
+    운영 Metastore의 TABLE_PARAMS·COLUMNS_V2가 latin1이라 한글을 넣으면 CREATE가 실패한다
+    (hive-01 격리 시험, 2026-12-30). 그래서 설명은 영문으로 두고,
+    한 행의 뜻(한글)은 표 목록에서 본다.
+    """
     tables = registry() if tables is None else tables
     entry = tables.get(table)
     if entry is None:
@@ -400,7 +409,9 @@ def table_comment(table: str, tables: dict[str, dict] | None = None) -> str:
         raise CatalogError(f"{table}: 없애는 중인 표라 등록하지 않습니다({entry.get('use')})")
     if entry.get("status") != "built":
         raise CatalogError(f"{table}: 아직 만들지 않은 표(status={entry.get('status')})입니다")
-    return f"한 행: {entry['row']}"
+    if not entry.get("row"):
+        raise CatalogError(f"{table}: 표 목록에 한 행의 뜻이 없습니다")
+    return f"TMI lake table {table}. Row meaning: contracts/lake/tables.json"
 
 
 # ---- Spark (운영에서만) ----
