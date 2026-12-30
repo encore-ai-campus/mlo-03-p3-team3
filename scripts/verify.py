@@ -4,8 +4,10 @@
     python scripts/verify.py            # 전체
     python scripts/verify.py backend    # backend | frontend | repo 중 선택
     python scripts/verify.py backend --since origin/develop   # 바뀐 것과 관련된 검사만(PR의 CI)
+    python scripts/verify.py backend --part 1/2   # 시험 파일을 둘로 나눈 것 중 첫째(CI)
 """
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -37,7 +39,7 @@ def npm() -> str:
     return found
 
 
-def steps(target: str, base: str = "") -> list[tuple[str, list[str], Path]]:
+def steps(target: str, base: str = "", part: str = "1/1") -> list[tuple[str, list[str], Path]]:
     py = backend_python()
     changed = affected.since(base) if base else None
     backend = []
@@ -56,8 +58,14 @@ def steps(target: str, base: str = "") -> list[tuple[str, list[str], Path]]:
         ]
     )
     tests = None if changed is None else affected.backend(changed)
+    if part != "1/1":
+        turn, parts = map(int, part.split("/"))
+        if tests is None:
+            found = (BACKEND_TESTS / "tests").rglob("test_*.py")
+            tests = sorted(path.relative_to(ROOT).as_posix() for path in found)
+        tests = tests[turn - 1 :: parts]
     if tests == []:
-        print("백엔드 pytest: 이번 변경과 관련된 시험이 없어 돌리지 않습니다(NOT_RUN).")
+        print("백엔드 pytest: 여기서 돌릴 시험이 없습니다(NOT_RUN).")
     else:
         # 시험마다 DB 파일을 따로 써서 동시에 돌려도 섞이지 않는다.
         run = [py, "-m", "pytest", "-p", "no:cacheprovider", "-n", "auto", "--maxprocesses=8"]
@@ -87,15 +95,13 @@ def steps(target: str, base: str = "") -> list[tuple[str, list[str], Path]]:
 
 
 def main() -> int:
-    args = sys.argv[1:]
-    base = ""
-    if "--since" in args:
-        at = args.index("--since")
-        base = args[at + 1]
-        del args[at : at + 2]
-    target = args[0] if args else "all"
+    args = argparse.ArgumentParser()
+    args.add_argument("target", nargs="?", default="all")
+    args.add_argument("--since", default="")
+    args.add_argument("--part", default="1/1")
+    args = args.parse_args()
     env = {**os.environ, "PYTHONUTF8": "1"}
-    for name, argv, cwd in steps(target, base):
+    for name, argv, cwd in steps(args.target, args.since, args.part):
         shown = " ".join([Path(argv[0]).name, *argv[1:]])
         print(f"== {name}: {shown}")
         code = subprocess.run(argv, cwd=cwd, env=env).returncode
