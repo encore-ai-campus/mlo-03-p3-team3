@@ -10,6 +10,7 @@ from lake import MART, Lake
 from lake_daily import LATE_DAYS, save_checks
 from late import redo
 from quality import missing_in_db
+from search_schedule import scheduled_date, successful_updates
 from sqlalchemy import DateTime, create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,7 +32,9 @@ COLUMNS = (
 SPAN = "bucket_start >= :start AND bucket_start < :end"
 
 
-def targets(engine: Engine, day: date, *, job: str = JOB) -> list[date]:
+def targets(
+    engine: Engine, day: date, *, job: str = JOB, scheduled: bool = False
+) -> list[date]:
     """최근 지연 허용 기간과 자정 직전 하루에서, 각 작업이 성공한 뒤 Gold를 다시 만든 날."""
     query = text(
         "SELECT partition_dt FROM tmi_admin.pipeline_runs "
@@ -45,7 +48,8 @@ def targets(engine: Engine, day: date, *, job: str = JOB) -> list[date]:
         days = db.scalars(
             query, {"gold": GOLD_JOB, "job": job, "first": first, "day": day}
         )
-        return [date.fromisoformat(str(past)) for past in days]
+        changed = [date.fromisoformat(str(past)) for past in days]
+    return successful_updates(engine, job, changed) if scheduled else changed
 
 
 def aggregate(
@@ -230,11 +234,12 @@ def main() -> None:
         with recorded(engine, JOB, day) as run:
             run["rows"] = build(lake, engine, day)
             show(day, {JOB: run["rows"]})
-        if not args.date:
+        scheduled = scheduled_date(args.date, last)
+        if not args.date or scheduled:
             redo(
                 engine,
                 JOB,
-                targets(engine, day),
+                targets(engine, day, scheduled=scheduled),
                 lambda past: build(lake, engine, past),
             )
     finally:

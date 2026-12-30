@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 HOURLY_JOBS = {"rank_recent": "search_rank_hourly_recent", "hourly_tags": "content_tag_hourly"}
@@ -48,6 +48,35 @@ def hourly_blocked(db: Connection, job: str, start: datetime) -> str | None:
 
 def yesterday() -> date:
     return datetime.now(ZoneInfo("Asia/Seoul")).date() - DAY
+
+
+def scheduled_date(requested: date | None, last: date) -> bool:
+    """run_batch.sh가 예약에만 날짜와 IS_BACKFILL=0을 함께 전달한다."""
+    return requested == last and last >= FIRST_DAY and os.environ.get("IS_BACKFILL") == "0"
+
+
+def successful_updates(engine: Engine, job: str, changed: list[date]) -> list[date]:
+    """예약에서는 입력이 바뀐 성공분만 갱신한다. 미실행·실패 복구는 수동으로 한다."""
+    days = [day for day in changed if day >= FIRST_DAY]
+    if not days:
+        return []
+    source = "lake_daily" if job == "search_daily" else "search_daily"
+    query = text(
+        "SELECT job, partition_dt FROM tmi_admin.pipeline_runs WHERE status='success' AND id IN ("
+        "SELECT MAX(id) FROM tmi_admin.pipeline_runs WHERE job IN (:job, :source) "
+        "AND partition_dt BETWEEN :start AND :end GROUP BY job, partition_dt)"
+    )
+    bounds = {"start": min(days) - DAY, "end": max(days) + DAY}
+    with engine.connect() as db:
+        rows = db.execute(query, {"job": job, "source": source, **bounds})
+        done = {(name, date.fromisoformat(str(day))) for name, day in rows}
+    # 검색별 Gold는 전날의 검색 시작과 다음 날의 클릭·반응까지 읽는다.
+    offsets = (-DAY, timedelta(0), DAY) if source == "lake_daily" else (timedelta(0),)
+    return [
+        day
+        for day in days
+        if (job, day) in done and all((source, day + offset) in done for offset in offsets)
+    ]
 
 
 def daily_blocked(db: Connection, job: str, day: date) -> str | None:

@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -14,7 +14,10 @@ from sqlalchemy import create_engine, event, text
 TRANSFORMS = Path(__file__).resolve().parents[4] / "data-pipelines/transforms"
 sys.path.insert(0, str(TRANSFORMS))
 import ad_mart  # noqa: E402
+import search_daily as gold  # noqa: E402
+import search_quality_hourly as quality  # noqa: E402
 import search_rank_hourly as rank  # noqa: E402
+import search_reformulations_daily as pairs  # noqa: E402
 
 DAY = "2026-12-30"
 
@@ -241,4 +244,67 @@ def test_rank_run_log(tmp_path, monkeypatch, run):
             ("search_rank_hourly", DAY, 0, "success", 24),
             ("search_rank_hourly", DAY, 1, "success", 24),
         ]
+    engine.dispose()
+
+
+def test_scheduled_jobs_finalize_only_successful_days_with_new_input(run, monkeypatch):
+    """어제 실버가 추가되면 전날의 검색과 품질·재검색을 한 번씩만 다시 쓴다."""
+    from daily import recorded
+
+    day = date.fromisoformat(DAY)
+    past = day - timedelta(days=1)
+    monkeypatch.setattr("search_schedule.FIRST_DAY", past)
+    engine = create_engine("sqlite://")
+    with engine.begin() as db:
+        db.exec_driver_sql("ATTACH DATABASE ':memory:' AS tmi_admin")
+        db.exec_driver_sql(
+            "CREATE TABLE tmi_admin.pipeline_runs (id INTEGER PRIMARY KEY, job, partition_dt, "
+            "is_backfill, status, rows_written, started_at, ended_at)"
+        )
+    monkeypatch.setenv("IS_BACKFILL", "0")
+    monkeypatch.setenv("LAKE_DIR", "unused")
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", "sqlite://")
+    jobs = (gold, quality, pairs)
+    for job in jobs:
+        monkeypatch.setattr(job, "create_engine", lambda _: engine)
+        monkeypatch.setattr(job, "session", lambda _: MagicMock())
+        monkeypatch.setattr(job, "Lake", lambda *_: MagicMock())
+        monkeypatch.setattr(job, "yesterday", lambda: day)
+        monkeypatch.setattr(job, "build", lambda *_: 5)
+    monkeypatch.setattr(gold, "saved_at", lambda _, table, d: 2 if d == day else 1)
+    for d in (past - timedelta(days=1), past, day):
+        with recorded(engine, "lake_daily", d):
+            pass
+    for job in jobs:
+        with recorded(engine, job.JOB, past):
+            pass
+
+    def execute(job, *args):
+        _, _, flag, script, *options = run(*args)[-1].split()
+        monkeypatch.setattr(sys, "argv", [script, *options])
+        monkeypatch.setenv("IS_BACKFILL", flag)
+        job.main()
+
+    for job in jobs:
+        execute(job, "--scheduled", job.JOB)
+    with engine.connect() as db:
+        history = db.exec_driver_sql(
+            "SELECT job, partition_dt, is_backfill FROM tmi_admin.pipeline_runs "
+            "WHERE rows_written=5 ORDER BY id"
+        ).all()
+    assert history == [
+        (job.JOB, d.isoformat(), again) for job in jobs for d, again in ((day, 0), (past, 1))
+    ]
+    for job in (quality, pairs):
+        assert quality.targets(engine, day, job=job.JOB, scheduled=True) == []
+    # 같은 날짜를 명시해 수동으로 돌리면 그 날짜만 쓴다.
+    for job in jobs:
+        execute(job, job.JOB, "--date", DAY)
+    with engine.connect() as db:
+        assert (
+            db.exec_driver_sql(
+                "SELECT COUNT(*) FROM tmi_admin.pipeline_runs WHERE rows_written=5"
+            ).scalar_one()
+            == 9
+        )
     engine.dispose()
