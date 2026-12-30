@@ -1,7 +1,6 @@
 <script setup>
 import { computed,provide,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
-import { sections,groups,permitted,sectionFor,hiddenUnlessPermitted,withDevSections } from '../views/admin/sections'
-import { mocked } from '../api/admin/creators'
+import { sections,groups,permitted,sectionFor,hiddenUnlessPermitted } from '../views/admin/sections'
 import '../assets/admin.css'
 import {filters} from '../api/admin/filters'
 import {useResource} from '../api/admin/resource'
@@ -17,7 +16,7 @@ const roles = {admin:'관리자',operator:'운영자',analyst:'분석가'}
 const pages = import.meta.glob('../views/admin/pages/*.vue')
 const views = Object.fromEntries(Object.entries(pages).map(([url,load]) =>
   [url.split('/').at(-1).split('.')[0],defineAsyncComponent(load)]))
-const allowed = computed(()=>withDevSections(props.session.sections,mocked))
+const allowed = computed(()=>props.session.sections)
 const page = computed(()=>sectionFor(hash.value,allowed.value,props.session.role))
 const can = key => permitted(key,allowed.value,props.session.role)
 const {data:counts,reload}=useResource(()=>can('reports')?'admin/queue-counts?t='+filters.now:'',undefined,undefined,()=>'counts')

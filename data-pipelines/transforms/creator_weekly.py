@@ -5,6 +5,7 @@
   있고, 다 뜬 날은 바꾸지 않는다. 광고 거래(ad_mart의 db_ad_transactions)와 같은 방식이다.
 - 사유 문장, 운영자, 멱등 키는 읽지 않는다. 실행 방법은 CREATOR_WEEKLY.md에 있다.
 - 월요일에는 mart.fact_creator_week에 전전 주를 확정하고 직전 주를 잠정으로 쓴다.
+- 검증한 주는 creator_weekly_serving이 tmi_admin.creator_weekly에 주 단위로 바꿔 넣는다.
 """
 
 import os
@@ -12,6 +13,7 @@ from argparse import ArgumentParser
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
+import creator_weekly_serving as serving
 from ad_mart import session, typed
 from creator_publication import (
     FACT,
@@ -818,10 +820,16 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
         final = monday == first_final or bool(previous and previous["is_final"])
         try:
             result[f"{FACT}/dt={monday}"] = build_week(spark, lake, engine, monday, final)
+            # 바뀌지 않은 주도 다시 넘긴다. 같은 번호는 건너뛰고, 지난번에 못 쓴 주는 이번에 쓴다.
+            result[f"{serving.TABLE}/{monday}"] = serving.publish_completed(
+                engine, lake, publication(lake, monday)
+            )
         except ValueError as error:
             raise SystemExit(f"{monday}부터 작성자 주간 게시를 멈췄습니다: {error}") from error
     if old := lake.prune(FACT, yesterday() - timedelta(days=6)):
         print(f"{FACT}: 보존 기간이 지난 {len(old)}주를 지웠습니다.")
+    if old := serving.prune_weeks(engine):
+        print(f"{serving.TABLE}: 보존 기간이 지난 {old}주를 지웠습니다.")
     return result
 
 

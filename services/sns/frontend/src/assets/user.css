@@ -76,14 +76,14 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
   .sidebar .logo { margin: 12px 0 auto; }
   .sidebar a > span:not(.avatar) { white-space: nowrap; }
   .sidebar a:not(.logo) > span:not(.avatar) { opacity: 0; transition: opacity .15s ease; }
-  /* 키보드로 메뉴에 들어왔을 때도 펼친다. 알림 패널이 열려 있으면 패널과 겹치므로 접어 둔다. */
-  .alerting .sidebar a { width: 48px; }
-  .shell:not(.alerting) .sidebar:has(:focus-visible) { --hidden: 0px; }
-  .shell:not(.alerting) .sidebar:has(:focus-visible) a > span { opacity: 1; }
+  /* 키보드로 메뉴에 들어왔을 때도 펼친다. 알림 패널이 열려 있거나(alerting) 방금 메뉴를 눌렀으면(picked) 접어 둔다. */
+  :is(.alerting, .picked) .sidebar a { width: 48px; }
+  .shell:not(.alerting, .picked) .sidebar:has(:focus-visible) { --hidden: 0px; }
+  .shell:not(.alerting, .picked) .sidebar:has(:focus-visible) a > span { opacity: 1; }
 }
 @media(min-width: 721px) and (hover: hover) and (pointer: fine) {
-  .shell:not(.alerting) .sidebar:hover { --hidden: 0px; }
-  .shell:not(.alerting) .sidebar:hover a > span { opacity: 1; }
+  .shell:not(.alerting, .picked) .sidebar:hover { --hidden: 0px; }
+  .shell:not(.alerting, .picked) .sidebar:hover a > span { opacity: 1; }
 }
 @media(prefers-reduced-motion: reduce) {
   .sidebar, .sidebar::after { transition: none; }

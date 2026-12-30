@@ -175,7 +175,7 @@
 | `is_virtual` | BOOLEAN | 가상 회원인지. 앞뒤 날에 화면 기록이 하나도 없으면 알 수 없어 NULL |
 | `served_at` | TIMESTAMP | 서버가 내보낸 시각(UTC) |
 | `placement`, `slot_index` | STRING, INT | 지면, 그 쪽에서 몇 번째 글 뒤인지 |
-| `match_reason`, `is_personalized` | STRING, BOOLEAN | 뽑힌 이유(`interest`, `general`), 그때 맞춤형 광고를 켰는지. 기록하기 전이면 NULL |
+| `match_reason`, `is_personalized` | STRING, BOOLEAN | 뽑힌 이유(`interest`, `general`, 검색 문맥 `context`), 그때 맞춤형 광고를 켰는지. 기록하기 전이면 NULL |
 | `is_recovered` | BOOLEAN | 내보낸 기록을 잃어 거래 기록으로 되살린 행인지 |
 | `exposed_at`, `surface`, `feed_position` | TIMESTAMP, STRING, INT | 처음 화면에 나온 시각(UTC), 화면, 피드에서의 자리 |
 | `user_day_nth` | INT | 그 회원이 그날 이 소재를 몇 번째 본 것인지. 비회원은 이용 번호로 셈 |

@@ -24,6 +24,7 @@ from tmi_sns.modules.ads.models import (
 )
 from tmi_sns.modules.events.payloads import AdServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post
+from tmi_sns.modules.search.models import SearchKeyword
 
 
 @pytest.fixture(autouse=True)
@@ -142,6 +143,115 @@ def ads(api, **params) -> list[dict]:
 def rows(engine, model) -> list:
     with Session(engine) as db:
         return list(db.scalars(select(model)))
+
+
+def search_result(api, **params):
+    response = api.get("/api/search", params={"q": "본문", "ads": True} | params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def search_target(engine, make_ad, kind="keyword", status="approved", **params):
+    with Session(engine) as db:
+        target = (
+            SearchKeyword(normalized="본문", review_status=status)
+            if kind == "keyword"
+            else Hashtag(name="본문", display_name="본문", review_status=status)
+        )
+        db.add(target)
+        db.commit()
+        ref = target.id
+    return make_ad(placement="search", targets=[(kind, ref)], **params)
+
+
+def test_search_is_opt_in_and_keeps_organic_results(auth_client, make_ad, engine):
+    creative = search_target(engine, make_ad, cap=1)
+    before = auth_client.get("/api/search", params={"q": "본문"}).json()
+    assert before["ads"] == [] and not rows(engine, AdDailyDelivery)
+    assert not ads(auth_client)
+    result = search_result(auth_client)
+    assert result["sections"] == before["sections"] and result["counts"] == before["counts"]
+    (slot,) = result["ads"]
+    assert slot["slot_index"] == 1 and slot["creative"]["id"] == creative
+    why = auth_client.get("/api/ads/why", params={"token": slot["impression_token"]})
+    assert why.json()["reason"] == "context"
+    assert not search_result(auth_client)["ads"]
+    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 1
+
+
+def test_search_tag_never_mixes_with_feed(client, engine, make_ad):
+    make_ad()
+    creative = search_target(engine, make_ad, "tag")
+    assert search_result(client, scope="posts")["ads"][0]["creative"]["id"] == creative
+
+
+def test_search_only_one_context_ad(auth_client, engine, make_ad, monkeypatch):
+    search_target(engine, make_ad)
+    search_target(engine, make_ad, "tag")
+    set_user(engine, "tester1", personalized_ads=False)
+    sent = []
+    monkeypatch.setattr(serving, "log_event", lambda *args, **kwargs: sent.append(args[3]))
+    (slot,) = search_result(auth_client, q="  본문  ")["ads"]
+    (payload,) = sent
+    assert payload["creative_id"] == slot["creative"]["id"]
+    assert payload["placement"] == "search" and payload["match_reason"] == "context"
+    assert not payload["is_personalized"] and "본문" not in str(payload)
+    AdServedPayload.model_validate(payload)
+
+
+def test_search_no_delivery_outside_first_post_page(client, engine, make_ad):
+    search_target(engine, make_ad)
+    first = search_result(client, scope="posts", limit=2, ads=False)
+    assert first["next_cursor"]
+    assert not search_result(client, scope="posts", limit=2, cursor=first["next_cursor"])["ads"]
+    for scope in ("tags", "users"):
+        assert not search_result(client, scope=scope)["ads"]
+    assert not search_result(client, q="본")["ads"]
+    assert not search_result(client, q="검색결과없음")["ads"]
+    assert not rows(engine, AdDailyDelivery)
+
+
+@pytest.mark.parametrize("status", ["pending", "rejected"])
+def test_search_ignores_unapproved_context(client, engine, make_ad, status):
+    search_target(engine, make_ad, status=status)
+    assert not search_result(client)["ads"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"bid_type": "cpc", "balance": 10, "bid_amount": 100}, {"review_status": "pending"}],
+)
+def test_search_requires_credit_and_approval(client, engine, make_ad, options):
+    search_target(engine, make_ad, **options)
+    assert not search_result(client)["ads"]
+    assert not rows(engine, AdDailyDelivery)
+
+
+def test_search_budget_and_missing_key(client, engine, make_ad, monkeypatch):
+    search_target(engine, make_ad, bid_amount=1000, total_budget=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(settings, "impression_signing_key", "")
+        assert not search_result(client)["ads"]
+    assert len(search_result(client)["ads"]) == 1
+    assert not search_result(client)["ads"]
+    assert sum(row.spend for row in rows(engine, AdDailyDelivery)) == 1
+
+
+def test_search_safety_and_failure(auth_client, other_client, engine, make_ad, monkeypatch):
+    creative = search_target(engine, make_ad)
+    assert auth_client.put(f"/api/ads/{creative}/hide").status_code == 204
+    assert not search_result(auth_client)["ads"]
+    first = search_result(other_client, ads=False)["sections"]["posts"][0]
+    report = {"target_type": "post", "target_id": first["id"], "reason_code": "spam"}
+    assert auth_client.post("/api/reports", json=report).status_code == 201
+    assert not search_result(other_client)["ads"]
+
+    def fail(*args):
+        raise OperationalError("test", {}, Exception())
+
+    monkeypatch.setattr(serving, "_matching_groups", fail)
+    result = search_result(other_client)
+    assert not result["ads"] and result["sections"]["posts"]
 
 
 def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
