@@ -246,7 +246,7 @@
 | `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 직전 4개 달력 주의 반응률(4주 반응 합 ÷ 4주 노출 합). 직전 4주에 작성자의 확정 행이 모두 있고 분모가 0보다 클 때 계산 |
 | `engagement_up_streak_weeks` | INT | 반응률이 전주보다 오른 연속 주 수. 직전 주의 확정 반응률 또는 이번 주 반응률을 모르면 0 |
 | `active_week_count_8w`, `history_week_count` | INT | 이번 주를 포함한 최근 8개 달력 주 중 글을 쓴 주 수, 이번 주와 앞선 확정 작성자 행의 수. 이력 수가 8보다 적으면 꾸준함은 잠정 |
-| `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수 |
+| `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수. 광고 글과 그 댓글의 제재는 제외 |
 | `is_suspended` | BOOLEAN | 주말에 유효한 정지였는지. 회원 사본이 정지 상태를 표시하고 만료 시각 열이 빠져 있으면 NULL |
 | `is_virtual` | BOOLEAN | 가상 회원 여부. 참고용이며 가상 회원도 같은 기준으로 집계 |
 | `is_final` | BOOLEAN | 더 바뀌지 않는지 |

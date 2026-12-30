@@ -96,7 +96,13 @@ def seed_inputs(spark, store, tmp_path):
     for sunday in (SUNDAY - timedelta(weeks=1), SUNDAY, FACT_SUNDAY):
         people = [(author, "active", author == 2, None) for author in range(1, 9)]
         store.write(spark.createDataFrame(people, MEMBERS), job.USERS, sunday)
-        posts = [(100, 1, "active"), (200, 2, "active"), (800, 8, "ad"), (900, 9, "active")]
+        posts = [
+            (100, 1, "active"),
+            (110, 1, "ad"),
+            (200, 2, "active"),
+            (800, 8, "ad"),
+            (900, 9, "active"),
+        ]
         store.write(spark.createDataFrame(posts, POSTS), job.POSTS, sunday)
         follows = [(4, 2, at(older)), (4, 5, at(older)), (4, 6, at(older))]
         if sunday >= SUNDAY:
@@ -115,12 +121,24 @@ def seed_inputs(spark, store, tmp_path):
         ("post.created", 800, 8, at(SUNDAY)),
         ("post.created", 900, 9, at(SUNDAY)),
         ("post.hidden", 100, 1, at(SUNDAY)),
+        ("post.hidden", 110, 1, at(SUNDAY)),
     ]
     store.write(
         spark.createDataFrame(changes, SCHEMAS["post_changes"]), "clean/post_changes", SUNDAY
     )
-    actions = [(1, "warn", "user", 3, at(SUNDAY)), (2, "hide", "post", 100, at(SUNDAY))]
+    actions = [
+        (1, "warn", "user", 3, at(SUNDAY)),
+        (2, "hide", "post", 100, at(SUNDAY)),
+        (3, "hide", "post", 110, at(SUNDAY)),
+        (4, "warn", "comment", 1100, at(SUNDAY)),
+    ]
     store.write(spark.createDataFrame(actions, job.COPY[0]), job.ACTIONS, SUNDAY)
+    old_comment = [("comment.captured", 1100, 110, 1, at(SUNDAY))]
+    store.write(
+        spark.createDataFrame(old_comment, SCHEMAS["comment_changes"]),
+        "clean/comment_changes",
+        SUNDAY,
+    )
     follow = [("follow", True, 3, 1, at(SUNDAY))]
     store.write(spark.createDataFrame(follow, SCHEMAS["relations"]), "clean/relations", SUNDAY)
     likes = [

@@ -191,7 +191,7 @@ def followers(lake: Lake, sunday: date):
 
 
 def sanctions(lake: Lake, days: list[date], posts):
-    """그 주의 경고·숨김·정지 하나에 한 행: author_id(못 찾으면 NULL), target_type."""
+    """광고 글과 광고 글의 댓글을 제외한 경고·숨김·정지 제재를 작성자에게 붙인다."""
     from pyspark.sql import functions as F
 
     last = days[-1]
@@ -202,18 +202,28 @@ def sanctions(lake: Lake, days: list[date], posts):
             [d for d in history if lake.has(f"{CLEAN}/comment_changes", d)],
         )
         .groupBy("comment_id")
-        .agg(F.first("author_id").alias("comment_author"))
+        .agg(
+            F.first("author_id").alias("comment_author"),
+            F.first("post_id").alias("comment_post"),
+        )
     )
     found = lake.read(ACTIONS, days).where(
         F.col("action_type").isin(*SANCTIONS) & F.col("target_type").isin(*TARGETS)
     )
     return (
-        found.join(
-            posts.selectExpr("post_id AS target_id", "author_id AS post_author"),
-            "target_id",
+        found.join(comments.withColumnRenamed("comment_id", "target_id"), "target_id", "left")
+        .withColumn(
+            "post_id",
+            F.expr(
+                "CASE target_type WHEN 'post' THEN target_id WHEN 'comment' THEN comment_post END"
+            ),
+        )
+        .join(
+            posts.selectExpr("post_id", "author_id AS post_author", "post_status"),
+            "post_id",
             "left",
         )
-        .join(comments.withColumnRenamed("comment_id", "target_id"), "target_id", "left")
+        .where("NOT coalesce(post_status = 'ad', false)")
         .selectExpr(
             "id",
             "target_type",
