@@ -31,6 +31,11 @@ const cards = computed(() => {
   ]
 })
 const max = computed(() => Math.max(1, ...now.data.value.daily.map(day => day.served)))
+function waitingSince(value) {
+  if (!value) return ''
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60000))
+  return minutes < 60 ? minutes + '분 대기' : Math.floor(minutes / 60) + '시간 대기'
+}
 const others = computed(() => Object.entries(now.data.value.campaigns).filter(([key]) => key !== 'ACTIVE'))
 
 async function open(row) {
@@ -85,7 +90,7 @@ async function done(message) {
         <ul v-else>
           <li v-for="row in queue.data.value.items" :key="row.type + row.id">
             <span class="tag">{{ TYPES[row.type] }}</span>
-            <div><b>{{ row.name }}</b><small>{{ row.advertiser_name }}, {{ when(row.submitted_at) }} 요청</small></div>
+            <div><b>{{ row.name }}</b><small>{{ row.advertiser_name }}, {{ when(row.submitted_at) }} 요청 · {{ waitingSince(row.submitted_at) }}</small></div>
             <button :aria-label="`${TYPES[row.type]} ${row.name} 심사`" @click="open(row)">심사</button>
           </li>
         </ul>

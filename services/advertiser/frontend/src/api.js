@@ -45,6 +45,7 @@ export function uploadImage(file) {
 }
 
 export const reports = params => request('advertiser/reports' + query(params))
+export const insights = params => request('advertiser/reports/insights' + query(params))
 export const dashboard = days => request('advertiser/dashboard?days=' + days)
 export const billing = () => request('advertiser/billing/summary')
 export const transactions = params => request('advertiser/billing/transactions' + query(params))

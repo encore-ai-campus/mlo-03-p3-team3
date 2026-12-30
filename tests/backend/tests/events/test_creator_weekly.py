@@ -503,23 +503,17 @@ class TestReceived:
         self_rows = mart.received_rows(store, [wed], posts).where("kind = 'like' AND is_self")
         assert pairs - self_rows.count() == 0  # 틀린 식: 4쌍 − 자기 행 4 = 0
 
-    def test_against_member_retention_received_the_only_gap_is_self_and_repeats(self, spark, store):
-        """지금 member_retention.RECEIVED와 같은 날을 셈. 차이는 자기 반응과 다시 켠 좋아요뿐."""
+    def test_received_keeps_ads_and_counts_repeated_likes_once(self, spark, store):
+        """자기 반응과 같은 날 다시 켠 좋아요를 빼고 광고 글의 반응은 호출부에서 거른다."""
         import mart
-        import member_retention
 
         wed = MONDAY + timedelta(days=2)
         sample(spark, store)
         posts = store.read("clean/posts", [SUNDAY])
-        posts.select("post_id", "author_id").createOrReplaceTempView("authors")
-        for name in ("reactions", "comment_changes", "relations"):
-            store.read(f"clean/{name}", [wed]).createOrReplaceTempView(name)
-        old = {row.user_id: row.asDict() for row in spark.sql(member_retention.RECEIVED).collect()}
         new = {row.user_id: row.asDict() for row in mart.received(store, [wed], posts).collect()}
-        # 작성자 1: 옛 계산 좋아요 4(3이 100에 두 번, 자기 1, 광고 글 300), 새 계산 2
-        assert (old[1]["received_like_count"], new[1]["received_like_count"]) == (4, 2)
-        assert (old[1]["received_comment_count"], new[1]["received_comment_count"]) == (2, 1)
-        assert old[2]["received_like_count"] == new[2]["received_like_count"] == 1
+        assert new[1]["received_like_count"] == 2  # 일반 글 100과 광고 글 300
+        assert new[1]["received_comment_count"] == 1
+        assert new[2]["received_like_count"] == 1
         # 광고 글(300)의 좋아요는 이 함수도 셈. 거르는 것은 부르는 쪽(creator_weekly)이다.
         rows = mart.received_rows(store, [wed], posts)
         assert rows.where("kind = 'like' AND is_self").count() == 1
