@@ -1,28 +1,19 @@
 <script setup>
 import { ref } from 'vue'
 import { api } from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 
 const emit = defineEmits(['done'])
 const handle = ref('')
 const name = ref('')
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit } = useSubmit()
 
-async function register() {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    const id = handle.value.trim().replace(/^@/, '')
-    await api('admin/advertisers', { method: 'POST', body: { handle: id, name: name.value } })
-    handle.value = name.value = ''
-    emit('done', `@${id} 회원을 광고주로 등록했습니다.`)
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
+const register = () => submit(async () => {
+  const id = handle.value.trim().replace(/^@/, '')
+  await api('admin/advertisers', { method: 'POST', body: { handle: id, name: name.value } })
+  handle.value = name.value = ''
+  emit('done', `@${id} 회원을 광고주로 등록했습니다.`)
+})
 </script>
 <template>
   <article class="panel stack">

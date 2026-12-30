@@ -1,4 +1,4 @@
-"""글·댓글·북마크 이벤트 (docs/design/event-log.md).
+"""글·댓글 이벤트 (docs/design/event-log.md).
 
 받는 쪽(검색 색인, MongoDB)이 MariaDB를 다시 읽지 않도록 바뀐 뒤의 내용 전체를 담는다.
 대상 행을 잠근 뒤에 호출해야 이벤트 번호 순서가 실제로 바뀐 순서와 같다.
@@ -47,11 +47,6 @@ class CommentPayload(Payload):
     updated_at: UtcTimestamp
 
 
-class BookmarkPayload(Payload):
-    user_id: int
-    post_id: int
-
-
 def record_post(db: Session, event_type: str, post: Post, tags: list[str] | None = None) -> None:
     """tags는 방금 계산한 값이 있을 때만 넘긴다. 없으면 DB에서 읽는다."""
     db.flush()  # 수정 시각은 저장할 때 정해진다.
@@ -86,8 +81,3 @@ def record_comment(db: Session, event_type: str, comment: Comment) -> None:
         updated_at=comment.updated_at,
     )
     write_event(db, event_type, "comment", comment.id, payload.model_dump(), SCHEMA_VERSION)
-
-
-def record_bookmark(db: Session, event_type: str, user_id: int, post_id: int) -> None:
-    payload = BookmarkPayload(user_id=user_id, post_id=post_id)
-    write_event(db, event_type, "post", post_id, payload.model_dump())
