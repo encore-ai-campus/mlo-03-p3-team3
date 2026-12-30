@@ -24,7 +24,7 @@ BROWSER = (
     "ad.viewed", "ad.exposed", "ad.clicked", "search.result_clicked",
 )
 SERVER = (
-    "search.completed", "search.refined", "ad.served", "ad.hidden", "feed.served",
+    "search.completed", "search.refined", "search.served", "ad.served", "ad.hidden", "feed.served",
     "post.not_interested", "post.interest_restored",
 )
 
@@ -43,6 +43,7 @@ KNOWN: dict[tuple[str, int], list[str]] = {
     ).split(),
     ("search.completed", 1): "search_id keyword_id scope result_count latency_ms".split(),
     ("search.refined", 1): "search_id keyword_id scope result_count latency_ms change sort".split(),
+    ("search.served", 1): ["search_id", "scope", "sort", "rank_basis", "first_position", "post_ids"],
     ("search.result_clicked", 1): "search_id scope sort object_type object_id rank".split(),
     ("ad.served", 1): [*AD, "placement"],
     ("ad.viewed", 1): [*AD, "visible_ms"],
@@ -97,7 +98,7 @@ PAYLOAD = {
     "STRING": (
         "impression_id content_type surface exit_reason search_id scope placement status title "
         "content target_type reason_code type change sort object_type match_reason "
-        "feed_request_id ranker_version from_impression_id"
+        "feed_request_id ranker_version from_impression_id rank_basis"
     ),
     "DOUBLE": "max_ratio",
     "BOOLEAN": "autoplay completed is_personalized",
@@ -170,6 +171,17 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         ("search.refined",),
         ["event_id", "occurred_at", "p.user_id", "p.search_id", "p.keyword_id"]
         + ["p.scope AS search_scope", "p.sort", "p.change", "p.result_count", "p.latency_ms"],
+    ),
+    "search_results": (
+        ("search.served",),
+        ["event_id", "occurred_at", "p.search_id", "p.scope AS search_scope", "p.sort"]
+        + ["p.rank_basis", "p.first_position"]
+        + [
+            (
+                "inline(transform(p.post_ids, (post, i) -> struct(post, p.first_position + i))) "
+                "AS (post_id, rank)"
+            )
+        ],
     ),
     "search_clicks": (
         ("search.result_clicked",),

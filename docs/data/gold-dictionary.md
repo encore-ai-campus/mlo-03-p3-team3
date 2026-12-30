@@ -132,7 +132,7 @@
 | --- | --- | --- |
 | `keyword_id` | BIGINT | 사전에서 승인했고 연락처·주소 의심 패턴에 걸리지 않은 검색어 |
 | `search_count` | BIGINT | `trend_keywords_hourly`의 한국 시간 자정 칸에 담긴 확정 검색 수. 같은 회원·검색어는 분당 한 번 |
-| `growth_rate` | DECIMAL(24,10) | 일별 검색 트렌드의 전일 대비 증가율. (오늘 − 어제) / 어제. 전일 10건 미만이거나 자료가 없으면 NULL |
+| `growth_rate` | DECIMAL(24,10) | 일별 검색 트렌드의 전일 대비 증가율. (오늘 − 어제) / 어제. 전일 같은 검색어의 확정치가 10건 이상, 고유 회원 5명 이상인 경우만 계산하며 기존 증가율이 NULL이면 유지 |
 | `zero_rate` | DECIMAL(11,10) | `mart.fact_search`의 같은 날 회원 검색 중 결과가 0건인 비율. 첫 페이지 기준으로 세며 0.25는 25% |
 | `content_state` | STRING | `available` 집계 가능, `empty` 공개 글 없음, `protected` 작성자 5명 미만, `missing` 글·태그 원천 누락 |
 | `post_count` | BIGINT | 같은 날 작성한 공개 글 중 태그가 검색어와 같은 글 수. 한 글은 한 번만 집계. 보호·누락이면 NULL |

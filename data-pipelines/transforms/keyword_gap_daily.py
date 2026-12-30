@@ -5,7 +5,7 @@ import os
 import re
 import unicodedata
 from argparse import ArgumentParser
-from datetime import date
+from datetime import date, timedelta
 
 from ad_mart import session
 from daily import bounds, recorded, show, utcnow, yesterday
@@ -14,15 +14,18 @@ from lake import MART, Lake
 from search_daily import FACT
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
-from trend_daily import MIN_PEOPLE, local_day
+from trend_daily import MIN_PEOPLE, growth_rate, local_day
 
 JOB = "keyword_gap_daily"
 TABLE = f"{MART}/{JOB}"
 PRIVATE = re.compile(r"(?i)\d(?:[\s()._/‐‑‒–—―−-]*\d){6}|@|https?:|www\.")
 SEARCH = text("""
-    SELECT k.id, k.normalized, t.doc_count, t.growth_rate, t.term
+    SELECT k.id, k.normalized, t.doc_count, t.term, p.term, p.doc_count, p.unique_authors
     FROM tmi_admin.trend_keywords_hourly t
     JOIN tmi.search_keywords k ON t.term = k.normalized
+    LEFT JOIN tmi_admin.trend_keywords_hourly p
+      ON p.bucket_start = :previous AND p.source = t.source AND p.term = t.term
+      AND NOT p.is_provisional AND t.growth_rate IS NOT NULL
     WHERE t.bucket_start = :start AND t.source = 'search' AND NOT t.is_provisional
       AND t.unique_authors >= :minimum AND k.review_status = 'approved'
 """)
@@ -69,10 +72,17 @@ def require_inputs(engine: Engine, day: date) -> int:
 def trends(engine: Engine, day: date):
     """#354의 한국 시간 자정 칸. DB 정렬 규칙상 같아도 실제 단어가 다르면 제외한다."""
     params = {"start": bounds(day)[0].replace(tzinfo=None), "minimum": MIN_PEOPLE}
+    params["previous"] = params["start"] - timedelta(days=1)
     with engine.connect() as db:
+        # 과거 배치의 증가율은 전일 인원 확인이 없었다. 전일 확정 행으로 다시 계산한다.
         return [
-            (key, word, count, growth)
-            for key, word, count, growth, term in db.execute(SEARCH, params)
+            (
+                key,
+                word,
+                count,
+                growth_rate(count, old, people) if prior == word else None,
+            )
+            for key, word, count, term, prior, old, people in db.execute(SEARCH, params)
             if word == term and not PRIVATE.search(unicodedata.normalize("NFKC", word))
         ]
 
@@ -190,6 +200,7 @@ def save(engine: Engine, day: date, rows: list[dict]) -> None:
                 )
             }
             data = {"source": JOB, "keyword_id": key, "active": 1, **metrics}
+            data["growth_verified"] = metrics["growth_rate"] is not None
             topic_id = existing.pop(key, None)
             db.execute(
                 REFRESH if topic_id else ADD,
