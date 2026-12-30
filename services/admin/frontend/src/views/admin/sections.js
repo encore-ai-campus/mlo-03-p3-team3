@@ -3,7 +3,7 @@ export const groups = {
   '서비스 통계':['statistics','traffic','content','search','retention'],
   '안전 관제':['posts','anomaly','reports','appeals'],
   '광고 운영':['adoverview','ads','campaigns','advertisers','newadvertiser','adbilling','adreports'],
-  '운영 관리':['users','policies','audit'],
+  '운영 관리':['users','keywords','policies','audit'],
 }
 
 export const sections = {
@@ -25,12 +25,14 @@ export const sections = {
   adbilling:['광고비','M3 7h18v12H3zM3 11h18M7 15h4','audit'],
   adreports:['광고 성과','M4 4v16h16M8 16v-4m4 4V8m4 8v-6','statistics'],
   users:['회원·계정 상태','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M16 9l2 2 4-5'],
+  keywords:['검색어 심사','M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6M7 10l2 2 4-4','audit'],
   policies:['탐지 정책·경보','M3 6h6m4 0h8M9 4v4h4V4z M3 16h10m4 0h4M13 14v4h4v-4z','audit'],
   audit:['권한·감사 기록','M5 5h14v16H5zM9 3h6v4H9zM9 12h6m-6 4h4'],
 }
 // 서버가 관리자에게만 여는 화면. 운영자는 감사 기록을 볼 수 있어 역할까지 확인한다.
 const adminOnly = ['policies','advertisers','newadvertiser','adbilling']
 export function permitted(page, allowed, role) {
+  if (page === 'keywords' && !['operator','admin'].includes(role)) return false
   return Object.hasOwn(sections,page) && (!adminOnly.includes(page) || role === 'admin') &&
     allowed.includes(sections[page][2] || page)
 }
