@@ -759,6 +759,12 @@ def run(
         add_unfollows(visits, followed(root, day), config["unfollow"], day, config["seed"])
     folder = root / "state" / day.isoformat()
     log, guard, clock = Log(folder), Guard(config, stopper), RealClock(stopper)
+    # 다음 방문이나 재시작 뒤에도 취소한 글에는 다시 누르지 않는다.
+    undone: dict[int, set[int]] = defaultdict(set)
+    for path in (root / "state").glob("????-??-??/touches.csv"):
+        for account, action, post_id in rows(path.parent, path.name):
+            if action in ("undislike", "unlike", "unbookmark"):
+                undone[int(account)].add(int(post_id))
     claimed = folder / "claimed.txt"
     done = set(claimed.read_text(encoding="utf-8").split()) if claimed.exists() else set()
     waiting = deque(visit for visit in visits if visit["id"] not in done)
@@ -811,6 +817,7 @@ def run(
     def work(visit: dict) -> None:
         begin, result = time.time(), "error"
         try:
+            visit["undone"] = undone[visit["account"]]
             visitor(visit, clients[visit["account"]], clock, log).run()
             result = "done"
         except Stopped:
@@ -1116,6 +1123,10 @@ def report(folder: Path) -> str:
     lines.append(f"검색 {len(searches):,}번, 결과 글을 연 검색 {opened:,}번")
     touches = Counter(row[1] for row in rows(folder, "touches.csv"))
     lines.append(f"좋아요 {touches['like']:,}개, 저장 {touches['bookmark']:,}개")
+    lines.append(
+        f"관심 없음 {touches['dislike']:,}개, 관심 없음 되돌리기 {touches['undislike']:,}개, "
+        f"좋아요 취소 {touches['unlike']:,}개, 저장 취소 {touches['unbookmark']:,}개"
+    )
     said = Counter(row[1] for row in rows(folder, "said.csv"))
     if said:
         names = {"write": "글", "comment": "댓글", "reply": "답글", "follow": "팔로우"}

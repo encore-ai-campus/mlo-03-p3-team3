@@ -33,6 +33,10 @@ RETRY_SEARCH = 0.3  # 결과가 없을 때 다른 말로 다시 찾는 비율
 REFINE = 0.15  # 검색한 뒤 탭이나 정렬을 바꾸는 비율. 가정값
 NEXT_PAGE = 0.2  # 게시글 탭에서 두 번째 쪽까지 보는 비율. 가정값
 REWRITE = 0.3  # 결과를 열지 않았을 때 검색어를 바꿔 다시 찾는 비율. 가정값
+# 추가 행동의 비율은 모두 가정값이다.
+UNDO_DISLIKE = 0.10
+READ_DISLIKE = 0.003
+UNDO_TOUCH = 0.02
 DISLIKE = 0.02  # 넘긴 추천 글에 관심 없음을 누르는 비율. 가정값
 LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
 BOOKMARK = {"CURATOR": 0.05}  # 상세를 연 글을 저장하는 비율
@@ -197,6 +201,8 @@ class Visitor:
     def __init__(self, visit: dict, client, clock, log) -> None:
         self.visit, self.client, self.clock, self.log = visit, client, clock, log
         self.rng = random.Random(f"visit-{visit['id']}")
+        self.undo_rng = random.Random(f"undo-{visit['id']}")
+        self.undone: set[int] = visit.get("undone", set())
         self.habit = HABITS[visit["type"]]
         self.words = plan_day.SEARCH_TERMS.get(visit["interest"], ())
         self.session = SESSION_PREFIX + new_id(self.rng)[8:]
@@ -413,12 +419,37 @@ class Visitor:
             like = min(0.9, like * self.warmth(post))
         if rng.random() < like:
             self.touch("like", post, impression)
+        elif (
+            not opens
+            and ms >= 5000
+            and self.surface == "home_recommended"
+            and "not_interested" in self.can
+            and not post.get("is_mine")
+            and not post.get("liked_by_me")
+            and not post.get("bookmarked_by_me")
+            and ("like", post["id"]) not in self.touched
+            and ("bookmark", post["id"]) not in self.touched
+            and self.undo_rng.random() < READ_DISLIKE
+        ):
+            self.dislike(post, impression)
 
     def dislike(self, post: dict, impression: str) -> None:
+        if "not_interested" not in self.can or post["id"] in self.undone:
+            return
         path = f"/api/posts/{post['id']}/hide"
         status, _ = self.client.call("dislike", "PUT", path, {"impression_id": impression})
         if status == 204:
             self.log.touch(self.visit, "dislike", post["id"])
+            self.undo("undislike", post["id"], path, UNDO_DISLIKE)
+
+    def undo(self, action: str, post_id: int, path: str, chance: float) -> None:
+        if self.undo_rng.random() >= chance:
+            return
+        self.wait(self.undo_rng.randint(2000, 8000))
+        status, _ = self.client.call(action, "DELETE", path)
+        if status == 204:
+            self.undone.add(post_id)
+            self.log.touch(self.visit, action, post_id)
 
     def exposed(
         self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None
@@ -500,7 +531,7 @@ class Visitor:
             if post:
                 for what, key in (("like", "좋아요"), ("bookmark", "저장")):
                     if rng.random() < trait[key] * (2 if mine else 1):
-                        self.touch(what, post)
+                        self.touch(what, post, ad=True)
                         did.append(what)
                 if self.social and rng.random() < trait["댓글"] * (2 if mine else 1):
                     did += self.comment_ad(post, creative)
@@ -541,7 +572,8 @@ class Visitor:
         to = creative["landing"]
         if to["type"] == "post" and not brief:
             self.detail(
-                {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]}
+                {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]},
+                ad=True,
             )
             self.won(to)
             return
@@ -557,7 +589,7 @@ class Visitor:
     def won(self, to: dict) -> None:
         """광고를 보고 마음에 들었을 때. 성과 표는 누른 뒤에 한 팔로우와 좋아요만 전환으로 센다."""
         if to["type"] == "post" and self.rng.random() < AD_LIKE:
-            self.touch("like", {"id": to["post_id"]})
+            self.touch("like", {"id": to["post_id"]}, ad=True)
         if self.rng.random() < AD_FOLLOW:
             self.follow_to(to["handle"], "ad")
 
@@ -645,7 +677,9 @@ class Visitor:
             "completed": covered >= duration * 0.95,
         }
 
-    def detail(self, post: dict, says: bool = False, came: str | None = None) -> None:
+    def detail(
+        self, post: dict, says: bool = False, came: str | None = None, *, ad: bool = False
+    ) -> None:
         full = self.get("post", f"/api/posts/{post['id']}")
         if full is None:
             return
@@ -660,7 +694,7 @@ class Visitor:
         self.exposed(full, impression, "post_detail", None, ms, "navigate")
         save = BOOKMARK.get(self.visit["type"], BOOKMARK_OTHER)
         if self.rng.random() < (max(save, rules.ASSUMED["save"]) if self.social else save):
-            self.touch("bookmark", full, impression)
+            self.touch("bookmark", full, impression, ad=ad)
         if says and not full.get("is_mine"):
             self.write_comment(full, comments, impression)
         if self.social:
@@ -855,18 +889,23 @@ class Visitor:
             return self.search(better or rng.choice(plan_day.COMMON_TERMS), again=False)
         return False
 
-    def touch(self, what: str, post: dict, impression: str | None = None) -> bool:
-        """좋아요나 저장. 이미 되어 있으면 건드리지 않아, 기록만 보고 되돌릴 수 있다."""
+    def touch(
+        self, what: str, post: dict, impression: str | None = None, *, ad: bool = False
+    ) -> bool:
+        """이미 누른 반응과 취소한 글은 건드리지 않는다. 광고 성과는 취소하지 않는다."""
         mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
-        if post.get(mark) or (what, post["id"]) in self.touched:
+        if post.get(mark) or post["id"] in self.undone or (what, post["id"]) in self.touched:
             return False
         if what == "like" and self.is_quiet(post):
             return False
         self.touched.add((what, post["id"]))
         body = {"impression_id": impression} if impression else None
-        status, _ = self.client.call(what, "PUT", f"/api/posts/{post['id']}/{what}", body)
+        path = f"/api/posts/{post['id']}/{what}"
+        status, _ = self.client.call(what, "PUT", path, body)
         if status == 204:
             self.log.touch(self.visit, what, post["id"])
+            if not ad:
+                self.undo("un" + what, post["id"], path, UNDO_TOUCH)
         return status == 204
 
 
