@@ -36,6 +36,7 @@ class Settings:
     # DB가 없으면 /api/health만 동작하고 DB를 쓰는 API는 503을 보낸다.
     database_url: str | None = None
     search_backend: str = "mariadb"
+    search_directory_enabled: bool = False
     elasticsearch_url: str = ""
     elasticsearch_post_index: str = "tmi-posts-v1"
     elasticsearch_api_key: str = field(default="", repr=False)
@@ -105,6 +106,7 @@ def load_settings() -> Settings:
     settings = Settings(
         database_url=getenv("DATABASE_URL") or None,
         search_backend=getenv("SEARCH_BACKEND") or "mariadb",
+        search_directory_enabled=_bool("SEARCH_DIRECTORY_ENABLED", False),
         elasticsearch_url=(getenv("ELASTICSEARCH_URL") or "").rstrip("/"),
         elasticsearch_post_index=getenv("ELASTICSEARCH_POST_INDEX") or "tmi-posts-v1",
         elasticsearch_api_key=getenv("ELASTICSEARCH_API_KEY") or "",
