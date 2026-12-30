@@ -2,6 +2,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi.responses import StreamingResponse
 
 from tmi_admin.common.deps import Db
 from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
@@ -95,6 +96,24 @@ def billing_transactions(
     size: Size = 20,
 ) -> dict:
     return billing.transactions(db, first, to, type, advertiser_id, campaign_id, page, size)
+
+
+@router.get(
+    "/ads/billing/transactions/export",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+def export_billing_transactions(
+    user: AdManager,
+    db: Db,
+    first: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    type: billing.Kind | None = None,
+    advertiser_id: RowId = None,
+    campaign_id: RowId = None,
+) -> StreamingResponse:
+    """거래 내역 전체를 필터에 맞춰 CSV로 내려받는다."""
+    return billing.download(db, first, to, type, advertiser_id, campaign_id)
 
 
 @router.post("/ads/billing/adjustments", status_code=201)

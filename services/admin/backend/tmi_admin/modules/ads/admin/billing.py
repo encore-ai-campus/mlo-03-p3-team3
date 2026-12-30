@@ -1,11 +1,14 @@
 """가상 광고비 관제: 전체 현황, 원장, 크레딧 지급과 과금 취소 (P0, #221)."""
 
+import csv
 from collections import Counter
 from datetime import date, datetime, time, timedelta
+from io import StringIO
 from typing import Literal
 
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from tmi_admin.core.errors import AppError, not_found
 from tmi_admin.db.base import utcnow
@@ -103,16 +106,13 @@ def _data(row: AdTransaction) -> dict:
     }
 
 
-def transactions(
-    db: Session,
+def _ledger(
     first: date | None,
     to: date | None,
     kind: str | None,
     advertiser_id: int | None,
     campaign_id: int | None,
-    page: int,
-    size: int,
-) -> dict:
+):
     """한국 시간 날짜로 first부터 to 전날까지."""
     stmt = select(AdTransaction)
     if first:
@@ -125,6 +125,20 @@ def transactions(
         stmt = stmt.where(AdTransaction.advertiser_id == advertiser_id)
     if campaign_id:
         stmt = stmt.where(AdTransaction.campaign_id == campaign_id)
+    return stmt
+
+
+def transactions(
+    db: Session,
+    first: date | None,
+    to: date | None,
+    kind: str | None,
+    advertiser_id: int | None,
+    campaign_id: int | None,
+    page: int,
+    size: int,
+) -> dict:
+    stmt = _ledger(first, to, kind, advertiser_id, campaign_id)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.scalars(
         stmt.order_by(AdTransaction.id.desc()).offset((page - 1) * size).limit(size)
@@ -156,6 +170,85 @@ def transactions(
         "size": size,
         "total": total,
     }
+
+
+def download(
+    db: Session,
+    first: date | None,
+    to: date | None,
+    kind: Kind | None,
+    advertiser_id: int | None,
+    campaign_id: int | None,
+) -> StreamingResponse:
+    """필터와 무관하게 원거래의 취소 여부를 확인하고 전체 내역을 조금씩 보낸다."""
+    tx = AdTransaction
+    reversal = aliased(AdTransaction)
+    stmt = (
+        _ledger(first, to, kind, advertiser_id, campaign_id)
+        .with_only_columns(
+            tx.id,
+            tx.created_at,
+            tx.advertiser_id,
+            tx.campaign_id,
+            tx.creative_id,
+            tx.type,
+            tx.amount,
+            tx.balance_after,
+            tx.reverses_id,
+            reversal.id.label("refund"),
+        )
+        .outerjoin(reversal, reversal.reverses_id == tx.id)
+        .order_by(tx.id.desc())
+        .execution_options(yield_per=500)
+    )
+    result = db.execute(stmt)
+
+    def chunks():
+        with result, StringIO(newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(
+                [
+                    "거래 번호",
+                    "거래 시각(KST)",
+                    "광고주 번호",
+                    "캠페인 번호",
+                    "소재 번호",
+                    "거래 종류",
+                    "금액(가상 원)",
+                    "거래 후 잔액(가상 원)",
+                    "원거래 번호",
+                    "취소 여부",
+                ]
+            )
+            yield stream.getvalue().encode("utf-8-sig")
+            for rows in result.partitions():
+                stream.seek(0)
+                stream.truncate()
+                for row in rows:
+                    writer.writerow(
+                        [
+                            row.id,
+                            (row.created_at + KST).strftime("%Y-%m-%d %H:%M:%S"),
+                            row.advertiser_id,
+                            row.campaign_id,
+                            row.creative_id,
+                            row.type.upper(),
+                            row.amount,
+                            row.balance_after,
+                            row.reverses_id,
+                            "예" if row.refund is not None else "아니요",
+                        ]
+                    )
+                yield stream.getvalue().encode("utf-8")
+
+    return StreamingResponse(
+        chunks(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": 'attachment; filename="tmi-ad-billing.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def adjust(db: Session, user: User, payload: Credit | Reversal, key: str) -> dict:

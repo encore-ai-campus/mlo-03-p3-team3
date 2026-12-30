@@ -12,7 +12,10 @@ const SIZE = 20
 const type = ref('')
 const page = ref(1)
 const total = useResource(() => 'admin/ads/billing/summary')
-const list = useResource(() => 'admin/ads/billing/transactions?' + new URLSearchParams({ page: page.value, size: SIZE, ...(type.value && { type: type.value }) }))
+const filters = computed(() => type.value ? { type: type.value } : {})
+const transactions = 'admin/ads/billing/transactions'
+const list = useResource(() => transactions + '?' + new URLSearchParams({ page: page.value, size: SIZE, ...filters.value }))
+const download = computed(() => '/api/' + transactions + '/export?' + new URLSearchParams(filters.value))
 const picked = ref(null)
 const panel = ref(null)
 const notify = inject('notify', () => {})
@@ -52,6 +55,7 @@ function done(message) {
     <div class="tools">
       <select v-model="type" aria-label="거래 종류" @change="page = 1"><option value="">모든 거래</option><option v-for="(name, id) in MONEY" :key="id" :value="id">{{ name }}</option></select>
       <button @click="total.reload(); list.reload()">새로고침</button>
+      <a v-if="list.data.value?.total" download :href="download">조회 결과 {{ list.data.value.total.toLocaleString('ko-KR') }}건 CSV 다운로드</a>
     </div>
     <article v-if="picked" ref="panel" class="panel stack" tabindex="-1" aria-label="과금 취소">
       <div class="line"><h2>과금 취소</h2><button @click="picked = null">닫기</button></div>
