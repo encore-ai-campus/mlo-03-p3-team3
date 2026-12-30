@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, event, text
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
 import creator_weekly  # noqa: E402
+import daily  # noqa: E402
 import db_daily as job  # noqa: E402
 import lake  # noqa: E402
 import lake_daily  # noqa: E402
@@ -117,7 +118,7 @@ def test_every_event_the_server_shows_exists():
 @pytest.fixture(scope="module")
 def spark():
     pytest.importorskip("pyspark")
-    made = job.session("test-db-daily")
+    made = daily.session("test-db-daily")
     made.sparkContext.setLogLevel("ERROR")
     yield made
     made.stop()

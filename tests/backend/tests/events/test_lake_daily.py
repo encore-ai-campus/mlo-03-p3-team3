@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, event, text
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
+import daily  # noqa: E402
 import lake  # noqa: E402
 import lake_daily as job  # noqa: E402
 import mart  # noqa: E402
@@ -317,7 +318,7 @@ def test_backfill_is_written_in_the_run_log(monkeypatch):
     for value in (None, "1"):
         if value:
             monkeypatch.setenv("IS_BACKFILL", value)
-        with job.recorded(engine, "lake_daily", DAY) as made:
+        with daily.recorded(engine, "lake_daily", DAY) as made:
             made["rows"] = 1
     with engine.connect() as connection:
         saved = connection.scalars(
