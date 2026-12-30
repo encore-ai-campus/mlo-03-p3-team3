@@ -1,7 +1,8 @@
 # Phase 2 / 작성자 성장 지표의 Bronze 원천 확인
 
 - ID: TMI-CRG-P2-001 · 작성일 2026-12-29 · 상태: proposed
-- 관련: [설계](creator-growth-pipeline.md)(PR #434), [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426), [표 규칙](../data/table-rules.md), 이슈 #429(요청서 1), PR #430(요청서 5)
+- 2026-12-30 개정: develop 5f32f7e에 들어온 `db_daily`(#443, #444)의 실제 코드로 `clean.posts`·`clean.follows`를 떠서 4장을 다시 쟀고, 팔로워 항등식을 확인함(5장). 제재 기록 사본은 담당자 결정으로 이 작업이 만듦
+- 관련: [설계](creator-growth-pipeline.md)(PR #434), [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426), [표 규칙](../data/table-rules.md), 이슈 #429·PR #443·#444(요청서 1), PR #430(요청서 5)
 - 대상 환경: **local**. 운영 서버·DB·Kafka·HDFS·Jenkins에는 접속하지 않음. DB 권한, 스키마, 이벤트 버전은 바꾸지 않음
 - 범위: 이 작업이 읽을 Bronze·Silver 원천의 담당과 상태, Kafka → HDFS 수집이 지표에 필요한 이벤트를 모두 받는지, 작성자를 붙일 수 있는지. **새 표와 코드는 없음**
 - 표기: **[사실]** 코드·문서·로컬 측정으로 확인함, **[가정]** 확인하지 않음, **[질문]** 담당자가 정할 것
@@ -14,17 +15,17 @@
 
 ## 2. Bronze·Silver 원천 상태
 
-기준: `origin/develop` 3c74576, 열린 PR·이슈(2026-12-29). `python scripts/verify_lake_tables.py --find posts|follows|users|moderation`로 찾음.
+기준: `origin/develop` 5f32f7e(2026-12-30). `python scripts/verify_lake_tables.py --find posts|follows|users|moderation`로 찾음.
 
 | 원천 | 담당(작업) | 상태 [사실] | 이 작업에 필요한 것 | 빈 곳 |
 | --- | --- | --- | --- | --- |
-| `raw.db_posts` → `clean.posts` | 요청서 1, wonju0516 (`db_daily`, #429) | `planned`. **코드 없음**(develop·원격 브랜치·열린 PR 모두 없음) | `post_id`, `author_id`, `post_status`(광고 글 포함), 날마다 사본 | #429 댓글(10:07)에서 `author_id`, `post_status`, 광고 글 포함, `dt` = 어제로 합의됨. 이슈 본문의 완료 기준은 아직 "광고 글 제외"라 고쳐야 함 |
-| `raw.db_follows` → `clean.follows` | 요청서 1 (`db_daily`, #429) | `planned`. 코드 없음 | 팔로우한 회원, 받은 회원, `created_at`, 날마다 사본(월요일 사본으로 지난주 수를 다시 셈) | **`created_at` 포함 여부와 사본 보존 기간은 확인받지 못함** |
+| `raw.db_posts` → `clean.posts` | 요청서 1, wonju0516 (`db_daily`, #443·#444) | **`built`**. 모든 글을 복사(광고 글 포함), `dt` = 어제, `captured_at` 있음 | `post_id`, `author_id`, `post_status`, 날마다 사본 | 없음. 로컬에서 실제 코드로 뜬 사본이 DB 글 수 10,052와 같음 |
+| `raw.db_follows` → `clean.follows` | 요청서 1 (`db_daily`, #443·#444) | **`built`**. `follower_id`, `followee_id`, `created_at`, `captured_at` | 위 열, 날마다 사본(월요일 사본으로 지난주 수를 다시 셈) | 없음. 다 뜬 날은 다시 뜨지 않고, raw 30일·clean 180일 보존(`prune`) |
 | `raw.db_users` → `clean.users` | 요청서 5 (`member_retention`, PR #430 머지 721415f) | 코드는 develop에 있으나 **옛 이름 `raw/members_db`, `clean/members_db`로 씀.** 표 목록은 새 이름을 `planned`, 옛 이름을 `retiring`으로 둠 | `user_id`, `status`, `is_virtual`, 운영자 제외 | 열과 운영자 제외(`role='member'`)는 충분함. 이름 바꾸기 시점 미정, 가상 회원 명단(#436)이 있어야 돎 |
-| `raw.db_moderation_actions` | 요청서 3, **작업·담당 없음**(`job: null`) | `planned`. 요청서 3의 이슈도 없음 | `id`, `action_type`, `target_type`, `target_id`, `created_at` | **만들 사람이 없음.** 4장 결정 필요. 그동안 `sanction_count`는 NULL |
+| `raw.db_moderation_actions` | **이 작업(담당자 결정, 2026-12-30)**. 표 목록은 아직 `job: null` | `planned` | `id`, `action_type`, `target_type`, `target_id`, `created_at`(사유 문장 없음) | 별도 PR에서 하루 사본을 만듦. 운영 GRANT는 따로 승인 |
 | `clean.post_exposures`, `post_views`, `video_watches`, `reactions`, `comment_changes`, `relations`, `post_changes`, `safety_events`, `account_events` | `lake_daily` | `built` | 기존 열 | 없음(3장 측정) |
 
-보존 [사실, `lake.py` `KEEP_DAYS`, `ad_mart.py`·`member_retention.py`의 `prune`]: `raw/*`(이벤트와 DB 사본) 30일, `clean/*` 180일, `mart/*` 365일. Kafka는 7일(LAKE_DAILY.md). 같은 규칙이면 `clean.follows` 월요일 사본은 180일 남으므로 확정 주를 다시 만드는 데(최대 2주 전) 충분함 [가정: `db_daily`도 같은 `prune`을 씀].
+보존 [사실, `lake.py` `KEEP_DAYS`, `ad_mart.py`·`db_daily.py`·`member_retention.py`의 `prune`]: `raw/*`(이벤트와 DB 사본) 30일, `clean/*` 180일, `mart/*` 365일. Kafka는 7일(LAKE_DAILY.md). 같은 규칙이면 `clean.follows` 월요일 사본은 180일 남으므로 확정 주를 다시 만드는 데(최대 2주 전) 충분함.
 
 ## 3. 수집 확인 (로컬 Spark)
 
@@ -32,7 +33,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 코드 | develop 3c74576의 `lake_daily.judged()`, `refine()`, `targets()`, `Lake.prune()`와 `mart.acts()`를 그대로 import. Kafka 읽기(`received`)와 DB 검사(`measure`)는 빼고, 같은 모양의 raw 폴더(받은 날 × `event_type`)를 직접 씀 |
+| 코드 | develop 5f32f7e의 `lake_daily.judged()`, `refine()`, `targets()`, `Lake.prune()`와 `mart.acts()`를 그대로 import. Kafka 읽기(`received`)와 DB 검사(`measure`)는 빼고, 같은 모양의 raw 폴더(받은 날 × `event_type`)를 직접 씀 |
 | 환경 | Docker `apache/spark:4.0.1-python3`(운영은 3.5.8), `local[2]`, CPU 2, 메모리 3GB, 로컬 파일시스템. 측정 후 컨테이너 삭제 |
 | 원본 [사실] | 로컬 Docker MariaDB `tmi`를 읽기만 해 CSV로 뺌: 회원 112(운영자 1), 글 10,052(모두 `active`), 좋아요 60,003, 댓글 17,737, 팔로우 771. 2026-12-14~20(KST) 한 주의 좋아요 2,472, 댓글 702, 팔로우 63, 글 373을 이벤트로 바꿈 |
 | 합성 [가정] | 로컬 DB에 없는 노출·열람·동영상: 회원 111명 × 하루 100건 × 7일 = 노출 77,700(비회원 10%, 피드 3곳 85%·상세 15%, 0.3%는 DB에 없는 글 번호), 열람 10%, 동영상 2%. 시험 회원(90억번대) 노출 700. 로컬 DB에 0건인 북마크·차단·언팔로우·글 숨김 등은 종류마다 1건 |
@@ -76,63 +77,87 @@
 
 ## 4. 작성자 붙이기
 
-`clean.posts`(계획 스키마 `dt, post_id, author_id, post_status`)가 아직 없으므로 **로컬 DB의 지금 `posts` 사본을 그 대역으로** 쓰고, 위 실행의 한 주 `clean` 활동(노출·열람·동영상·좋아요·북마크·댓글)을 `post_id`로 붙임. 작성자가 `clean.users`(운영자 제외)에 있는지도 봄.
+develop 5f32f7e의 **실제 `db_daily.run_day()`** 로 로컬 MariaDB 사본(아래 조건)에서 `clean.posts`·`clean.follows`를 `dt=2026-12-20`으로 뜨고, `member_retention.snapshot()`으로 `clean/members_db`(새 이름 `clean.users`, 운영자 제외 111명)를 뜸. 3장 실행의 한 주 `clean` 활동을 `post_id`로 `clean.posts`에, 작성자를 회원 사본에 붙임.
 
-| 활동 | 전체 | 붙음 | DB에 없는 글 | 시험 회원 |
-| --- | ---: | ---: | ---: | ---: |
-| 노출 | 78,400 | 77,473 | 227 | 700 |
-| 열람 | 7,628 | 7,611 | 17 | 0 |
-| 동영상 | 1,467 | 1,462 | 5 | 0 |
-| 좋아요(실제 로컬 DB 행) | 2,472 | 2,472 | 0 | 0 |
-| 댓글(실제 로컬 DB 행) | 702 | 702 | 0 | 0 |
-| 북마크 | 1 | 1 | 0 | 0 |
+| 활동 | 시험 회원 제외 전체 | 못 붙음 | 비율 | 원천 |
+| --- | ---: | ---: | ---: | --- |
+| 좋아요·북마크 | 2,473 | 0 | **0%** | 실제 로컬 DB 행(북마크 1건만 합성) |
+| 댓글 | 702 | 0 | **0%** | 실제 로컬 DB 행 |
+| 노출 | 77,700 | 227 | 0.292% | 합성 |
+| 열람 | 7,628 | 17 | 0.223% | 합성 |
+| 동영상 | 1,467 | 5 | 0.341% | 합성 |
+| 합계 | 89,970 | 249 | 0.277% | |
+| 새 팔로워(받은 회원이 회원 사본에 있는지) | 63 | 0 | 0% | 실제 로컬 DB 행 |
 
-- **실제 로컬 DB에서 온 반응 3,174건(좋아요·댓글)은 모두 붙음(못 붙은 비율 0%).** 좋아요·댓글은 DB에서 글을 FK로 가리키고, 글은 지우지 않고 `status`만 바꾸므로(`deleted_at`) 사본에 항상 있음 [사실: `install.sql` `posts`, `post_likes`·`comments` FK].
-- **노출·열람·동영상의 못 붙은 비율 0.277%(시험 회원 제외 89,970건 중 249건)는 합성 때 일부러 넣은 0.3%가 그대로 나온 것**이고 실제 값이 아님. 원인은 모두 "DB에 없는 글 번호"임. 화면이 보내는 이벤트라 실제로도 이 경우만 생길 수 있음 [가정: 시험·조작된 요청, 다른 환경의 번호]. 운영에서는 `lake_daily`의 DQ-R01(DB에 없는 글을 가리키는 비율, 기준 1%)이 같은 값을 매일 잼.
-- 시험 회원 700건은 `mart.acts()`의 `fake()`가 이미 뺌. 작성자가 운영자인 활동은 로컬에서 0건.
-- 그 밖의 못 붙는 원인 [가정]: ① 월요일 사본(05:50)이 없거나 실패한 날 → 설계의 멈춤 조건으로 막음, ② 사본 시각 뒤에 만든 글 → 한 주가 일요일 24:00에 끝나므로 확정·잠정 주에는 생기지 않음.
-- 참고: 같은 주 붙은 댓글 702건 중 자기 글에 단 댓글 209건(29.8%). Phase 1의 8주 값 26.7%와 비슷함.
+- **실제 로컬 DB에서 온 반응·댓글·팔로우는 모두 붙음.** 좋아요·댓글은 DB에서 글을 FK로 가리키고, 글은 지우지 않고 `status`만 바꾸므로(`deleted_at`) 사본에 항상 있음 [사실: `install.sql` `posts`, `post_likes`·`comments` FK]. 작성자가 운영자인 활동은 0건.
+- **노출·열람·동영상의 못 붙은 249건은 합성 때 일부러 넣은 0.3%(DB에 없는 글 번호)를 그대로 되찾은 것**이고 실제 비율이 아님. 화면이 보내는 이벤트라 실제로도 이 경우만 생길 수 있음 [가정: 시험·조작된 요청, 다른 환경의 번호]. 운영에서는 `lake_daily`의 DQ-R01(기준 1%)이 같은 값을 매일 잼.
+- 시험 회원 700건은 `mart.acts()`의 `fake()`가 이미 뺌.
+- 그 밖의 못 붙는 원인 [가정]: ① 월요일 사본이 없거나 실패한 날 → 설계의 멈춤 조건으로 막음, ② 사본 시각 뒤에 만든 글 → 한 주가 일요일 24:00에 끝나므로 생기지 않음.
+- 같은 주 붙은 댓글 702건 중 자기 글에 단 댓글 209건(29.8%). Phase 1의 8주 값 26.7%와 비슷함.
 
-## 5. 우리가 만들어야 할 수 있는 것 (만들지 않음)
+## 5. 팔로워 항등식
 
-| 대상 | 조건 | 지금 판단 |
-| --- | --- | --- |
-| `raw.db_moderation_actions` 사본 | 요청서 3의 담당이 정해지지 않으면 | **[질문]** 아래 6장 결정 1 |
-| 없음(그 밖) | | `clean.posts`, `clean.follows`, `clean.users`는 담당이 있고 열도 합의됐거나 충분함 |
+**잃은 팔로워 = 지난주 팔로워 + 새 팔로워 − 이번 주 팔로워**가 `clean.follows`의 날마다 사본으로 맞는지 봄. 격리 DB에서 위 사본(`dt=2026-12-20`)을 뜬 뒤 다음 주(12-21~27)에 아래 변경을 넣고, 실제 `db_daily`로 `dt=2026-12-27`을 다시 뜸. 팔로워 수는 각 사본에서 `created_at` < 그 주 일요일 24:00(KST)인 행을 셈. 새 팔로워는 넣은 `follow.created` 수.
 
-## 6. 정할 것
+| 넣은 변경 | 수 | 이벤트 |
+| --- | ---: | --- |
+| 새 팔로우 | 40 | `follow.created` |
+| 같은 주에 맺고 끊음 | 5 | created + removed |
+| 언팔로우 | 15 | `follow.removed` |
+| 차단으로 지움 | 5 | 없음 |
+| 탈퇴한 회원 1명의 팔로우 | 4 | 없음 |
+| 끊었다가 다시 맺음 | 3 | removed + created |
+| 월요일 03:00(사본 05:50 전)에 끊음 | 3 | (다음 주) |
+| 월요일 02:00에 맺음 | 2 | (다음 주) |
 
-1. **[질문] `raw.db_moderation_actions`를 누가 만들지.** 추천: 요청서 3의 담당을 정하고 그 작업(예: `safety_daily`)이 만듦. 대안 ② #429의 `db_daily`에 일곱 번째 사본으로 더함(wonju0516 동의 필요, 작업 하나가 표 하나만 씀(T2)에는 맞음), ③ 이 작업(`creator_weekly`)이 맡고 표 목록의 `job`을 바꿈. 정해질 때까지 `sanction_count`는 NULL로 두고 Gold는 그대로 진행할 수 있음.
-2. #429에 확인: `clean.follows`에 `created_at`이 들어가는지, `db_daily` 사본이 날마다 남고 보존이 180일인지, 완료 기준의 "광고 글 제외"를 "`post_status`로 구분"으로 고치는지.
-3. #429의 이벤트 변경을 같은 버전에 값만 더하는 방식으로 할지. 버전을 올리면 `KNOWN`·계약·시험을 같은 PR에서 고치고, 이 작업의 멈춤 조건에 "그 주의 DQ-V02 = 0"을 더함.
-4. 요청서 5: `members_db` → `db_users`/`users` 이름 바꾸기 시점. 운영에서 켜기 전에 해야 옮길 데이터가 없음.
-
-## 7. Phase 3 시작 조건
-
-| 조건 | 확인 방법 |
+| 결과 [사실] | 값 |
 | --- | --- |
-| 6장 1~4가 정해짐 | 이슈 댓글이나 담당자 결정 |
-| `db_daily`(#429)가 develop에 있고 `clean.posts`·`clean.follows`가 `built` | `verify_lake_tables.py`, 로컬에서 사본 행 수 = DB 행 수 |
-| `member_retention`이 `clean.users`로 씀 | 표 목록에서 `members_db`가 `retiring` 뒤 지워질 준비 |
-| 받은 반응 공용 함수(설계 8장)를 #430 담당과 합의 | 자기 반응 제외, GRW-D2 완료 기준 수정 |
-| 같은 하니스를 실제 `clean.posts`로 다시 돌려 못 붙은 비율 ≤ 1% | 4장 표 |
+| 사본 행 수 | 771 → 786, 두 날 모두 DB 행 수와 같음 |
+| 항등식으로 센 잃은 팔로워가 정답과 같은 작성자 | **102명 중 99명** |
+| 어긋난 3명 | 모두 +1. 월요일 03:00에 끊은 3건이 사본에 없어 일요일 팔로워가 1 적게 보임(설계 7장의 한계와 같음) |
+| 잃은 팔로워 합 | 항등식 35, 정답 32. **`follow.removed`만 세면 23**(차단·탈퇴 9건을 놓침, 작성자 9명이 틀림) |
+
+- 월요일 자정~사본 시각의 삭제 오차는 사본 시각이 새벽이라 작다고 봄 [가정]. 운영에서는 DQ-CR04(작성자 20명의 `follower_count`와 같은 날 사본 차이)로 잼.
+
+## 6. 이 작업이 만드는 것
+
+| 대상 | 결정 | 상태 |
+| --- | --- | --- |
+| `raw.db_moderation_actions` 사본 | 담당자 결정(2026-12-30): 요청서 3의 담당이 없어 이 작업이 만듦 | 별도 PR(초안). 운영 `tmi_spark` 계정의 SELECT 권한은 따로 승인 |
+| 그 밖 | 없음 | `clean.posts`, `clean.follows`는 `built`, `clean.users`는 요청서 5 |
+
+## 7. 정할 것과 Phase 3 시작 조건
+
+| 조건 | 상태(2026-12-30) | 확인 방법 |
+| --- | --- | --- |
+| `clean.posts`·`clean.follows` 사본 | **충족.** `built`(#443·#444), 로컬 사본 행 수 = DB, `created_at` 있음, 항등식 99/102(나머지는 알려진 한계) | 4·5장 |
+| 작성자 못 붙은 비율 ≤ 1% | **로컬 충족**(실제 행 0%, 합성 0.277%). 운영 값은 모름 | 운영 DQ-R01, Phase 4의 DQ-CR03 |
+| `clean.users` 이름 바꾸기 | **남음.** 코드는 아직 `members_db`. 운영에서 켜기 전에 바꿔야 옮길 데이터가 없음 | 표 목록에서 `raw.db_users`·`clean.users`가 `built` |
+| 받은 반응 공용 함수(설계 8장) | **남음.** #430 담당과 합의, GRW-D2 완료 기준 수정 | 같은 날 두 표의 받은 합이 같음 |
+| 제재 기록 사본 | **진행 중.** 이 작업이 만듦(6장). 운영 GRANT 미승인 | 표 목록 `job`, 로컬 사본 행 수 = DB |
+| #429의 이벤트 변경 방식 | **남음.** 버전을 올리면 `KNOWN`·계약·시험을 같은 PR에서 고쳐야 함. 이 작업의 멈춤 조건에 "그 주의 DQ-V02 = 0"을 더하는 것을 제안 | 계약 리뷰 |
+| 첫 운영 `lake_daily` 실행 | **모름.** 2026-12-30 05:20 예정이었고 결과는 확인하지 않음(운영 접속 없음) | 담당자가 `dq_check_runs`, `/clean` `_SUCCESS` 확인 |
 
 ## 8. 대안 비교와 결정
 
 | 결정 | 고른 것 | 대안과 버린 이유 |
 | --- | --- | --- |
 | 수집 확인 방법 | `lake_daily`의 함수를 그대로 import해 로컬 Spark에서 날마다 실행 | 로컬 Kafka + 전체 `run_day`: DB 검사(`measure`)가 운영 스키마의 DB를 요구하고 이번 질문(중복·지연·버전)과 무관. 코드만 읽기: 경계(정확히 7일, 자정 넘긴 재전송)를 확인할 수 없음 |
-| 작성자 대역 | 로컬 DB `posts` 사본 | 시뮬레이터(`simulation/events`)의 90억번대 글: DB에 없어 모두 못 붙음 |
-| 못 만든 사본 | 담당에게 넘기고 결정을 기다림 | 이 작업이 바로 만들기: 표 규칙 T1·T2 위반 위험, 요청서 3과 겹침 |
+| 작성자 원천 | 실제 `db_daily`로 격리 DB에서 뜬 `clean.posts` | 첫 측정(2026-12-29)의 대역 표: `db_daily`가 생겨 필요 없어짐. 결과는 같았음. 시뮬레이터(`simulation/events`)의 90억번대 글: DB에 없어 모두 못 붙음 |
+| 팔로워 항등식 확인 | 격리 DB를 바꾸고 사본을 두 번 뜸 | 로컬 DB를 그대로 둠: 한 시점뿐이라 항등식을 볼 수 없음 |
+| 담당 없는 사본 | 결정을 기다린 뒤 담당자 결정으로 이 작업이 만듦 | 먼저 만들기: 요청서 3과 겹칠 위험이 있어 결정 전에는 하지 않았음 |
 
 ## 9. 한계
 
 - 노출·열람·동영상은 로컬 DB에 없어 합성임. 못 붙은 비율 0.277%는 넣은 값을 되찾은 것이지 실제 비율이 아님.
 - 로컬 데이터는 회원 112명, 광고 글·북마크·차단·조치 0건. 광고 글 제외와 제재 수는 확인하지 못함.
-- Kafka 읽기(`received`), DB 대조 검사(`measure`, DQ-S·R 계열), `mart.build`, `prune`의 `clean`·`mart` 보존은 이번에 돌리지 않음. Spark 버전이 운영과 다름.
-- `clean.posts`·`clean.follows`는 계획 스키마로 흉내 냈음. 실제 `db_daily`의 열과 다를 수 있음.
+- Kafka 읽기(`received`), DB 대조 검사(`measure`, DQ-S·R 계열), `mart.build`, `db_daily`의 `recorded()`(작업 기록 저장)는 돌리지 않음. Spark 버전이 운영과 다름.
+- 팔로워 변경은 합성(로컬 DB는 한 시점뿐). 회원 사본은 가상 회원 명단을 빈 것으로 두고 떴음(`is_virtual`은 확인 안 함).
 - 운영 데이터 규모와 시간은 재지 않았음.
 
 ## 부록: 재현
 
-로컬 Docker MariaDB에서 `users(id, role, status, created_at)`, `posts(id, author_id, status, created_at, deleted_at)`, `post_likes`, `comments`, `follows`를 CSV로 뺀 뒤, `data-pipelines/transforms`와 `contracts/events/examples`를 읽기 전용으로 붙여 `apache/spark:4.0.1-python3`에서 하니스를 `spark-submit`함. 컨테이너의 Python 3.10에 `datetime.UTC`를 채우고, DB에 연결하지 않는 `sqlalchemy` 대역을 씀. 하니스는 저장소에 넣지 않았음(일회성 측정). 넣을 이상값은 3장 표와 같고 난수 시드는 6.
+1. 로컬 Docker MariaDB(`tmi-mariadb-1`)에서 `tmi`의 `users`, `posts`, `hashtags`, `post_hashtags`, `media_assets`, `post_likes`, `bookmarks`, `follows`를 `mariadb-dump --single-transaction`으로 읽어 **별도 컨테이너** `mariadb:10.11.14`(CPU 2, 2GB, 전용 네트워크)에 넣음. 원래 DB에는 쓰지 않음.
+2. `data-pipelines/transforms`와 `contracts/events/examples`를 읽기 전용으로 붙여 `apache/spark:4.0.1-python3`에서 하니스를 `spark-submit`함. 컨테이너의 Python 3.10에 `datetime.UTC`를 채우고, SQLAlchemy 2.0·PyMySQL wheel을 경로에 더함.
+3. 하니스는 3장의 이벤트 실행 → `db_daily.run_day(dt=12-20)`·`member_retention.snapshot()` → 4장 결합 → 격리 DB 변경 → `db_daily.run_day(dt=12-27)` → 5장 항등식 순서. 난수 시드 6, 7.
+4. 하니스는 저장소에 넣지 않았음(일회성 측정). 측정 뒤 컨테이너, 네트워크, 덤프를 지움.
