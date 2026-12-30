@@ -1,0 +1,165 @@
+"""레이크 표의 Hive 등록 문장 (transforms/hive_catalog.py). Spark 없이 문장과 멈추는 조건만 본다."""
+
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
+import hive_catalog as hive  # noqa: E402
+
+SEARCHES = [
+    ("search_id", "string"),
+    ("occurred_at", "timestamp"),
+    ("user_id", "bigint"),
+    ("result_count", "int"),
+    ("max_visible_ratio", "decimal(5,4)"),
+    ("dt", "date"),  # Spark가 폴더에서 읽어 붙인 파티션 열
+]
+
+
+def searches(fields=SEARCHES, comment="한 행: 검색 한 번") -> hive.Table:
+    return hive.from_schema("clean.searches", fields, [("dt", "date")], comment)
+
+
+def test_create_is_external_without_host_and_keeps_files():
+    sql = hive.create_sql(searches())
+    assert sql.startswith("CREATE EXTERNAL TABLE IF NOT EXISTS `clean`.`searches` (")
+    assert "`max_visible_ratio` DECIMAL(5,4)" in sql
+    assert "PARTITIONED BY (\n    `dt` DATE\n)" in sql
+    assert "LOCATION '/clean/searches'" in sql
+    assert "'external.table.purge'='false'" in sql and "'tmi.layer'='clean'" in sql
+    # 파티션 열은 본문 열에 두 번 들어가지 않는다.
+    assert sql.count("`dt`") == 1
+    assert "GRANT" not in sql.upper() and "chmod" not in sql
+
+
+def test_logical_nameservice_only():
+    table = searches()
+    assert "LOCATION 'hdfs://tmicluster/clean/searches'" in hive.create_sql(
+        table, "hdfs://tmicluster"
+    )
+    for bad in ("hdfs://192.168.0.214:8020", "hdfs://master-01.local", "hdfs://nn:8020", "/clean"):
+        with pytest.raises(hive.CatalogError):
+            hive.create_sql(table, bad)
+
+
+def test_partition_folder_keeps_equal_sign_and_is_idempotent():
+    sql = hive.add_partition_sql(searches(), hive.day_partitions(date(2026, 12, 29)))
+    assert sql == (
+        "ALTER TABLE `clean`.`searches` ADD IF NOT EXISTS PARTITION (`dt`='2026-12-29') "
+        "LOCATION '/clean/searches/dt=2026-12-29'"
+    )
+    assert "%3D" not in sql
+
+
+@pytest.mark.parametrize("value", ["2026-12-29/x", "a=b", ""])
+def test_partition_value_cannot_escape_folder(value):
+    with pytest.raises(hive.CatalogError):
+        hive.add_partition_sql(searches(), {"dt": value})
+
+
+def test_partition_columns_must_match_table():
+    with pytest.raises(hive.CatalogError):
+        hive.add_partition_sql(searches(), {"dt": "2026-12-29", "event_type": "post.viewed"})
+
+
+def test_reserved_names_are_backquoted_and_quotes_escaped():
+    fields = [("partition", "int"), ("offset", "bigint"), ("note", "string")]
+    table = hive.from_schema("raw.sample", fields, [("dt", "date")], "작은 'x' 따옴표")
+    sql = hive.create_sql(table)
+    for name in ("partition", "offset"):
+        assert name in hive.RESERVED and f"`{name}` " in sql
+    assert "COMMENT '작은 \\'x\\' 따옴표'" in sql
+    assert '"' not in sql  # ANSI_QUOTES를 켠 Metastore에서도 뜻이 같다
+
+
+@pytest.mark.parametrize(
+    ("spark", "want"),
+    [
+        ("array<string>", "ARRAY<STRING>"),
+        ("map<string,bigint>", "MAP<STRING,BIGINT>"),
+        (
+            "struct<user_id:bigint,tags:array<string>,score:decimal(10,2)>",
+            "STRUCT<`user_id`:BIGINT,`tags`:ARRAY<STRING>,`score`:DECIMAL(10,2)>",
+        ),
+    ],
+)
+def test_nested_types(spark, want):
+    assert hive.hive_type(spark) == want
+
+
+@pytest.mark.parametrize("spark", ["timestamp_ntz", "void", "interval day", "char(3)"])
+def test_unknown_type_stops(spark):
+    with pytest.raises(hive.CatalogError):
+        hive.hive_type(spark)
+
+
+def test_names_must_be_snake_case_in_known_layers():
+    for bad in ("warehouse.searches", "clean.Searches", "clean.", "searches"):
+        with pytest.raises(hive.CatalogError):
+            hive.from_schema(bad, [("a", "int")], [])
+    with pytest.raises(hive.CatalogError):
+        hive.from_schema("clean.x", [("Bad Name", "int")], [])
+    with pytest.raises(hive.CatalogError):
+        hive.from_schema("clean.x", [("a", "int"), ("a", "bigint")], [])
+
+
+def test_new_table_then_partition_needs_success():
+    found = searches()
+    day = hive.day_partitions(date(2026, 12, 29))
+    steps = hive.plan(found, None, day, done=True)
+    assert steps[0].startswith("CREATE EXTERNAL TABLE") and "ADD IF NOT EXISTS" in steps[1]
+    with pytest.raises(hive.CatalogError, match="_SUCCESS"):
+        hive.plan(found, None, day, done=False)
+
+
+def test_same_schema_only_registers_the_day():
+    steps = hive.plan(searches(), searches(), hive.day_partitions(date(2026, 12, 29)), True)
+    assert len(steps) == 1 and steps[0].startswith("ALTER TABLE `clean`.`searches` ADD IF")
+
+
+def test_column_added_at_the_end_follows():
+    grown = searches([*SEARCHES[:-1], ("latency_ms", "bigint"), ("dt", "date")])
+    [add, part] = hive.plan(grown, searches(), {"dt": "2026-12-30"}, True)
+    assert add == "ALTER TABLE `clean`.`searches` ADD COLUMNS (\n    `latency_ms` BIGINT\n)"
+    assert "dt='2026-12-30'" in part.replace("`", "")
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ([f for f in SEARCHES if f[0] != "user_id"], "바뀌었습니다"),  # 가운데 열이 빠짐
+        ([(n, "string" if n == "user_id" else k) for n, k in SEARCHES], "타입"),
+        ([SEARCHES[1], SEARCHES[0], *SEARCHES[2:]], "바뀌었습니다"),  # 순서
+        (SEARCHES[:3] + [("dt", "date")], "없는 열"),  # 끝 열이 빠짐
+    ],
+)
+def test_schema_drift_stops_without_changes(fields, why):
+    with pytest.raises(hive.CatalogError, match=why):
+        hive.plan(searches(fields), searches(), {"dt": "2026-12-30"}, True)
+
+
+def test_partition_type_change_stops():
+    other = hive.from_schema("clean.searches", SEARCHES, [("dt", "string")])
+    with pytest.raises(hive.CatalogError, match="파티션"):
+        hive.drift(searches(), other)
+
+
+def test_comment_comes_from_registry_and_retiring_tables_are_refused():
+    tables = {
+        "clean.searches": {"row": "검색 한 번", "status": "built"},
+        "raw.members_db": {"row": "회원 한 명의 하루", "status": "retiring", "use": "raw.db_users"},
+    }
+    assert hive.table_comment("clean.searches", tables) == "한 행: 검색 한 번"
+    with pytest.raises(hive.CatalogError, match="없애는 중"):
+        hive.table_comment("raw.members_db", tables)
+    with pytest.raises(hive.CatalogError, match="tables.json"):
+        hive.table_comment("clean.unknown", tables)
+
+
+def test_every_registered_table_name_is_valid():
+    for name in hive.registry():
+        hive.split_name(name)

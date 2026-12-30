@@ -136,7 +136,7 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 순서 | 할 일 | 끝난 기준 |
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
-| 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 15개와 골드 3개의 열이 코드와 같음 |
+| 2 | 그날 폴더의 Parquet 스키마에서 `CREATE TABLE`을 만들어 내는 스크립트([hive_catalog.py](../../data-pipelines/transforms/HIVE_CATALOG.md), #538) | 실버 15개와 골드 3개의 열이 폴더와 같음 |
 | 3 | 시험 환경에서 Metastore와 Spark 연결 | [시험할 것](hive.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |
