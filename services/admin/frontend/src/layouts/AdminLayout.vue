@@ -57,7 +57,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
         <section v-for="(keys,group) in groups" :key="group">
           <h2>{{ group }}</h2>
           <template v-for="key in keys" :key="key">
-            <component :is="can(key)?'a':'span'" v-if="views[key]" :aria-disabled="!can(key)"
+            <component :is="can(key)?'a':'span'" v-if="views[key] && (key!=='keywords' || can(key))" :aria-disabled="!can(key)"
               :href="can(key)?'#'+key:undefined" :aria-current="page===key?'page':undefined" @click="expanded=false">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">

@@ -53,6 +53,18 @@
 | GET | /api/admin/audit | 관리자(운영자는 본인 기록) | P0 | 감사 로그(A05) |
 | GET | /api/admin/search-keywords · PATCH …/{id} | 운영자·관리자 | P0 | 검색어 노출 심사(기획서 §4.6) |
 
+### 검색어 노출 심사
+
+`GET /api/admin/search-keywords`는 운영자와 관리자에게 검색어 사전을 최신 등록순으로 제공합니다. `q`(최대 80자)와 `status`로 필터링하며 `limit`·`cursor`를 지원합니다. 응답은 `items`와 `next_cursor`입니다. 각 항목은 `id`, `word`, `masked`, `review_status`, `first_seen_at`, `reviewed_at`을 담습니다. 연락처·URL이 의심되는 항목은 가리고 문자열 검색 대상에서 제외합니다. 회원별 이력은 제공하지 않습니다.
+
+`PATCH /api/admin/search-keywords/{id}`는 변경한 항목을 반환합니다. 목록에 나온 심사 상태와 시각을 그대로 보냅니다.
+
+```json
+{"expected_status":"pending","expected_reviewed_at":null,"review_status":"approved","reason":"공개 가능한 일반 주제"}
+```
+
+상태는 대기(`pending`), 승인(`approved`), 반려(`rejected`), 제외(`excluded`)입니다. 최초 심사 전 시각은 `null`이고 이후에는 UTC 밀리초 시각입니다. 사유는 앞뒤 공백을 제외하고 1~500자입니다. 가린 검색어의 승인과 연락처가 포함된 사유는 422, 중복 처리나 오래된 상태로 제출하면 409를 반환합니다. 검색어는 승인 후에도 순위 공개 인원 기준을 충족해야 합니다. 변경은 감사 기록에서 `action=keyword.review`로 조회합니다. 운영자는 본인의 처리 이력만 봅니다.
+
 ### GET /api/admin/incidents
 
 쿼리: `status`, `severity`, `source`, `rule_code`, `target_type`, `assignee=me|none`, `from`, `to`, `cursor`.
@@ -268,6 +280,7 @@
 ```
 
 - `gaps`는 분석가·관리자용입니다. 증가율과 무결과율은 0.1이 10%입니다. 글이 없으면 `empty`와 0건이며 글당 검색 수는 null입니다. 소수 작성자 보호(`protected`)와 원천 누락(`missing`)은 글 수와 글당 검색 수가 모두 null입니다.
+- `growth_rate`는 전일 같은 검색어의 확정치가 10건 이상이고 고유 회원이 5명 이상일 때만 제공합니다. 전일 표본을 검증하지 않은 기존 글감은 `keyword_gap_daily`로 재계산하기 전까지 null을 반환합니다.
 - `topics`는 운영자도 조회 가능한 글감 심사 목록입니다. 위 예시에서 `searches`, `posts`, `search_to_post_ratio`, `growth_rate`, `zero_rate`는 제외합니다.
 
 ### PATCH /api/admin/trends/topics/{id}

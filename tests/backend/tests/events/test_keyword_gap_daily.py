@@ -105,6 +105,43 @@ def test_replay_keeps_review_and_ignores_other_sources(db):
         )
 
 
+def previous_day(db, people, count=20, provisional=False):
+    with db.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO tmi_admin.trend_keywords_hourly VALUES "
+                "('공개', :at, 'search', :count, :people, NULL, :provisional)"
+            ),
+            dict(
+                at=(START - timedelta(days=1)).replace(tzinfo=None),
+                count=count,
+                people=people,
+                provisional=provisional,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "people, count, provisional, expected",
+    [
+        (1, 20, False, None),
+        (4, 20, False, None),
+        (5, 20, False, -0.5),
+        (None, 20, False, None),
+        (5, 9, False, None),
+        (5, 10, False, 0),
+        (5, 20, True, None),
+    ],
+)
+def test_growth_rechecks_previous_day_instead_of_copying_legacy_rate(
+    db, people, count, provisional, expected
+):
+    previous_day(db, people, count, provisional)
+    growth = {word: rate for _, word, _, rate in job.trends(db, DAY)}
+    assert growth["공개"] == expected
+    assert growth["없음"] is None  # 전일 행이 없어도 오늘의 후보는 유지한다.
+
+
 @pytest.fixture(scope="module")
 def spark():
     pytest.importorskip("pyspark")
@@ -115,6 +152,7 @@ def spark():
 
 
 def test_thresholds_snapshots_and_gold_replay(spark, db, tmp_path, monkeypatch):
+    previous_day(db, 5)
     lake = job.Lake(spark, str(tmp_path))
     with pytest.raises(SystemExit, match="search_daily"):
         job.compute(lake, db, DAY)
@@ -167,7 +205,8 @@ def test_thresholds_snapshots_and_gold_replay(spark, db, tmp_path, monkeypatch):
     assert protected.content_state == "protected" and protected.post_count is None
     assert protected.search_to_post_ratio is None and protected.score is None
     assert available.post_count == 5 and available.search_to_post_ratio == 2
-    assert available.growth_rate == Decimal("0.25") and available.zero_rate == Decimal("0.2")
+    assert empty.growth_rate is None and protected.growth_rate is None
+    assert available.growth_rate == Decimal("-0.5") and available.zero_rate == Decimal("0.2")
     with db.connect() as conn:
         record = conn.execute(text("SELECT * FROM tmi_admin.trend_topics WHERE label='공개'")).one()
         assert Decimal(record.search_to_post_ratio) == available.search_to_post_ratio

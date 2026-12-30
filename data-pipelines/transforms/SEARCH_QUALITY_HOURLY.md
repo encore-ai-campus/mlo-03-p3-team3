@@ -1,0 +1,62 @@
+# 검색어와 시간별 검색 품질
+
+[검색 품질 배치](search_quality_hourly.py)는 [요청서 2의 SRC-D2](../../docs/planning/data-requests/02-search-content-gap.md)를 위해 검색을 시작한 **UTC 정각과 검색어 번호**마다 한 행을 저장합니다. 일별 Gold를 시간별로 나누므로 실시간 지표가 아닙니다. 품질 표에는 검색어 원문, 검색 번호, 회원 번호를 저장하지 않습니다.
+
+## 표 결정과 실행 순서
+
+| 표 | 결정 | 담당 작업과 역할 |
+| --- | --- | --- |
+| [`mart.fact_search`](../../docs/data/gold-dictionary.md#martfact_search) | 활용 | #449의 `search_daily`가 재전송을 제거하고 클릭과 반응을 검색 한 건에 연결합니다. |
+| `tmi_admin.search_hourly` | 기존 유지 | [`usage_hourly`, `usage_daily`](USAGE_HOURLY.md)가 검색량과 순위용 값을 관리합니다. 두 작업이 기록하는 `clicks=0`은 검색 품질 계산에 쓰지 않습니다. |
+| [`tmi_admin.search_quality_hourly`](../../docs/design/erd.md) | 신규 | `search_quality_hourly`만 씁니다. 기존 검색량 집계가 날짜를 다시 쓰더라도 이 표의 클릭·반응은 그대로 남습니다. |
+
+1. [신규 설치 SQL](../../database/schema/install.sql) 또는 [기존 DB용 변경 SQL](../../database/migrations/027_add_search_quality_hourly.sql) 적용 여부를 확인합니다. Spark 계정에는 `tmi_admin.pipeline_runs`의 조회·등록·수정 권한과 품질 표의 조회·등록·삭제 권한이 필요합니다.
+2. `lake_daily`, `usage_daily`, `search_daily` 순으로 완료한 뒤 품질 배치를 실행합니다. 같은 [Spark 실행 환경](../../infra/spark/README.md)과 `run_batch.sh`의 동시 실행 잠금을 사용합니다. 별도 예약은 추가하지 않습니다.
+3. 날짜를 생략하면 어제를 처리하고, 지연 허용 기간 7일과 자정 직전 하루 안에서 Gold를 새로 썼거나 품질 집계가 빠진 날도 처리합니다. `pipeline_runs`의 날짜별 최신 Gold 실행 번호와 최근 품질 집계 성공 번호를 비교합니다. 과거 날짜는 개별 실행으로 기록되므로 날짜별 실패도 확인합니다.
+
+```bash
+bash data-pipelines/transforms/run_batch.sh search_quality_hourly
+```
+
+날짜를 지정하면 한국 시간 해당 날짜만 교체합니다. 자정 뒤 늦은 클릭이 들어오면 전날의 검색별 Gold부터 다시 만들고 **검색을 시작한 날짜**를 지정합니다. 더 오래된 날이나 여러 날을 직접 복구할 때는 두 작업에 같은 `--from`, `--to` 범위를 사용합니다.
+
+```bash
+bash data-pipelines/transforms/run_batch.sh search_daily --date 2026-12-28
+bash data-pipelines/transforms/run_batch.sh search_quality_hourly --date 2026-12-28
+```
+
+## 지표 해석
+
+최초 검색의 결과가 있는지를 기준으로 나눕니다. 회원·검색어별 1분 제한은 적용하지 않습니다. 기간별 비율은 아래 열을 각각 합산한 뒤 나눕니다. 분모가 0이면 비율은 NULL입니다.
+
+| 지표 | 분자 | 분모 |
+| --- | --- | --- |
+| 무결과율 | `zero_results` 최초 결과 0건 | `searches` 정상 검색 |
+| 클릭률 | `clicked_searches` 최초 결과가 있고 10분 안에 한 번 이상 클릭한 검색 | `searches - zero_results` |
+| 검색 후 반응률 | `reacted_searches` 위 검색 중 클릭 후 30분 안에 같은 글에 반응한 검색 | `clicked_searches` |
+
+- `clicks`는 유효 클릭 횟수 합계입니다. 한 검색에서 두 번 눌러도 클릭한 검색은 한 건입니다. 최초 결과가 없어 탭을 바꾼 뒤 누른 경우도 횟수에는 포함하지만 클릭률·반응률 계산에서 제외합니다.
+- 검색 10건, 무결과 2건, 클릭 5회, 클릭한 검색 4건, 반응한 검색 1건이면 각각 20%, 50%, 25%입니다.
+- 같은 시간·검색어에 관찰이 끝나지 않은 검색이 하나라도 있으면 `is_provisional=1`입니다. 자정 직전 검색은 다음 날 Gold 재계산 후 확정할 수 있습니다. `computed_at`은 UTC 계산 시각입니다.
+- 품질 행이 없으면 수치를 추정하지 않습니다. 기준 검색량과 연결할 때는 두 키로 왼쪽 조인하고 누락을 0으로 채우지 않습니다. 분모가 양수인 확정 행의 분자 0은 실제 0%입니다.
+
+## 검증과 복구
+
+대상일 `search_daily` 마지막 실행이 성공하고 Gold에 `_SUCCESS`가 있어야 합니다. 실행 이력과 Gold가 모두 0건이고 기존 품질 행도 없을 때만 정상 0건으로 기록합니다. 입력이 실행 이력의 검색 수와 다르거나 중복·날짜 오류·분자와 분모의 모순이 있으면 저장하지 않습니다. 잠정 행이 포함된 날짜는 기존 확정 키가 모두 확정 상태로 남아야 합니다. 하루 삭제와 재삽입은 하나의 트랜잭션으로 묶습니다. 실패 시 기존 결과가 남으므로 `pipeline_runs`와 계산 시각을 함께 확인합니다.
+
+운영 대조 시 한국 시간 하루를 UTC 반개방 구간으로 바꿉니다. 예를 들어 2026-12-28은 UTC 2026-12-27 15시부터 다음 15시 직전입니다. 같은 날짜의 Gold를 `date_trunc('hour', searched_at), keyword_id`로 묶어 다음 결과와 비교합니다. 차이가 나면 Gold 갱신 이후 재실행 여부, 누락된 키, 관찰 상태를 확인합니다.
+
+```sql
+SELECT bucket_start, keyword_id, searches, zero_results, clicks,
+       clicked_searches, reacted_searches, is_provisional
+FROM tmi_admin.search_quality_hourly
+WHERE bucket_start >= '2026-12-27 15:00:00' AND bucket_start < '2026-12-28 15:00:00'
+ORDER BY bucket_start, keyword_id;
+```
+
+로컬에서는 Python 3.12, Java 17, PySpark 3.5.8과 백엔드 테스트 환경에서 임시 Parquet·SQLite로 확인합니다.
+
+```bash
+PYSPARK_SUBMIT_ARGS="--master local[2] --conf spark.ui.enabled=false pyspark-shell" \
+  python -m pytest tests/backend/tests/events/test_search_quality_hourly.py
+```
