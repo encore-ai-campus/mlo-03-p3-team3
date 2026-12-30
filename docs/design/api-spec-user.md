@@ -1,8 +1,23 @@
 # TMI 사용자 서비스 API 명세서 초안 (v0.3)
 
+[SNS OpenAPI](http://localhost:18000/docs)와 [앱에 등록된 라우터](../../services/sns/backend/tmi_sns/main.py)에서 현재 호출 가능한 API를 확인하세요. 기본 주소는 [로컬 Compose](../../infra/local/README.md)를 기준으로 합니다.
+
+## 구현된 요청 예시
+
+| 요청 | 로그인 조건과 결과 | 구현 |
+| --- | --- | --- |
+| `GET /api/feed?tab=latest` | 비회원도 최신 글을 조회할 수 있습니다. `recommended`도 공개하며 `following`에는 로그인이 필요합니다. | [피드](../../services/sns/backend/tmi_sns/modules/feed/router.py) |
+| `POST /api/media?purpose=post` | 로그인한 활성 회원이 `multipart/form-data`의 `file`에 사진을 첨부합니다. 성공하면 `201`과 미디어 ID를 받습니다. | [미디어](../../services/sns/backend/tmi_sns/modules/media/router.py) |
+| `POST /api/posts` | 활성 회원이 제목과 본문을 전송합니다. 본인이 올린 사진은 `media_ids`에 최대 4개까지 넣을 수 있습니다. | [게시글 작성 예제](../post-create.md) |
+| `GET /api/rooms` | 현재 회원의 채팅방 목록입니다. 세션이 없으면 `401`을 반환합니다. | [채팅](../../services/sns/backend/tmi_sns/modules/chat/router.py) |
+
+## 설계안 읽는 방법
+
+아래 표의 `P0`·`P1`은 개발 우선순위입니다. 설계 예시에는 구현 예정인 계약도 포함합니다. 호출 전 경로와 메서드를 OpenAPI에서 찾고, 요청·응답 예시는 해당 경로의 스키마와 대조하세요.
+
 > 상태: **초안**. 회원이 쓰는 SNS 기능의 엔드포인트입니다. 사용자 서비스 백엔드가 구현하고 사용자 서비스 프론트가 호출합니다.
 > 표기(§0)·공통 규칙(§1: 인증·커서·오류·멱등성·빈도 제한)·공통 스키마(§2)는 [공통 규칙](api-spec.md)을 따릅니다. 관리자 페이지용 `/api/admin/*`는 [관리자 API](api-spec-admin.md)에 있습니다.
-> 개발 단위(기능 ID)와 순서는 [SNS 백엔드 기능 분할](sns-backend-features.md), 테이블은 [ERD 초안](erd.md)을 봅니다.
+> 개발 단위(기능 ID)와 순서는 [SNS 백엔드 기능 분할](sns-backend-features.md), 테이블은 [확정 ERD v0.2](erd.md)을 봅니다.
 
 ## 1. 계정·관계 (account)
 | 메서드 | 경로 | 인증 | 상태 | 설명 |

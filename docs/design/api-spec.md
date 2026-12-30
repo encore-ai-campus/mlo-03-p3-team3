@@ -1,7 +1,25 @@
 # TMI 백엔드 API 명세서 초안: 공통 규칙 (v0.3)
 
+세 앱의 API를 호출할 때는 실행 중인 앱의 FastAPI 문서에서 요청 필드와 응답 형식을 확인하세요. 이 문서는 서비스가 공유하는 표기와 설계 결정, 미구현 계약을 설명합니다.
+
+## 서비스별 OpenAPI
+
+[로컬 Compose](../../infra/local/README.md)의 기본 포트를 사용합니다. 브라우저에서 `/docs`를 열거나 도구에서 `/openapi.json`을 읽으세요. 앱을 개별 실행할 때는 서비스 README에 나온 포트로 바꾸세요.
+
+| 앱 | 주요 경로 | FastAPI 문서 | OpenAPI JSON |
+| --- | --- | --- | --- |
+| [SNS](../../services/sns/README.md) | `/api/feed`, `/api/posts`, `/api/rooms` 등 | [18000/docs](http://localhost:18000/docs) | [SNS 스키마](http://localhost:18000/openapi.json) |
+| [관리자](../../services/admin/README.md) | `/api/admin/*`의 관제, 통계, 광고 관리 | [18001/docs](http://localhost:18001/docs) | [관리자 스키마](http://localhost:18001/openapi.json) |
+| [광고주](../../services/advertiser/README.md) | `/api/advertiser/*`의 본인 캠페인, 성과, 청구 | [18002/docs](http://localhost:18002/docs) | [광고주 스키마](http://localhost:18002/openapi.json) |
+
+예를 들어 광고주는 캠페인 심사를 요청하고 관리자는 별도 앱에서 심사합니다. 호출할 앱에서 로그인하고 해당 앱의 세션을 사용하세요. 역할별 접근 범위와 상태 전이는 각 서비스의 라우터와 처리 로직을 함께 확인하세요.
+
+## 설계 범위와 변경 이력
+
+아래의 버전과 우선순위는 설계 당시 기준입니다. 실제 지원 여부는 위 앱별 명세를 따르세요.
+
 > 상태: **초안**. 기획서 §5.5의 경로 제안을 요청·응답 단위로 구체화했습니다. 구현이 끝난 엔드포인트는 FastAPI `/docs`(OpenAPI)를 계약 원본으로 보고, 이 문서는 아직 구현하지 않은 계약과 화면 연결을 맡습니다.
-> 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3·§4·§5.5–5.8, [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), [ERD 초안](erd.md).
+> 근거: [기능 기획서 v0.6](../planning/tmi-service-spec.md) §3·§4·§5.5–5.8, [팀 가이드라인 §2](../team/guideline.md#2-api-계약-규칙), [확정 ERD v0.2](erd.md).
 > 스택: FastAPI 0.168 · SQLAlchemy 2.1 · PyMySQL → MariaDB(InnoDB, utf8mb4).
 >
 > v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고, 실험, 트렌드 분석, 데이터 품질·지표 정의를 추가했습니다(v0.3에서 사용자·관리자 문서로 나뉨). 피드·검색 응답에 `ads`, 통계 응답에 `metric_version`·`quality_warning`이 붙습니다.
@@ -15,7 +33,7 @@
 | 이 문서(공통 규칙) | 표기, 인증·커서·오류·멱등성·빈도 제한, 공통 스키마, 결정 사항 | 모두 |
 | [사용자 서비스 API](api-spec-user.md) | 계정·관계, 콘텐츠, 탐색·소통, 행동 이벤트 수집, 신고·이의제기, 광고 노출·실험 배정(P1), 트렌드 공개 조회, 헬스 체크 | 사용자 서비스 백엔드가 구현, 사용자 서비스 프론트가 호출 |
 | [관리자 API](api-spec-admin.md) | `/api/admin/*` 전체: 통계, 운영(신고·탐지·조치·감사), 광고 관리, 실험 관리, 트렌드 분석, 데이터 품질 | 관리자 사이트 프론트·백엔드(후순위, W5 이후) |
-| [ERD 초안](erd.md) | 테이블·제약·마이그레이션 | DB |
+| [확정 ERD v0.2](erd.md) | 테이블·제약·마이그레이션 | DB |
 
 ## 0. 표기
 

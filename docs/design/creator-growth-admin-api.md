@@ -1,5 +1,17 @@
 # 계정 성장 분석 Phase 6 · 관리자 API 계약
 
+[관리자 OpenAPI](http://localhost:18001/docs)에서 `/api/admin/creators` 경로를 확인하세요. [기능 설정](../../services/admin/backend/tmi_admin/core/config.py)의 `CREATOR_GROWTH_ENABLED` 기본값은 `false`입니다. 비활성 상태에서는 권한과 입력이 유효해도 `404`를 반환합니다.
+
+| [라우터](../../services/admin/backend/tmi_admin/modules/admin/creators/router.py) | 허용 역할 | 요청과 응답 |
+| --- | --- | --- |
+| `GET /api/admin/creators`, `GET /api/admin/creators/{author_id}` | 관리자·운영자·분석가 | 목록과 작성자별 상세를 조회합니다. 상세 기간은 1~12주이며 기본 12주입니다. |
+| `GET /api/admin/creators/reviews` | 관리자·운영자·분석가 | `week`와 `author_id` 중 하나 이상을 지정하세요. 분석가에게는 심사 메모와 심사자 정보가 `null`입니다. |
+| `POST /api/admin/creators/{author_id}/reviews` | 관리자·운영자 | `Content-Type: application/json`과 `Idempotency-Key` 헤더 하나가 필요합니다. 새 기록은 `201`, 동일 요청의 재시도는 `200`과 `ReviewResponse`를 반환합니다. |
+
+심사 요청에는 `week_start`, `decision`, `expected_publication_id`, `expected_review_id`를 포함하세요. 첫 심사라면 `expected_review_id`에 `null`을 보내세요. 보류(`held`) 사유는 `note`에 적으세요. [요청·응답 스키마](../../services/admin/backend/tmi_admin/modules/admin/creators/schemas.py)에 필드별 제약이 있습니다.
+
+## 설계 근거
+
 - ID TMI-CRG-P6-001 · 2026-12-30 · 상태 **설계 승인** · CRG-F2/F3 · 운영 후보 기본값 미결
 - [Phase 5 제공 표](creator-growth-admin-serving.md) · [소유자 결정](creator-growth-pipeline.md#phase-56-소유자-결정-2026-12-30)
 - [화면 PR #508](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/508)의 [c4f0be3 초안 typedef와 재시도 코드](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/c4f0be3bb8889edb4f4bcd0f9c896b7fb8310c61/services/admin/frontend/src/api/admin/creators.js), `creatorsMock.js`, 화면 구성을 기준으로 계약 차이를 정리했다. 해당 화면 PR은 이후 `develop`에 병합됐다.

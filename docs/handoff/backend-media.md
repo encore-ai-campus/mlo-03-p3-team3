@@ -2,7 +2,23 @@
 
 2026-12-21 · 관련 [이슈 #127](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/127)·[PR #128](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/128) · 대상: 안전·운영(`media`), 콘텐츠(`posts`), 계정·관계(`social`), 탐색·소통(`notifications`·`chat`)
 
-PR #128에서 프론트는 사진 선택·검사·미리보기와 `POST /api/media` 호출까지 만들었다. 백엔드에 미디어 API가 없어 지금은 사진을 붙이면 "사진 저장소가 아직 준비되지 않았어요" 안내가 나오고, 사진 없이 쓴 글만 올라간다. 아래 순서대로 만들면 프론트 수정 없이 사진이 붙는다.
+[게시글에 사진을 첨부](../post-create.md)하거나 [로컬 저장소를 선택](../../infra/local/README.md#미디어-저장소-선택)할 때는 현재 구현을 따르세요. 이 문서는 화면 구현부터 백엔드 연동까지의 변경 이력과 후속 작업을 보존합니다.
+
+## 현재 구현과 확인이 필요한 항목
+
+| 항목 | 구현 또는 확인 범위 |
+| --- | --- |
+| 사진 업로드와 삭제 | [미디어 라우터](../../services/sns/backend/tmi_sns/modules/media/router.py)는 `POST /api/media`와 `DELETE /api/media/{media_id}`를 제공합니다. [의존성](../../services/sns/backend/requirements.txt)에 Pillow와 python-multipart가 포함됩니다. |
+| 글과 사진 연결 | [미디어 서비스](../../services/sns/backend/tmi_sns/modules/media/service.py)는 본인이 올린 미첨부 사진을 연결하고 글 삭제 시 사진을 분리합니다. 장기 미첨부 사진을 정리하는 별도 배치(BE-MED-03)의 실행 여부는 확인되지 않았습니다. |
+| 저장소와 프록시 | [Nginx 설정 사본](../../infra/nginx/README.md)과 [격리 MinIO 안내](../minio-media.md)가 있습니다. 아래 서버 미적용 표시는 당시 기록이며 현재 서버 적용 여부는 이 문서에서 판단할 수 없습니다. |
+| 채팅 사진 | [채팅 라우터](../../services/sns/backend/tmi_sns/modules/chat/router.py)는 `POST /api/rooms/{room_id}/messages/attachment`로 첨부를 받습니다. 일반 메시지의 `message_type`은 여전히 `text`와 `post_share`를 받습니다. |
+| 응답 필드 제안 | [알림](../../services/sns/backend/tmi_sns/modules/notifications/schemas.py)의 `followed_by_me`와 [대화방](../../services/sns/backend/tmi_sns/modules/chat/schemas.py)의 `created_by`는 각 응답 모델에 직접 정의되어 있지 않습니다. |
+
+## 2026년 12월 21일 인수인계 배경
+
+PR #128에서 프론트엔드는 사진 선택·검사·미리보기와 `POST /api/media` 호출을 구현했습니다. 당시에는 백엔드에 미디어 API가 없어 사진을 붙이면 “사진 저장소가 아직 준비되지 않았어요”라는 안내가 나왔고 사진 없는 글만 등록할 수 있었습니다.
+
+아래 0절은 후속 브랜치의 진행 상황입니다. 1~9절은 프론트엔드 수정 없이 사진을 연결하기 위해 제안한 당시의 계약과 작업 순서입니다.
 
 ## 0. 진행 상황 (feat/be-media)
 
