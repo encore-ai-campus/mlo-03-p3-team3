@@ -22,7 +22,10 @@ BACKEND_TESTS = ROOT / "tests/backend"
 SERVICES = ROOT / "services"
 SERVICE_NAMES = ("sns", "admin", "advertiser")
 # 시험 자료가 작아 Spark 하나에 CPU 두 개면 충분하다. 대신 여러 개를 동시에 켠다.
-SPARK_ARGS = "--master local[2] --driver-memory 1g --conf spark.ui.enabled=false pyspark-shell"
+SPARK_ARGS = (
+    "--master local[2] --driver-memory 1g --conf spark.ui.enabled=false "
+    "--driver-java-options '-XX:TieredStopAtLevel=1 -XX:+UseSerialGC' pyspark-shell"
+)
 
 
 def backend_python() -> str:
