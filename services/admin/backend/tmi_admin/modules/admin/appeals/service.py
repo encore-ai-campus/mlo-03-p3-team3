@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -8,6 +8,7 @@ from tmi_admin.db.base import utcnow
 from tmi_admin.modules.admin.actions.schemas import ActionRequest
 from tmi_admin.modules.admin.actions.service import apply_action, audit, conflict
 from tmi_admin.modules.admin.service import page, timestamp
+from tmi_admin.modules.analytics.repository import analytics
 from tmi_admin.modules.moderation.models import Action, Appeal, DetectionPolicy, Incident
 
 
@@ -94,6 +95,37 @@ def decide(db, user, appeal_id, payload):
 
 
 def quality(db):
+    # 성공한 배치가 없으면 기존 실시간 검토 결과를 유지한다.
+    last = (utcnow() + timedelta(hours=9)).date() - timedelta(days=1)
+    runs = analytics(
+        db,
+        "SELECT partition_dt FROM tmi_admin.pipeline_runs "
+        "WHERE job = 'safety_daily' AND status = 'success' AND partition_dt = :day LIMIT 1",
+        day=last,
+    )
+    if runs:
+        end = datetime.combine(last + timedelta(days=1), time.min) - timedelta(hours=9)
+        rows = analytics(
+            db,
+            "SELECT rule_code, SUM(new_incidents) AS incidents, SUM(raw_hits) AS hits, "
+            "SUM(confirmed) AS confirmed, SUM(false_positive) AS false_positive "
+            "FROM tmi_admin.incident_summary WHERE bucket_start >= :start AND bucket_start < :end "
+            "GROUP BY rule_code ORDER BY rule_code",
+            start=end - timedelta(days=7),
+            end=end,
+        )
+        return {
+            "through": last.isoformat(),
+            "policies": {
+                row["rule_code"]: {
+                    "incidents": int(row["incidents"]),
+                    "hits": int(row["hits"]),
+                    "actioned": int(row["confirmed"]),
+                    "dismissed": int(row["false_positive"]),
+                }
+                for row in rows
+            },
+        }
     cutoff = utcnow() - timedelta(days=7)
     rows = db.execute(
         select(DetectionPolicy.rule_code, Incident.status, func.count())

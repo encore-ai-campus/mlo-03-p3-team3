@@ -1,0 +1,11 @@
+# lake_daily의 전날 글 노출을 읽어 안전 사건과 규칙별 요약을 갱신한다.
+[Unit]
+Description=TMI Spark batch timer (safety_daily)
+
+[Timer]
+OnCalendar=*-*-* 06:50:00 Asia/Seoul
+# 그 시각에 VM이 꺼져 있었으면 켜진 뒤 바로 실행한다.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
