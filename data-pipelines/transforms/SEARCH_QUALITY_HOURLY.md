@@ -60,3 +60,13 @@ ORDER BY bucket_start, keyword_id;
 PYSPARK_SUBMIT_ARGS="--master local[2] --conf spark.ui.enabled=false pyspark-shell" \
   python -m pytest tests/backend/tests/events/test_search_quality_hourly.py
 ```
+
+## 검색 품질 경고와 복구 (#466)
+
+품질 게시 전에 Gold 입력 건수, 중복 번호, 사전 참조, 분자와 분모를 확인합니다. Spark에 [품질 검사](LAKE_DAILY.md) 기록 권한과 `tmi.search_keywords.id` 조회 권한이 필요합니다. 검사가 실패하면 기존 자료는 유지하고 검색어·회원·검색 번호 없이 오류 건수만 저장합니다. 새 결과와 통과 기록은 같은 트랜잭션에서 저장합니다. #471의 Grafana 검색 품질 패널에서 날짜별 과거 실패와 최근 결과를 비교합니다.
+
+분석가와 관리자의 `GET /api/admin/keywords` 응답에 아래 항목이 추가됩니다.
+
+- `quality_checks`는 미실행 unchecked, 일부만 검사 partial, 통과 pass, 실패 fail, 확인 불가 error를 구분합니다.
+- `quality_warning`은 실패가 없으면 null입니다. 실패 시 대표 check_id, since와 affected 배열에 한국 날짜, 검사 번호, 검사 시각(UTC), 영향 지표를 제공합니다. 같은 날짜와 검사 번호에서 가장 최근 id만 판정합니다.
+- 검색어 참조 DQ-R05와 집계 대조 DQ-S13은 검색량·품질, #449의 DQ-U08·C08 및 #450의 DQ-U09·C09·R07·S14는 품질에만 적용합니다. 비교 기간에는 검색량 관련 검사만 반영합니다. 여러 서비스의 값을 합치는 DQ-U03과 DQ-S08은 검색 단독 실패를 구분할 수 없어 관제 화면에서만 보여 줍니다.

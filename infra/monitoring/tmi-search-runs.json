@@ -233,7 +233,7 @@
       "id": 2,
       "title": "대상일의 검색 품질 검사",
       "type": "table",
-      "description": "작업·시도 상태 필터와 무관한 검색 지표 검사입니다. 재검사 후에는 같은 날짜의 최신 결과만 남습니다. 검사 기록이 없으면 통과 여부를 알 수 없습니다.",
+      "description": "작업·시도 상태 필터와 무관한 검색 지표 검사입니다. 검색 검사별로 최근 상태와 과거 실패·복구 시각을 함께 표시합니다. 검사 기록이 없으면 통과 여부를 알 수 없습니다.",
       "datasource": {
         "type": "mysql",
         "uid": "${mysql}"
@@ -253,7 +253,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT CAST(r.partition_dt AS CHAR) AS `대상일`, r.check_id AS `검사`, c.severity AS `심각도`,\n  r.status AS `결과`, r.observed AS `관측값`, r.expected AS `기준값`,\n  CAST(CONVERT_TZ(r.run_at, '+00:00', '+09:00') AS CHAR) AS `검사 시각 (KST)`\nFROM tmi_admin.dq_check_runs r JOIN tmi_admin.dq_checks c ON c.check_id = r.check_id\nWHERE r.partition_dt = ${day:sqlstring} AND FIND_IN_SET('searches', c.affects_metrics) > 0\nORDER BY CASE WHEN r.status = 'pass' THEN 1 ELSE 0 END, r.check_id"
+          "rawSql": "SELECT CAST(r.partition_dt AS CHAR) AS `대상일`, r.check_id AS `검사`, c.severity AS `심각도`,\n  r.status AS `결과`, FIRST_VALUE(r.status) OVER (PARTITION BY r.check_id ORDER BY r.id DESC) AS `최근 결과`, r.observed AS `관측값`, r.expected AS `기준값`,\n  CAST(CONVERT_TZ(r.run_at, '+00:00', '+09:00') AS CHAR) AS `검사 시각 (KST)`\nFROM tmi_admin.dq_check_runs r JOIN tmi_admin.dq_checks c ON c.check_id = r.check_id\nWHERE r.partition_dt = ${day:sqlstring} AND FIND_IN_SET('searches', c.affects_metrics) > 0\nORDER BY r.check_id, r.id DESC"
         }
       ],
       "fieldConfig": {

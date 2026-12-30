@@ -42,14 +42,17 @@ def db():
            '2026-12-30 07:30','2026-12-30 07:31');
         CREATE TABLE tmi_admin.dq_checks (check_id, severity, affects_metrics);
         CREATE TABLE tmi_admin.dq_check_runs (
-            check_id, partition_dt, status, observed, expected, run_at
+            id INTEGER PRIMARY KEY, check_id, partition_dt, status, observed, expected, run_at
         );
         INSERT INTO tmi_admin.dq_checks VALUES
           ('DQ-S08','warning','views,searches'), ('DQ-S01','warning','posts_created');
-        INSERT INTO tmi_admin.dq_check_runs VALUES
+        INSERT INTO tmi_admin.dq_check_runs
+          (check_id, partition_dt, status, observed, expected, run_at) VALUES
           ('DQ-S08','2026-12-27','fail',0.23,0.01,'2026-12-27 20:40'),
           ('DQ-S08','2026-12-28','pass',0,0.01,'2026-12-28 20:40'),
           ('DQ-S01','2026-12-27','fail',0.14,0.01,'2026-12-27 20:40');
+        INSERT INTO tmi_admin.dq_check_runs VALUES
+          (4,'DQ-S08','2026-12-27','pass',0,0.01,'2026-12-27 21:10');
         PRAGMA query_only=ON;
     """)
     yield connection
@@ -110,5 +113,6 @@ def test_quality_batch_has_its_own_first_partition(db):
 
 
 def test_search_checks_for_selected_partition_only(db):
-    [row] = query(db, 2)
+    latest, row = query(db, 2)
+    assert latest["결과"] == row["최근 결과"] == "pass"
     assert row["검사"] == "DQ-S08" and row["결과"] == "fail"
