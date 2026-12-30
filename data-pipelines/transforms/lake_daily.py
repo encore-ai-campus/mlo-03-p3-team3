@@ -64,6 +64,7 @@ class Check(NamedTuple):
 # 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
 # U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
 # U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다.
+# CR01~04는 creator_weekly.py가 작성자 주간 표를 쓰기 전에 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -114,6 +115,10 @@ CHECKS = {
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T04": Check("tmi.posts", "freshness", 0, "warning", "posts_created,comments"),
+    "DQ-CR01": Check("mart.fact_creator_week", "unique", 0, "critical", "creator_growth"),
+    "DQ-CR02": Check("mart.fact_creator_week", "row_count_diff", 0, "critical", "creator_growth"),
+    "DQ-CR03": Check("mart.fact_creator_week", "reference", 0.01, "warning", "creator_growth"),
+    "DQ-CR04": Check("mart.fact_creator_week", "consistency", 0, "warning", "creator_growth"),
 }
 
 

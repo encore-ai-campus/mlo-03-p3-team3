@@ -72,7 +72,7 @@ flowchart LR
 | 반응률 `engagement_rate` | (좋아요 + 북마크 + 받은 댓글) ÷ `received_exposure_count`. 노출 < 100이면 NULL(담당자 결정) | 위 열 | |
 | 주말 팔로워 `follower_count` | 그 주 일요일 24:00에 있던 팔로우 수 | `clean.follows`(다음 월요일 사본) | 사본 시각까지의 삭제 오차는 7장 |
 | 잃은 팔로워 `lost_follower_count` | 지난주 `follower_count` + 새 팔로워 − 이번 주 `follower_count` | 위 두 값 | 차단·탈퇴 삭제도 잡힘. 이유별 분리는 CRG-F1 |
-| 4주 변화 `engagement_change_ratio` | 이번 주 반응률 ÷ 직전 4주 반응률(4주 반응 합 ÷ 4주 노출 합). 어느 쪽이든 NULL이나 0이면 NULL | Gold 지난 4주 | 둘 다 저장(담당자 결정) |
+| 4주 변화 `engagement_change_ratio` | 이번 주 반응률 ÷ 직전 4주 반응률(4주 반응 합 ÷ 4주 노출 합). 직전 4주의 확정 작성자 행과 양의 기준 반응률이 필요 | Gold 지난 4주 | 표의 데이터 사전과 같은 기준 |
 | 연속 상승 `engagement_up_streak_weeks` | 반응률이 전주보다 오른 연속 주 수. 어느 주의 반응률이 NULL이면 0부터 다시 | Gold 지난 주 | 요청서 시나리오의 "4주째 오르는" |
 | 꾸준함 `active_week_count_8w` | 이번 주 포함 최근 8주 중 `post_count > 0`인 주 수 | Gold 지난 7주 | 이력이 8주보다 짧으면 `history_week_count`로 표시 |
 | 숨긴 글 `hidden_post_count` | 그 주 `post.hidden` 이벤트를 받은 작성자의 글 수(고유 글) | `clean.post_changes` | 글을 쓴 주가 아니라 숨긴 주에 셈 |
@@ -117,13 +117,24 @@ flowchart LR
 - 열: [데이터 사전](../data/gold-dictionary.md#martfact_creator_week)(PR #426에서 함께 고침). 횟수는 BIGINT, 비율 DECIMAL(7,4), 주 수 INT.
 - **잠정과 확정:** 월요일 M에 직전 주(W = M−7)를 잠정으로, 그 전 주(W−7)를 확정(`is_final=true`)으로 다시 만듦. lake_daily가 7일까지 늦은 기록을 다시 넣으므로 W의 일요일 기록은 M+7 05:20 실행에서 닫힘.
 - **순서:** 확정 주를 먼저 쓰고 그 값을 읽어 잠정 주의 4주·8주 지표를 계산. 같은 주를 다시 돌려도 같은 결과(폴더 통째 덮어쓰기). 팔로워 수는 그 주 다음 월요일의 `clean.follows`를 쓰므로 다시 돌려도 같음.
-- **멈춤 조건:** 그 주 7일 중 `clean`에 `_SUCCESS`가 없는 날, lake_daily의 중요 검사가 실패한 날, 그 월요일의 `clean.posts`·`follows`·`users`가 없으면 그 주를 쓰지 않음(`ad_mart.run_day`와 같음).
-- **품질 검사(새 번호 제안):** `DQ-CR01` 키 중복 0(critical), `DQ-CR02` 자기 활동·작성자 없음·비회원을 빼기 전 합 = 같은 주 `acts()` 합(critical), `DQ-CR03` 작성자를 못 찾은 활동 비율 ≤ 1%(warning), `DQ-CR04` 작성자 20명의 `follower_count`와 같은 날 `clean.follows` 차이 0(warning). 좋아요·북마크·댓글·열람은 `post_daily`와도 견줌. 노출은 `post_daily`가 상세와 비회원을 포함하므로 `acts()`로 견줌.
+- **멈춤 조건:** 그 주 7일의 `clean.events`와 읽는 원천의 `_SUCCESS`를 확인. 그 주의 일요일 `clean.follows`·`clean.users` 사본과 일요일 이후 `clean.posts` 사본이 필요. 해당 주의 일별 중요 검사 실패도 [4.3](#43-작성자-주간-품질-검사)에 따라 중단.
 
 ### 4.2 AI-ready (`/ai/creator_growth_training/v=<날짜>`)
 
 요청서 6장 그대로. 확정 주만, 작성자 단위로 학습·평가 분리, `_card.json`. **가상 회원도 빼지 않고** 비율을 `_card.json`에 적음. `ad_training.py`의 구조와 [공통 열](../data/gold-dictionary.md#4-ai-ready-표)을 따름. 12주 확정이 쌓인 뒤(9장 일정).
 
+### 4.3 작성자 주간 품질 검사
+
+주간 검사 결과는 `dq_checks`와 `dq_check_runs`에 월요일 날짜로 기록한다. 각 날짜에서 lake_daily 중요 검사(`DQ-U03`·`DQ-C03`·`DQ-C04`)의 최신 결과가 실패 또는 오류면 해당 주의 주간 집계를 멈춘다.
+
+| 검사 | 관측값과 기준 | 등급 |
+| --- | --- | --- |
+| `DQ-CR01` | `(dt, author_id)` 중복 행 0 | critical |
+| `DQ-CR02` | 제외하기 전 글 활동, 글 작성, 신규 팔로우의 종류별 건수가 같은 주 `acts()`와 모두 일치 | critical |
+| `DQ-CR03` | 작성자를 찾지 못한 글 활동 비율 ≤ 1% | warning |
+| `DQ-CR04` | 작성자 번호 순으로 최대 20명의 주말 팔로워 수와 `tmi.follows` 조회의 불일치 인원 0 | warning |
+
+DB 표본에는 주말까지 생성된 팔로우를 센다. 조회 시점까지 삭제된 과거 관계는 현재 DB 표본에 남지 않으므로, 그 사이에 삭제가 있으면 경고가 생길 수 있다. `post_daily`로 교차 검증할 때는 상세 노출·비회원·사본에 없는 글에 대해 양쪽의 범위를 먼저 맞춘다.
 ## 5. 관리자 표 초안 (`tmi_admin`, 적용 안 함)
 
 ```mermaid
@@ -195,7 +206,7 @@ erDiagram
 | 계산 위치 | 기존 Spark 배치(YARN) | MariaDB 직접 집계: 노출·열람이 DB에 없고, 1주 비용이 전체 이력에 비례(측정). MongoDB: 30일 TTL. 스트리밍: 주간 지표라 불필요 |
 | 작성자 붙이기 | 레이크에서 요청서 1의 `clean.posts` 결합 | 이벤트에 `author_id` 추가: 버전 변경, 배포 순서 위험, 과거 이벤트는 못 고침 |
 | 팔로워 수 | 요청서 1의 `clean.follows` + 항등식 | 이벤트만: 차단·탈퇴 삭제를 못 셈. CRG-F1은 이유 분리용으로 뒤로 |
-| DB 읽기 | 이 작업은 DB를 읽지 않음. 사본은 요청서 1·3·5의 작업이 뜸 | 각자 사본: T1 위반 |
+| DB 읽기 | 집계는 기존 레이크 사본을 사용. 이 배치의 DB 조회는 제재 사본 생성, DQ-CR04 표본 대조, 품질 기록에 사용 | 글·팔로우·회원 사본을 다시 만드는 별도 배치는 T1과 겹침 |
 | 저장 형식 | Parquet + `dt` 폴더 | Iceberg: [hive.md](../data/hive.md)에서 추후 후보로 둠 |
 | 적재 | 주 단위 DELETE+INSERT | REPLACE: 줄어든 작성자의 옛 행이 남음 |
 | 일정 | 월요일 lake_daily(05:20)와 db_daily(05:50) 뒤(06:30 제안). 다른 날에는 바로 끝냄 | 매일: 같은 결과를 7번 만듦 |

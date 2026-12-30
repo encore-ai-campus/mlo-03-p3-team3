@@ -1,11 +1,10 @@
-"""작성자 주간 성장 지표의 Spark 배치다(요청서 6). 지금은 제재 기록의 하루 사본만 뜬다.
+"""제재 기록의 일별 사본과 작성자 주간 성장 지표를 만드는 Spark 배치다(요청서 6).
 
 - raw/db_moderation_actions: 조치 한 건이 한 행. 폴더의 날짜는 조치한 날(한국 시간)이다.
 - 조치는 추가만 되고 고치지 않는다(되돌리기도 새 행). 그래서 지난 날도 같은 값으로 다시 뜰 수
   있고, 다 뜬 날은 바꾸지 않는다. 광고 거래(ad_mart의 db_ad_transactions)와 같은 방식이다.
 - 사유 문장, 운영자, 멱등 키는 읽지 않는다. 실행 방법은 CREATOR_WEEKLY.md에 있다.
-- week()는 한 주의 활동을 작성자에게 붙여 작성자별 수와 품질 기록을 준다(Phase 3). 아무 표에도
-  쓰지 않는다. 주간 팩트(mart.fact_creator_week)로 쓰는 것은 Phase 4다.
+- 월요일에는 mart.fact_creator_week에 전전 주를 확정하고 직전 주를 잠정으로 쓴다.
 """
 
 import os
@@ -14,14 +13,18 @@ from datetime import date, timedelta
 
 from ad_mart import session, typed
 from daily import bounds, fake, recorded, show, yesterday
-from lake import CLEAN, RAW_ROOT, Lake
+from lake import CLEAN, MART, RAW_ROOT, Lake
+from lake_daily import save_checks
 from mart import acts, received, received_rows
-from sqlalchemy import create_engine
+from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 
 JOB = "creator_weekly"
 DAYS = 7  # 한 주. 멈췄던 날도 이 안이면 다음 실행이 채운다.
 ACTIONS = f"{RAW_ROOT}/db_moderation_actions"
+FACT = f"{MART}/fact_creator_week"
+CLEAN_EVENTS = f"{CLEAN}/events"
 COPY = (
     "id BIGINT, action_type STRING, target_type STRING, target_id BIGINT, created_at TIMESTAMP",
     "SELECT id, action_type, target_type, target_id, created_at FROM tmi_admin.moderation_actions "
@@ -60,6 +63,20 @@ COUNTS = (
     "received_like_count received_bookmark_count received_comment_count received_follow_count "
     "sanction_count"
 ).split()
+# lake_daily 자체의 중요 검사. 같은 저장소를 사용하는 다른 배치의 실패는 이 주를 막지 않는다.
+DAILY_CRITICAL = ("DQ-U03", "DQ-C03", "DQ-C04")
+FAILED_DAILY = text(
+    "SELECT runs.partition_dt, runs.check_id FROM tmi_admin.dq_check_runs AS runs "
+    "JOIN (SELECT MAX(id) AS id FROM tmi_admin.dq_check_runs "
+    "WHERE partition_dt BETWEEN :monday AND :sunday AND check_id IN :checks "
+    "GROUP BY partition_dt, check_id) AS latest ON latest.id = runs.id "
+    "WHERE runs.status IN ('fail', 'error')"
+).bindparams(bindparam("checks", expanding=True))
+FOLLOWER_SAMPLE = 20
+FOLLOWER_COUNTS = text(
+    "SELECT followee_id, COUNT(*) FROM tmi.follows "
+    "WHERE followee_id IN :authors AND created_at < :end GROUP BY followee_id"
+).bindparams(bindparam("authors", expanding=True))
 
 
 def week_days(monday: date) -> list[date]:
@@ -257,8 +274,11 @@ def week(spark, lake: Lake, monday: date):
     )
 
     changes = lake.read(f"{CLEAN}/post_changes", days)
+    created = changes.where("event_type = 'post.created'")
+    eligible_posts = posts.where("post_status <> 'ad'").select("post_id", "author_id")
     wrote = (
-        changes.where("event_type = 'post.created'")
+        created.select("post_id")
+        .join(eligible_posts, "post_id")
         .groupBy("author_id")
         .agg(F.count("*").alias("post_count"))
     )
@@ -266,7 +286,7 @@ def week(spark, lake: Lake, monday: date):
         changes.where("event_type = 'post.hidden'")
         .select("post_id")
         .distinct()
-        .join(posts.select("post_id", "author_id"), "post_id")
+        .join(eligible_posts, "post_id")
         .groupBy("author_id")
         .agg(F.count("*").alias("hidden_post_count"))
     )
@@ -313,13 +333,13 @@ def week(spark, lake: Lake, monday: date):
     frame = frame.where(
         " OR ".join(f"{name} > 0" for name in COUNTS) + " OR lost_follower_count != 0"
     )
-    quality = measure(spark, lake, days, seen, gave, sanctioned)
+    quality = measure(lake, days, seen, gave, sanctioned, created)
     for cached in (posts, seen, gave, sanctioned):
         cached.unpersist()
     return frame, quality
 
 
-def measure(spark, lake: Lake, days, seen, gave, sanctioned) -> dict:
+def measure(lake: Lake, days, seen, gave, sanctioned, created) -> dict:
     """빼기 전후의 수와 검사 결과. DQ-CR02는 붙이기 전 합이 acts()와 같은지다."""
     from pyspark.sql import functions as F
 
@@ -329,7 +349,10 @@ def measure(spark, lake: Lake, days, seen, gave, sanctioned) -> dict:
     }
     acts_total = {
         row.act: row["count"]
-        for row in acts(lake, days).where(F.col("act").isin(*SEEN)).groupBy("act").count().collect()
+        for row in (
+            acts(lake, days).where(F.col("act").isin(*SEEN, "posts", "follows"))
+            .groupBy("act").count().collect()
+        )
     }
     kinds = {}
     for act in SEEN:
@@ -339,6 +362,9 @@ def measure(spark, lake: Lake, days, seen, gave, sanctioned) -> dict:
         (row.kind, row.reason or "kept"): row["count"]
         for row in gave.groupBy("kind", "reason").count().collect()
     }
+    pre_exclusion = {kind: found["total"] for kind, found in kinds.items()}
+    pre_exclusion["posts"] = created.count()
+    pre_exclusion["follows"] = sum(n for (kind, _), n in given.items() if kind == "follow")
     total = sum(kind["total"] for kind in kinds.values())
     unmatched = sum(kind.get("unknown_author", 0) for kind in kinds.values())
     ratio = unmatched / total if total else 0.0
@@ -352,14 +378,131 @@ def measure(spark, lake: Lake, days, seen, gave, sanctioned) -> dict:
             for kind in ("like", "bookmark", "comment", "follow")
         },
         "sanctions": {"matched": matched.matched, "unmatched": matched.total - matched.matched},
-        "DQ-CR02": all(kinds[act]["total"] == acts_total.get(act, 0) for act in SEEN),
+        "DQ-CR02": all(count == acts_total.get(kind, 0) for kind, count in pre_exclusion.items()),
         "DQ-CR03": {
             "unmatched": unmatched,
             "total": total,
-            "ratio": round(ratio, 6),
+            "ratio": ratio,
             "passed": ratio <= UNMATCHED_LIMIT,
         },
     }
+
+
+def growth(lake: Lake, frame, monday: date, final: bool):
+    """이번 주와 앞선 확정 주로 반응률과 롤링 지표를 계산한다."""
+    from pyspark.sql import functions as F
+
+    prior = [monday - timedelta(weeks=n) for n in range(1, 8)]
+    ready = [day for day in prior if lake.has(FACT, day)]
+    reactions = F.expr("received_like_count + received_bookmark_count + received_comment_count")
+    exposure = F.col("received_exposure_count")
+    frame = (
+        frame.withColumn(
+            "engagement_rate",
+            F.when(exposure >= 100, F.try_divide(reactions, exposure)),
+        )
+        .withColumn("engagement_rate", F.expr("try_cast(engagement_rate AS DECIMAL(7,4))"))
+        .withColumn("sanction_count", F.col("sanction_count").cast("int"))
+        .withColumn("is_final", F.lit(final))
+    )
+    if ready:
+        history = lake.read(FACT, ready).where("is_final")
+        last_week = F.col("dt") == F.lit(prior[0])
+        last_four = F.col("dt") >= F.lit(prior[3])
+        totals = history.groupBy("author_id").agg(
+            F.count("*").alias("weeks"),
+            F.count(F.when(F.col("post_count") > 0, 1)).alias("active"),
+            F.count(F.when(last_four, 1)).alias("baseline_weeks"),
+            F.sum(F.when(last_four, reactions)).alias("baseline_reactions"),
+            F.sum(F.when(last_four, exposure)).alias("baseline_exposures"),
+            F.max(F.when(last_week, F.col("engagement_rate"))).alias("last_rate"),
+            F.max(F.when(last_week, F.col("engagement_up_streak_weeks"))).alias("last_streak"),
+        )
+        frame = frame.join(totals, "author_id", "left")
+    else:
+        for name in (
+            "weeks", "active", "baseline_weeks", "baseline_reactions", "baseline_exposures",
+            "last_rate", "last_streak",
+        ):
+            frame = frame.withColumn(name, F.lit(None))
+
+    # 활동이 없는 주에는 작성자 행이 없다. 직전 4주 중 하나라도 빠지면 기준값을 만들지 않는다.
+    return frame.selectExpr(
+        "dt", "author_id", *COUNTS, "follower_count", "lost_follower_count", "is_suspended",
+        "is_virtual", "engagement_rate",
+        "CASE WHEN baseline_weeks = 4 AND baseline_exposures > 0 THEN "
+        "try_cast(try_divide(engagement_rate, try_divide(baseline_reactions, baseline_exposures)) "
+        "AS DECIMAL(7,4)) END AS engagement_change_ratio",
+        "CAST(CASE WHEN engagement_rate > last_rate THEN last_streak + 1 ELSE 0 END AS INT) "
+        "AS engagement_up_streak_weeks",
+        "CAST(coalesce(active, 0) + IF(post_count > 0, 1, 0) AS INT) AS active_week_count_8w",
+        "CAST(coalesce(weeks, 0) + 1 AS INT) AS history_week_count",
+        "is_final",
+    )
+
+
+def follower_gap(engine: Engine, frame, sunday: date) -> int | None:
+    """같은 종료 시각으로 조회한 DB 표본에서 팔로워 수가 다른 작성자 수."""
+    sample = frame.select("author_id", "follower_count").orderBy("author_id").take(FOLLOWER_SAMPLE)
+    if not sample:
+        return 0
+    end = bounds(sunday)[1].replace(tzinfo=None)
+    try:
+        with engine.connect() as db:
+            counts = dict(
+                db.execute(
+                    FOLLOWER_COUNTS, {"authors": [row.author_id for row in sample], "end": end}
+                ).all()
+            )
+    except DBAPIError:
+        print(f"{sunday} DQ-CR04: DB 팔로워 표본을 읽지 못했습니다.")
+        return None
+    return sum(row.follower_count != counts.get(row.author_id, 0) for row in sample)
+
+
+def build_week(spark, lake: Lake, engine: Engine, monday: date, final: bool) -> int:
+    """필수 원천과 중요 검사가 통과한 주만 폴더 전체를 바꾼다."""
+    from pyspark.sql import functions as F
+
+    if (
+        not final
+        and lake.has(FACT, monday)
+        and lake.read(FACT, [monday]).where("is_final").take(1)
+    ):
+        return 0  # 지난 일요일로 재실행해도 확정 주를 잠정으로 되돌리지 않는다.
+    days = week_days(monday)
+    sunday = days[-1]
+    if unfinished := [str(day) for day in days if not lake.has(CLEAN_EVENTS, day)]:
+        raise ValueError("clean/events가 끝나지 않은 날: " + ", ".join(unfinished))
+    if not lake.has(USERS, sunday):
+        raise ValueError(f"{USERS} 사본이 없습니다: {sunday}")
+    with engine.connect() as db:
+        failed = db.execute(
+            FAILED_DAILY, {"monday": monday, "sunday": sunday, "checks": DAILY_CRITICAL}
+        ).all()
+    if failed:
+        raise ValueError(f"lake_daily 중요 검사 실패: {failed}")
+
+    base, quality = week(spark, lake, monday)
+    # 숨김·제재는 참고 지표다. 이 기록만으로 작성자 행을 만들지 않는다.
+    starters = [name for name in COUNTS if name not in ("hidden_post_count", "sanction_count")]
+    base = base.where(" OR ".join(f"{name} > 0" for name in starters) + " OR lost_follower_count != 0")
+    frame = growth(lake, base, monday, final).cache()
+    try:
+        keys = frame.agg(F.count("*").alias("rows"), F.countDistinct("dt", "author_id").alias("keys"))
+        totals = keys.first()
+        observed = {
+            "DQ-CR01": totals.rows - totals.keys,
+            "DQ-CR02": int(not quality["DQ-CR02"]),
+            "DQ-CR03": quality["DQ-CR03"]["ratio"],
+            "DQ-CR04": follower_gap(engine, frame, sunday),
+        }
+        if blocked := save_checks(engine, monday, observed):
+            raise ValueError(f"작성자 주간 중요 검사 실패: {', '.join(blocked)}")
+        lake.write(frame.drop("dt"), FACT, monday)
+        return totals.rows
+    finally:
+        frame.unpersist()
 
 
 def copy_actions(spark, lake: Lake, engine: Engine, days: list[date]) -> dict[date, int]:
@@ -381,7 +524,22 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
     made = copy_actions(spark, lake, engine, days)
     if old := lake.prune(ACTIONS, day):
         print(f"{ACTIONS}: 보존 기간이 지난 {len(old)}일을 지웠습니다.")
-    return {ACTIONS: made[day]}
+    result = {ACTIONS: made[day]}
+    # --date는 마감일이다. 마감일이 일요일인 월요일 실행만 두 주를 쓴다.
+    if day.weekday() != 6:
+        return result
+    recent = day - timedelta(days=6)
+    blocked = {}
+    for monday, final in ((recent - timedelta(weeks=1), True), (recent, False)):
+        try:
+            result[f"{FACT}/dt={monday}"] = build_week(spark, lake, engine, monday, final)
+        except ValueError as error:
+            blocked[monday.isoformat()] = str(error)
+    if old := lake.prune(FACT, day):
+        print(f"{FACT}: 보존 기간이 지난 {len(old)}주를 지웠습니다.")
+    if blocked:
+        raise SystemExit(f"작성자 주간 표를 쓰지 않은 주: {blocked}")
+    return result
 
 
 def main() -> None:
@@ -396,10 +554,12 @@ def main() -> None:
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
     with recorded(engine, JOB, day, backfill=day != last) as run:
         spark = session(f"tmi-creator-weekly {day}")
-        made = run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
-        run["rows"] = sum(made.values())
-        show(day, made)
-        spark.stop()
+        try:
+            made = run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
+            run["rows"] = sum(made.values())
+            show(day, made)
+        finally:
+            spark.stop()
 
 
 if __name__ == "__main__":

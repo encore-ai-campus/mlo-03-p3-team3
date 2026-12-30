@@ -102,7 +102,7 @@ def test_each_action_is_in_the_korean_day_it_was_taken(spark, store, db):
     act(db, 3, kst(DAY, 24))  # 월요일 00:00 KST는 다음 날
     act(db, 4, kst(DAY - timedelta(days=6), 12), kind="warn", target="comment")
 
-    assert job.run_day(spark, store, db, DAY) == {job.ACTIONS: 2}
+    assert job.copy_actions(spark, store, db, job.week_days(DAY - timedelta(days=6)))[DAY] == 2
     assert ids(store, DAY) == {1, 2}
     assert ids(store, DAY - timedelta(days=6)) == {4}
     for n in range(1, 6):  # 조치가 없는 날도 빈 사본이 있어 다 뜬 것을 안다
@@ -115,11 +115,12 @@ def test_each_action_is_in_the_korean_day_it_was_taken(spark, store, db):
 
 def test_a_finished_day_never_changes_and_a_missed_day_is_filled(spark, store, db):
     act(db, 1, kst(DAY - timedelta(days=1), 9))
-    job.run_day(spark, store, db, DAY - timedelta(days=1))
+    assert job.run_day(spark, store, db, DAY - timedelta(days=1)) == {job.ACTIONS: 1}
+    assert not store.has(job.FACT, DAY - timedelta(days=6))
     act(db, 2, kst(DAY - timedelta(days=1), 10))  # 이미 뜬 날에 늦게 들어온 행
     act(db, 3, kst(DAY, 9))
 
-    assert job.run_day(spark, store, db, DAY) == {job.ACTIONS: 1}
+    assert job.copy_actions(spark, store, db, [DAY - timedelta(days=1), DAY])[DAY] == 1
     assert ids(store, DAY - timedelta(days=1)) == {1}
     assert ids(store, DAY) == {3}
 

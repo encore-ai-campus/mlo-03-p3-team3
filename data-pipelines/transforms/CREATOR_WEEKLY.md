@@ -1,10 +1,11 @@
 # 작성자 주간 성장 (Spark)
 
-[creator_weekly.py](creator_weekly.py)는 [요청서 6](../../docs/planning/data-requests/06-creator-growth.md)의 작성자 주간 지표를 만들 배치입니다. 설계는 [creator-growth-pipeline.md](../../docs/design/creator-growth-pipeline.md)에 있습니다. **지금 저장하는 것은 제재 기록의 하루 사본뿐입니다.** 한 주를 작성자에게 붙여 세는 `week()`는 있지만 아무 표에도 쓰지 않고 예약 실행에서도 부르지 않습니다. 주간 팩트(`mart.fact_creator_week`)로 쓰는 것은 Phase 4입니다.
+[creator_weekly.py](creator_weekly.py)는 [요청서 6](../../docs/planning/data-requests/06-creator-growth.md)의 작성자 주간 지표를 만드는 배치입니다. 설계는 [creator-growth-pipeline.md](../../docs/design/creator-growth-pipeline.md)에 있습니다.
 
 | 저장하는 곳 | 한 행 | 폴더 날짜 | 보존 |
 | --- | --- | --- | --- |
 | `/raw/db_moderation_actions` | `tmi_admin.moderation_actions`의 조치 한 건. `id`, `action_type`, `target_type`, `target_id`, `created_at` | 조치한 날(한국 시간) | 30일 |
+| `/mart/fact_creator_week` | 글을 썼거나 활동을 받았거나 팔로워가 바뀐 회원 한 명의 한 주 | 그 주의 월요일(한국 시간) | 365일 |
 
 - 조치는 추가만 되고 고치지 않습니다(되돌리기도 새 행). 그래서 지난 날도 같은 값으로 다시 뜰 수 있고, [광고 거래 사본](AD_MART.md)처럼 날짜별로 그날 만든 행만 담습니다.
 - 실행마다 마지막 날을 포함한 7일 중 아직 없는 날을 뜹니다. 다 뜬 날은 바꾸지 않습니다. 작업이 일주일 넘게 멈췄다면 `--date`로 지난 날을 다시 돌립니다.
@@ -31,6 +32,12 @@
 - `monday`가 월요일이 아니면 `ValueError`입니다. 다른 요일부터 7일을 읽으면 두 달력 주가 섞여 같은 (`dt`, `author_id`)가 생깁니다.
 - `is_suspended`는 일요일 24:00(한국 시간)에 유효한 정지인지입니다. 앱과 같게 `status = 'suspended'`이고 `suspended_until`이 없거나 그 뒤일 때 true입니다. 정지가 끝나도 `status`는 `suspended`로 남으므로, **지금 회원 사본처럼 `suspended_until` 열이 없으면 정지 상태 회원은 NULL(판정 못 함)** 입니다. 요청서 5에 그 열을 맨 뒤에 NULL 허용으로 더해 달라고 요청할 예정입니다(T 규칙의 열 추가). 사본 시각(월요일 새벽)까지 사이에 걸리거나 풀린 정지는 구분하지 못합니다.
 - `DQ-CR02`: 붙이기 전 활동 수가 같은 주 `acts()`와 같음. `DQ-CR03`: 작성자를 못 찾은 활동 비율 ≤ 1%.
+
+## 주간 Gold 저장 (Phase 4)
+
+- 월요일 06:30에 제재 사본을 먼저 뜬 뒤 전전 주를 확정하고 직전 주를 잠정으로 쓴다. 월요일 이외에는 제재 사본만 뜬다. `--date`는 마감일이므로 일요일을 주면 두 주를 재처리한다.
+- 한 주의 결과로 `dt=월요일` 폴더 전체를 덮어쓴다. 과거 일요일을 다시 실행할 때 이미 확정된 작성자 행을 잠정으로 바꾸지 않는다. 직전 확정 주와 최근 확정 이력으로 반응률 변화·연속 상승·꾸준함을 계산한다. 열과 타입은 [데이터 사전](../../docs/data/gold-dictionary.md#martfact_creator_week)에 있다.
+- 한 주의 원천이 빠졌거나 중요 검사가 실패하면 그 폴더를 보존한다. 나머지 주는 자체 검사 후 처리한다. `DQ-CR03`과 `DQ-CR04`는 경고를 기록하고 쓰기를 계속한다. [품질 기준](../../docs/design/creator-growth-pipeline.md#43-작성자-주간-품질-검사)
 
 ## 받은 반응 공용 함수 (`mart.received`)
 
@@ -75,7 +82,7 @@ WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
 
 ## 켜기
 
-매일 06:30(한국 시간)에 [tmi-spark-batch@creator_weekly.timer](../../infra/systemd/tmi-spark-batch@creator_weekly.timer)가 실행합니다(담당자 승인, 2026-12-30). `feed_daily`(06:20) 뒤, `feed_ranking`(월요일 06:40) 앞이고, 배치는 한 번에 하나만 돌아 앞의 것이 늦으면 기다립니다. 지금은 DB만 읽지만 주간 표를 더하면 `lake_daily`(05:20)와 `db_daily`(05:50) 뒤여야 합니다.
+매일 06:30(한국 시간)에 [tmi-spark-batch@creator_weekly.timer](../../infra/systemd/tmi-spark-batch@creator_weekly.timer)가 실행합니다(담당자 승인, 2026-12-30). `feed_daily`(06:20) 뒤, `feed_ranking`(월요일 06:40) 앞이고, 배치는 한 번에 하나만 돌아 앞의 것이 늦으면 기다립니다. 월요일에는 `lake_daily`(05:20), `db_daily`(05:50), 요청서 5의 회원 사본이 준비되어야 합니다.
 
 1. Spark 작업의 DB 계정에 읽기 권한을 더합니다. 사유 문장은 열 단위로 막습니다. 실행 기록(`pipeline_runs`) 권한은 다른 Spark 작업과 같습니다.
 
@@ -91,4 +98,4 @@ WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
 cd tests/backend && python -m pytest tests/events/test_creator_weekly.py
 ```
 
-사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. 로컬에서는 [Phase 3 기록](../../docs/design/creator-growth-phase3-record.md#부록-재현)처럼 Spark 컨테이너에서 돌립니다.
+사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. Gold의 저장·롤링·품질 시험은 `tests/events/test_creator_weekly_gold.py`에 있습니다. [Phase 4 측정과 재현](../../docs/design/creator-growth-phase4-record.md)
