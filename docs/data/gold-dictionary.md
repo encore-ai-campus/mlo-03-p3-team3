@@ -10,7 +10,7 @@
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 코드 있음 |
 | [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
 | [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
-| [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
+| [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 코드 있음, 배포 전 |
 | [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
 | [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 코드 있음, 배포 전 |
@@ -148,7 +148,7 @@
 
 ### `mart.fact_safety_case`
 
-[요청서 3](../planning/data-requests/03-safety-review.md) · 원천 `clean.safety_cases_db`, `safety_events`, `post_exposures` · 처리가 진행되면 [그날을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **탐지한 날**
+[요청서 3](../planning/data-requests/03-safety-review.md) · 원천 `clean.safety_cases_db`, `clean.post_exposures` · 처리가 진행되면 [그날을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **탐지한 날**
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -157,10 +157,13 @@
 | `final_label`, `decision_code` | STRING | 마지막 판정, 운영자가 고른 이유 |
 | `first_event_at`, `first_reported_at`, `detected_at` | TIMESTAMP | 처음 일어난, 처음 신고된, 탐지한 시각(UTC) |
 | `actioned_at`, `appealed_at`, `appeal_decided_at` | TIMESTAMP | 조치한, 이의를 낸, 이의를 판정한 시각(UTC). 아직이면 NULL |
+| `hit_count` | INT | 한 사건으로 묶인 누적 적중 수 |
 | `report_count`, `reporter_count` | INT | 신고 수, 신고한 회원 수. **신고한 회원의 번호는 넣지 않음** |
 | `action_delay_ms` | BIGINT | 탐지부터 조치까지 걸린 시간 |
 | `pre_action_exposure_count`, `pre_action_viewer_count` | BIGINT | 조치 전까지의 노출 수, 본 회원 수 |
 | `is_final` | BOOLEAN | 더 바뀌지 않는지 |
+
+[safety_daily 실행과 집계 기준](../../data-pipelines/transforms/SAFETY_DAILY.md)을 따릅니다. 판정 이유 코드가 원천에 없어 `decision_code`는 NULL입니다. `final_label`은 이의제기 상태가 있으면 그 값, 없으면 사건 상태입니다. 기각 또는 이의제기 결정이 끝났을 때 `is_final`을 참으로 둡니다.
 
 이 표의 `user_id`는 쓰지 않습니다. 대상을 쓴 회원은 `author_id`입니다.
 
