@@ -280,6 +280,8 @@ def searched(monkeypatch) -> list[tuple[str, dict]]:
     monkeypatch.setattr(search, "log_event", log_event)
     monkeypatch.setattr(scenario, "OPEN_RESULT", 1.0)
     monkeypatch.setattr(scenario, "REFINE", 1.0)
+    # 여기서는 첫 쪽의 검색·정렬 변경만 센다. 다음 쪽은 test_live_groups에서 따로 검증한다.
+    monkeypatch.setattr(scenario, "NEXT_PAGE", 0.0)
     return out
 
 
