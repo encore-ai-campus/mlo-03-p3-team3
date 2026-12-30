@@ -141,13 +141,14 @@
   - 글자 일치, 답글, 좋아요 등을 더함: [`LinearScoringFunction.java` 41–52행](https://github.com/twitter/the-algorithm/blob/c54bec0d4e029fe34926ef3258a86ccacc0d0182/src/java/com/twitter/search/earlybird/search/relevance/scoring/LinearScoringFunction.java#L41-L52)
   - 팔로우한 사람의 글에 가산: [`FeatureBasedScoringFunction.java` 566–569행](https://github.com/twitter/the-algorithm/blob/c54bec0d4e029fe34926ef3258a86ccacc0d0182/src/java/com/twitter/search/earlybird/search/relevance/scoring/FeatureBasedScoringFunction.java#L566-L569)
   - 시간이 지나면 감점: [`FeatureBasedScoringFunction.java` 611–615행](https://github.com/twitter/the-algorithm/blob/c54bec0d4e029fe34926ef3258a86ccacc0d0182/src/java/com/twitter/search/earlybird/search/relevance/scoring/FeatureBasedScoringFunction.java#L611-L615), [`AgeDecay.java` 62–65행](https://github.com/twitter/the-algorithm/blob/c54bec0d4e029fe34926ef3258a86ccacc0d0182/src/java/com/twitter/search/common/relevance/features/AgeDecay.java#L62-L65)
-- **쓰는 이유:** 지금은 최신순뿐이라 반응이 좋거나 제목이 정확히 맞는 글도 새 글에 밀립니다.
+- **쓰는 이유:** 본문에서만 검색어를 언급한 인기 글이 제목이 정확히 일치하는 글을 밀어내는 일을 줄입니다.
 - **우리 식:**
 
 ```text
-점수 = (기본 1 + 제목 일치 3 + 태그 일치 2 + 0.5 × ln(1 + 좋아요 + 3 × 댓글))
-       × 팔로우한 작성자면 1.2
-       × 0.5 ^ (지난 시간 / 72시간)
+관련도 = 제목 전체 일치 6, 부분 일치 3, 본문만 일치 1 중 하나 + 승인 태그 일치 1.5
+반응 = ln(1 + 좋아요 + 3 × 댓글)
+인기도 = 0.2 + 0.95 × 반응 / (반응 + 4) + 팔로우한 작성자면 0.15
+점수 = 관련도 + 인기도 × 0.5 ^ (지난 시간 / 72시간)
 ```
 
 - **바꾼 것:**
@@ -162,7 +163,7 @@
 
 - 점수는 **최신 일치 글 200개 안에서만** 계산합니다. 전체 결과를 정렬하면 DB CPU가 더 필요합니다. 그래서 200개보다 오래된 인기 글은 나오지 않습니다.
 - 기본은 최신순이고, 인기순은 사용자가 고를 때만 씁니다.
-- Elasticsearch를 도입하면([#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)) 글자 일치 점수를 검색 엔진 점수로 바꿉니다.
+- Elasticsearch 후보도 MariaDB의 공개·차단 조건을 확인하고 같은 방식으로 정렬합니다. [인기순 평가 및 비교](search-popular-relevance.md)를 참고하세요.
 
 ## 6. 가져오지 않은 것
 

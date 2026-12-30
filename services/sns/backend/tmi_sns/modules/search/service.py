@@ -182,7 +182,13 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
 
     참고한 원본과 바꾼 이유는 docs/design/recommendation-reference.md B1에 있다.
     """
-    in_title = case((Post.title.like(_like_pattern(q), escape="\\"), 1), else_=0)
+    pattern = _like_pattern(q)
+    # 바깥 %만 제거해, 입력의 %, _, 역슬래시는 정확 일치에서도 글자로 처리한다.
+    in_title = case(
+        (Post.title.like(pattern[1:-1], escape="\\"), 6),
+        (Post.title.like(pattern, escape="\\"), 3),
+        else_=1,
+    )
     stmt = stmt.with_only_columns(
         Post.id,
         Post.author_id,
@@ -204,7 +210,11 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
         db.scalars(
             select(PostHashtag.post_id)
             .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
-            .where(PostHashtag.post_id.in_(ids), Hashtag.name == (normalize_tag(q) or q))
+            .where(
+                PostHashtag.post_id.in_(ids),
+                Hashtag.name == (normalize_tag(q) or q),
+                Hashtag.review_status == "approved",
+            )
         )
     )
     followed: set[int] = set()
@@ -215,11 +225,12 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
     now = utcnow()
 
     def score(row) -> float:
-        text = 1 + 3 * row.in_title + 2 * (row.id in tagged)
-        reaction = 0.5 * math.log1p(row.like_count + 3 * row.comment_count)
+        # 인기도는 최대 1.3점이다. 오래된 제목 정확 일치도 부분 일치+태그(4.5)를 앞선다.
+        relevance = row.in_title + 1.5 * (row.id in tagged)
+        reaction = math.log1p(row.like_count + 3 * row.comment_count)
+        popularity = 0.2 + 0.95 * reaction / (reaction + 4) + 0.15 * (row.author_id in followed)
         hours = max(0.0, (now - row.created_at).total_seconds() / 3600)
-        boost = 1.2 if row.author_id in followed else 1.0
-        return (text + reaction) * boost * 0.5 ** (hours / POPULAR_HALF_LIFE_HOURS)
+        return relevance + popularity * 0.5 ** (hours / POPULAR_HALF_LIFE_HOURS)
 
     return [row.id for row in sorted(rows, key=lambda row: (-score(row), -row.id))]
 
@@ -293,10 +304,10 @@ def search(
     elif scope == "posts" and sort == "popular":
         stmt = _posts_stmt(viewer, hidden, q)
         if cursor:
-            ids = decode_ids(cursor)
-            if es is not None:
-                visible = set(db.scalars(stmt.with_only_columns(Post.id).where(Post.id.in_(ids))))
-                ids = [i for i in ids if i in visible]
+            # 고정한 순서는 유지하되 글 수정·삭제와 새 차단을 반영한 뒤 한 쪽을 채운다.
+            ids = list(dict.fromkeys(decode_ids(cursor)))
+            visible = set(db.scalars(stmt.with_only_columns(Post.id).where(Post.id.in_(ids))))
+            ids = [i for i in ids if i in visible]
         else:
             ids = _popular_ids(db, stmt, viewer, q, hidden, es)
         page = ranked_page(db, ids, viewer, hidden, limit)
