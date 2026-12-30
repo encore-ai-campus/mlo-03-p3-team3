@@ -7,27 +7,22 @@ import AdGroups from '../components/AdGroups.vue'
 import CampaignForm from '../components/CampaignForm.vue'
 import EditDialog from '../components/EditDialog.vue'
 import ServedChart from '../components/ServedChart.vue'
+import { useTask } from '../task'
 
 const props = defineProps({ id: { type: String, required: true } })
 const emit = defineEmits(['changed', 'expired', 'notify'])
 const data = ref(null)
 const groups = ref([])
 const options = ref({ interests: [], cpc_amount: 0 })
-const error = ref('')
 const failure = ref('')
-const busy = ref(false)
+const { error, run } = useTask(emit, err => err.status === 404 ? '광고를 찾을 수 없어요.' : err.message)
+const { busy, run: send } = useTask(emit, err => { failure.value = err.message })
 const form = ref(null)
 let before = null
 
-async function load() {
-  error.value = ''
-  try {
-    [data.value, groups.value, options.value] = await Promise.all([campaign(props.id), groupsWithCreatives(props.id), targetingOptions()])
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else error.value = err.status === 404 ? '광고를 찾을 수 없어요.' : err.message
-  }
-}
+const load = () => run(async () => {
+  [data.value, groups.value, options.value] = await Promise.all([campaign(props.id), groupsWithCreatives(props.id), targetingOptions()])
+})
 load()
 // 바꾼 뒤에는 심사 상태까지 달라질 수 있어 모두 다시 읽는다.
 async function refresh(title, text) {
@@ -54,18 +49,10 @@ async function save() {
   await editCampaign(props.id, body)
   await refresh('저장했어요')
 }
-async function submit() {
-  busy.value = true
-  try {
-    await changeState(props.id, 'submit')
-    await refresh('심사를 요청했어요', '심사하는 동안에는 고칠 수 없어요.')
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else failed(err.message)
-  } finally {
-    busy.value = false
-  }
-}
+const submit = () => send(async () => {
+  await changeState(props.id, 'submit')
+  await refresh('심사를 요청했어요', '심사하는 동안에는 고칠 수 없어요.')
+})
 const numbers = computed(() => [
   ['화면에서 본 횟수', countText(data.value.results?.viewable)],
   ['본 사람', countText(data.value.results?.reach)],

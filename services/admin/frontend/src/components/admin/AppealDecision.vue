@@ -1,17 +1,18 @@
 <script setup>
 import {ref} from 'vue'
 import {api} from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 import {label} from '../../views/admin/format'
 const props=defineProps({item:Object})
 const emit=defineEmits(['done'])
-const note=ref(''), error=ref(''),busy=ref(false), status=ref('')
-async function decide(){
-  if(busy.value||!note.value.trim()||!status.value)return
-  busy.value=true
-  try {
+const note=ref(''), status=ref('')
+const {busy,error,submit}=useSubmit()
+function decide(){
+  if(!note.value.trim()||!status.value)return
+  submit(async()=>{
     await api('admin/appeals/'+props.item.id,{method:'PATCH',body:{status:status.value,decision_note:note.value}})
     emit('done','재심 결과를 저장했습니다.')
-  } catch(e){error.value=e.message} finally {busy.value=false}
+  })
 }
 </script>
 <template>

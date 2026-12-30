@@ -6,6 +6,7 @@ import AdThumb from './AdThumb.vue'
 import CreativeForm from './CreativeForm.vue'
 import EditDialog from './EditDialog.vue'
 import GroupForm from './GroupForm.vue'
+import { useTask } from '../task'
 
 const props = defineProps({ campaignId: { type: Number, required: true }, groups: { type: Array, required: true }, interests: { type: Array, required: true }, editable: { type: Boolean, default: false } })
 const emit = defineEmits(['changed', 'failed', 'expired'])
@@ -14,7 +15,7 @@ const names = computed(() => Object.fromEntries(props.interests.map(row => [row.
 const editing = ref(null)
 const form = ref(null)
 const uploading = ref(false)
-const busy = ref(false)
+const { busy, run } = useTask(emit, err => emit('failed', err.message))
 const title = (group, index) => group.name || `그룹 ${index + 1}`
 
 function openGroup(group) {
@@ -45,18 +46,10 @@ async function save() {
   }
   emit('changed', '저장했어요')
 }
-async function toggle(edit, id, enabled) {
-  busy.value = true
-  try {
-    await edit(id, { enabled })
-    emit('changed', ...(enabled ? ['켰어요'] : ['껐어요', '다시 켤 때까지 나가지 않아요.']))
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else emit('failed', err.message)
-  } finally {
-    busy.value = false
-  }
-}
+const toggle = (edit, id, enabled) => run(async () => {
+  await edit(id, { enabled })
+  emit('changed', ...(enabled ? ['켰어요'] : ['껐어요', '다시 켤 때까지 나가지 않아요.']))
+})
 </script>
 <template>
   <section>

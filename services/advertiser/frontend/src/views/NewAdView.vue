@@ -6,36 +6,23 @@ import AdPreview from '../components/AdPreview.vue'
 import CampaignForm from '../components/CampaignForm.vue'
 import CreativeForm from '../components/CreativeForm.vue'
 import GroupForm from '../components/GroupForm.vue'
+import { useTask } from '../task'
 
 const emit = defineEmits(['created', 'expired'])
 const options = ref(null)
 const campaign = ref({ name: '', start: lastDays(1).until, end: lastDays(1, Date.now() + 6 * 86400000).until, daily_budget: 10000, total_budget: 70000 })
 const group = ref({ name: '기본 그룹', audience: 'all', interest_ids: [], tags: [] })
 const creative = ref(creativeForm())
-const busy = ref(false)
 const uploading = ref(false)
-const error = ref('')
+const { busy, error, run } = useTask(emit)
 // 중간에 실패해도 다시 누르면 이미 만든 것은 고쳐 쓴다.
 const made = {}
 
-async function load() {
-  error.value = ''
-  try {
-    options.value = await targetingOptions()
-  } catch (err) {
-    fail(err)
-  }
-}
+const load = () => run(async () => { options.value = await targetingOptions() })
 load()
-function fail(err) {
-  if (err.status === 401) emit('expired')
-  else error.value = err.message
-}
-async function save(event) {
+function save(event) {
   const submit = event.submitter?.value !== 'draft'
-  busy.value = true
-  error.value = ''
-  try {
+  return run(async () => {
     const { name, start, end, daily_budget, total_budget } = campaign.value
     const plan = { name, starts_at: dayStart(start), ends_at: dayEnd(end), daily_budget, total_budget }
     if (made.campaign) await editCampaign(made.campaign, plan)
@@ -49,11 +36,7 @@ async function save(event) {
     if (submit) await changeState(made.campaign, 'submit')
     emit('created')
     location.hash = '#/ads/' + made.campaign
-  } catch (err) {
-    fail(err)
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 <template>

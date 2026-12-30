@@ -4,29 +4,18 @@ import { dashboard } from '../api'
 import { changeText, dayText, daysLeft, wonText } from '../campaign'
 import AdThumb from '../components/AdThumb.vue'
 import ServedChart from '../components/ServedChart.vue'
+import { useTask } from '../task'
 
 const props = defineProps({ items: { type: Array, required: true } })
 const emit = defineEmits(['expired'])
 const days = ref(30)
 const data = ref(null)
-const loading = ref(false)
-const error = ref('')
-let latest = 0
+const { busy: loading, error, run } = useTask(emit)
 
-async function load() {
-  const request = ++latest
-  loading.value = true
-  error.value = ''
-  try {
-    const result = await dashboard(days.value)
-    if (request === latest) data.value = result
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else if (request === latest) error.value = err.message
-  } finally {
-    if (request === latest) loading.value = false
-  }
-}
+const load = () => run(async current => {
+  const result = await dashboard(days.value)
+  if (current()) data.value = result
+})
 watch(days, load, { immediate: true })
 
 const count = state => props.items.filter(item => item.state === state).length
