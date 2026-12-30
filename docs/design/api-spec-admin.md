@@ -26,6 +26,8 @@
 
 ## 1. 통계·대시보드 (insight)
 
+**현재 검색 통계 조회**에는 [분석 라우터](../../services/admin/backend/tmi_admin/modules/analytics/router.py)의 `GET /api/admin/keywords`를 사용하세요. `GET /api/admin/freshness/search`에서 [작업별 최신성](search-freshness.md)을 확인한 뒤 [비교 구간의 보호 기준](search-comparison-privacy.md)과 [부분 집계·파일 내보내기](search-export-status.md)를 함께 확인하세요. 아래 표의 `/api/admin/stats/search/keywords`는 초기 설계 경로입니다.
+
 | 메서드 | 경로 | 인증 | 상태 | 설명 |
 |---|---|---|---|---|
 | GET | /api/admin/overview | 운영자·분석가·관리자 | P0 | 종합 대시보드 KPI(O01–O05) |

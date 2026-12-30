@@ -1,6 +1,14 @@
 # Outbox 발행기
 
-MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. 동작 기준은 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)입니다. 기본값에서 조회·검색 같은 행동 이벤트는 FastAPI가 바로 보냅니다. [Debezium을 적용](../../../infra/debezium/README.md)하면 `OUTBOX_CDC_MIN_ID` 이후의 행동·댓글·채팅은 Debezium이 발행하며, Python은 나머지 이벤트와 Kafka에 도착한 행의 DB 완료 처리를 담당합니다. `OUTBOX_CDC_ALL_MIN_ID`를 정하면 그 번호부터는 모든 유형을 Debezium이 보내고, Python은 그 전의 잔량만 보내며 다섯 토픽의 도착 확인과 보관 정리를 합니다.
+MariaDB의 `event_outbox`에 저장한 업무 이벤트를 Kafka로 전달합니다. 조회·검색처럼 FastAPI가 직접 보내는 행동 이벤트에는 아래 행 번호 기준이 적용되지 않습니다. 발행 경로는 [Kafka 이벤트 명세 §7](../../../docs/design/kafka-event-spec.md#7-fastapi와-outbox-발행기)에서 확인하세요.
+
+| 설정 | Debezium이 보내는 행 | Python이 맡는 일 |
+| --- | --- | --- |
+| 전환 번호 없음 | 없음 | 대상 행을 읽어 발행하고 Kafka 응답을 확인합니다. |
+| `OUTBOX_CDC_MIN_ID` | 지정한 번호부터 행동·댓글·채팅 | 이전 잔량과 나머지 유형을 발행하고 Kafka 도착을 확인해 DB에 기록합니다. |
+| `OUTBOX_CDC_ALL_MIN_ID` | 지정한 번호부터 모든 유형 | 전환 전 잔량을 처리하고 다섯 토픽의 도착 확인과 보관 정리를 계속합니다. |
+
+두 경계가 함께 있으면 각 행의 번호와 유형을 함께 확인하세요. [Debezium 설정](../../../infra/debezium/README.md)과 [전환·복구 기록](../../../docs/handoff/debezium-outbox-cutover.md)에서 대상 환경의 적용 범위를 확인할 수 있습니다. `published_at`만으로 MongoDB 적재나 검색 색인 완료를 판단할 수 없습니다.
 
 ## 보내는 곳
 
@@ -16,7 +24,7 @@ MariaDB의 `event_outbox`에 쌓인 업무 이벤트를 Kafka로 보냅니다. �
 ## 동작
 
 - 아직 보내지 않은 행을 번호순으로 최대 200건 읽어 보내고, Kafka가 받았다고 확인한 행만 `published_at`을 채웁니다. 없으면 0.5초 쉽니다.
-- **유실은 없고 중복은 있을 수 있습니다.** 보낸 뒤 기록하기 전에 꺼지면 같은 `event_id`로 다시 보냅니다. 받는 쪽이 거릅니다.
+- **같은 이벤트가 두 번 도착할 수 있습니다.** 보낸 뒤 기록하기 전에 꺼지면 같은 `event_id`로 다시 보냅니다. 받는 쪽이 거릅니다.
 - Kafka가 멈추면 돌아올 때까지 기다립니다. 그동안 글쓰기와 채팅은 계속되고 이벤트는 표에 쌓입니다.
 - 여러 대에서 켜도 하나만 보냅니다. 나머지는 기다리다가 앞의 것이 꺼지면 이어받습니다.
 - 내용이 없는 버전 1 글·댓글 이벤트는 보내지 않습니다. `published_at`을 채우고 `last_error`에 `skipped: schema_version 1`을 남깁니다.
