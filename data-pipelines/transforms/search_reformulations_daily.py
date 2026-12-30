@@ -135,7 +135,7 @@ def main() -> None:
     if day > last:
         raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    spark = session(f"tmi-search-reformulations {day}")
+    spark = session(f"tmi-search-reformulations-daily {day}")
     try:
         lake = Lake(spark, os.environ["LAKE_DIR"])
         with recorded(engine, JOB, day) as run:

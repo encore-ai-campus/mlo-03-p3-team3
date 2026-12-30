@@ -332,7 +332,9 @@ def test_short_page_has_no_ad(auth_client, make_ad):
 @pytest.fixture
 def clock(monkeypatch):
     """serving이 보는 지금. 30분 재노출 기준을 넘기려고 앞으로 돌린다."""
-    now = [utcnow()]
+    # 앞으로 돌리다 KST 자정을 넘으면 하루 횟수가 다시 0이 되므로 밤에는 세 시간 앞에서 시작한다.
+    start = utcnow()
+    now = [start - timedelta(hours=3) if (start + serving.KST).hour >= 21 else start]
     monkeypatch.setattr(serving, "utcnow", lambda: now[0])
     return now
 

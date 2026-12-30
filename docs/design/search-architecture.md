@@ -17,7 +17,7 @@
 > **2026-12-28:** 새 글은 이제 자동으로 검색에 나옵니다. 발행기가 Kafka로 보낸 변경을 [Logstash](../../infra/logstash/README.md)가 ES에 반영합니다(#245). 3장의 "안 나옴"과 4장의 비교는 2026-12-22 당시의 조사 기록입니다.
 
 - 조사일: 2026-12-22, 운영 v0.9.0
-- 관련: [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144), [ES 인덱스 문서](../../infra/elasticsearch/README.md), [검색 성능 계획](search-performance-plan.md)
+- 관련: [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144), [ES 인덱스 문서](../../infra/elasticsearch/README.md), [검색 성능 기록](search-performance-requirements.md)
 
 ## 1. 역할
 

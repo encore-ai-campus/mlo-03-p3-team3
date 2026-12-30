@@ -20,7 +20,7 @@
 | [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) · `usage_daily` | 어제의 시간별 이용을 다시 센 값 | 매일 05:40 |
 | [글과 관계 사본](db_daily.py) · `db_daily` | 글·태그·첨부·좋아요·북마크·팔로우 사본 | 매일 05:50 |
 | [광고 노출 표와 학습 자료](AD_MART.md) · `ad_mart` | 노출, 클릭, 금액, 전환, 피로도. 학습 자료 생성은 별도 실행 | 매일 06:00 |
-| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) · `member_retention` | 회원 사본, 받은 반응, 회원 묶음 | 매일 06:10 |
+| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) · `member_retention` | 회원 사본, 받은 반응, 회원 묶음 | 매일 06:14 |
 | [피드 노출과 관심](feed_daily.py) · `feed_daily` | 노출별 반응과 회원별 28일 관심 | 매일 06:20 |
 | [작성자 주간 성장](CREATOR_WEEKLY.md) · `creator_weekly` | 매일 제재 사본을 만들고 월요일에는 전전 주 확정·직전 주 잠정 결과를 게시 | 매일 06:30 |
 | [피드 순위 학습 자료](feed_ranking.py) · `feed_ranking` | 노출 시점의 특징과 이후 반응 | 월요일 06:40 |
@@ -56,6 +56,7 @@ Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작�
 | 매일 07:52 | `keyword_gap_daily` | `keyword_gap_daily.py --date D` | [검색 수요와 콘텐츠 공급 비교](keyword_gap_daily.py) |
 
 - [공용 실행기](run_batch.sh)는 배치 잠금을 최대 600초 기다립니다. 잠금을 얻은 뒤 [실행 조건](search_schedule.py)을 검사합니다. 시간별 작업은 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 실행 이력이 한 번이라도 있으면 중단합니다. 일별 예약은 KST 어제 날짜(D)로 한 번만 제출합니다. 같은 작업·날짜의 실행 이력이 하나라도 있으면 다시 제출하지 않습니다. `search_daily`는 D−1과 D의 `lake_daily`, 나머지 네 작업은 D의 `search_daily` 최신 실행이 성공해야 합니다. `keyword_gap_daily`는 D의 `trend_daily` 성공도 확인합니다.
+- Spark 앱 이름과 Grafana에는 예약 이름을 씁니다. DB의 이력 이름만 다음 두 개가 다릅니다. 실행 조건과 관리자 조회가 이 값을 읽어 바꾸지 않았습니다.
 - 정기 실행은 모두 `tmi_admin.pipeline_runs.is_backfill=0`입니다. 잠정 순위의 이력 이름은 `search_rank_hourly_recent`, 확정 순위는 `search_rank_hourly`, 태그는 `content_tag_hourly`입니다. 나머지는 예약 이름과 같습니다.
 - 검색 예약은 `Persistent=false`, `Restart=no`입니다. 꺼져 있던 동안 놓친 예약이나 실패한 작업은 자동으로 재실행하지 않습니다. 먼저 서비스 저널과 실행 이력을 확인하세요. 별도 승인을 받아 복구할 때는 `run_batch.sh <작업> --date YYYY-MM-DD` 또는 `--from YYYY-MM-DD --to YYYY-MM-DD`를 사용합니다. 이때는 `is_backfill=1`입니다.
 
