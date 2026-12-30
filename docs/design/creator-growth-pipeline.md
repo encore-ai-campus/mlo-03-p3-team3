@@ -72,7 +72,7 @@ flowchart LR
 | 반응률 `engagement_rate` | (좋아요 + 북마크 + 받은 댓글) ÷ `received_exposure_count`. 노출 < 100이면 NULL(담당자 결정) | 위 열 | |
 | 주말 팔로워 `follower_count` | 그 주 일요일 24:00에 있던 팔로우 수 | `clean.follows`(다음 월요일 사본) | 사본 시각까지의 삭제 오차는 7장 |
 | 잃은 팔로워 `lost_follower_count` | 지난주 `follower_count` + 새 팔로워 − 이번 주 `follower_count` | 위 두 값 | 차단·탈퇴 삭제도 잡힘. 이유별 분리는 CRG-F1 |
-| 4주 변화 `engagement_change_ratio` | 이번 주 반응률 ÷ 직전 4주 반응률(4주 반응 합 ÷ 4주 노출 합). 가입 후 관측 가능한 확정 주 4개와 양쪽의 양수 반응률이 필요 | Gold 지난 4주 완료 정보와 원시 집계 | 관측 주에서 작성자 행이 없으면 활동 0 |
+| 4주 변화 `engagement_change_ratio` | 이번 주 반응률 ÷ 직전 4주 반응률(4주 반응 합 ÷ 4주 노출 합). 가입 후 관측 가능한 확정 주 4개, 그 기간 회원 노출 합 100회 이상, 양쪽의 양수 반응률이 필요 | Gold 지난 4주 완료 정보와 원시 집계 | 관측 주에서 작성자 행이 없으면 활동 0 |
 | 연속 상승 `engagement_up_streak_weeks` | 반응률이 전주보다 오른 연속 주 수. 어느 주의 반응률이 NULL이면 0부터 다시 | Gold 지난 주 | 요청서 시나리오의 "4주째 오르는" |
 | 꾸준함 `active_week_count_8w` | 이번 주 포함 최근 8주 중 `post_count > 0`인 주 수 | Gold 지난 7주 | 이력이 8주보다 짧으면 `history_week_count`로 표시 |
 | 숨긴 글 `hidden_post_count` | 그 주 `post.hidden` 이벤트를 받은 작성자의 글 수(고유 글) | `clean.post_changes` | 글을 쓴 주가 아니라 숨긴 주에 셈 |

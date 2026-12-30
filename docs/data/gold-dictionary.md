@@ -243,7 +243,7 @@
 | `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 좋아요와 북마크는 (회원, 글) 쌍마다 한 번 |
 | `lost_follower_count`, `follower_count` | BIGINT | 잃은 팔로워(지난주 팔로워 + 새 팔로워 − 이번 주 팔로워), 주말의 팔로워 수 |
 | `engagement_rate` | DECIMAL(7,4) | (좋아요 + 북마크 + 받은 댓글) ÷ 회원에게 받은 노출. 노출이 100번보다 적으면 NULL |
-| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 직전 4개 달력 주의 반응률(4주 반응 합 ÷ 4주 노출 합). 직전 4주가 확정·관측됐고 양쪽 반응률이 모두 양수일 때 원시 합을 사용해 계산 |
+| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 직전 4개 달력 주의 반응률(4주 반응 합 ÷ 4주 노출 합). 직전 4주가 확정·관측됐고, 회원 노출 합이 100회 이상이며 양쪽 반응률이 양수일 때 계산. 미산출은 NULL이고 작성자 행은 유지 |
 | `engagement_up_streak_weeks` | INT | 반응률이 전주보다 오른 연속 주 수. 직전 주의 확정 반응률 또는 이번 주 반응률을 모르면 0 |
 | `active_week_count_8w`, `history_week_count` | INT | 이번 주를 포함한 최근 8개 달력 주 중 글을 쓴 주 수와 가입 뒤 관측 가능한 주 수. 앞선 확정 주에 작성자 행이 없으면 활동은 0 |
 | `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수. 광고 글과 그 댓글의 제재는 제외 |

@@ -398,13 +398,17 @@ def member_dates(spark, store, *authors):
 
 def test_rolling_metrics_use_calendar_weeks_raw_totals_and_final_rows(spark, store):
     early = MONDAY - timedelta(weeks=9)
-    member_dates(spark, store, (1, early), (2, early), (3, early), (4, SUNDAY))
+    member_dates(
+        spark, store, (1, early), (2, early), (3, early), (4, SUNDAY), (5, early), (6, early)
+    )
     current = spark.createDataFrame(
         [
             base_row(1, exposures=300, reactions=1),
             base_row(2, reactions=0),
             base_row(3, exposures=99),
             base_row(4),
+            base_row(5),
+            base_row(6),
         ],
         BASE_SCHEMA,
     )
@@ -421,6 +425,13 @@ def test_rolling_metrics_use_calendar_weeks_raw_totals_and_final_rows(spark, sto
                 for author in (1, 2, 4)
             ]
         )
+        if n == 1:
+            rows.extend(
+                [
+                    base_row(5, exposures=99, reactions=1, monday=day),
+                    base_row(6, exposures=100, reactions=1, monday=day),
+                ]
+            )
         frame = spark.createDataFrame(rows, BASE_SCHEMA).selectExpr(
             "*", "true AS is_final", "2 AS engagement_up_streak_weeks"
         )
@@ -438,6 +449,10 @@ def test_rolling_metrics_use_calendar_weeks_raw_totals_and_final_rows(spark, sto
     assert found[3]["history_week_count"] == 8
     assert found[4]["history_week_count"] == found[4]["active_week_count_8w"] == 1
     assert found[4]["engagement_change_ratio"] is None
+    assert set(found) == {1, 2, 3, 4, 5, 6}
+    assert found[5]["engagement_rate"] == found[6]["engagement_rate"] == Decimal("0.0500")
+    assert found[5]["engagement_change_ratio"] is None
+    assert found[6]["engagement_change_ratio"] == Decimal("5.0000")
     finalized.pop(MONDAY - timedelta(weeks=3))
     missing = by_author(job.growth(store, current, MONDAY, False, finalized))
     assert missing[1]["history_week_count"] == 7

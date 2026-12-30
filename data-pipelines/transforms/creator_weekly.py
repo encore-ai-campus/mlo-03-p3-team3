@@ -546,7 +546,7 @@ def growth(lake: Lake, frame, monday: date, final: bool, history: dict):
         & current
         & (reactions > 0)
         & (baseline_reactions > 0)
-        & (baseline_exposures > 0)
+        & (baseline_exposures >= 100)
     )
     improved = (
         current
