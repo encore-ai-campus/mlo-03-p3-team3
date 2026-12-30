@@ -10,6 +10,8 @@
   "seed": 257,
   "max_visits": 380,
   "max_requests_per_second": 60,
+  "logins_per_second": 1,
+  "starts_per_second": 3,
   "stop_fail_ratio": 0.05,
   "stop_p95_ms": 2000,
   "stay": 0.8,
