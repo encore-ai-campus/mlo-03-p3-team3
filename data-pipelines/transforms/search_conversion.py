@@ -95,14 +95,9 @@ def aggregate(lake, facts, days):
     """검색별 Gold와 같은 실행의 임시 뷰를 사용한다. 상세 열람은 post.viewed로만 잰다."""
     facts.createOrReplaceTempView("conversion_facts")
     source = f"{CLEAN}/post_views"
-    if all(lake.has(source, day) for day in days):
-        views = lake.read(source, days)
-    else:
-        # 예전 자료에 열람 표가 없으면 클릭 이후 단계는 미측정으로 둔다.
-        views = lake.spark.createDataFrame(
-            [],
-            "event_id STRING, post_id BIGINT, occurred_at TIMESTAMP, user_id BIGINT, session_id STRING",
-        )
+    if not all(lake.has(source, day) for day in days):
+        raise ValueError("상세 열람 자료가 누락되어 기존 전환 집계를 보존합니다.")
+    views = lake.read(source, days)
     views.createOrReplaceTempView("conversion_views")
     return [row.asDict() for row in lake.spark.sql(STAGES).collect()]
 

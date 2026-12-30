@@ -215,7 +215,12 @@ def targets(lake: Lake, day: date, *, changed_only: bool = False) -> list[date]:
                 result.append(past)
             continue
         written = saved_at(lake, FACT, past)
+        # 열람 자료는 전환에만 필요하다. 원천 복구 시 해당 일자와 자정 전 검색을 함께 갱신한다.
+        views = f"{CLEAN}/post_views"
         if any(
+            lake.has(views, source) and saved_at(lake, views, source) > written
+            for source in (past, past + ONE_DAY)
+        ) or any(
             saved_at(lake, f"{CLEAN}/{name}", source) > written
             for name in SOURCES
             for source in input_days(lake, name, [past, past + ONE_DAY])

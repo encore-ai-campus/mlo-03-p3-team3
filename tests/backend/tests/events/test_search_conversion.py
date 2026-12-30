@@ -138,3 +138,25 @@ def test_activity_metrics_isolated_and_final_searches_preserved(monkeypatch, cap
             == 2
         )
     db.dispose()
+
+
+def test_missing_partition_is_not_an_empty_view_history(monkeypatch):
+    from types import SimpleNamespace
+
+    tomorrow = DAY + timedelta(days=1)
+    partitions = {DAY}
+    store = SimpleNamespace(has=lambda table, day: table != "clean/post_views" or day in partitions)
+    facts = SimpleNamespace(createOrReplaceTempView=lambda _: None)
+    with pytest.raises(ValueError, match="열람"):
+        flow.aggregate(store, facts, [DAY, tomorrow])
+
+    # 기존 Gold를 유지하되 누락된 열람이 복구되면 재처리 대상으로 고른다.
+    monkeypatch.setattr(gold, "days_between", lambda *_: [DAY])
+    monkeypatch.setattr(
+        gold,
+        "saved_at",
+        lambda _, table, day: 2 if (table, day) == ("clean/post_views", tomorrow) else 1,
+    )
+    assert gold.targets(store, tomorrow, changed_only=True) == []
+    partitions.add(tomorrow)
+    assert gold.targets(store, tomorrow, changed_only=True) == [DAY]
