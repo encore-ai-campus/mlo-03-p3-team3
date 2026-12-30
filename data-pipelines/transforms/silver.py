@@ -1,8 +1,8 @@
 """lake_daily가 정리한 clean을 읽는 하루 배치가 함께 쓰는 부분. Kafka를 배치마다 다시 읽지 않게 한다."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from daily import yesterday
+from daily import bounds, yesterday
 from lake import CLEAN, Lake
 from lake_daily import JOB, LATE_DAYS
 from post_surge import TOPIC
@@ -10,6 +10,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
 EVENTS = f"{CLEAN}/events"
+# clean에서 세기 시작하는 날. 그 앞은 Kafka에서 확정했으므로 새로 늦은 기록이 왔을 때만 다시 센다.
+# 설치가 늦어지면 설치 뒤 처음 계산할 날로 고친다.
+SINCE = date(2026, 12, 31)
 # lake_daily 자체의 중요 검사. 같은 저장소를 쓰는 다른 배치의 실패는 막지 않는다.
 CRITICAL = ("DQ-U03", "DQ-C03", "DQ-C04")
 RUN = text(
@@ -23,7 +26,7 @@ CHECKED = text(
 ).bindparams(bindparam("checks", expanding=True))
 # lake_daily는 다시 만든 날마다 DQ-C04를 새로 잰다. 그 뒤에 이 작업이 성공한 적이 없는 날이다.
 REBUILT = text(
-    "SELECT c.partition_dt FROM tmi_admin.dq_check_runs c "
+    "SELECT c.partition_dt, MAX(c.run_at) FROM tmi_admin.dq_check_runs c "
     "WHERE c.check_id = 'DQ-C04' AND c.partition_dt >= :first AND c.partition_dt < :day "
     "AND NOT EXISTS (SELECT 1 FROM tmi_admin.pipeline_runs r WHERE r.job = :job "
     "AND r.partition_dt = c.partition_dt AND r.status = 'success' AND r.started_at > c.run_at) "
@@ -69,10 +72,19 @@ def require(lake: Lake, engine: Engine, day: date) -> None:
 def rebuilt(engine: Engine, job: str, day: date) -> list[date]:
     """day보다 앞선 날 가운데, 이 작업이 계산한 뒤 lake_daily가 다시 만든 날."""
     with engine.connect() as db:
-        days = db.scalars(
+        found = db.execute(
             REBUILT, {"job": job, "first": day - timedelta(days=LATE_DAYS), "day": day}
         ).all()
-    return [date.fromisoformat(str(past)) for past in days]
+    made = {date.fromisoformat(str(past)): datetime.fromisoformat(str(at)) for past, at in found}
+    return [past for past, at in made.items() if past >= SINCE or at >= settled(past)]
+
+
+def settled(past: date) -> datetime:
+    """SINCE보다 앞선 날을 lake_daily가 이 시각(UTC) 뒤에 다시 만들었으면 늦은 기록이 온 것이다.
+
+    lake_daily는 늦은 기록이 없어도 이틀 뒤 새벽까지는 그날을 다시 만든다.
+    """
+    return max(bounds(SINCE)[1], bounds(past + timedelta(days=2))[1]).replace(tzinfo=None)
 
 
 # ---- Spark ----

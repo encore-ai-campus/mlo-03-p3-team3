@@ -42,6 +42,7 @@ def db(split_db, monkeypatch):
         connection.execute(
             text("INSERT INTO tmi.search_keywords VALUES (:id, :word, 'approved')"), words
         )
+    monkeypatch.setattr(silver, "SINCE", DAY - timedelta(days=30))
     for module in (silver, trend, members):
         monkeypatch.setattr(module, "yesterday", lambda: DAY)
     return engine
@@ -130,6 +131,28 @@ def test_only_days_rebuilt_after_the_last_success_are_counted_again(db):
     ran(db, "trend_daily", days[5], at="2026-12-29 20:40")
     expected = sorted(day for day in days[1:8] if day != days[2])
     assert silver.rebuilt(db, "usage_daily", DAY) == expected
+
+
+def test_days_counted_from_kafka_change_only_when_late_events_arrive(db, monkeypatch):
+    """처음 켠 새벽에는 어제만 센다. 이미 확정한 날은 새로 늦은 기록이 온 날만 바꾼다."""
+    first = date(2026, 12, 31)
+    monkeypatch.setattr(silver, "SINCE", first)
+    past = [first - timedelta(days=n) for n in range(1, 8)]
+    for day in past:  # 예전 순서: 세고 나서 50분 뒤에 lake_daily가 돌았다.
+        ran(db, "members_daily", day, at=f"{day} 19:30")
+        checked(db, day, at=f"{day + timedelta(days=1)} 20:20")
+    checked(db, past[0], at="2026-12-31 19:21")  # 그제는 늦은 기록이 없어도 다시 만든다.
+    assert silver.rebuilt(db, "members_daily", first) == []
+
+    checked(db, past[2], at="2026-12-31 19:21")  # 28일의 기록이 새로 왔다.
+    assert silver.rebuilt(db, "members_daily", first) == [past[2]]
+
+    ran(db, "members_daily", past[2], at="2026-12-31 19:30")
+    ran(db, "members_daily", first, at="2026-12-31 19:30")
+    checked(db, first, at="2027-01-01 19:21")
+    assert silver.rebuilt(db, "members_daily", first + timedelta(days=1)) == [first]
+    checked(db, past[0], at="2027-01-01 19:21")
+    assert silver.rebuilt(db, "members_daily", first + timedelta(days=1)) == [past[0], first]
 
 
 def test_lake_daily_runs_before_the_batches_that_read_clean():
