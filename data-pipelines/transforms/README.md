@@ -38,9 +38,17 @@ Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작�
 | 매일 07:45 | `search_reformulations_daily` | `search_reformulations_daily.py --date D` | [재검색어 제안](SEARCH_REFORMULATIONS_DAILY.md) |
 | 매일 07:52 | `keyword_gap_daily` | `keyword_gap_daily.py --date D` | [검색 수요와 콘텐츠 공급 비교](keyword_gap_daily.py) |
 
-- [공용 실행기](run_batch.sh)는 배치 잠금을 최대 600초 기다립니다. 잠금을 얻은 뒤 [실행 조건](search_schedule.py)을 검사합니다. 시간별 작업은 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 실행 이력이 한 번이라도 있으면 중단합니다. 일별 작업은 KST 어제 날짜만 대상으로 합니다. 같은 작업·날짜의 실행 이력이 하나라도 있으면 다시 제출하지 않습니다. `search_daily`는 D−1과 D의 `lake_daily`, 나머지 네 작업은 D의 `search_daily` 최신 실행이 성공해야 합니다. `keyword_gap_daily`는 D의 `trend_daily` 성공도 확인합니다.
+- [공용 실행기](run_batch.sh)는 배치 잠금을 최대 600초 기다립니다. 잠금을 얻은 뒤 [실행 조건](search_schedule.py)을 검사합니다. 시간별 작업은 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 실행 이력이 한 번이라도 있으면 중단합니다. 일별 예약은 KST 어제 날짜(D)로 한 번만 제출합니다. 같은 작업·날짜의 실행 이력이 하나라도 있으면 다시 제출하지 않습니다. `search_daily`는 D−1과 D의 `lake_daily`, 나머지 네 작업은 D의 `search_daily` 최신 실행이 성공해야 합니다. `keyword_gap_daily`는 D의 `trend_daily` 성공도 확인합니다.
 - 정기 실행은 모두 `tmi_admin.pipeline_runs.is_backfill=0`입니다. 잠정 순위의 이력 이름은 `search_rank_hourly_recent`, 확정 순위는 `search_rank_hourly`, 태그는 `content_tag_hourly`입니다. 나머지는 예약 이름과 같습니다.
 - 검색 예약은 `Persistent=false`, `Restart=no`입니다. 꺼져 있던 동안 놓친 예약이나 실패한 작업은 자동으로 재실행하지 않습니다. 먼저 서비스 저널과 실행 이력을 확인하세요. 별도 승인을 받아 복구할 때는 `run_batch.sh <작업> --date YYYY-MM-DD` 또는 `--from YYYY-MM-DD --to YYYY-MM-DD`를 사용합니다. 이때는 `is_backfill=1`입니다.
+
+### 자정을 넘긴 행동과 지연 입력
+
+예를 들어 12월 30일 23시 55분 검색의 클릭이 31일 0시 2분에 발생하면, 30일 자료만 있는 첫 집계는 잠정값입니다. 31일 실버가 완성되면 31일 대상 예약에서 30일 검색을 다시 계산합니다. 이때 `search_daily`는 29일의 검색 시작과 30일의 클릭도 비교해 같은 반응을 두 검색에 연결하지 않습니다.
+
+- 예약이 D를 처리한 뒤 같은 잠금 안에서 이전 8일(지연 허용 7일과 자정 직전 하루)을 확인합니다. `search_daily`는 기존 Gold보다 새 실버가 있을 때만, `search_quality_hourly`와 `search_reformulations_daily`는 해당 집계 이후 Gold를 갱신했을 때만 다시 계산합니다.
+- 예약 시작일(2026-12-30)부터 대상 작업과 필요한 원천의 최신 실행이 모두 성공한 날짜만 갱신합니다. 갱신은 날짜별 `is_backfill=1`로 기록합니다. 이력이 없거나 실패·진행 중인 날은 복구 대상입니다. 날짜를 지정한 수동 실행은 지정한 날짜만 처리합니다.
+- 자정 이후 클릭·반응·재검색은 순위와 글감 산정에 쓰지 않습니다. 지연된 **검색 시작** 때문에 검색량이나 무결과 수가 바뀌면 해당 날짜의 이용 통계와 트렌드를 대조하고 순위·글감 집계의 별도 재처리 여부를 확인합니다.
 
 ## 서버에서 켜기
 

@@ -11,6 +11,7 @@ from lake import CLEAN, MART, Lake
 from lake_daily import CHECKS, LATE_DAYS, days_between, save_checks, status_of
 from lake_daily import JOB as SILVER_JOB
 from late import redo
+from search_schedule import scheduled_date, successful_updates
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from virtual_members import TABLE as VIRTUAL
@@ -197,19 +198,20 @@ def publish_checked(
     save_checks(engine, day, checks)
 
 
-def targets(lake: Lake, day: date) -> list[date]:
+def targets(lake: Lake, day: date, *, changed_only: bool = False) -> list[date]:
     """최근 지연 허용 구간에 실버가 바뀌면 그 날과 자정 직전 검색을 다시 계산한다."""
     result = []
     for past in days_between(day - (LATE_DAYS + 1) * ONE_DAY, day - ONE_DAY):
         if not complete(lake, past):
             continue
-        if past == day - ONE_DAY:
+        if not changed_only and past == day - ONE_DAY:
             result.append(past)
             continue
         if not complete(lake, past + ONE_DAY):
             continue
         if not lake.has(FACT, past):
-            result.append(past)
+            if not changed_only:
+                result.append(past)
             continue
         written = saved_at(lake, FACT, past)
         if any(
@@ -325,10 +327,14 @@ def main() -> None:
         with recorded(engine, JOB, day) as run:
             run["rows"] = build(lake, engine, day)
             show(day, {"fact_search": run["rows"]})
-        if not args.date:
-            redo(
-                engine, JOB, targets(lake, last), lambda past: build(lake, engine, past)
+        scheduled = scheduled_date(args.date, last)
+        if not args.date or scheduled:
+            days = (
+                successful_updates(engine, JOB, targets(lake, day, changed_only=True))
+                if scheduled
+                else targets(lake, day)
             )
+            redo(engine, JOB, days, lambda past: build(lake, engine, past))
         lake.prune(FACT, day)
     finally:
         spark.stop()
