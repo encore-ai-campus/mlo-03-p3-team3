@@ -1,27 +1,16 @@
 """Kafka 행동 이벤트를 tmi.user_activities에 저장한다."""
 
-import logging
-import os
-import signal
 from datetime import UTC, datetime, timedelta
-from threading import Event
 from uuid import UUID
 
 from bson.codec_options import CodecOptions
-from pymongo import MongoClient, ReadPreference
+from pymongo import ReadPreference
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
-from .consumer import (
-    ConsumerError,
-    InvalidEvent,
-    consumer_client,
-    kafka_config,
-    quarantine_client,
-    run,
-)
-from .event_wire import bson_id, decode, utc_date, validate_contract
+from .consumer import InvalidEvent, serve
+from .event_wire import bson_id, read_event, utc_date
 from .event_wire import load_contracts as load_event_contracts
 
 TOPIC = "tmi.activity.recorded.v1"
@@ -50,7 +39,6 @@ EVENT_TYPES = (
 FOLLOW_TYPES = {"follow.created", "follow.removed"}
 IDENTITY_FIELDS = ("user_id", "event_type", "aggregate_type", "aggregate_id")
 OPTIONAL_FIELDS = ("device", "session_id", "event_seq", "received_at")
-logger = logging.getLogger(__name__)
 
 
 def load_contracts() -> dict:
@@ -68,16 +56,10 @@ def bson_payload_value(name, value):
 
 
 def activity_document(message, contracts) -> dict | None:
-    event = decode(message.value())
-    event_type = event.get("event_type")
-    if not isinstance(event_type, str) or not event_type:
-        raise InvalidEvent("invalid_envelope")
-    if event_type not in contracts:
+    event = read_event(message, contracts, 1)
+    if event is None:
         return None
-    if type(event.get("schema_version")) is not int or event["schema_version"] != 1:
-        raise InvalidEvent("unsupported_schema_version")
-
-    event = validate_contract(message, event, contracts[event_type])
+    event_type = event["event_type"]
 
     payload = event["payload"]
     actor = payload["follower_id"] if event_type in FOLLOW_TYPES else payload.pop("user_id")
@@ -151,30 +133,7 @@ def activity_collection(client):
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO)
-    stopping = Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stopping.set())
-    uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        logger.error("MONGODB_URI 환경변수가 필요합니다.")
-        return 1
-    try:
-        config = kafka_config()
-        with MongoClient(uri, timeoutMS=3_000) as client:
-            store = ActivityStore(activity_collection(client))
-            producer = quarantine_client(config)
-            run(consumer_client(config, GROUP), producer, TOPIC, store, stopping.is_set)
-    except ConsumerError as exc:
-        logger.error("%s", exc)
-        return 1
-    except Exception:  # noqa: BLE001
-        # 라이브러리 예외에는 접속 주소나 레코드 값이 포함될 수 있다.
-        logger.error(
-            "행동 이벤트 컨슈머가 중단됐습니다. 접속 설정과 Kafka·MongoDB 상태를 확인하세요."
-        )
-        return 1
-    return 0
+    return serve("행동", GROUP, TOPIC, lambda client: ActivityStore(activity_collection(client)))
 
 
 if __name__ == "__main__":

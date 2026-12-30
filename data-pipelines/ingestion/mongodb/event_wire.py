@@ -104,3 +104,16 @@ def validate_contract(message, event: dict, contract) -> dict:
             raise InvalidEvent("invalid_headers")
 
     return event
+
+
+def read_event(message, contracts, version: int) -> dict | None:
+    """계약을 확인한 이벤트. 이 컨슈머가 다루지 않는 유형이면 None이다."""
+    event = decode(message.value())
+    event_type = event.get("event_type")
+    if not isinstance(event_type, str) or not event_type:
+        raise InvalidEvent("invalid_envelope")
+    if event_type not in contracts:
+        return None
+    if type(event.get("schema_version")) is not int or event["schema_version"] != version:
+        raise InvalidEvent("unsupported_schema_version")
+    return validate_contract(message, event, contracts[event_type])
