@@ -17,15 +17,21 @@ from tmi_admin.core.errors import AppError
 from tmi_admin.modules.analytics.repository import analytics
 from tmi_admin.modules.analytics.window import Interval
 
-Level = Literal["campaign", "group", "creative"]
+Level = Literal["advertiser", "campaign", "group", "creative"]
 KST = timedelta(hours=9)
 JOB = "ad_performance"
 # 몇 번만 보인 광고의 중앙값은 믿기 어렵다(체류 시간 집계와 같은 기준).
 MIN_SAMPLES = 50
-KEYS = {"campaign": "g.campaign_id", "group": "g.id", "creative": "c.id"}
+KEYS = {
+    "advertiser": "p.advertiser_id",
+    "campaign": "g.campaign_id",
+    "group": "g.id",
+    "creative": "c.id",
+}
 JOIN = (
     "JOIN tmi_ads.ad_creatives c ON c.id = t.creative_id "
     "JOIN tmi_ads.ad_groups g ON g.id = c.ad_group_id "
+    "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id "
 )
 SUMS = ("served", "viewable", "clicks", "invalid_clicks", "spend")
 CSV_COLUMNS = (
@@ -144,6 +150,7 @@ def _names(db: Session, level: Level, ids: list[int]) -> dict[int, str]:
     if not ids:
         return {}
     sql = {
+        "advertiser": "SELECT id, name FROM tmi_ads.advertisers",
         "campaign": "SELECT id, name FROM tmi_ads.ad_campaigns",
         "group": "SELECT g.id, p.name FROM tmi_ads.ad_groups g "
         "JOIN tmi_ads.ad_campaigns p ON p.id = g.campaign_id",

@@ -12,7 +12,10 @@ const SIZE = 20
 const type = ref('')
 const page = ref(1)
 const total = useResource(() => 'admin/ads/billing/summary')
-const list = useResource(() => 'admin/ads/billing/transactions?' + new URLSearchParams({ page: page.value, size: SIZE, ...(type.value && { type: type.value }) }))
+const filters = computed(() => type.value ? { type: type.value } : {})
+const transactions = 'admin/ads/billing/transactions'
+const list = useResource(() => transactions + '?' + new URLSearchParams({ page: page.value, size: SIZE, ...filters.value }))
+const download = computed(() => '/api/' + transactions + '/export?' + new URLSearchParams(filters.value))
 const picked = ref(null)
 const panel = ref(null)
 const notify = inject('notify', () => {})
@@ -48,10 +51,20 @@ function done(message) {
   <section class="stack">
     <p class="muted">실제 결제가 아닌 시험용 가상 금액입니다. 크레딧은 광고주 화면에서 지급합니다.</p>
     <RequestStatus :busy="total.busy.value" :error="total.error.value" @retry="total.reload" />
-    <MetricCards v-if="total.data.value" :items="cards" />
+    <template v-if="total.data.value">
+      <MetricCards :items="cards" />
+      <article v-if="total.data.value.mismatches != null" class="panel stack">
+        <h2>가상 광고비 원장 대조</h2>
+        <p>과금 {{ total.data.value.charge_count }}건 · 취소 {{ total.data.value.reversal_count }}건 · 순과금 {{ total.data.value.charge_count - total.data.value.reversal_count }}건 ({{ won(total.data.value.net_spend) }})</p>
+        <p v-if="total.data.value.mismatches" class="warn" role="alert">잔액 불일치 {{ total.data.value.mismatches }}곳 · 차액 절댓값 합계 {{ won(total.data.value.absolute_gap) }}</p>
+        <p v-else>광고주별 거래 합계와 현재 잔액이 일치합니다.</p>
+        <small>전체 기간 · {{ when(total.data.value.as_of) }} 기준</small>
+      </article>
+    </template>
     <div class="tools">
       <select v-model="type" aria-label="거래 종류" @change="page = 1"><option value="">모든 거래</option><option v-for="(name, id) in MONEY" :key="id" :value="id">{{ name }}</option></select>
       <button @click="total.reload(); list.reload()">새로고침</button>
+      <a v-if="list.data.value?.total" download :href="download">조회 결과 {{ list.data.value.total.toLocaleString('ko-KR') }}건 CSV 다운로드</a>
     </div>
     <article v-if="picked" ref="panel" class="panel stack" tabindex="-1" aria-label="과금 취소">
       <div class="line"><h2>과금 취소</h2><button @click="picked = null">닫기</button></div>
