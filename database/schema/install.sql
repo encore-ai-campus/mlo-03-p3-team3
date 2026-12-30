@@ -806,6 +806,17 @@ CREATE TABLE `post_surge_5m` (
     KEY `idx_post_surge_5m_1` (`is_surge`, `window_end`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `user_interest_scores` (
+    `user_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.users.id',
+    `interest_type` VARCHAR(10) NOT NULL COMMENT 'tag/author/post',
+    `interest_id` BIGINT UNSIGNED NOT NULL COMMENT '태그 번호, 글쓴이의 회원 번호, 글 번호',
+    `impression_count` INT UNSIGNED NOT NULL COMMENT '홈 피드에서 본 수, 태그와 글쓴이는 3번 이상만',
+    `interested_count` INT UNSIGNED NOT NULL COMMENT '관심을 보인 수',
+    `score` DECIMAL(5,4) NOT NULL COMMENT '회원의 평소보다 관심 있으면 0보다 큼, -1~1',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 시각',
+    PRIMARY KEY (`user_id`, `interest_type`, `interest_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `retention_cohort` (
     `cohort_date` DATE NOT NULL,
     `day_n` SMALLINT NOT NULL COMMENT '1/7/30',
@@ -1274,6 +1285,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi_admin.content_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · content_hourly'),
     ('tmi_admin.post_dwell_daily', 'analytics', 'insight', 'identifiable', '게시물별 하루 체류 시간'),
     ('tmi_admin.post_surge_5m', 'analytics', 'insight', 'identifiable', '최근 5분 관심 급증 게시물'),
+    ('tmi_admin.user_interest_scores', 'analytics', 'insight', 'identifiable', '회원의 지금 관심 태그와 글쓴이, 최근 본 글'),
     ('tmi_admin.retention_cohort', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · retention_cohort'),
     ('tmi_admin.incident_summary', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · incident_summary'),
     ('tmi_admin.aggregation_freshness', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · aggregation_freshness'),

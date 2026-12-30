@@ -17,7 +17,10 @@
 
 ## 서버 배치와 배포 스크립트
 
-세 서비스를 서버 한 대에 함께 올리고 blue/green도 함께 전환합니다. `deploy: backend`는 세 백엔드를, `deploy: frontend`는 세 화면을 배포합니다.
+SNS·관리자·광고주는 **같은 계층 안에서 세 앱을 함께** 배포합니다. 화면과 API의 blue/green 전환은 별개입니다. [HAProxy 요청 경로](../haproxy/README.md#요청-경로)에서 Host별 화면 포트와 API 포트를 확인하세요.
+
+- `deploy: backend`는 대기 FastAPI 서버 한 대에 세 백엔드를 설치합니다. 각 포트의 `/api/health`와 OpenAPI 제목을 확인한 뒤 세 API 풀을 한 번에 전환합니다.
+- `deploy: frontend`는 대기 Nginx 서버 한 대에 세 화면을 설치합니다. 설치기는 80번 포트에 Host별로 요청해 응답을 배포한 `index.html`과 비교합니다. 실제 [화면 라우팅](../nginx/README.md)은 서비스별 포트를 사용합니다.
 
 | 서비스 | FastAPI 포트 | FastAPI 폴더 | systemd 유닛 | Nginx 화면 폴더 |
 | --- | --- | --- | --- | --- |
@@ -35,10 +38,17 @@
 | [install_spark.sh](install_spark.sh) | [Spark VM](../spark/README.md)에 새 코드를 설치하고 켭니다. Kafka와 DB에 닿지 못하면 이전 코드로 되돌립니다. |
 | [install_simulator.py](install_simulator.py) | 시뮬레이션 PC의 [가상 사용자 실행기](../../simulation/live/README.md)를 잠깐 멈추고 새 코드로 바꿉니다. 다시 돌지 못하면 이전 코드로 되돌립니다. root가 필요 없고, 동시 접속을 재는 시간에는 설치하지 않습니다. |
 
-- 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
+관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
+
+### 데이터 배포 범위
+
+- 수집 서버의 `install_data_pipelines.sh`와 Gateway의 `install_spark.sh`는 별도 작업입니다. 수집 서버에 `transforms`를 설치해도 Gateway의 systemd 예약은 바뀌지 않습니다. [Spark 설치 순서](../spark/README.md#설치-순서)에서 패키지 생성, 설치 전 검사와 전환 단계를 확인하세요.
 - 발행기와 컨슈머를 배포하는 묶음에는 [하루 집계](../../data-pipelines/transforms/README.md) 폴더 `data-pipelines/transforms`도 넣습니다. 없으면 설치가 서비스를 바꾸기 전에 멈춥니다.
 - 발행기와 컨슈머는 blue/green과 관계없이 동작하므로 두 서버에 모두 설치합니다. 코드를 바꾸는 몇 초 동안 생긴 이벤트는 DB와 Kafka에 남아 있다가 이어서 처리됩니다. 세 백엔드 배포와 따로 실행합니다.
-- 가상 사용자 실행기는 Jenkins가 아니라 시뮬레이션 PC가 매일 `main`에서 받아 갑니다([설치 방법](../../simulation/live/README.md#새-코드-설치)). Jenkins의 SSH 서버 목록에 이 PC가 없기 때문입니다. 등록되면 같은 스크립트를 Jenkins에서 부를 수 있습니다.
+
+### 실행 환경
+
+- 가상 사용자 실행기는 시뮬레이션 PC가 매일 `main`에서 받아 갑니다([설치 방법](../../simulation/live/README.md#새-코드-설치)). Jenkins의 SSH 서버 목록에 이 PC가 없기 때문입니다. 등록되면 같은 스크립트를 Jenkins에서 부를 수 있습니다.
 - 서버 주소는 저장소에 두지 않고 Jenkins 작업에서 넘깁니다.
 
 ### HAProxy와 Nginx에 필요한 설정

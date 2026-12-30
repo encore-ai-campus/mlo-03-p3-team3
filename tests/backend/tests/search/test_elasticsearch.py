@@ -6,35 +6,13 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from tmi_sns.core.config import settings
-from tmi_sns.db import elasticsearch
-from tmi_sns.main import app
 from tmi_sns.modules.posts.models import Post
 from tmi_sns.modules.search.es_repository import _query
 
 WHEN = datetime(2026, 1, 1, 0, 0, 0, 123000)
 STAMP = 1767225600123
-
-
-@pytest.fixture
-def es_api(engine, monkeypatch):
-    requests = []
-    replies = []
-
-    def reply(request):
-        assert request.method == "POST" and request.url.path == "/posts/_search"
-        requests.append(json.loads(request.content))
-        return replies.pop(0)
-
-    client = httpx2.Client(base_url="http://es/posts/", transport=httpx2.MockTransport(reply))
-    monkeypatch.setattr(settings, "search_backend", "elasticsearch")
-    monkeypatch.setattr(elasticsearch, "connect", lambda index, timeout: client)
-    with TestClient(app) as api:
-        yield api, requests, replies
-    assert client.is_closed
 
 
 def hits(*ids):

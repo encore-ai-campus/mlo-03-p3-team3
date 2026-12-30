@@ -6,6 +6,12 @@
 - ES는 **임시로 한 대에 구성한 상태**에서 쟀습니다. ELK 구성으로 바꾸면 다시 측정해야 합니다.
 - 관련: [검색 구조](search-architecture.md), [개선 전 상태와 계획](search-performance-plan.md), [측정 도구](../../simulation/loadtest/README.md), [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)
 
+## 측정 이후의 검색 경로
+
+이 문서에서 ‘현재’와 전환 계획은 2026년 12월 22~23일의 시험 구성을 가리킵니다. 당시 임시 ES에서 초당 25건까지 확인했으며 더 높은 부하의 상한은 이 결과만으로 알 수 없습니다.
+
+이후의 [게시물 검색 경로](../../services/sns/backend/tmi_sns/modules/search/service.py)는 `SEARCH_BACKEND` 설정에 따라 달라집니다. Elasticsearch를 사용하는 구성에서는 [`tmi-posts` 별칭과 v2 색인](../../infra/elasticsearch/README.md), [Logstash 변경분 동기화](../../infra/logstash/README.md)를 함께 확인하세요. 두 구성의 처리량을 비교하려면 버전, 게시물 수, 질의 분포와 서버 자원을 맞춰야 합니다.
+
 ## 1. 결론
 
 **게시물 검색은 ES가 유리합니다.** 지금 규모에서도 빠르지만, 글이 늘어날 때의 차이가 더 큽니다.

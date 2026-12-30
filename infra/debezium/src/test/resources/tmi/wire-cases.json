@@ -160,6 +160,28 @@
   }
  },
  {
+  "name": "account.nickname_changed",
+  "row": {
+   "id": "64281",
+   "event_id": "00000000-0000-4000-8000-000000000081",
+   "event_type": "account.nickname_changed",
+   "schema_version": 1,
+   "aggregate_type": "user",
+   "aggregate_id": "7",
+   "payload": "{\"user_id\":7}",
+   "occurred_at_ms": 1798517100123
+  },
+  "expected": {
+   "topic": "tmi.ops.recorded.v1",
+   "key": "7",
+   "headers": {
+    "event_type": "account.nickname_changed",
+    "schema_version": "1"
+   },
+   "value": "{\"event_id\":\"00000000-0000-4000-8000-000000000081\",\"event_seq\":64281,\"event_type\":\"account.nickname_changed\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T04:05:00.123Z\",\"aggregate_type\":\"user\",\"aggregate_id\":7,\"payload\":{\"user_id\":7}}"
+  }
+ },
+ {
   "name": "account.withdrawn",
   "row": {
    "id": "64152",

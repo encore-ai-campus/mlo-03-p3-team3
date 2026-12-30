@@ -29,7 +29,7 @@ from tmi_sns.modules.events.payloads import SearchServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from tmi_sns.modules.posts.tags import normalize_tag
-from tmi_sns.modules.search import es_repository, tracking
+from tmi_sns.modules.search import directory, es_repository, tracking
 from tmi_sns.modules.search.models import SearchKeyword
 from tmi_sns.modules.search.schemas import (
     SearchCounts,
@@ -100,15 +100,20 @@ def _posts_stmt(viewer: User | None, hidden: set[int], q: str):
     )
 
 
-def _users_stmt(hidden: set[int], q: str):
+def _users_stmt(hidden: set[int], q: str, es=None):
     # 두 조건을 OR로 묶으면 회원 전체를 profiles와 한 명씩 연결한다(#179).
     # 닉네임은 profiles만 훑고 핸들은 인덱스로 찾은 뒤 합쳐서, 일치한 회원만 읽는다.
-    matched = union(
-        select(Profile.user_id.label("id")).where(
-            Profile.nickname.like(_like_pattern(q), escape="\\")
-        ),
-        select(User.id).where(User.handle.like(_like_pattern(q, prefix_only=True), escape="\\")),
-    ).subquery()
+    nicknames = select(Profile.user_id.label("id")).where(
+        Profile.nickname.like(_like_pattern(q), escape="\\")
+    )
+    handles = select(User.id).where(
+        User.handle.like(_like_pattern(q, prefix_only=True), escape="\\")
+    )
+    ids = directory.candidates(es, "user", q)
+    if ids is not None:
+        nicknames = nicknames.where(Profile.user_id.in_(ids))
+        handles = handles.where(User.id.in_(ids))
+    matched = union(nicknames, handles).subquery()
     stmt = select(User).join(matched, matched.c.id == User.id).where(User.status != "withdrawn")
     if hidden:
         stmt = stmt.where(User.id.notin_(hidden))
@@ -120,9 +125,9 @@ def _tag_posts(viewer: User | None, hidden: set[int]):
     return public_posts(viewer, hidden).join_from(Post, PostHashtag, PostHashtag.post_id == Post.id)
 
 
-def _tags_stmt(viewer: User | None, hidden: set[int], q: str):
+def _tags_stmt(viewer: User | None, hidden: set[int], q: str, es=None):
     name = normalize_tag(q) or q
-    return (
+    stmt = (
         _tag_posts(viewer, hidden)
         .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
         .with_only_columns(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
@@ -132,6 +137,8 @@ def _tags_stmt(viewer: User | None, hidden: set[int], q: str):
         )
         .group_by(Hashtag.id, Hashtag.name)
     )
+    ids = directory.candidates(es, "tag", name)
+    return stmt.where(Hashtag.id.in_(ids)) if ids is not None else stmt
 
 
 def _page_ids(
@@ -291,10 +298,12 @@ def search(
             db, _posts_stmt(viewer, hidden, q), Post, SECTION_SIZE, None, es=es, q=q, hidden=hidden
         )
         user_ids, _, counts["users"] = _page_ids(
-            db, _users_stmt(hidden, q), User, SECTION_SIZE, None
+            db, _users_stmt(hidden, q, es), User, SECTION_SIZE, None
         )
         users, user_ids = _users(db, user_ids)
-        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(viewer, hidden, q), SECTION_SIZE)
+        tags, counts["tags"], tag_ids = _tag_rows(
+            db, _tags_stmt(viewer, hidden, q, es), SECTION_SIZE
+        )
         response.sections = SearchSections(
             posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
             users=users,
@@ -320,13 +329,13 @@ def search(
         response.items = to_summaries(db, posts_in_order(db, ids, viewer, hidden), viewer)
     elif scope == "users":
         ids, response.next_cursor, counts["users"] = _page_ids(
-            db, _users_stmt(hidden, q), User, limit, cursor
+            db, _users_stmt(hidden, q, es), User, limit, cursor
         )
         response.items, user_ids = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
         response.items, counts["tags"], tag_ids = _tag_rows(
-            db, _tags_stmt(viewer, hidden, q), limit
+            db, _tags_stmt(viewer, hidden, q, es), limit
         )
         cursor = None
 

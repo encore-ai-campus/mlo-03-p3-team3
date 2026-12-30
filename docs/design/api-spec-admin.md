@@ -33,8 +33,18 @@
 | GET | /api/admin/overview | 운영자·분석가·관리자 | P0 | 종합 대시보드 KPI(O01–O05) |
 | GET | /api/admin/stats/{metric} | 분석가·관리자(운영자는 안전 지표만) | P0 | 지표 시계열 |
 | GET | /api/admin/stats/search/keywords | 분석가·관리자 | P0 | 인기·급상승·무결과 키워드(S10·S11) |
+| GET | /api/admin/keywords/conversion | 분석가·관리자 | P1 | 최초 검색 탭별 게시글 전환과 응답 시간 분포 |
 | GET | /api/admin/stats/{metric}/export | 분석가·관리자 | P1 | CSV(C07) |
 | GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | 집계 최신성(C06·O05) |
+
+### GET /api/admin/keywords/conversion
+
+[검색 전환 집계](../../data-pipelines/transforms/SEARCH_DAILY.md#검색-전환과-응답-시간)의 기간별 합계를 반환합니다. `from`, `to`, `compare`는 검색 통계의 기간 규칙을 따릅니다. 기간은 최대 31일, 정수 시간 단위입니다. 마지막으로 완료된 정각까지 조회합니다. `scope`는 첫 검색의 탭으로, 기본값 `all`은 통합 탭이며 그 외 `posts`, `users`, `tags`를 지원합니다. 검색어·회원·게시글 번호나 개인별 이동 경로는 반환하지 않습니다.
+
+- `current`와 `previous`에 UTC 시작·종료(`start`, `end`), 조회된 시간 수(`hours`), 상태(`state`)를 제공합니다. 검색이 발생한 시간 중 고유 검색 회원이 5명 미만인 시간이 하나라도 있으면 해당 기간을 `protected`로 표시하고 수치는 생략합니다. 검색이 0건인 시간은 보호 여부를 판단할 때 제외합니다.
+- 단계·클릭·회원·응답 시간 지표 12개가 모두 있는 시간만 합산합니다. `missing`은 집계가 없거나 최신 실행의 성공을 확인하지 못한 경우입니다. `partial`은 조회된 시간만의 합계입니다. 모든 시간이 집계되면 `provisional` 또는 `final`입니다. `pending`이 참이면 관찰 중이므로 비율과 이탈을 보류합니다.
+- `click_rate`는 첫 결과가 있는 검색 중 게시글·회원·태그를 하나라도 누른 검색(`clicked`)의 백분율입니다. `stages`는 정상 검색 → 결과 있음 → 게시글 클릭 → 상세 열람 → 좋아요·댓글 순으로 건수(`count`), 직전 단계 대비 백분율(`rate`), 이탈 건수(`lost`)를 제공합니다.
+- `unmeasured`는 상세 열람을 연결할 수 없는 게시글 클릭 검색 수입니다. 이때 클릭→열람의 전환율과 이탈은 null입니다. 확인한 열람이 하나도 없다면 열람·반응 건수도 null입니다. 분모가 0인 비율은 null로 둡니다. `latency`는 첫 응답 시간의 구간별 건수입니다.
 
 ### GET /api/admin/stats/search/export
 

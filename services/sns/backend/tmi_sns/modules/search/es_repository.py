@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from tmi_sns.core.errors import service_unavailable
 from tmi_sns.core.pagination import decode_cursor, invalid_cursor
 from tmi_sns.modules.posts.models import Post
+from tmi_sns.modules.search import failover
 
 _EPOCH = datetime(1970, 1, 1)
 # 동기화가 크게 밀렸을 때 검색 한 건이 인덱스 전체를 순회하지 않도록 제한한다.
@@ -45,11 +46,13 @@ def _fetch(client: httpx2.Client, body: dict) -> list[int]:
         response = client.post("_search", json=body)
         response.raise_for_status()
         data = response.json()
-        if data["timed_out"] is not False or data["_shards"]["failed"] != 0:
-            raise service_unavailable()
+        if data["timed_out"] is not False:
+            raise failover.Unavailable("timeout")
+        if data["_shards"]["failed"] != 0:
+            raise failover.Unavailable("partial")
         hits = data["hits"]["hits"]
         if not isinstance(hits, list) or len(hits) > body["size"]:
-            raise service_unavailable()
+            raise failover.Unavailable("invalid")
         ids = []
         previous = body.get("search_after")
         for hit in hits:
@@ -61,15 +64,24 @@ def _fetch(client: httpx2.Client, body: dict) -> list[int]:
                 or hit["_id"] != str(post_id)
                 or (previous and (stamp, post_id) >= (previous[0], int(previous[1])))
             ):
-                raise service_unavailable()
+                raise failover.Unavailable("invalid")
             previous = hit["sort"]
             ids.append(post_id)
         if hits:
             body["search_after"] = hits[-1]["sort"]
         return ids
+    except httpx2.TimeoutException:
+        raise failover.Unavailable("timeout") from None
+    except httpx2.TransportError:
+        raise failover.Unavailable("connection") from None
+    except httpx2.HTTPStatusError as exc:
+        if exc.response.status_code < 500 and exc.response.status_code not in (408, 429):
+            failover.note("rejected")
+            raise service_unavailable() from None
+        raise failover.Unavailable("http") from None
     except (httpx2.HTTPError, ValueError, KeyError, TypeError, OverflowError):
         # ES 응답 본문에는 쿼리와 원문이 포함될 수 있다.
-        raise service_unavailable() from None
+        raise failover.Unavailable("invalid") from None
 
 
 def verified_rows(
@@ -88,6 +100,23 @@ def verified_rows(
             raise invalid_cursor()
         body["search_after"] = [(created_at - _EPOCH) // timedelta(milliseconds=1), post_id]
 
+    gate = failover.circuit(client)
+    token = gate.enter()
+    if token is None:
+        failover.note("blocked")
+        return failover.fallback(db, stmt, size, cursor)
+    reason = None
+    try:
+        return _verified(client, db, stmt, body, size)
+    except failover.Unavailable as exc:
+        reason = str(exc)
+        failover.note(reason)
+    finally:
+        gate.finish(token, reason)
+    return failover.fallback(db, stmt, size, cursor)
+
+
+def _verified(client, db, stmt, body, size):
     rows = []
     for _ in range(_MAX_BATCHES):
         ids = _fetch(client, body)

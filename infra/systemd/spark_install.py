@@ -396,9 +396,10 @@ def deploy(stage, args):
     files = {name: (source / name).read_bytes() for name in base}
     mode = inspect(source)
     print("Search timers:", mode, "-> current", flush=True)
-    # 기존 예약은 enabled/active를 각각 유지한다. 새로 설치한 타이머만 켠다.
+    # 기존 예약은 enabled/active를 유지한다. 업그레이드에서 새 일반 예약은 설치만 한다.
     before = {}
     new = []
+    pending = set()
     listed = timer_names()
     for name in base:
         old = existing(SYSTEM / name)
@@ -413,6 +414,10 @@ def deploy(stage, args):
             require(name not in listed, f"unexpected timer owner: {name}")
             require(not (STAMPS / ("stamp-" + name)).exists(), f"stale persistent timer: {name}")
             new.append(name)
+            if previous is not None:
+                pending.add(name)
+    if pending:
+        print("Install without activation: " + ", ".join(sorted(pending)), flush=True)
     if mode == "fresh":
         files.update({name: (source / name).read_bytes() for name in [TEMPLATE, *sorted(TIMERS)]})
         new.extend(sorted(TIMERS))
@@ -483,12 +488,17 @@ def deploy(stage, args):
                         f"timer already on: {name}",
                     )
                     require(not (STAMPS / ("stamp-" + name)).exists(), f"stamp changed: {name}")
+                if name in pending:
+                    continue
                 started.append(name)
                 ctl("enable", "--now", name)
             require(inspect(source) == expect, "incomplete cutover")
             for name in timers:
                 require(
-                    state_of_timer(name) == before.get(name, ("enabled", "active")),
+                    state_of_timer(name)
+                    == before.get(
+                        name, ("disabled", "inactive") if name in pending else ("enabled", "active")
+                    ),
                     f"timer state changed: {name}",
                 )
             require(time.monotonic() - start < 90, "cutover took too long")

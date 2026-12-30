@@ -4,6 +4,10 @@
 >
 > **이번 개발은 AI-ready 데이터까지입니다.** 모델 학습, 배포, 운영(MLOps)은 [추후 단계](#9-추후-단계-mlops)에서 합니다.
 
+**[구현 흐름과 확인 방법](../../../data-pipelines/README.md#3-안전-관제)**
+
+[반복 행동 탐지](../../../data-pipelines/transforms/ABUSE_WATCH.md)가 만든 사건은 [운영자가 검토](../../admin-safety.md)합니다. [안전 관제 일 배치](../../../data-pipelines/transforms/SAFETY_DAILY.md)에서 신고·조치·이의제기를 연결하는 기준과 관리자 집계의 제외 조건을 확인하세요.
+
 | 요청 부서 | 받는 부서 | 팩트 테이블 | AI가 쓸 데이터 |
 | --- | --- | --- | --- |
 | 안전운영팀 | 데이터팀 | `fact_safety_case` 사건 한 건이 한 행 | 판정이 붙은 유해 글 학습 자료 |

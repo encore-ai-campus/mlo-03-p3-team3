@@ -1,17 +1,33 @@
 # TMI 5개 서비스 분담
 
-2026-12-18 · 팀 합의용 초안 · 기준 [TMI 기획서 v0.4](../planning/tmi-service-spec.md) §7
+2026-12-18 · 팀 합의용 초안 · 작성 당시 v0.4 · 현재 기준 [TMI 기획서 v0.6](../planning/tmi-service-spec.md) §7
 
-> 담당자 이름은 적지 않는다. 팀 회의에서 서비스별 담당(정·부)을 정한 뒤 GitHub 이슈의 Assignees로 관리한다.
+여기서 말하는 서비스 5개는 팀의 **기능 분담 영역**입니다. 구현은 [SNS](../../services/sns/README.md), [관리자](../../services/admin/README.md), [광고주](../../services/advertiser/README.md) 앱 3개로 나뉩니다. 변경할 파일은 [프로젝트 구조](../project-structure.md)에서, 함께 전환되는 앱은 [배포 가이드](../../infra/jenkins/README.md)에서 확인하세요.
+
+> 담당자 이름은 이 문서에 적지 않습니다. 팀 회의에서 서비스별 정·부 담당을 정한 뒤 GitHub 이슈의 Assignees로 관리합니다.
 
 ## 1. 분담 원칙
 
-- **서비스 세로 분할**: 한 서비스 담당이 화면(Vue)·API(FastAPI)·마이그레이션·테스트를 끝까지 맡는다.
-- **소유 디렉터리**: 아래 경로는 해당 서비스가 기본 작성자다. 다른 서비스가 고쳐야 하면 PR 리뷰어로 그 서비스 담당을 지정한다.
-- **공용 파일 조정자**: 여러 서비스가 함께 고치는 파일은 조정 서비스 한 곳이 정리한다(§4).
-- **정·부 담당**: 서비스마다 부담당을 둬 결석·지연 시 이어받는다. 부담당은 해당 PR의 기본 리뷰어다.
+- **서비스 세로 분할**: 한 서비스 담당이 화면(Vue)·API(FastAPI)·마이그레이션·테스트를 끝까지 맡습니다.
+- **소유 디렉터리**: 아래 경로는 해당 서비스가 기본 작성자입니다. 다른 서비스가 고쳐야 하면 PR 리뷰어로 그 서비스 담당을 지정하세요.
+- **공용 파일 조정자**: 여러 서비스가 함께 고치는 파일은 조정 서비스 한 곳이 정리합니다(§4).
+- **정·부 담당**: 서비스마다 부담당을 둬 결석·지연 시 이어받습니다. 부담당은 해당 PR의 기본 리뷰어입니다.
 
 ## 2. 서비스와 소유 디렉터리
+
+### 구현 경로 찾기
+
+| 영역 | 관련 코드 |
+| --- | --- |
+| 계정·관계 | SNS [계정](../../services/sns/backend/tmi_sns/modules/accounts), [관계](../../services/sns/backend/tmi_sns/modules/social), [로그인 화면](../../services/sns/frontend/src/views/auth) |
+| 콘텐츠 | SNS [게시물](../../services/sns/backend/tmi_sns/modules/posts), [미디어](../../services/sns/backend/tmi_sns/modules/media), [게시물 화면](../../services/sns/frontend/src/views/posts) |
+| 탐색·소통 | SNS [피드](../../services/sns/backend/tmi_sns/modules/feed), [검색](../../services/sns/backend/tmi_sns/modules/search), [알림](../../services/sns/backend/tmi_sns/modules/notifications), [채팅](../../services/sns/backend/tmi_sns/modules/chat), [광고](../../services/sns/backend/tmi_sns/modules/ads) |
+| 데이터·통계 | [이벤트 계약](../../contracts/events), [파이프라인](../../data-pipelines), [관리자 통계](../../services/admin/backend/tmi_admin/modules/analytics) |
+| 안전·운영 | [SNS 안전 기능](../../services/sns/backend/tmi_sns/modules/moderation), [관리자 조치](../../services/admin/backend/tmi_admin/modules/moderation), [관리자 광고](../../services/admin/backend/tmi_admin/modules/ads), [광고주 광고](../../services/advertiser/backend/tmi_advertiser/modules/ads), [관제](../../infra/monitoring/README.md) |
+
+### 기획 당시의 소유 경로 제안
+
+아래 표는 기능 ID와 담당 영역을 정리한 초안입니다. 앱을 분리하기 전의 상대 경로도 포함합니다. 위 구현 경로는 코드 위치를 안내하며 담당자 변경을 뜻하지 않습니다.
 
 > 2026-12-18: 관리자 페이지는 후순위로 정했습니다. 사용자 서비스 단계의 서비스별 백엔드 기능 ID와, 이미지(`modules/media`)를 콘텐츠에서 안전·운영으로 옮긴 제안은 [SNS 백엔드 기능 분할](../design/sns-backend-features.md)의 "서비스별 분리 한눈에 보기"에 있습니다.
 
@@ -76,7 +92,7 @@
 
 ## 5. 서비스별 주요 스킬
 
-[팀 공용 스킬팩](../team-skills.md) 8종 중 서비스별로 자주 쓰는 것이다. 모든 서비스가 PR에는 `$team-git-workflow`를 쓴다.
+[팀 공용 스킬팩](../team-skills.md) 8종 중 서비스별로 자주 사용하는 항목입니다. 모든 서비스가 PR에는 `$team-git-workflow`를 사용합니다.
 
 | 서비스 | 스킬 |
 |---|---|

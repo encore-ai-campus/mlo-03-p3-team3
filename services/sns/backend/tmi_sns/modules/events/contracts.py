@@ -62,7 +62,10 @@ OUTBOX_EVENTS = (
     ("like.removed", 1, "post", LikePayload),
     *((f"follow.{action}", 1, "user", FollowPayload) for action in ("created", "removed")),
     *((f"block.{action}", 1, "user", BlockPayload) for action in ("created", "removed")),
-    *((f"account.{action}", 1, "user", AccountPayload) for action in ("created", "withdrawn")),
+    *(
+        (f"account.{action}", 1, "user", AccountPayload)
+        for action in ("created", "withdrawn", "nickname_changed")
+    ),
     ("report.created", 1, "report", ReportPayload),
     ("moderation.action_applied", 1, "moderation_action", ActionPayload),
     ("moderation.appealed", 1, "appeal", AppealPayload),

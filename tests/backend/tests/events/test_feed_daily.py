@@ -362,6 +362,20 @@ def test_interest_counts_every_tag_and_the_author(feed):
     assert feed.checks[NEXT]["DQ-S11"] == 0
 
 
+def test_stronger_reactions_give_more_points(feed):
+    feed.events(
+        shown("a"),  # 5초 이상 봤다: 0.25
+        shown("b", NOON + timedelta(hours=1)),
+        like(NOON + timedelta(hours=1, seconds=1)),  # 보고 좋아요: 0.75
+        shown("c", NOON + timedelta(hours=2)),
+        message("bookmark.added", NOON + timedelta(hours=2, seconds=1), post_id=1),  # 1점까지
+        shown("d", NOON + timedelta(hours=3), ms=300),  # 지나쳤다: 0
+    )
+    feed.run()
+    rows = feed.store.read(job.INTEREST, [DAY]).where("interest_type = 'author'").collect()
+    assert [float(r.interest_points) for r in rows] == [2.0]
+
+
 def test_dimensions_hold_the_current_values(feed):
     feed.copies(media=((1, "image", "attached"), (1, "video", "attached"), (2, "image", "deleted")))
     feed.events(shown("a"))

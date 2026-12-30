@@ -26,6 +26,9 @@ REACT_MINUTES = 30  # 노출 뒤 이 안의 반응만 그 노출에 붙인다.
 INTEREST_DAYS = 28
 INTERESTED_MS = 5000
 SKIPPED_MS = 500
+# 노출 한 번에서 얻는 관심 점수. 5초 이상 보기, 좋아요, 더 큰 반응(북마크, 댓글, 팔로우)을 더하고
+# 1점을 넘지 않는다. 비율은 우리가 정한 값이다. 인스타그램은 반응마다 무게가 다르다고만 밝혔다.
+WATCHED_POINT, LIKE_POINT, STRONG_POINT = 0.25, 0.5, 1
 SOURCE_TAG = "aihub한국어sns5000"  # 주제가 아니라 글을 가져온 곳을 적은 태그
 EXPOSURES = f"{CLEAN}/post_exposures"
 FACT = f"{MART}/fact_feed_impression"
@@ -171,12 +174,18 @@ WHERE e.reason IS NULL
         )
     )
 )
-INTEREST_SQL = f"""
-WITH mine AS (
+# 회원이 홈 피드에서 글을 본 한 번과 그 점수. user_interest_live도 이 규칙으로 센다.
+MINE_SQL = f"""
   SELECT *, (is_interested OR is_liked OR is_bookmarked OR is_commented OR is_author_followed)
-            AND NOT coalesce(is_not_interested, false) AS liked_it
+            AND NOT coalesce(is_not_interested, false) AS liked_it,
+         CASE WHEN is_not_interested THEN 0
+              ELSE least(1, if(is_interested, {WATCHED_POINT}, 0) + if(is_liked, {LIKE_POINT}, 0)
+                + if(is_bookmarked OR is_commented OR is_author_followed, {STRONG_POINT}, 0))
+         END AS points
   FROM recent WHERE user_id IS NOT NULL AND surface LIKE 'home%'
-), subjects AS (
+"""
+INTEREST_SQL = f"""
+WITH mine AS ({MINE_SQL}), subjects AS (
   SELECT 'author' AS interest_type, author_id AS interest_id, * FROM mine
   UNION ALL
   SELECT 'tag', t.hashtag_id, m.* FROM mine m
@@ -185,7 +194,8 @@ WITH mine AS (
 )
 SELECT user_id, interest_type, interest_id, count(*) AS impression_count,
        count_if(liked_it) AS interested_count, count_if(is_skipped) AS skipped_count,
-       max(exposed_at) AS last_exposed_at, bool_or(is_virtual) AS is_virtual
+       max(exposed_at) AS last_exposed_at, bool_or(is_virtual) AS is_virtual,
+       CAST(sum(points) AS DECIMAL(12,2)) AS interest_points
 FROM subjects GROUP BY user_id, interest_type, interest_id
 """
 # 첨부가 여러 개여도 글은 한 행이다. 학습 자료도 같은 규칙으로 종류를 정한다.

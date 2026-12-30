@@ -106,6 +106,7 @@
 | `interested_count` | BIGINT | 그중 5초 이상 봤거나 반응한 수. 관심 없음을 누른 것은 뺌 |
 | `skipped_count` | BIGINT | 그중 0.5초보다 짧게 본 수 |
 | `last_exposed_at` | TIMESTAMP | 마지막으로 본 시각(UTC) |
+| `interest_points` | DECIMAL(12,2) | 관심 점수의 합. 한 번 볼 때 5초 이상 보기 0.25, 좋아요 0.5, 저장·댓글·글쓴이 팔로우 1을 더해 최대 1점. 관심 없음을 누르면 0 |
 
 ### `mart.fact_search`
 

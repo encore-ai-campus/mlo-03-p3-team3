@@ -1,0 +1,12 @@
+{
+  "event_id": "74229517-e7d5-4c11-80ee-842536bb30c9",
+  "event_seq": 10517,
+  "event_type": "account.nickname_changed",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:15:07.123Z",
+  "aggregate_type": "user",
+  "aggregate_id": 16304,
+  "payload": {
+    "user_id": 16304
+  }
+}

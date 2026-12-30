@@ -313,7 +313,7 @@ def test_reads_the_table_the_daily_job_writes():
 
 def popular(engine) -> dict[int, float]:
     with Session(engine) as session:
-        return {item.id: item.score for item in recommend._load_popular(session)}
+        return {item.id: item.score for item in recommend.PopularCache().get(session)}
 
 
 def test_long_reads_rise_and_skipped_posts_sink(auth_client, engine, dwell):

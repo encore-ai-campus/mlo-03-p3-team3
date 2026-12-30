@@ -39,6 +39,7 @@ const fresh = ref(0)
 const result = ref(null)
 let searchContext = null
 const trending = ref([])
+const interests = ref([])
 const isTag = props.param.startsWith('#')
 // 탭이나 정렬을 바꾼 뒤 늦게 도착한 이전 응답은 버린다.
 let ticket = 0
@@ -195,6 +196,7 @@ async function loadSingle() {
 }
 function loadTrending() {
   discovery.trendingTags().then(data => { trending.value = data.items }).catch(() => {})
+  discovery.interestTags().then(data => { interests.value = data.items }).catch(() => {})
 }
 const timer = props.page === 'home' ? setInterval(checkNew, 30000) : null
 onUnmounted(() => clearInterval(timer))
@@ -335,9 +337,13 @@ function removedHere(id, blocked) {
         <a class="grow" href="#/profile"><b>{{ session.user.handle }}</b><template v-if="otherName(session.user)"><br><span class="muted">{{ otherName(session.user) }}</span></template></a>
         <button class="blue" @click="$emit('logout')">로그아웃</button>
       </div>
+      <template v-if="interests.length">
+        <b class="muted">내 관심 태그</b>
+        <button v-for="tag in interests" :key="tag.name" class="row" @click="search('#' + tag.name)"><b class="grow">#{{ tag.name }}</b></button>
+      </template>
       <b class="muted">지금 많이 쓰는 태그</b>
       <p v-if="!trending.length" class="muted">아직 집계된 태그가 없어요.</p>
-      <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)">{{ i + 1 }} <b class="grow">#{{ tag.name }}</b><small>24시간 {{ tag.post_count_24h }}개</small></button>
+      <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)">{{ i + 1 }} <b class="grow">#{{ tag.name }}</b></button>
       <small>© 2026 tmi</small>
     </aside>
   </div>
