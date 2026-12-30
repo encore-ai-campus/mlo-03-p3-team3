@@ -48,6 +48,7 @@ def seed(engine):
                         "post_count": 5 if key == 1 else 0,
                         "content_state": state,
                         "growth_rate": "0.25",
+                        **({"growth_verified": True} if key == 1 else {}),
                         "zero_rate": "0.2",
                     },
                     search_to_post_ratio=6 if key == 1 else None,
@@ -77,6 +78,8 @@ def test_gap_list_permissions_and_privacy(staff_client, admin_client, engine):
     empty, row, missing, protected = items
     assert row["searches"] == 30 and row["posts"] == 5 and row["search_to_post_ratio"] == 6
     assert row["zero_rate"] == 0.2 and row["growth_rate"] == 0.25
+    assert empty["growth_rate"] is None  # 과거에 저장한 미검증 증가율은 숨긴다.
+    assert "growth_verified" not in row
     assert "keywords" not in row and "reviewed_by" not in row
     assert empty["posts"] == 0 and empty["search_to_post_ratio"] is None
     for item in (missing, protected):

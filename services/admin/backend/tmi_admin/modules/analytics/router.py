@@ -12,10 +12,12 @@ from tmi_admin.modules.analytics import (
     keywords,
     members,
     retention,
+    search_export,
     surge,
 )
 from tmi_admin.modules.analytics.quality_alert import summary as search_warnings
 from tmi_admin.modules.analytics.repository import freshness
+from tmi_admin.modules.analytics.search_freshness import report as search_status
 from tmi_admin.modules.analytics.service import overview, trend
 from tmi_admin.modules.analytics.window import Window
 
@@ -40,6 +42,11 @@ def statistics(
 @router.get("/freshness")
 def get_freshness(user: Staff, db: Db) -> dict:
     return freshness(db)
+
+
+@router.get("/freshness/search")
+def get_search_freshness(user: Analyst, db: Db, window: Window) -> dict:
+    return search_status(db, window)
 
 
 @router.get("/dashboard")
@@ -83,5 +90,11 @@ def export_csv(
     db: Db,
     user: Analyst,
     window: Window,
+    file_type: Annotated[Literal["csv", "xlsx"] | None, Query(alias="format")] = None,
+    ranking: Literal["popular", "rising", "new"] | None = None,
 ):
+    if metric == "search" and (file_type or ranking):
+        return search_export.download(
+            db, window, user.role, file_type or "csv", ranking or "popular"
+        )
     return exports.download(db, window, metric, user.role)

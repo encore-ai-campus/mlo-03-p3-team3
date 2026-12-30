@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 from daily import SERVED, fake
 from post_surge import kafka_options
+from search_metrics import report_usage
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -89,11 +90,12 @@ def save_recent(engine: Engine, seen: dict[datetime, int], since: datetime, now:
         db.execute(SAVE_ACTIVITY, row | {"now": now})
 
 
-def beat(engine: Engine, last: datetime | None, behind: bool, now: datetime) -> None:
+def beat(engine: Engine, last: datetime | None, behind: bool, now: datetime) -> int | None:
     """작업이 살아 있음을 남긴다. 새 기록이 없는 밤에는 늦은 것이 아니므로 0초다."""
     lag = max(0, int((now - last).total_seconds())) if behind and last else 0
     with engine.begin() as db:
         db.execute(SAVE_FRESHNESS, {"job": JOB, "last": last, "now": now, "lag": lag})
+    return None if behind and last is None else lag
 
 
 def is_behind(progress: dict | None) -> bool:
@@ -215,7 +217,8 @@ def main() -> None:
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
-    state = {"last": None}
+    checkpoint = f"{os.environ['CHECKPOINT_DIR']}/{CHECKPOINT}"
+    state = {"last": None, "processed_at": None}
     seen: dict[datetime, int] = {}
     since = datetime.now(UTC).replace(tzinfo=None)
 
@@ -228,13 +231,15 @@ def main() -> None:
         seen.update({row["bucket"]: row["people"] for row in rows if row["kind"] == RECENT})
         last = save(engine, rows, datetime.now(UTC).replace(tzinfo=None))
         state["last"] = max(filter(None, (state["last"], last)), default=None)
+        if rows:
+            state["processed_at"] = datetime.now(UTC).timestamp()
         print(f"batch {number}: rows {len(rows)}", flush=True)
 
     messages = spark.readStream.format("kafka").options(**kafka_options(os.environ, GROUP)).load()
     query = (
         count(messages)
         .writeStream.outputMode("update")
-        .option("checkpointLocation", f"{os.environ['CHECKPOINT_DIR']}/{CHECKPOINT}")
+        .option("checkpointLocation", checkpoint)
         .trigger(processingTime="1 minute")
         .foreachBatch(write)
         .start()
@@ -245,8 +250,10 @@ def main() -> None:
             continue
         now = datetime.now(UTC).replace(tzinfo=None)
         if beaten is None or now - beaten >= BEAT:
-            behind = is_behind(query.lastProgress)
-            beat(engine, state["last"], behind, now)
+            progress = query.lastProgress
+            behind = is_behind(progress)
+            lag = beat(engine, state["last"], behind, now)
+            report_usage(spark, checkpoint, progress, state["processed_at"], lag, now)
             if not behind:
                 save_recent(engine, seen, since, now)
             beaten = now

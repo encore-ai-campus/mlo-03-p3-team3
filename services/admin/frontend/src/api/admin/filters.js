@@ -11,6 +11,8 @@ export function range(f) {
     compare:f.compare,granularity:f.unit}).toString()
 }
 export const query = computed(()=>range(filters))
+// 검색 집계는 매시 정각에 시작하는 한 시간 단위다. 직접 지정한 날짜는 그대로 둔다.
+export const searchQuery = computed(() => range({...filters, now: Math.floor(filters.now / hour) * hour}))
 export const refreshVersion = ref(0)
 export function refresh() {
   filters.now = Date.now()
