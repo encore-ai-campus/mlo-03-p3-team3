@@ -38,7 +38,7 @@ flowchart LR
 | DB 사본 | 하루 사본을 `/raw/db_*`에 쓰고, 이미 있으면 바꾸지 않음 | `ad_mart.py` `COPIES`, `copy()` |
 | 회원 사본 | `raw.db_users` → `clean.users`(회원만, 가입한 날, 상태, `is_virtual`). 옛 이름 `members_db`는 `retiring`. 지금 #430 코드는 글 작성자를 JDBC로 읽어 임시 뷰로만 씀 | `contracts/lake/tables.json`, PR #430 `member_retention.py` |
 | 글·팔로우 사본 | `raw.db_posts` → `clean.posts`(`author_id`, `post_status`, 광고 글 포함), `raw.db_follows` → `clean.follows`. `db_daily`가 매일 05:50 | `tables.json`(`planned`), 이슈 #429 |
-| 조치 사본 | `raw.db_moderation_actions`(`planned`, 요청서 3, 작업 미정) | `tables.json` |
+| 조치 사본 | `raw.db_moderation_actions`. 2026-12-30 담당자 결정으로 이 작업(`creator_weekly`)이 만듦 | `tables.json`, `CREATOR_WEEKLY.md` |
 | 작성자 표 | `mart.fact_creator_week`, `ai.creator_growth_training`이 `planned`(작업 `creator_weekly`) | `tables.json` |
 | Spark 권한 | `tmi.posts`는 `id, status, created_at, updated_at, deleted_at`만 | `LAKE_DAILY.md` 켜기 |
 | 팔로우 삭제 | 차단(`block`)은 양방향 팔로우를, 탈퇴(`withdraw`)는 그 회원의 팔로우를 지우지만 `follow.removed`는 언팔로우만 냄 | `services/sns/backend/tmi_sns/modules/social/service.py` `block`, `remove_follows_of`, `unfollow` |
@@ -90,7 +90,7 @@ flowchart LR
 | **자기 반응** | A. 셈 B. 뺌 | **B, 요청서 5도 같게(담당자 결정).** 로컬 자기 댓글 비율 26.7% |
 | **광고 글과 운영자** | A. `post_status='ad'`, 운영자 작성자 제외 B. 광고주 프로필까지 제외 | **A(담당자 결정).** `is_ad`는 `post_status`로 알 수 있어 열을 더하지 않음 |
 | **가상 회원** | 거를지 | **거르지 않음(담당자 결정).** `clean.users.is_virtual`을 참고 열로만 씀. 별도 명단 표를 만들지 않음 |
-| **제재 이벤트에 대상 종류 없음** | A. `moderation.action_applied`에 `target_type` 추가 B. 조치 하루 사본 | **B를 요청서 3의 `raw.db_moderation_actions`로**(`planned`, 작업 미정). 정지 만료는 이벤트가 없어 `clean.users`의 상태를 씀 |
+| **제재 이벤트에 대상 종류 없음** | A. `moderation.action_applied`에 `target_type` 추가 B. 조치 하루 사본 | **B. `raw.db_moderation_actions`를 이 작업(`creator_weekly`)이 뜸**(2026-12-30 담당자 결정. 요청서 3도 읽음). 정지 만료는 이벤트가 없어 `clean.users`의 상태를 씀 |
 | MongoDB `user_activities` 30일 TTL | 원천으로 쓰지 않음 | `/clean`만 씀 |
 
 ## 4. 표 설계
@@ -102,7 +102,7 @@ flowchart LR
 | Silver | `clean.posts` | 활용 | `db_daily`(#429) | `post_id`, `author_id`, `post_status`. 최신 `dt` 한 벌 |
 | Silver | `clean.follows` | 활용 | `db_daily`(#429) | 팔로우한 회원, 받은 회원, 팔로우한 시각(`created_at`) |
 | Silver | `clean.users` | 활용 | `member_retention`(#430) | `user_id`, `status`, `is_virtual` |
-| Bronze | `raw.db_moderation_actions` | 활용 | 요청서 3(작업 미정) | `id`, `action_type`, `target_type`, `target_id`, `created_at` |
+| Bronze | `raw.db_moderation_actions` | 신규(담당자 결정) | `creator_weekly` | `id`, `action_type`, `target_type`, `target_id`, `created_at` |
 | Silver | `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes` | 활용 | `lake_daily` | 기존 열 |
 | Gold | `mart.fact_creator_week` | 신규(`planned`) | `creator_weekly` | 4.1 |
 | AI-ready | `ai.creator_growth_training` | 신규(`planned`) | `creator_weekly` | 4.2 |
@@ -251,7 +251,7 @@ erDiagram
 **남은 것**
 
 1. #429: `clean.follows`에 팔로우한 시각이 들어가는지, `db_daily` 사본을 날마다 남기는지(4장).
-2. 요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점. 없으면 이 작업의 `sanction_count`는 비워 둠.
+2. ~~요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점~~ → 이 작업이 만듦(2026-12-30). 운영 GRANT 승인이 남음.
 3. 요청서 5: GRW-D2 완료 기준을 "자기 반응을 빼기 전 합계"로 바꾸는 것.
 4. 꾸준함 기준(8주 중 6주). 로컬 데이터에서는 작성자 110명 중 90명이 6주 이상이라 거의 거르지 못함.
 5. `creator_weekly`·`creator_reviews` 마이그레이션 승인, 후보 목록을 볼 역할.
