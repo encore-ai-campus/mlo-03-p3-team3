@@ -70,12 +70,23 @@ groups:
         annotations:
           summary: "Spark 실시간 작업이 10분 넘게 멈춤: {{ $labels.job_id }}"
 
+      # 켜져 있어도 처리가 멈출 수 있다. 새벽처럼 이벤트가 없으면 처리할 것이 없으니 울리지 않는다.
+      - alert: SparkStreamStuck
+        expr: |
+          time() - tmi_spark_last_batch_seconds > 600
+          and on () sum(rate(kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1"}[10m])) > 0.1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Spark 실시간 작업이 켜져 있지만 처리하지 않음: {{ $labels.job_id }}"
+
       - alert: SparkBatchFailed
-        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge"} == 0
+        # YARN은 배치가 오류로 끝나도 성공으로 적을 때가 있어 systemd의 결과를 본다.
+        expr: node_systemd_unit_state{name=~"tmi-(spark|search)-batch@.+[.]service", state="failed"} == 1
         for: 2m
         labels: {severity: warning}
         annotations:
-          summary: "Spark 배치가 실패함: {{ $labels.job_id }}. 이 결과를 읽는 뒤 배치도 확인"
+          summary: "Spark 배치가 실패함: {{ $labels.name }}. 이 결과를 읽는 뒤 배치도 확인"
 
       - alert: SparkBatchLate
         expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge"} == 4
@@ -102,12 +113,20 @@ groups:
         annotations:
           summary: "Spark·HDFS 상태를 읽지 못함. 모니터링 서버의 수집기 확인"
 
+      # Hadoop 서버는 꺼지면 up이 0이 되지 않고 사라지므로 ping으로 본다. debezium VM은 쓰지 않는다.
       - alert: ServerDown
-        expr: up == 0
+        expr: probe_success{kind="ping", target!="debezium"} == 0
         for: 5m
         labels: {severity: critical}
         annotations:
-          summary: "서버나 수집기가 응답하지 않음: {{ $labels.host }} {{ $labels.job }}"
+          summary: "서버가 응답하지 않음: {{ $labels.target }}"
+
+      - alert: ExporterDown
+        expr: up == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "수집기가 꺼져 상태를 알 수 없음: {{ $labels.host }} {{ $labels.job }}"
 
       - alert: DiskLow
         expr: |
