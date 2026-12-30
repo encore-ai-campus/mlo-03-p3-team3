@@ -129,7 +129,7 @@ def test_search_records_keyword_without_raw_query(client, engine, caplog):
         assert session.scalars(select(EventOutbox)).all() == []
         keyword_id = keywords[0].id
     events = search_events(caplog)
-    assert [e["event_type"] for e in events] == ["search.completed"] * 2
+    assert [e["event_type"] for e in events] == ["search.completed", "search.served"] * 2
     assert set(events[0]["payload"]) == {
         "user_id",
         "search_id",
@@ -159,9 +159,12 @@ def test_cdc_search_commits_before_success_and_retries_on_failure(client, engine
     monkeypatch.setattr(settings, "activity_outbox_enabled", True)
     assert client.get("/api/search", params={"q": "합성 검색"}).status_code == 200
     with Session(engine) as db:
-        [row] = db.scalars(select(EventOutbox)).all()
-        assert row.payload[ACTIVITY_ENVELOPE]["event_type"] == "search.completed"
-        assert "합성 검색" not in str(row.payload)
+        rows = db.scalars(select(EventOutbox).order_by(EventOutbox.id)).all()
+        assert [row.payload[ACTIVITY_ENVELOPE]["event_type"] for row in rows] == [
+            "search.completed",
+            "search.served",
+        ]
+        assert all("합성 검색" not in str(row.payload) for row in rows)
 
     def unavailable(*_):
         raise RuntimeError()
@@ -247,8 +250,15 @@ def test_count_stops_at_cap(auth_client, client, engine, n, capped):
 def test_scrolling_is_not_recorded_as_new_search(auth_client, client, engine, caplog):
     add_posts(engine, 30)
     first = search(client, scope="posts")
-    search(client, scope="posts", cursor=first["next_cursor"])
-    assert len(search_events(caplog)) == 1
+    second = search(client, scope="posts", cursor=first["next_cursor"])
+    events = search_events(caplog)
+    assert [e["event_type"] for e in events] == [
+        "search.completed",
+        "search.served",
+        "search.served",
+    ]
+    assert events[-1]["payload"]["search_id"] == second["search_id"] != first["search_id"]
+    assert events[-1]["payload"]["rank_basis"] == "page"
 
 
 def test_mention_suggestions_are_not_recorded_or_counted_as_search(auth_client, engine, caplog):
@@ -263,7 +273,7 @@ def test_mention_suggestions_are_not_recorded_or_counted_as_search(auth_client, 
     params = {"q": "tester", "scope": "users", "suggest": True}
     assert auth_client.get("/api/search", params=params).status_code == 429
     search(auth_client, q="tester", scope="users")
-    assert len(search_events(caplog)) == 1
+    assert [e["event_type"] for e in search_events(caplog)] == ["search.completed", "search.served"]
 
 
 def test_user_results_continue_with_cursor(new_client, client):

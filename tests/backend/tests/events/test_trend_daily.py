@@ -80,13 +80,20 @@ def test_words_of_a_few_people_and_private_ones_are_not_kept():
 
 def test_growth_needs_enough_of_the_day_before():
     today = {"늘었다": (30, 9), "줄었다": (5, 5), "적었다": (30, 9), "처음": (30, 9)}
-    found = scored(today, {"늘었다": (10, 3), "줄었다": (20, 9), "적었다": (9, 9)})
+    found = scored(today, {"늘었다": (10, 5), "줄었다": (20, 9), "적었다": (9, 9)})
     assert {term: row["growth_rate"] for term, row in found.items()} == {
         "늘었다": 2,
         "줄었다": -0.75,
         "적었다": None,
         "처음": None,
     }
+
+
+@pytest.mark.parametrize("people, expected", [(1, None), (4, None), (5, 0.7), (None, None)])
+def test_growth_protects_previous_searchers(people, expected):
+    counts = {DAY: {"러닝": (17, 5)}, PAST[0]: {"러닝": (10, people)}}
+    (row,) = trend.scores("search", DAY, counts, PAST)
+    assert row["growth_rate"] == expected
 
 
 def test_words_seen_every_day_score_lower_than_new_ones():

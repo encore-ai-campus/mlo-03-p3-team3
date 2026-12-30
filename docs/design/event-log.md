@@ -69,6 +69,7 @@
 | `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.recorded.v1` | `follower_id` |
 | `search.completed` | 검색 결과를 처음 받음 | `tmi.activity.recorded.v1` | `user_id` |
 | `search.refined` | 검색 탭·정렬 변경 | `tmi.activity.recorded.v1` | `user_id` |
+| `search.served` | 검색 결과 한 쪽 반환 | `tmi.activity.recorded.v1` | `null` |
 | `search.result_clicked` | 게시글·사용자·태그 결과 클릭 | `tmi.activity.recorded.v1` | `user_id` |
 | `ad.served`·`hidden` | 피드에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
 | `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.recorded.v1` | `user_id` |
@@ -239,7 +240,7 @@
 
 ### 5.6 검색과 광고
 
-검색어 원문 대신 검색어 번호(`keyword_id`)만 남깁니다.
+검색 완료와 조건 변경에는 검색어 번호(`keyword_id`)만 남깁니다. [결과 한 쪽](../../contracts/events/examples/search.served.v1.json)은 `search_id`로 연결하며 회원 번호를 넣지 않습니다.
 
 ```json
 { "event_id": "6e04a122-199e-49d9-8597-453c75c0c8e5", "event_type": "search.completed", "schema_version": 1, "occurred_at": "2026-12-23T03:10:17.187Z", "received_at": "2026-12-23T03:10:17.187Z",

@@ -14,8 +14,8 @@ from sqlalchemy.engine import Connection, Engine
 KST = timedelta(hours=9)
 KEEP = timedelta(days=30)  # MongoDB가 원본을 두는 기간(ingestion/mongodb/activity.py)
 SIMULATED = "feed0257"  # 시뮬레이터가 만든 이벤트의 session_id 앞부분
-# 서버가 피드를 내보내며 남긴 기록. 회원의 행동이 아니라 활동으로 세지 않는다.
-SERVED = ("ad.served", "feed.served")
+# 서버가 피드·광고·검색 결과를 내보낸 기록은 회원 활동에서 제외한다.
+SERVED = ("ad.served", "feed.served", "search.served")
 FAKE_IDS = 9_000_000_000  # simulation/events가 지어낸 회원 번호는 여기부터다.
 
 

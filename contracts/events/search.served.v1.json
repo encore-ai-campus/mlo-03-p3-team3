@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "SearchServedPayload": {
+      "additionalProperties": false,
+      "description": "검색 응답 한 쪽. 회원 번호 대신 검색 번호와 결과 안의 순위로 클릭을 연결한다.",
+      "properties": {
+        "user_id": {
+          "title": "User Id",
+          "type": "null"
+        },
+        "search_id": {
+          "format": "uuid",
+          "title": "Search Id",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "all",
+            "posts",
+            "users",
+            "tags"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "sort": {
+          "enum": [
+            "latest",
+            "popular"
+          ],
+          "title": "Sort",
+          "type": "string"
+        },
+        "rank_basis": {
+          "enum": [
+            "search",
+            "page"
+          ],
+          "title": "Rank Basis",
+          "type": "string"
+        },
+        "first_position": {
+          "exclusiveMinimum": 0,
+          "title": "First Position",
+          "type": "integer"
+        },
+        "post_ids": {
+          "items": {
+            "exclusiveMaximum": 9223372036854775808,
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 50,
+          "title": "Post Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "user_id",
+        "search_id",
+        "scope",
+        "sort",
+        "rank_basis",
+        "first_position",
+        "post_ids"
+      ],
+      "title": "SearchServedPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "search.served",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "const": "search",
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_id": {
+      "title": "Aggregate Id",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SearchServedPayload"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "occurred_at",
+    "received_at",
+    "aggregate_type",
+    "aggregate_id",
+    "payload"
+  ],
+  "title": "search.served v1",
+  "type": "object"
+}
