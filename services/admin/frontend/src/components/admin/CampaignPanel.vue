@@ -41,7 +41,7 @@ async function refresh(message) {
       <div><dt>기간</dt><dd>{{ when(row.starts_at) }} ~ {{ when(row.ends_at) }}</dd></div>
       <div><dt>예산</dt><dd>하루 {{ won(row.daily_budget) }}, 전체 {{ won(row.total_budget) }}</dd></div>
       <div><dt>단가</dt><dd>{{ row.bid_type === 'cpc' ? '클릭 1회' : '1,000회 노출' }} {{ won(row.bid_amount) }}</dd></div>
-      <div><dt>성과</dt><dd>{{ row.served.toLocaleString('ko-KR') }}회 내보냄, {{ won(row.spend) }} 사용</dd></div>
+      <div><dt>성과</dt><dd>{{ row.served.toLocaleString('ko-KR') }}회 내보냄, 클릭 {{ (row.clicks ?? 0).toLocaleString('ko-KR') }}회, {{ won(row.spend) }} 사용</dd></div>
       <div v-if="row.submitted_at"><dt>심사 요청</dt><dd>{{ when(row.submitted_at) }}</dd></div>
       <div v-if="row.review_note"><dt>심사 의견</dt><dd>{{ row.review_note }}</dd></div>
       <div v-if="row.suspend_reason"><dt>중단 사유</dt><dd>{{ row.suspend_reason }}</dd></div>

@@ -1,5 +1,5 @@
 import { useResource } from './resource'
-import { query, searchQuery, refreshVersion } from './filters'
+import { periodKey, query, searchQuery, refreshVersion } from './filters'
 
 export function useReport(route, { refreshOnSameQuery = false } = {}) {
   const params = route === 'keywords' ? searchQuery : query
@@ -7,5 +7,6 @@ export function useReport(route, { refreshOnSameQuery = false } = {}) {
   return useResource(
     () => params.value ? 'admin/'+route+'?'+params.value : '',
     refresh ? refreshVersion : undefined,
+    periodKey,
   )
 }

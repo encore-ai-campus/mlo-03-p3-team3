@@ -1,25 +1,28 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import { api } from './session'
 
-export function useResource(path, refreshVersion) {
+// keep이 같은 값을 돌려주는 동안은 새 응답이 올 때까지 앞 자료를 남겨, 자동 갱신 때 화면이 깜박이지 않게 한다.
+export function useResource(path, refreshVersion, keep) {
   const data = ref(null)
   const error = ref('')
   const busy = ref(false)
-  let request
+  let request, kept
   async function reload() {
     request?.abort()
     request = new AbortController()
     const { signal } = request
-    data.value = null
+    const key = keep?.()
+    if (!keep || key !== kept) data.value = null
+    kept = key
     error.value = ''
     const url=path()
-    if (!url) { busy.value=false; return }
-    busy.value = true
+    if (!url) { busy.value=false; data.value=null; return }
+    busy.value = data.value === null
     try {
       const response = await api(url, {signal})
       if (!signal.aborted) data.value = response
     } catch (err) {
-      if (!signal.aborted) error.value = err.message
+      if (!signal.aborted) { error.value = err.message; data.value = null }
     } finally {
       if (!signal.aborted) busy.value = false
     }

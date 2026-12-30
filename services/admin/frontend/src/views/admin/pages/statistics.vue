@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 defineOptions({name:"ConsoleMembers"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
@@ -23,7 +24,7 @@ const {data,busy,error,reload}=useReport("members", { refreshOnSameQuery: true }
         <div v-for="key in ['active','suspended','withdrawn']" :key="key" class="line">
           <span>{{ label(key) }}</span><strong>{{ data.states[key]||0 }}명</strong>
         </div>
-        <a href="#traffic">이용자 트래픽 보기 →</a>
+        <a href="#traffic" class="with-icon">이용자 트래픽 보기<ConsoleIcon name="next" :size="16" /></a>
       </section>
     </div>
     <ActivityGrid :rows="data.heat" />

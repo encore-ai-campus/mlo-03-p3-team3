@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter
 
 from tmi_admin.common.deps import Db
-from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
+from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit, PageNumber
 from tmi_admin.modules.admin.access import Operator
 from tmi_admin.modules.admin.reports import service
 from tmi_admin.modules.admin.reports.schemas import Assignment
@@ -17,9 +17,10 @@ def list_reports(
     db: Db,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
     status: Literal["received", "pending", "in_review", "dismissed", "actioned"] | None = None,
 ) -> dict:
-    return service.reports(db, limit, cursor, status)
+    return service.reports(db, limit, cursor, status, page)
 
 
 @router.post("/reports/{report_id}/review")

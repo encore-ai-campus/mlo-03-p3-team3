@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter
 
 from tmi_admin.common.deps import Db
-from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
+from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit, PageNumber
 from tmi_admin.modules.admin.access import Operator
 from tmi_admin.modules.admin.appeals import service
 from tmi_admin.modules.admin.appeals.schemas import Decision
@@ -18,8 +18,9 @@ def appeals(
     status: Literal["received", "in_review", "upheld", "reversed"] | None = None,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
 ) -> dict:
-    return service.appeals(db, user, status, limit, cursor)
+    return service.appeals(db, user, status, limit, cursor, page)
 
 
 @router.patch("/appeals/{appeal_id}")

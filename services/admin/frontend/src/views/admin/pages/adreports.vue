@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 import { computed, inject, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
@@ -23,10 +24,10 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
 <template>
   <section class="stack">
     <div class="tools">
-      <button v-for="n in [7, 30]" :key="n" :class="{ primary: days === n }" :aria-pressed="days === n" @click="days = n">어제까지 {{ n }}일</button>
+      <div class="segment" role="group" aria-label="조회 기간"><button v-for="n in [7, 30]" :key="n" :aria-pressed="days === n" @click="days = n">어제까지 {{ n }}일</button></div>
       <select v-model="level" aria-label="집계 단위"><option value="campaign">캠페인별</option><option value="creative">소재별</option></select>
-      <button @click="reload">새로고침</button>
-      <a v-if="role === 'admin'" download :href="'/api/admin/ads/reports/export?' + query">CSV ↓</a>
+      <button class="with-icon" @click="reload"><ConsoleIcon name="refresh" />새로고침</button>
+      <a v-if="role === 'admin'" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />CSV</a>
     </div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <template v-if="data">

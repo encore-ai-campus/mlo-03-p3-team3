@@ -1,9 +1,11 @@
 <script setup>
+import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 import { computed, inject, nextTick, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import { api } from '../../../api/admin/session'
 import MetricCards from '../../../components/admin/MetricCards.vue'
 import ReasonForm from '../../../components/admin/ReasonForm.vue'
+import ListPager from '../../../components/admin/ListPager.vue'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import { MONEY, won } from '../ads'
 import { when } from '../format'
@@ -21,9 +23,9 @@ const cards = computed(() => {
   const data = total.data.value
   return [
     { name: '남은 잔액', value: data.balance, unit: '원', hint: '모든 광고주 합계' },
-    { name: '지급한 크레딧', value: data.credited, unit: '원' },
-    { name: '클릭 과금', value: data.charged, unit: '원' },
-    { name: '과금 취소', value: data.reversed, unit: '원' },
+    { name: '지급한 크레딧', value: data.credited, unit: '원', hint: '지금까지 지급한 합계' },
+    { name: '클릭 과금', value: data.charged, unit: '원', hint: '클릭으로 빠진 합계' },
+    { name: '과금 취소', value: data.reversed, unit: '원', hint: '광고주에게 돌려준 합계' },
   ]
 })
 async function pick(row) {
@@ -51,7 +53,7 @@ function done(message) {
     <MetricCards v-if="total.data.value" :items="cards" />
     <div class="tools">
       <select v-model="type" aria-label="거래 종류" @change="page = 1"><option value="">모든 거래</option><option v-for="(name, id) in MONEY" :key="id" :value="id">{{ name }}</option></select>
-      <button @click="total.reload(); list.reload()">새로고침</button>
+      <button class="with-icon" @click="total.reload(); list.reload()"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
     <article v-if="picked" ref="panel" class="panel stack" tabindex="-1" aria-label="과금 취소">
       <div class="line"><h2>과금 취소</h2><button @click="picked = null">닫기</button></div>
@@ -70,9 +72,7 @@ function done(message) {
           <td class="act"><small v-if="row.is_reversed">취소됨</small><button v-else-if="row.type === 'CLICK_CHARGE'" :aria-label="`거래 ${row.transaction_id} 취소`" @click="pick(row)">취소</button></td>
         </tr></tbody>
       </table></div>
-      <div v-if="list.data.value.total > SIZE" class="line"><small>{{ page }} 페이지, 전체 {{ list.data.value.total }}건</small><div class="tools">
-        <button :disabled="page === 1" @click="page--">이전</button><button :disabled="page * SIZE >= list.data.value.total" @click="page++">다음</button>
-      </div></div>
+      <ListPager v-if="list.data.value.total" v-model="page" :total="list.data.value.total" :size="SIZE" />
     </article>
   </section>
 </template>

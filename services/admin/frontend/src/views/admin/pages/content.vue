@@ -8,7 +8,7 @@ import {ref} from 'vue'
 import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
 import ContentInterest from '../../../components/admin/ContentInterest.vue'
 import ContentSurge from '../../../components/admin/ContentSurge.vue'
-const {data,busy,error,reload}=useReport("content")
+const {data,busy,error,reload}=useReport("content", { refreshOnSameQuery: true })
 const comments=ref(true)
 const interest=ref('high')
 const types={text:'텍스트',image:'이미지',video:'영상'}
@@ -20,8 +20,8 @@ import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
     <MetricCards :items="[{name:'새 게시글',...data.posts},{name:'댓글 작성',...data.comments},
       {name:'유지된 좋아요',...data.likes},{name:'유지된 팔로우',...data.follows}]" />
     <SeriesPanel :title="comments?'댓글 작성 추이':'게시글 작성 추이'" :rows="comments?data.responses:data.series">
-      <div class="tools"><button :class="{primary:!comments}" @click="comments=false">게시글</button>
-        <button :class="{primary:comments}" @click="comments=true">댓글</button></div>
+      <div class="segment" role="group" aria-label="작성 종류"><button :aria-pressed="!comments" @click="comments=false">게시글</button>
+        <button :aria-pressed="comments" @click="comments=true">댓글</button></div>
     </SeriesPanel>
     <article class="panel stack">
       <h2>유형별 게시글과 반응</h2>

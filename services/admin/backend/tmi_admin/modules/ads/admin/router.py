@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, Query, Response
 
 from tmi_admin.common.deps import Db
-from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
+from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit, PageNumber
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.access import OPERATIONS, staff_only
 from tmi_admin.modules.ads.admin import billing, report, service
@@ -114,10 +114,11 @@ def list_advertisers(
     db: Db,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
     status: Literal["active", "suspended"] | None = None,
     q: Annotated[str | None, Query(max_length=80)] = None,
 ) -> dict:
-    return service.list_advertisers(db, limit, cursor, status, q)
+    return service.list_advertisers(db, limit, cursor, status, q, page)
 
 
 @router.post("/advertisers", status_code=201)
@@ -160,11 +161,12 @@ def list_campaigns(
     db: Db,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
     advertiser_id: Annotated[int | None, Query(gt=0)] = None,
     status: Literal["draft", "active", "paused", "ended"] | None = None,
     review_status: Literal["draft", "pending", "approved", "rejected"] | None = None,
 ) -> dict:
-    return service.list_campaigns(db, limit, cursor, advertiser_id, status, review_status)
+    return service.list_campaigns(db, limit, cursor, advertiser_id, status, review_status, page)
 
 
 @router.post("/ad-campaigns", status_code=201)
@@ -235,9 +237,10 @@ def list_creatives(
     db: Db,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
     review_status: Literal["pending", "approved", "rejected", "suspended"] | None = None,
 ) -> dict:
-    return service.list_creatives(db, limit, cursor, review_status)
+    return service.list_creatives(db, limit, cursor, review_status, page)
 
 
 @router.get("/ad-creatives/{creative_id}")

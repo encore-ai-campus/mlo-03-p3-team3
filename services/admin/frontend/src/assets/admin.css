@@ -33,6 +33,11 @@ body:has(.ops) {margin:0}
 .ops .panel {background:white;border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
 .ops .stack {display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start}
 .ops .split {display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);align-items:start}
+.ops .page > * + * {margin-top:18px}
+.ops .segment {display:inline-flex;flex-wrap:wrap;padding:3px;border-radius:9px;background:#e6eaf0}
+.ops .segment button {height:30px;padding:0 12px;border:0;border-radius:7px;background:transparent;font-size:13px;color:#4d5563}
+.ops .segment button:hover {color:#171a22;background:#f3f5f8}
+.ops .segment [aria-pressed=true],.ops .segment [aria-pressed=true]:hover {background:white;color:#171a22;box-shadow:0 1px 3px #13224120}
 .ops .muted,.ops small {color:var(--muted);font-size:13px}
 .ops button,.ops input,.ops select,.ops textarea {font:inherit;color:inherit;background:white;border:1px solid #d2d7de;border-radius:8px;padding:8px 12px;max-width:100%}
 .ops button {cursor:pointer;font-weight:500}
@@ -53,6 +58,13 @@ body:has(.ops) {margin:0}
 .ops :is(td,th).number {text-align:right}
 .ops :is(td,th).act {width:1%;text-align:right}
 .ops td button {padding:4px 12px;font-size:13px}
+.ops td small {display:block}
+.ops tbody tr {transition:background-color .15s ease-out}
+.ops tbody tr:hover {background:#f8fafd}
+.ops .icon {flex:none}
+.ops .with-icon {display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.ops .icon-only {display:grid;place-items:center;width:36px;height:36px;padding:0}
+.ops td .tag {min-width:68px;text-align:center}
 .ops .tag {font-size:12px;padding:3px 8px;border-radius:6px;display:inline-block;color:#1c52bb;background:#eaf1ff}
 .ops .warn {color:#904305;background:#fff0da}
 .ops .ok {color:#13745c;background:#e2f7ee}
@@ -74,7 +86,9 @@ body:has(.ops) {margin:0}
 
 .ops .count {font-size:11px;font-weight:700;text-align:center;color:white;background:#d92343;border-radius:30px;padding:1px 6px;min-width:19px}
 .ops .alerts {position:relative}
-.ops .alerts summary {cursor:pointer;display:flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:9px;padding:7px}
+.ops .alerts summary {position:relative;cursor:pointer;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:9px}
+.ops .alerts summary:hover {background:#edf3ff}
+.ops .alerts summary .count {position:absolute;top:-7px;right:-8px;border:2px solid white;line-height:1.3}
 .ops .alerts summary::-webkit-details-marker {display:none}
 .ops .alerts article {position:absolute;right:0;top:calc(100% + 9px);z-index:3;box-shadow:0 12px 32px #11182714;width:245px}
 @media(max-width:720px){.ops .alerts article {right:auto;left:0}.ops .alerts {position:static}.ops header {position:relative}}

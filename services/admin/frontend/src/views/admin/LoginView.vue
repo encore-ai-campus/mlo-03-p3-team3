@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from '../../components/admin/ConsoleIcon.vue'
 import { nextTick, ref } from 'vue'
 import { login } from '../../api/admin/session'
 import { groups, sections } from './sections'
@@ -36,9 +37,9 @@ async function submit() {
       <section v-for="(keys, group) in groups" :key="group">
         <h2>{{ group }}</h2>
         <p v-for="key in keys" :key="key">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path :d="sections[key][1]" /></svg>
+          <ConsoleIcon :path="sections[key][1]" />
           {{ sections[key][0] }}
-          <svg class="lock" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          <ConsoleIcon class="lock" path="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4" :size="14" />
         </p>
       </section>
     </aside>
