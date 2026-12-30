@@ -25,7 +25,7 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 | `ConsumerDown` | 검색·댓글·채팅·행동 컨슈머가 2분 동안 꺼짐 | 그 컨슈머의 로그 |
 | `ConsumerDelayed` | 5분 전 메시지를 아직 읽지 못함 | 받는 쪽 DB, 컨슈머 로그 |
 | `EventsQuarantined` | 격리 토픽에 새 메시지가 들어옴 | `tmi.dlq.quarantined.v1` |
-| `SparkStreamStopped` | Spark 실시간 작업이 10분 멈춤 | `journalctl -u tmi-spark-cluster@<작업>` |
+| `SparkStreamStopped`, `SparkStreamStuck` | Spark 실시간 작업이 10분 꺼져 있거나, 이벤트가 오는데 처리하지 않음 | `journalctl -u tmi-spark-cluster@<작업>` |
 | `SparkBatchFailed`, `SparkBatchLate` | 배치가 실패하거나 예약 시각에 돌지 않음 | `journalctl -u tmi-spark-batch@<작업>`, 그 결과를 읽는 뒤 배치 |
 | `HdfsUnhealthy` | 저장 서버가 꺼지거나 블록을 읽지 못함 | `hdfs dfsadmin -report` |
 | `ClusterMetricsMissing` | Spark·HDFS 값이 10분 끊김 | 모니터링 서버의 `cluster` 수집기 |

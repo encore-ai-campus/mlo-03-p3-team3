@@ -201,6 +201,21 @@ tests:
           - exp_labels: {severity: warning, mountpoint: "/", fstype: ext4, host: a}
             exp_annotations: {summary: "디스크가 15%보다 적게 남음: a"}
 
+  - name: 이벤트가 들어오는데 처리하지 않을 때만 울린다
+    interval: 1m
+    input_series:
+      # 30분까지는 이벤트가 없고 그 뒤로 들어온다. post_surge는 곧 처리하고 abuse_watch는 멈춰 있다.
+      - {series: 'kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1", partition="0"}', values: '100x30 160+60x40'}
+      - {series: 'tmi_spark_last_batch_seconds{job_id="abuse_watch"}', values: '0x70'}
+      - {series: 'tmi_spark_last_batch_seconds{job_id="post_surge"}', values: '0x31 1920+60x38'}
+    alert_rule_test:
+      - {eval_time: 29m, alertname: SparkStreamStuck}
+      - eval_time: 60m
+        alertname: SparkStreamStuck
+        exp_alerts:
+          - exp_labels: {severity: critical, job_id: abuse_watch}
+            exp_annotations: {summary: "Spark 실시간 작업이 켜져 있지만 처리하지 않음: abuse_watch"}
+
   - name: 수집기가 꺼지면 울린다
     interval: 1m
     input_series:
