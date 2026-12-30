@@ -80,6 +80,8 @@ ID는 MariaDB의 `BIGINT UNSIGNED` 범위를 따른다. [기존 인기순 커서
 
 ## 2. 분석기 선택
 
+[2-gram·Nori 격리 비교](../../docs/design/search-analyzers.md)에서 형태소 후보와 DB 재검사 뒤의 응답을 비교하고 v2를 유지한 근거를 확인할 수 있다.
+
 `tmi_bigram`은 색인과 검색에서 같은 분석기를 쓴다. 내장 [ngram 토크나이저](https://www.elastic.co/docs/reference/text-analysis/analysis-ngram-tokenizer)가 두 글자씩 한 칸 이동하고, `lowercase` 필터가 영문 대소문자를 정리한다. `token_chars: []`로 공백, 기호, 이모지도 보존한다. 형태소 분석과 관련도 정렬은 이번 범위에서 제외한다. 별도 플러그인은 필요 없다.
 
 | 입력 | 분석 결과 | 확인할 동작 |
