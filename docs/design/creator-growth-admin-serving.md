@@ -3,6 +3,18 @@
 - ID TMI-CRG-P5-001 · 2026-12-30 · 상태 **설계 승인** · CRG-F2/F3
 - [소유자 결정](creator-growth-pipeline.md#phase-56-소유자-결정-2026-12-30) · [요청서 6](../planning/data-requests/06-creator-growth.md#5-함께-개발할-기능) · [Phase 6 API](creator-growth-admin-api.md) · [ERD](erd.md#103-계정-성장-분석-제공-표)
 
+## 구현과 게시 조건
+
+[031번 마이그레이션](../../database/migrations/031_create_creator_admin_tables.sql)은 `tmi_admin`에 작성자 주간 지표 `creator_weekly`, 주별 게시 상태 `creator_weekly_publications`, 심사 이력 `creator_reviews`를 추가합니다. [관리자 ORM](../../services/admin/backend/tmi_admin/modules/admin/creators/models.py)에서 세 표를 매핑합니다. [설치 검증](../../database/schema/README.md#2-설치-결과-검증)으로 지표 정의 4개, 품질 규칙 4개, 게시 행 수 불일치 0건을 확인하세요.
+
+[주간 게시 작업](../../data-pipelines/transforms/CREATOR_WEEKLY.md#관리자-제공-표에-게시-phase-5)은 `clean.users`와 `mart.fact_creator_week`가 구현된 뒤 다음 조건을 검사합니다.
+
+1. 월요일에 시작하는 7일의 이벤트와 일요일 회원 사본, 마지막 수신일의 원본과 일별 품질 검사 기록이 있어야 합니다. 확정 주는 일요일부터 7일 뒤까지 수신한 자료를 사용합니다.
+2. 계정 성장 품질 검사 4개의 결과가 모두 있고 DQ-CR01·02는 통과해야 합니다. DQ-CR03·04 경고는 게시 상태에 보관합니다.
+3. [게시 코드](../../data-pipelines/transforms/creator_weekly_serving.py)가 행 수·합계·NULL 수·지문을 대조합니다. 한 주의 지표와 게시 상태를 한 트랜잭션으로 교체합니다. 검증에 실패하면 이전 게시와 심사 이력을 유지합니다. 같은 게시 번호와 같은 지문은 다시 쓰지 않습니다.
+
+아래 1장의 **관측**은 설계 당시 커밋 기준입니다. 당시의 `planned` 상태와 배치 범위는 현재 [표 목록](../../contracts/lake/tables.json)과 다릅니다.
+
 ## 1. 근거와 상태
 
 | 상태 | 근거와 범위 |

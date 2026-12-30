@@ -6,6 +6,18 @@
 >
 > v0.2: 채용 공고 기반 추가 요구사항([근거](../planning/job-market-requirements.md))에 따라 광고(§8), 실험(§9), 트렌드·데이터 품질·지표 정의(§10)를 추가하고 `users`에 `ad_manager` 역할과 맞춤형 광고 설정을 넣었다.
 
+## 설계와 설치본 대조
+
+v0.2는 확정 당시의 설계입니다. 실제 컬럼·기본값·제약은 [신규 설치 SQL](../../database/schema/install.sql)과 [기존 DB의 변경 이력](../../database/schema/README.md#027032-변경-이력)을 기준으로 확인하세요. 이전 마이그레이션의 `tmi_analytics`는 분리 전 분석 DB 이름입니다.
+
+| 스키마 | 설치본과 후속 변경 | 코드에서 확인할 내용 |
+| --- | --- | --- |
+| `tmi` | SNS·공용 테이블 25개. `posts.author_id`는 필수이며 `users.id`를 참조합니다. | [게시물 ORM](../../services/sns/backend/tmi_sns/modules/posts/models.py)은 `author_id`를 필수 정수와 외래 키로 매핑합니다. |
+| `tmi_ads` | 광고 테이블 14개. [032](../../database/migrations/032_add_ad_frequency_last_counted.sql)에서 `ad_user_frequency.last_counted_at DATETIME(3) NULL`을 추가했습니다. | [SNS](../../services/sns/backend/tmi_sns/modules/ads/models.py)와 [관리자](../../services/admin/backend/tmi_admin/modules/ads/models.py) ORM은 이 열을 선택적 UTC 시각으로 매핑합니다. |
+| `tmi_admin` | 관리자·집계 테이블 35개. 027~030은 검색·태그 집계, [031](../../database/migrations/031_create_creator_admin_tables.sql)은 계정 성장 분석 표 3개를 추가했습니다. | [관리자 ORM](../../services/admin/backend/tmi_admin/modules/admin/creators/models.py)과 [주간 게시 조건](creator-growth-admin-serving.md#구현과-게시-조건)을 대조하세요. |
+
+ORM 매핑만으로 기존 DB가 갱신되지는 않습니다. 신규 설치와 기존 DB 업그레이드의 순서는 [설치 안내](../../database/schema/README.md)에서 확인하세요.
+
 ## 0. 기술 스택 확인 (2026-12-18)
 
 | 항목 | 확인 내용 | 근거 |

@@ -1,23 +1,28 @@
 # 데이터 사전: 골드와 AI-ready (초안)
 
-`mart`와 `ai`에 있는 표, 그리고 실버 사전에 없는 관리용 표의 열입니다. 이름과 저장 규칙은 [메타데이터 관리 규칙](metadata.md)에, 실버의 열은 [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md)(초안 브랜치)에 있습니다.
+`mart`와 `ai`에 있는 표, 그리고 실버 사전에 없는 관리용 표의 열입니다. 이름과 저장 규칙은 [메타데이터 관리 규칙](metadata.md)에, 이벤트에서 추출한 실버 열은 [`lake.py`의 `TABLES`](../../data-pipelines/transforms/lake.py)에 있습니다. 초기 설계는 [실버 데이터 사전](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/data-dictionary.md)(초안 브랜치)을 참고하세요.
 
 | 표 | 한 행 | 겹치지 않아야 할 열 | 상태 |
 | --- | --- | --- | --- |
-| [`mart.user_daily`](#martuser_daily) | 활동한 회원 한 명의 하루 | `dt`, `user_id` | 있음 |
-| [`mart.post_daily`](#martpost_daily) | 활동이 있던 글 하나의 하루 | `dt`, `post_id` | 있음 |
-| [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
-| [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 코드 있음 |
-| [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
-| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
-| [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 코드 있음, 배포 전 |
-| [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
-| [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
-| [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 코드 있음, 배포 전 |
-| [`mart.fact_member_day`](#martfact_member_day) | 회원 한 명의 하루. 활동이 없어도 있음 | `dt`, `user_id` | 만들 것 |
-| [`mart.fact_creator_week`](#martfact_creator_week) | 작성자 한 명의 한 주 | `dt`, `author_id` | 만들 것 |
+| [`mart.user_daily`](#martuser_daily) | 활동한 회원 한 명의 하루 | `dt`, `user_id` | 전환 중 (`retiring`) |
+| [`mart.post_daily`](#martpost_daily) | 활동이 있던 글 하나의 하루 | `dt`, `post_id` | 구현 |
+| [`mart.session`](#martsession) | 이용 한 번 | `user_id`, `session_id`, `started_at` (회원은 회원 번호, 비회원은 세션 번호 사용) | 구현 |
+| [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 구현 |
+| [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 구현 |
+| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 구현 |
+| [`mart.keyword_gap_daily`](#martkeyword_gap_daily) | 많이 찾지만 글이 적은 검색어의 하루 | `dt`, `keyword_id` | 구현 |
+| [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 구현 |
+| [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 구현 |
+| [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 구현 |
+| [`mart.ad_fatigue_daily`](#martad_fatigue_daily) | 소재와 본 횟수의 하루 | `dt`, `creative_id`, `is_virtual`, `nth` | 구현 |
+| [`mart.fact_member_day`](#martfact_member_day) | 회원 한 명의 하루. 활동이 없어도 있음 | `dt`, `user_id` | 구현 |
+| [`mart.fact_creator_week`](#martfact_creator_week) | 작성자 한 명의 한 주 | `dt`, `author_id` | 구현 |
 
-"만들 것"의 근거는 [요청서 6개](../planning/data-requests/)입니다. 구현하면서 바뀌면 이 문서를 먼저 고칩니다.
+상태는 [표 목록](../../contracts/lake/tables.json)의 코드 기준입니다. `built`는 구현, `planned`는 예정, `retiring`은 전환 중입니다. 초기 초안에서 회원 일별·작성자 주별 팩트는 예정이었고 관심·검색·안전·광고 집계는 배포 전이었습니다. 배포 여부나 실제 적재 일자는 별도로 확인하세요. [요청서 6개](../planning/data-requests/)의 설계가 바뀌면 이 문서와 표 목록을 함께 수정하세요.
+
+- `mart.user_daily`는 활동한 회원만 포함합니다. [전환 대상](../../data-pipelines/transforms/MEMBER_RETENTION.md#배포-단계)인 `mart.fact_member_day`는 활동이 없는 회원도 포함합니다.
+- 일별·주별 파티션의 [기본 보존 기간](../../data-pipelines/transforms/lake.py)은 원본 30일, 실버 180일, 골드 365일입니다. AI 자료의 보존 기간은 [자료별로 정합니다](metadata.md#3-데이터베이스와-표-이름).
+- `mart.experiment_daily`는 실험 하나의 하루 결과를 저장할 예정입니다. 표 목록에서 생성 작업과 키는 아직 정하지 않았습니다.
 
 ## 1. 모든 표에 같은 열
 
@@ -70,7 +75,7 @@
 
 ## 3. 만들 팩트 표
 
-상태나 등급처럼 시간이 지나면 바뀌는 값은 **그때의 값**을 넣습니다. 지금 값으로 덮어쓰면 과거의 결과가 바뀝니다.
+이 절은 처음 요청한 팩트의 설계와 구현을 함께 설명합니다. 구현 여부는 위 표에서 확인하세요. 상태나 등급처럼 시간이 지나면 바뀌는 값은 **그때의 값**을 넣습니다. 지금 값으로 덮어쓰면 과거의 결과가 바뀝니다.
 
 ### `mart.fact_feed_impression`
 
@@ -163,7 +168,9 @@
 | `pre_action_exposure_count`, `pre_action_viewer_count` | BIGINT | 조치 전까지의 노출 수, 본 회원 수 |
 | `is_final` | BOOLEAN | 더 바뀌지 않는지 |
 
-[safety_daily 실행과 집계 기준](../../data-pipelines/transforms/SAFETY_DAILY.md)을 따릅니다. 판정 이유 코드가 원천에 없어 `decision_code`는 NULL입니다. `final_label`은 이의제기 상태가 있으면 그 값, 없으면 사건 상태입니다. 기각 또는 이의제기 결정이 끝났을 때 `is_final`을 참으로 둡니다.
+[safety_daily 실행과 집계 기준](../../data-pipelines/transforms/SAFETY_DAILY.md)을 따릅니다. 판정 이유 코드가 원천에 없어 `decision_code`는 NULL입니다. `final_label`은 이의제기 상태가 있으면 그 값, 없으면 사건 상태입니다. 이의제기가 있으면 `upheld` 또는 `reversed`일 때, 없으면 사건이 `dismissed`일 때 `is_final`이 참입니다.
+
+[`safety_daily.py`](../../data-pipelines/transforms/safety_daily.py)는 글에 대해서만 최초 조치와 전날 마감 중 이른 시각 **이전**의 노출을 셉니다. 원천은 180일간 보관한 실버입니다. 조치 뒤 지연 도착 허용 기간이 지나면 기존 노출 수를 유지하고 이의제기 결과를 반영합니다. 정책이 없는 사건도 팩트에는 남지만 `tmi_admin.incident_summary`에는 포함되지 않습니다.
 
 이 표의 `user_id`는 쓰지 않습니다. 대상을 쓴 회원은 `author_id`입니다.
 
@@ -220,7 +227,7 @@
 
 ### `mart.fact_member_day`
 
-[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.users`, `clean.posts`, 활동과 반응 표, `notification_events` · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 셈
+[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.users`, `clean.posts`, 활동과 반응 표, `notification_events`(예정) · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 셈
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -228,7 +235,7 @@
 | `exposure_count`, `view_count`, `search_count`, `session_count` | BIGINT | 본 글, 연 상세, 검색, 이용 수 |
 | `like_count`, `comment_count`, `post_count`, `follow_count` | BIGINT | 한 좋아요, 댓글, 글, 팔로우 수 |
 | `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 자기 반응을 뺀 뒤 좋아요·북마크는 (회원, 글) 쌍마다 한 번, 댓글·팔로우는 이벤트마다 셈. 반응이 없는 회원은 0. 옛 팩트의 북마크 열은 재집계 전까지 없음 |
-| `sent_notification_count`, `opened_notification_count` | BIGINT | 보낸 알림, 연 알림 수 |
+| `sent_notification_count`, `opened_notification_count` | BIGINT | 보낸 알림, 연 알림 수. [현재 구현](../../data-pipelines/transforms/member_retention.py)은 두 값 모두 NULL |
 | `days_since_joined`, `days_since_active` | INT | 가입한 지, 마지막 활동한 지 지난 날 |
 | `active_day_count_7d`, `active_day_count_28d` | INT | 최근 7일과 28일에 활동한 날 수 |
 | `activity_change_ratio` | DECIMAL(7,4) | 최근 7일 활동일 ÷ 그 전 21일의 주 평균. 분모가 0이면 NULL |
@@ -267,6 +274,8 @@
 | `mart.dim_post` | 글 하나 | 노출, 검색, 안전 |
 | `mart.dim_ad` | 광고 소재 하나 | 광고 |
 | `mart.dim_keyword` | 검색어 하나. 심사를 통과한 말만 글자를 둠 | 검색 |
+
+`mart.dim_date`(`dt`), `mart.dim_user`(`user_id`), `mart.dim_post`(`post_id`)는 `feed_daily`가 만듭니다. `mart.dim_ad`와 `mart.dim_keyword`는 예정이며 표 목록에 키가 아직 없습니다.
 
 앞의 네 개는 [골드 초안](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/docs/bronze-silver-gold/docs/data/gold.md)에 있고, `dim_keyword`만 더했습니다.
 
@@ -333,7 +342,10 @@ erDiagram
 | `ai.churn_training` | 회원 한 명과 기준일 | 14일 동안 활동이 없는지 | 5 |
 | `ai.creator_growth_training` | 작성자 한 명과 기준 주 | 뒤 4주 동안 꾸준히 쓰고 팔로워가 늘었는지 | 6 |
 
-정답이 있는 여섯 표에는 아래 열이 똑같이 있습니다.
+- 구현한 표는 `ai.feed_ranking`, `ai.ad_click_training`, `ai.churn_training`입니다. 앞의 두 표는 `sample_id`로 구분합니다. [이탈 학습 자료](../../data-pipelines/transforms/member_retention.py)는 `user_id`와 `reference_date`를 출력합니다. 표 목록에는 아직 별도 키가 없습니다.
+- `ai.search_relevance`, `ai.post_documents`, `ai.moderation_labels`, `ai.creator_growth_training`은 예정입니다.
+
+다음은 정답이 있는 여섯 표에 제안한 공통 열입니다. 구현별 차이는 위 설명을 참고하세요.
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |

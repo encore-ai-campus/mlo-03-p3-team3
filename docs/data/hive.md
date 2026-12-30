@@ -2,15 +2,24 @@
 
 **결정(2026-12-29): 표 목록은 Hive Metastore로 관리합니다.** 데이터는 지금처럼 HDFS의 Parquet에 두고, 계산은 Spark가 합니다. Iceberg는 [추후 후보](#6-추후-후보-iceberg)로 남깁니다.
 
-아직 설치하거나 시험하지 않았습니다. 버전은 2026-12-29에 공식 문서와 배포 저장소에서 확인했습니다. 표 이름과 등록 규칙은 [메타데이터 관리 규칙](metadata.md)에 있습니다.
+2026-12-29에 공식 문서와 배포 저장소에서 버전을 확인했습니다. 당시 Metastore 설치와 시험은 진행하지 않았습니다. 표 이름과 등록 규칙은 [메타데이터 관리 규칙](metadata.md)에 있습니다.
+
+| 확인할 내용 | 확인 방법 |
+| --- | --- |
+| 설치 계획 | [설치 계획](#3-설치-계획)에서 서버, Java 버전, 메타데이터 DB와 권한을 확인합니다. |
+| 개발 중인 표 정의 | [표 목록](../../contracts/lake/tables.json)과 [검사 도구](../../scripts/verify_lake_tables.py)로 코드와 사전을 대조합니다. 이 검사는 카탈로그에 표를 등록하지 않습니다. |
+| 등록 도구 | [`hive_catalog.py` 사용법](../../data-pipelines/transforms/HIVE_CATALOG.md)에서 날짜별 Parquet 스키마를 확인하세요. `plan`은 SQL을 출력하고, `apply`는 메타데이터를 변경하며, `check`는 열과 행을 대조합니다. |
+| 실제 카탈로그 반영 | [시험 절차](#5-시험할-것)에 따라 대상 Metastore에 연결한 Spark에서 표 정의와 날짜별 파티션, 조회 결과를 확인합니다. 이 문서에는 해당 환경의 실행 결과가 없습니다. |
+
+2026-12-30의 격리 시험에서 파티션 경로의 `dt=`를 그대로 유지하고, latin1 환경에서 설명을 영문으로 제한해야 함을 확인했습니다. 등록 도구는 `built` 표와 `_SUCCESS`가 있는 날짜를 대상으로 합니다. 다중 파티션, 날짜가 없는 기준 표, 일 배치 자동 등록과 만료 파티션 삭제는 지원하지 않습니다.
 
 ## 1. 구성
 
 ```mermaid
 flowchart LR
-    S["gateway<br/>Spark 작업"] -->|"표 이름으로 물음"| M["gateway<br/>Hive Metastore"]
-    M -->|"표 정보 저장"| D["MariaDB<br/>hive_metastore"]
-    S -->|"데이터를 읽고 씀"| H["HDFS<br/>raw, clean, mart, ai"]
+    S["gateway의 Spark 작업"] -->|"표 이름으로 물음"| M["gateway의 Hive Metastore"]
+    M -->|"표 정보 저장"| D["MariaDB의 hive_metastore"]
+    S -->|"데이터를 읽고 씀"| H["HDFS의 raw, clean, mart, ai"]
 ```
 
 Metastore에는 표의 이름, 열, 폴더, 날짜만 있습니다. 데이터는 지나가지 않으므로 Metastore가 고장 나도 HDFS의 파일은 그대로입니다. **대신 표 이름으로 읽는 작업은 멈춥니다.**
@@ -72,7 +81,7 @@ Hive의 Parquet 표는 한 행만 고칠 수 없습니다. **값이 바뀐 날�
 
 | 표 | 다시 쓰는 날 | 이유 |
 | --- | --- | --- |
-| `mart.fact_safety_case` | 어제 조치나 이의제기가 있던 사건의 탐지일 | 처리가 며칠에 걸침 |
+| `mart.fact_safety_case` | [안전 관제 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)가 집계하는 365일 범위 안의 사건 탐지일 | 조치와 이의제기가 여러 날에 걸칩니다. 초안은 어제 상태가 바뀐 사건의 탐지일만 다시 쓰는 방식이었습니다. |
 | `mart.fact_ad_impression` | 최근 9일. 과금을 취소하면 그 클릭의 8일 전부터 | 전환을 클릭 뒤 7일까지 기다림. 자정을 넘긴 클릭 때문에 하루를 더함 |
 | `mart.fact_feed_impression`, `fact_search` | 어제와 그제 | 자정을 넘긴 반응과 클릭 |
 | `mart.fact_member_day` | 어제와 그제 | 늦게 온 활동 기록 |
