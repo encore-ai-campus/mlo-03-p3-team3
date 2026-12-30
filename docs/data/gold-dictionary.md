@@ -245,13 +245,15 @@
 | `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 좋아요와 북마크는 (회원, 글) 쌍마다 한 번 |
 | `lost_follower_count`, `follower_count` | BIGINT | 잃은 팔로워(지난주 팔로워 + 새 팔로워 − 이번 주 팔로워), 주말의 팔로워 수 |
 | `engagement_rate` | DECIMAL(7,4) | (좋아요 + 북마크 + 받은 댓글) ÷ 회원에게 받은 노출. 노출이 100번보다 적으면 NULL |
-| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 그 전 4주의 반응률(4주 반응 합 ÷ 4주 노출 합). 분모가 0이거나 NULL이면 NULL |
-| `engagement_up_streak_weeks`, `active_week_count_8w`, `history_week_count` | INT | 반응률이 전주보다 오른 연속 주 수, 최근 8주에 글을 쓴 주 수, 쌓인 주 수(8보다 적으면 꾸준함은 잠정) |
-| `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수 |
-| `is_suspended` | BOOLEAN | 주말에 정지 상태였는지 |
+| `engagement_change_ratio` | DECIMAL(7,4) | 이번 주 반응률 ÷ 직전 4개 달력 주의 반응률(4주 반응 합 ÷ 4주 노출 합). 직전 4주가 확정·관측됐고, 회원 노출 합이 100회 이상이며 양쪽 반응률이 양수일 때 계산. 미산출은 NULL이고 작성자 행은 유지 |
+| `engagement_up_streak_weeks` | INT | 반응률이 전주보다 오른 연속 주 수. 직전 주의 확정 반응률 또는 이번 주 반응률을 모르면 0 |
+| `active_week_count_8w`, `history_week_count` | INT | 이번 주를 포함한 최근 8개 달력 주 중 글을 쓴 주 수와 가입 뒤 관측 가능한 주 수. 앞선 확정 주에 작성자 행이 없으면 활동은 0 |
+| `sanction_count` | INT | 그 주 작성자나 작성자의 글·댓글에 한 경고, 숨김, 정지 수. 광고 글과 그 댓글의 제재는 제외 |
+| `is_suspended` | BOOLEAN | 주말에 유효한 정지였는지. 회원 사본이 정지 상태를 표시하고 만료 시각 열이 빠져 있으면 NULL |
+| `is_virtual` | BOOLEAN | 가상 회원 여부. 참고용이며 가상 회원도 같은 기준으로 집계 |
 | `is_final` | BOOLEAN | 더 바뀌지 않는지 |
 
-이 표의 `user_id`는 쓰지 않습니다. 작성자는 `author_id`입니다. `is_virtual`은 참고용이며 거르지 않습니다.
+작성자는 `author_id`로 표시합니다. 반응률과 변화 비율은 원시 합에서 마지막에 한 번 소수 넷째 자리까지 반올림합니다. DECIMAL(7,4) 범위를 넘으면 해당 주의 게시를 중단합니다. 주별 게시 번호와 빈 주의 확정 여부는 [Gold 완료 정보](../../data-pipelines/transforms/CREATOR_WEEKLY.md#gold-완료-정보)에서 읽습니다.
 
 ### 함께 쓰는 기준 표
 

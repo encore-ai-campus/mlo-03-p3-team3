@@ -68,7 +68,7 @@
   "mart.keyword_gap_daily": {"row": "많이 찾지만 글이 적은 검색어의 하루", "job": "keyword_gap_daily", "source": "mart.fact_search", "status": "built", "key": ["dt", "keyword_id"], "request": 2},
   "mart.fact_safety_case": {"row": "안전 사건 한 건", "job": null, "status": "planned", "key": ["incident_id"], "request": 3},
   "mart.experiment_daily": {"row": "실험 하나의 하루 결과", "job": null, "status": "planned", "request": 5},
-  "mart.fact_creator_week": {"row": "작성자 한 명의 한 주", "job": "creator_weekly", "status": "planned", "key": ["dt", "author_id"], "request": 6},
+  "mart.fact_creator_week": {"row": "작성자 한 명의 한 주", "job": "creator_weekly", "status": "built", "key": ["dt", "author_id"], "request": 6},
   "mart.dim_date": {"row": "날짜 하나", "job": "feed_daily", "status": "built", "key": ["dt"]},
   "mart.dim_user": {"row": "회원 한 명", "job": "feed_daily", "status": "built", "key": ["user_id"]},
   "mart.dim_post": {"row": "글 하나", "job": "feed_daily", "status": "built", "key": ["post_id"]},
