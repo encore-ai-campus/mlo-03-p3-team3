@@ -310,3 +310,54 @@ def test_partition_lookup_matches_exact_names_only():
     assert hive.has_partition(
         ["dt=2026-12-29/event_type=a"], {"dt": "2026-12-29", "event_type": "a"}
     )
+
+
+# gateway의 DESCRIBE FORMATTED mart.ad_daily PARTITION (dt='2026-12-29') 결과와 같은 구조(값은 줄임)
+DESCRIBED = [
+    ("creative_id", "bigint"),
+    ("dt", "date"),
+    ("# Partition Information", ""),
+    ("# col_name", "data_type"),
+    ("dt", "date"),
+    ("", ""),
+    ("# Detailed Partition Information", ""),
+    ("Database", "mart"),
+    ("Table", "ad_daily"),
+    ("Partition Values", "[dt=2026-12-29]"),
+    ("Location", "hdfs://tmi/mart/ad_daily/dt=2026-12-29"),
+    ("Serde Library", "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"),
+    ("", ""),
+    ("# Storage Information", ""),
+    ("Location", "hdfs://tmi/mart/ad_daily"),
+]
+
+
+def test_partition_location_reads_only_the_partition_section():
+    assert hive.partition_location(DESCRIBED) == "hdfs://tmi/mart/ad_daily/dt=2026-12-29"
+    # 표 Location이 파티션 구간보다 앞에 있어도 같다.
+    swapped = [DESCRIBED[-2], DESCRIBED[-1], *DESCRIBED[:-2]]
+    assert hive.partition_location(swapped) == "hdfs://tmi/mart/ad_daily/dt=2026-12-29"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [r for r in DESCRIBED if r[0] != "# Detailed Partition Information"],  # 구간 없음
+        [r for r in DESCRIBED if r[1] != "hdfs://tmi/mart/ad_daily/dt=2026-12-29"],  # 위치 없음
+        [*DESCRIBED[:11], ("Location", "hdfs://tmi/other"), *DESCRIBED[11:]],  # 구간 안에 둘
+        [*DESCRIBED[:10], ("Location", ""), *DESCRIBED[11:]],  # 빈 값
+    ],
+)
+def test_partition_location_missing_or_ambiguous_stops(rows):
+    with pytest.raises(hive.CatalogError, match="파티션 위치"):
+        hive.partition_location(rows)
+
+
+def test_existing_partition_from_description_is_a_no_op():
+    where = hive.partition_location(DESCRIBED)
+    table = hive.from_schema("mart.ad_daily", [("creative_id", "bigint")], [("dt", "date")])
+    old = hive.Registered(table, "EXTERNAL", "hdfs://tmi/mart/ad_daily", "false")
+    assert (
+        hive.plan(table, old, {"dt": "2026-12-29"}, True, "hdfs://tmi", "hdfs://tmi/mart", where)
+        == []
+    )

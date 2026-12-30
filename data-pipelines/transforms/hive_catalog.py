@@ -305,6 +305,31 @@ def has_partition(listed: Iterable[str], values: dict[str, str]) -> bool:
     return folder in {item.strip() for item in listed}
 
 
+PARTITION_SECTION = "# Detailed Partition Information"
+
+
+def partition_location(rows: Iterable[tuple[str | None, str | None]]) -> str:
+    """DESCRIBE FORMATTED ... PARTITION 결과에서 파티션 구간의 Location 하나.
+
+    같은 결과에 표의 Location도 있어 이름만으로 고르면 표 폴더를 읽는다(gateway 실측).
+    구간이 없거나 그 안의 Location이 하나가 아니면 멈춘다.
+    """
+    inside, found, seen = False, [], False
+    for name, value in rows:
+        name = (name or "").strip()
+        if name.startswith("#"):
+            inside = name == PARTITION_SECTION
+            seen = seen or inside
+            continue
+        if inside and name == "Location":
+            found.append((value or "").strip())
+    if not seen or len(found) != 1 or not found[0]:
+        raise CatalogError(
+            f"파티션 위치를 하나로 읽지 못했습니다(구간 {seen}, Location {len(found)}개)"
+        )
+    return found[0]
+
+
 def same_files_schema(
     one: list[tuple[str, str]], merged: list[tuple[str, str]], where: str
 ) -> None:
@@ -421,7 +446,8 @@ def _partition(spark, table: str, values: dict[str, str]) -> str | None:
     if not has_partition(listed, values):
         return None
     spec, _ = partition_spec(values)
-    return _described(spark, f"DESCRIBE FORMATTED {name} PARTITION ({spec})").get("Location", "")
+    rows = spark.sql(f"DESCRIBE FORMATTED {name} PARTITION ({spec})").collect()
+    return partition_location([(r[0], r[1]) for r in rows])
 
 
 def _found(spark, table: str, folder: str, partitions: list[str], tables: dict) -> Table:
