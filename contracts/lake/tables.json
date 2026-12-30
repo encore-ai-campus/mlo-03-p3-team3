@@ -31,7 +31,7 @@
   "clean.post_changes": {"row": "글이 한 번 바뀐 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.post_change_tags": {"row": "글이 바뀔 때 달린 태그 하나", "job": "lake_daily", "status": "built", "key": ["event_id", "tag_name"]},
   "clean.comment_changes": {"row": "댓글이 한 번 바뀐 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
-  "clean.account_events": {"row": "가입이나 탈퇴 한 건", "job": "lake_daily", "status": "built", "key": ["event_id"]},
+  "clean.account_events": {"row": "가입·닉네임 변경·탈퇴 이벤트 한 건", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.safety_events": {"row": "신고, 조치, 이의제기 이벤트 한 건", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.excluded_rows": {"row": "실버에 넣지 않은 메시지 하나", "job": "lake_daily", "status": "built", "key": ["topic", "partition", "offset"]},
   "clean.value_issues": {"row": "값이 이상한 칸 하나", "job": "lake_daily", "status": "built"},
