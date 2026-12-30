@@ -17,6 +17,7 @@ from ad_performance import LARGE_RATIO, MAX_NTH, REPEAT_CLICK, VIEW_MS, VIEW_RAT
 from daily import FAKE_IDS, SIMULATED, bounds, fake, recorded, show, utcnow, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import days_between, save_checks
+from silver import require
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
@@ -488,6 +489,7 @@ def build(
     first = first_day(day, reversed_since(engine, day))
     ready = {past for past in days_between(first, newest) if lake.has(EVENTS, past)}
     copy(spark, lake, engine, days_between(first - timedelta(days=1), newest), day)
+    require(lake, engine, day, EVENTS)  # 소재 사본은 나중에 다시 뜰 수 없어 먼저 저장한다.
     frame, ads = impressions(spark, lake, first, day, newest, ready)
     frame = frame.cache()
     counted = frame.groupBy("dt").agg(
@@ -523,17 +525,14 @@ def build(
 
 
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
-    if not lake.has(EVENTS, day):
-        raise SystemExit(f"{day}의 정리가 끝나지 않았습니다. lake_daily를 먼저 실행하세요.")
     # 소재 정보는 한 번 저장하면 바꾸지 않는다. 사진 위치가 빈 채로 남지 않게 먼저 본다.
     if not lake.has(CATALOG, day) and not lake.has(MEDIA, media_day(day)):
         raise SystemExit(f"{media_day(day)}의 첨부 사본이 없습니다. db_daily를 먼저 실행하세요.")
     if save_checks(engine, day, ledger_checks(engine, day)):
         raise SystemExit("거래 기록의 합계와 잔액이 달라 광고 표를 바꾸지 않았습니다.")
     # 지난날을 다시 만들 때도 그 뒤에 온 클릭과 전환을 모두 본다.
-    newest = max(
-        past for past in days_between(day, max(day, yesterday())) if lake.has(EVENTS, past)
-    )
+    after = days_between(day, max(day, yesterday()))
+    newest = max((past for past in after if lake.has(EVENTS, past)), default=day)
     yield from build(spark, lake, engine, day, newest)
     copies = [f"{RAW_ROOT}/{name}" for name in COPIES]
     for table in [*copies, LEDGER, CATALOG, FACT, *(f"{MART}/{name}" for name in TABLES)]:
