@@ -29,7 +29,8 @@
    GRANT SELECT (id, normalized, review_status) ON tmi.search_keywords TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.trend_keywords_hourly TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.trend_cooccurrence_daily TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT ON tmi_admin.dq_check_runs TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
-실행 기록은 `tmi_admin.pipeline_runs`에 `trend_daily`로 남습니다. [지난 날짜를 다시 계산](../workflows/README.md)할 수 있지만, 며칠 지나면 비교할 앞의 날이 Kafka에서 지워져 증가율과 점수가 달라집니다. 건수와 회원 수는 그 뒤에 숨기거나 지운 글만큼만 줄어듭니다.
+실행 기록은 `tmi_admin.pipeline_runs`에 `trend_daily`로 남습니다. [지난 날짜를 다시 계산](../workflows/README.md)할 수 있습니다. 원본은 `lake_daily`가 정리한 [clean](LAKE_DAILY.md)이고, 비교할 앞의 날이 중요한 검사에 실패했으면 그날을 빼고 견주며 로그에 남깁니다. 건수와 회원 수는 그 뒤에 숨기거나 지운 글만큼만 줄어듭니다.

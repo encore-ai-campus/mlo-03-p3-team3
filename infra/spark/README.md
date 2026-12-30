@@ -171,10 +171,10 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | 1분 | 도배를 빨리 알립니다 |
 | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 1분 | 최근 5분의 변화를 봅니다 |
 | [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
-| [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
-| [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
-| [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
-| [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
+| [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | `lake_daily`가 정리한 표를 읽습니다. |
+| [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | `lake_daily`가 정리한 표를 읽습니다. 관리자 화면은 05:20부터 지연으로 표시합니다. |
+| [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 04:20 | 뒤의 배치가 모두 이 결과를 읽어 가장 먼저 돕니다. 자정 전에 받은 기록만 모으므로 일찍 돌아도 빠지지 않습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
+| [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | `lake_daily`가 정리한 표를 읽습니다. 화면에는 이미 잠정값이 있어 급하지 않습니다. |
 | [`db_daily`](../systemd/tmi-spark-batch@db_daily.timer) | 매일 05:50 | `member_retention` 전에 DB 사본을 준비합니다. |
 | [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
 | [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) | 매일 06:14 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |

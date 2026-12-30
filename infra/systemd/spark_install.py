@@ -305,7 +305,7 @@ def prepare_lock():
 def window():
     # 배포 전 구간이 아니라 경로를 바꾸는 짧은 구간에만 적용한다.
     now = datetime.now(KST)
-    for clock in (*SLOTS.values(), "05:20"):
+    for clock in (*SLOTS.values(), "04:20"):
         h, m = clock.split(":")
         period = 3600 if h == "*" else 86400
         at = (0 if h == "*" else int(h) * 3600) + int(m) * 60
