@@ -267,7 +267,7 @@
 ### GET /api/trends/tags
 
 `{ "items": [{ "name": "점심", "post_count_24h": 31 }], "computed_at": "…", "is_provisional": true }`
-운영 검토를 통과한(`approved`) 태그만 보여 줍니다.
+승인된(`approved`) 태그만 보여 줍니다. 로그인한 경우 양방향 차단 관계에 있는 작성자의 글을 제외한 뒤, 최근 24시간 공개 글 수와 순위를 계산합니다. 결과는 캐시하지 않습니다.
 
 ### 알림 (P1, 구현)
 

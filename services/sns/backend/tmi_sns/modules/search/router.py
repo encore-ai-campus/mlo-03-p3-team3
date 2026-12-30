@@ -92,8 +92,9 @@ def autocomplete_keywords(
 
 
 @router.get("/trends/tags", response_model=TrendTagsResponse)
-def trend_tags(db: Db) -> TrendTagsResponse:
-    return service.trend_tags(db)
+def trend_tags(db: Db, viewer: OptionalUser, response: Response) -> TrendTagsResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.trend_tags(db, viewer)
 
 
 @router.get("/trends/topics", response_model=TrendTopicsResponse)

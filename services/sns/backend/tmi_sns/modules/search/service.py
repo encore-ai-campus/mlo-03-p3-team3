@@ -396,18 +396,19 @@ def record_search(bind, record: SearchRecord) -> None:
 # ---- 공개 트렌드 (BE-SRCH-04·05) ----
 
 
-def trend_tags(db: Session) -> TrendTagsResponse:
+def trend_tags(db: Session, viewer: User | None) -> TrendTagsResponse:
     """승인 태그의 최근 24시간 공개 글 수. 집계 테이블이 생기면 그쪽에서 읽도록 바꾼다."""
     now = utcnow()
     since = now - timedelta(hours=24)
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
     rows = db.execute(
-        select(Hashtag.name, func.count(Post.id))
-        .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
-        .join(Post, Post.id == PostHashtag.post_id)
+        _tag_posts(viewer, hidden)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .with_only_columns(Hashtag.name, func.count(Post.id))
         .where(
             Hashtag.review_status == "approved",
-            Post.status == "active",
             Post.created_at >= since,
+            Post.created_at <= now,
         )
         .group_by(Hashtag.id, Hashtag.name)
         .order_by(func.count(Post.id).desc(), Hashtag.name)
