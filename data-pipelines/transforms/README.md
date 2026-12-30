@@ -12,6 +12,7 @@
 | [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
 | [유형별 게시글과 반응](CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | Spark, 매시 10분 |
 | [이용자와 재방문율](MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | Spark, 04:30 |
+| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) | 회원 사본, 받은 반응, 회원 묶음 | Spark, 전환 확인 후 매일 06:10 예약 |
 | [태그와 검색어 트렌드](TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그 | Spark, 04:50 |
 | [데이터 레이크](LAKE_DAILY.md) | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | Spark, 05:20 |
 | [작성자 주간 성장](CREATOR_WEEKLY.md) | 지금은 제재 기록의 하루 사본만 | Spark, 06:30 |

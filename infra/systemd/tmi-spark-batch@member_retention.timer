@@ -1,0 +1,10 @@
+# 매일 한국 시간 새벽 6시 10분에 전날 회원 사본과 팩트를 만든다. 운영 시작 전 MEMBER_RETENTION.md를 확인한다.
+[Unit]
+Description=TMI Spark batch timer (member_retention)
+
+[Timer]
+OnCalendar=*-*-* 06:10:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target
