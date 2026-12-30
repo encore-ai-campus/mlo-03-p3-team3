@@ -4,6 +4,7 @@ import os
 from argparse import ArgumentParser
 from datetime import date, timedelta
 
+import search_conversion
 from ad_mart import session
 from daily import FAKE_IDS, bounds, fake, recorded, show, yesterday
 from feed_daily import latest, saved_at
@@ -214,7 +215,12 @@ def targets(lake: Lake, day: date, *, changed_only: bool = False) -> list[date]:
                 result.append(past)
             continue
         written = saved_at(lake, FACT, past)
+        # 열람 자료는 전환에만 필요하다. 원천 복구 시 해당 일자와 자정 전 검색을 함께 갱신한다.
+        views = f"{CLEAN}/post_views"
         if any(
+            lake.has(views, source) and saved_at(lake, views, source) > written
+            for source in (past, past + ONE_DAY)
+        ) or any(
             saved_at(lake, f"{CLEAN}/{name}", source) > written
             for name in SOURCES
             for source in input_days(lake, name, [past, past + ONE_DAY])
@@ -303,6 +309,7 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
             "DQ-S13": hourly_gap(engine, day, sizes.n),
         }
         publish_checked(lake, engine, rows, day, checks)
+        search_conversion.publish(lake, engine, rows, days, sizes.n)
         return sizes.n
     finally:
         rows.unpersist()

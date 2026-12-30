@@ -161,3 +161,19 @@ def test_first_scheduled_day_shows_unrun_jobs_but_not_before(db):
         [missing] = query(db, 1, job, day=str(first))
         assert missing["시도 상태"] == "missing"
         assert missing["기록 건수"] is None
+
+
+def test_conversion_appears_only_after_its_first_run(db):
+    job = "search_conversion_hourly"
+    db.execute("PRAGMA query_only=OFF")
+    db.execute(
+        "INSERT INTO tmi_admin.pipeline_runs VALUES "
+        "(10, ?, '2027-01-01', 0, 'success', 1152, '2027-01-02 00:01', '2027-01-02 00:02')",
+        (job,),
+    )
+    db.execute("PRAGMA query_only=ON")
+    assert not query(db, 1, job, day="2026-12-31")
+    [ok] = query(db, 1, job, day="2027-01-01")
+    assert ok["기록 건수"] == 1152
+    [after] = query(db, 1, job, day="2027-01-02")
+    assert after["최종 상태"] == "missing"
