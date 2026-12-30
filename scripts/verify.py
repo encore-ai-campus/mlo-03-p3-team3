@@ -5,7 +5,7 @@
     python scripts/verify.py backend    # backend | frontend | repo 중 선택
     python scripts/verify.py backend --since origin/develop   # 바뀐 것과 관련된 검사만(PR의 CI)
     python scripts/verify.py backend --part 1/2   # 시험 파일을 둘로 나눈 것 중 첫째(CI)
-    python scripts/verify.py spark --since origin/develop   # 관련 Spark 시험. pyspark와 Java 17 필요
+    python scripts/verify.py spark --since origin/develop   # Spark 시험(pyspark, Java 17 필요)
 """
 
 import argparse
@@ -22,6 +22,7 @@ BACKEND_TESTS = ROOT / "tests/backend"
 SERVICES = ROOT / "services"
 SERVICE_NAMES = ("sns", "admin", "advertiser")
 # 시험 자료가 작아 Spark 하나에 CPU 두 개면 충분하다. 대신 여러 개를 동시에 켠다.
+# 짧은 시험이라 Java가 코드를 깊게 최적화하지 않게 한다. CI에서 시험 시간이 22% 줄었다.
 SPARK_ARGS = (
     "--master local[2] --driver-memory 1g --conf spark.ui.enabled=false "
     "--driver-java-options '-XX:TieredStopAtLevel=1 -XX:+UseSerialGC' pyspark-shell"

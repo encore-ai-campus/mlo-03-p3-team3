@@ -35,7 +35,7 @@ SPARK_ALL = (
     "tests/backend/requirements-spark.txt",
     TESTS + "conftest.py",
 )
-SPARK_EACH, SPARK_MOST = 20, 10  # 한 묶음의 시험 수와 묶음의 최대 개수
+SPARK_EACH, SPARK_MOST = 20, 7  # 한 묶음의 시험 수와 묶음의 최대 개수
 FILE = re.compile(r"[\w@.-]+\.\w+")
 
 
