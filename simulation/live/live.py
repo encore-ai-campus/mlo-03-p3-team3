@@ -10,7 +10,7 @@
     python3 live.py stop "이유"            # 바로 멈춤. 다시 켜려면 STOP 파일을 지운다
 
 run은 config.json의 days에 적힌 날짜에만 움직인다. 처음 온 사람은 실제로 회원가입한다.
-config에 social, talks, trends, ads, memory, badges가 없으면 글·댓글, 톡방, 트렌드 반영, 광고 보기, 이야기 잇기, 30초마다 새 글·알림 확인을 하지 않는다. talks에는 websockets 패키지가 필요하다.
+config에 social, talks, trends, ads, memory, badges, life가 없으면 글·댓글, 톡방, 트렌드 반영, 광고 보기, 이야기 잇기, 30초마다 새 글·알림 확인, 사람마다 다른 하루를 하지 않는다. talks에는 websockets 패키지가 필요하다.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from statistics import median
 import cases
 import features
 import groups
+import life
 import memory
 import trends
 import words
@@ -629,6 +630,8 @@ def day_plan(config: dict, day: date) -> list[dict]:
         add_peaks(visits, day, config["peaks"], config["seed"])
     if config.get("leave"):
         visits = without_leavers(visits, config, day)
+    if config.get("life"):
+        visits = life.apply(visits, personas[:people], config["life"], day, holidays, config)
     if config.get("groups"):  # 밤 방문을 뽑은 뒤에 바꿔야 다른 회원의 계획이 그대로다
         visits = groups.apply(visits, personas[:people], config["groups"], day, holidays, config)
     if config.get("trends"):
@@ -701,7 +704,10 @@ def dry_run(config: dict, day: date, root: Path) -> Path:
     if config.get("groups"):
         for row in groups.rows(plan_day.load("personas_v2.csv"), config["groups"], day):
             log.row("groups.csv", *row)
-    for visit in day_plan(config, day):
+    visits = day_plan(config, day)
+    for row in life.rows(visits):
+        log.row("life.csv", *row)
+    for visit in visits:
         clock = VirtualClock(visit["start"])
         client = FakeClient(clock, log, random.Random(f"fake-{visit['id']}"), visit)
         visitor(visit, client, clock, log).run()
@@ -805,6 +811,9 @@ def run(
         if not (folder / "groups.csv").exists():
             for row in groups.rows(joined, config["groups"], day):
                 log.row("groups.csv", *row)
+    if not (folder / "life.csv").exists():
+        for row in life.rows(visits):
+            log.row("life.csv", *row)
     if not waiting and not talks:
         return ""  # 다 마친 뒤에도 cron은 매분 부른다
     can = abilities(config)
@@ -1167,6 +1176,7 @@ def report(folder: Path) -> str:
             names["promote"] = "광고 신청"
         lines.append(", ".join(f"{name} {said[key]:,}개" for key, name in names.items()))
     lines += ad_summary(rows(folder, "ads.csv"))
+    lines += life.summary(rows(folder, "life.csv"), visits)
     lines += groups.summary(rows(folder, "groups.csv"), visits, rows(folder, "said.csv"))
     lines += talk_summary(
         rows(folder, "talks.csv"), rows(folder, "talk_errors.csv"), rows(folder, "talk_extras.csv")
