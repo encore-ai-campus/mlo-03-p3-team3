@@ -6,7 +6,6 @@ TMI의 실제 계산은 [추천 피드](../../services/sns/backend/tmi_sns/modul
 
 - 작성일: 2026-12-22
 - 작성 당시 상태: 백엔드 구현 완료(`services/sns/backend/tmi_sns/modules/feed/recommend.py`, `services/sns/backend/tmi_sns/modules/search/service.py`). 운영 반영 뒤 다시 측정합니다.
-- 성능과 부하 테스트 계획: [검색 성능 개선과 부하 테스트 계획](search-performance-plan.md)
 - 관련 이슈: [#157 추천 탭](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/157), [#158 검색 이어 불러오기](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/158), [#142 COUNT](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/142), [#156 lower()](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/156)
 
 ## 1. 한눈에 보기

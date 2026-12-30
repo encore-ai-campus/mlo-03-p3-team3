@@ -4,7 +4,7 @@
 
 - 측정: 2026-12-22~23, 운영 서버, 로그인 사용자, 게시물 약 3.6만 건
 - ES는 **임시로 한 대에 구성한 상태**에서 쟀습니다. ELK 구성으로 바꾸면 다시 측정해야 합니다.
-- 관련: [검색 구조](search-architecture.md), [개선 전 상태와 계획](search-performance-plan.md), [측정 도구](../../simulation/loadtest/README.md), [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)
+- 관련: [검색 구조](search-architecture.md), [요구사항과 이전 측정](search-performance-requirements.md), [측정 도구](../../simulation/loadtest/README.md), [#144](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/144)
 
 ## 측정 이후의 검색 경로
 

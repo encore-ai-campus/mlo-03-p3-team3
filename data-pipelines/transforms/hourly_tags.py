@@ -201,7 +201,7 @@ def main():
         failOnDataLoss="true",
     )
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    spark = session("tmi-content-tag-hourly")
+    spark = session("tmi-hourly-tags")
     try:
         with recorded(
             engine, "content_tag_hourly", day or (end - HOUR + KST).date()
