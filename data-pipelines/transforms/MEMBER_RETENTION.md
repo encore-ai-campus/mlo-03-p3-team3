@@ -1,6 +1,6 @@
 # 요청서 5 회원 일별 배치
 
-매일 한국 시간 06:10에 전날 사본을 만든다. 월요일에는 일요일 사본을 만든다. 팩트에는 `members_daily`의 활동일, `lake_daily`의 활동·반응·이용, `db_daily`(05:50)의 같은 날 `clean.posts` 완료 파티션도 필요하다. 사본은 팩트보다 먼저 완료되므로 팩트 입력이 늦어도 `feed_daily`(06:20)와 `creator_weekly`(06:30)가 회원 사본을 읽을 수 있다. 배치는 [`run_batch.sh`](run_batch.sh)의 잠금으로 한 번에 하나씩 돈다.
+매일 한국 시간 06:14에 전날 사본을 만든다. 월요일에는 일요일 사본을 만든다. 팩트에는 `members_daily`의 활동일, `lake_daily`의 활동·반응·이용, `db_daily`(05:50)의 같은 날 `clean.posts` 완료 파티션도 필요하다. 사본은 팩트보다 먼저 완료되므로 팩트 입력이 늦어도 `feed_daily`(06:20)와 `creator_weekly`(06:30)가 회원 사본을 읽을 수 있다. 배치는 [`run_batch.sh`](run_batch.sh)의 잠금으로 한 번에 하나씩 돈다.
 
 | 표 | 열 | 완료 조건 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 
 완료된 사본은 재실행해도 유지한다. 정지 회원의 `suspended_until`이 NULL이면 기간 제한이 없고, 일요일 마감 시각과 같거나 앞이면 정지가 만료된 것으로 본다. 아래 권한 전이나 옛 사본처럼 열 자체가 없으면 두 사본 모두 그 열 없이 저장하고, 정지 상태 회원의 `is_suspended`는 NULL(미확정)이다. 사본을 뜨는 시각과 자정 사이에 바뀐 상태는 구분할 수 없다.
 
-가상 회원은 일반 회원으로 집계한다(소유자 결정). `is_virtual`은 참고 열이다. 시뮬레이션 담당자가 그날 명단을 `clean.virtual_members`(`hdfs:///clean/virtual_members/dt=일자/_SUCCESS`, `user_id BIGINT`)에 06:00 전까지 둔다. 06:10에 명단이 없거나 늦으면 그날 사본의 `is_virtual`을 NULL로 쓰고 작업은 계속한다. 나중에 명단이 와도 완료된 사본은 바꾸지 않는다. 이탈 학습은 `is_virtual = false`인 회원만 쓰므로 NULL인 날이 있는 회원은 학습에서 빠진다. 외부 Parquet 명단이 있으면 `VIRTUAL_MEMBERS_PATH`로 지정할 수 있고, 복구 대상 날짜의 상태와 일치하는지 확인한다.
+가상 회원은 일반 회원으로 집계한다(소유자 결정). `is_virtual`은 참고 열이다. 시뮬레이션 담당자가 그날 명단을 `clean.virtual_members`(`hdfs:///clean/virtual_members/dt=일자/_SUCCESS`, `user_id BIGINT`)에 06:00 전까지 둔다. 06:14에 명단이 없거나 늦으면 그날 사본의 `is_virtual`을 NULL로 쓰고 작업은 계속한다. 나중에 명단이 와도 완료된 사본은 바꾸지 않는다. 이탈 학습은 `is_virtual = false`인 회원만 쓰므로 NULL인 날이 있는 회원은 학습에서 빠진다. 외부 Parquet 명단이 있으면 `VIRTUAL_MEMBERS_PATH`로 지정할 수 있고, 복구 대상 날짜의 상태와 일치하는지 확인한다.
 
 `LAKE_DIR`, `MEMBER_DAYS_DIR`는 `run_batch.sh`가 정한다. `/etc/tmi-spark/spark.env`에는 `ANALYTICS_DATABASE_URL`과 팩트의 첫 관측일 `RETENTION_START`(YYYY-MM-DD)가 필요하다. `RETENTION_START`가 없으면 회원 사본만 만들고 실패로 끝낸다.
 
@@ -27,7 +27,7 @@ TMI DevOps가 배포 때 아래 순서로 진행한다. 타이머는 `install_sp
 
    - **비어 있거나 경로가 없으면** 바로 새 이름으로 시작한다.
    - **날짜가 있으면** 날짜마다 한 번 `raw/db_users`, `clean/users`로 복사하고 행 수가 같은지 확인한다. 브론즈는 옛 `user_id`를 그대로 두어도 읽을 때 `id`와 같이 다룬다. 옛 파일에 없던 `suspended_until`은 NULL로 채우지 않는다. 같은 날짜에 새 사본이 이미 있으면 덮지 않고 소유자에게 알린다. `_SUCCESS`가 없는 날짜는 복사하지 않는다.
-2. **첫 관측일.** `RETENTION_START`는 완전한 `clean.users` 일자 사본이 있는 첫 운영일, 곧 배포 후 첫 실행이 만드는 날(06:10 실행의 전날)이다. 과거의 회원 상태와 정지 시각은 현재 DB에서 되살릴 수 없으므로 그 전 날짜는 소급하지 않는다. 옮긴 옛 사본이 있어도 팩트의 시작은 소유자가 따로 정하지 않는 한 이 날이다.
+2. **첫 관측일.** `RETENTION_START`는 완전한 `clean.users` 일자 사본이 있는 첫 운영일, 곧 배포 후 첫 실행이 만드는 날(06:14 실행의 전날)이다. 과거의 회원 상태와 정지 시각은 현재 DB에서 되살릴 수 없으므로 그 전 날짜는 소급하지 않는다. 옮긴 옛 사본이 있어도 팩트의 시작은 소유자가 따로 정하지 않는 한 이 날이다.
 3. **권한.** 소유자 승인 하에 TMI DevOps가 적용한다. 적용 전까지 사본은 이 열 없이 만들어지고 `is_suspended`는 NULL이다. 적용한 다음 날 사본부터 정지 만료를 판정한다.
 
    ```sql

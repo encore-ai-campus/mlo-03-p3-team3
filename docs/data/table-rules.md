@@ -72,7 +72,7 @@ python scripts/verify_lake_tables.py
 | --- | --- | --- |
 | 글의 하루 사본 | 요청서 1은 `clean.posts`, 6은 `clean.post_authors`를 만들 계획. 5는 DB에서 바로 읽음 | `raw.db_posts` → `clean.posts` 하나. 6과 5는 여기의 `author_id`를 씀 |
 | 회원의 하루 사본 | 옛 경로는 `raw.members_db`, `clean.members_db` | 요청서 5가 `raw.db_users`, `clean.users`를 씀. 기존 경로에서 사본이 발견되면 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#배포-단계)에 따라 이력을 복사하고, 전환 확인 후 옛 등록을 별도 PR에서 지움 |
-| 첨부 파일의 사본 | 요청서 4가 `raw.db_ad_media`로 광고 것만 복사. 1은 전체를 복사할 계획 | `raw.db_media_assets`가 매일 쌓이면 4가 그것을 읽음 |
+| 첨부 파일의 사본 | 정리함. 광고 것만 뜨던 `raw.db_ad_media`는 목록에서 뺌 | 요청서 1의 `raw.db_media_assets` 하나를 4도 읽음 |
 | 가상 회원 구분 | 요청서 4는 `session_id`로 짐작하고, 5는 회원 명단을 받음 | `clean.users`의 `is_virtual` 하나. 명단은 [`clean.virtual_members`](../../data-pipelines/transforms/VIRTUAL_MEMBERS.md) |
 | 받은 좋아요, 댓글, 팔로워 | 요청서 5의 `fact_member_day`와 6의 `fact_creator_week`가 따로 계산 | `mart.py`의 `received()` 하나를 함께 씀(요청서 6이 만듦, 5는 옮길 예정). 자기 글에 한 반응은 둘 다 뺌. [옮기는 방법](../../data-pipelines/transforms/CREATOR_WEEKLY.md#받은-반응-공용-함수-martreceived) |
 | 회원의 하루 활동 | `user_daily`와 `fact_member_day` | `fact_member_day`를 검증한 뒤 `user_daily`를 없앰 |

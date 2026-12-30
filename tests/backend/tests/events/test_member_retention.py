@@ -214,7 +214,7 @@ def test_member_retention_is_scheduled_between_daily_inputs_and_readers():
     install = (root / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
     assert "member_retention" in install.split("batches=(")[1].split(")")[0].split()
     timer = (root / "infra/systemd/tmi-spark-batch@member_retention.timer").read_text("utf-8")
-    assert "OnCalendar=*-*-* 06:10:00 Asia/Seoul" in timer
+    assert "OnCalendar=*-*-* 06:14:00 Asia/Seoul" in timer
 
 
 def test_migrated_history_does_not_treat_missing_expiry_as_indefinite(store, monkeypatch, tmp_path):

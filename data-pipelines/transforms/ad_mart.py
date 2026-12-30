@@ -1,6 +1,7 @@
 """광고 노출 한 번이 한 행인 표와 소재별 하루 성과를 만드는 Spark 배치다(요청서 4).
 
 - raw/db_*: 광고 DB 표의 하루 사본. 연락처와 운영자 메모는 가져오지 않는다.
+  사진 위치는 db_daily가 뜬 raw/db_media_assets에서 읽는다.
 - clean/ad_ledger, clean/ad_catalog: 노출 번호로 이은 과금 기록과 그날의 소재 정보.
 - mart/fact_ad_impression, ad_daily, ad_fatigue_daily: 분석 표.
 - 전환은 클릭 뒤 7일을 기다리므로 최근 9일을 매일 다시 만든다. 기준은 AD_MART.md에 있다.
@@ -29,6 +30,7 @@ FACT = f"{MART}/fact_ad_impression"
 EVENTS = f"{CLEAN}/ad_events"
 LEDGER = f"{CLEAN}/ad_ledger"
 CATALOG = f"{CLEAN}/ad_catalog"
+MEDIA = f"{RAW_ROOT}/db_media_assets"
 
 # DB 표의 하루 사본: 이름 → (열과 타입, 조회). 거래만 그날 것이고 나머지는 지금 있는 것 전부다.
 COPIES = {
@@ -67,11 +69,6 @@ COPIES = {
         "id BIGINT, profile_user_id BIGINT, status STRING",
         "SELECT id, profile_user_id, status FROM tmi_ads.advertisers",
     ),
-    "db_ad_media": (
-        "id BIGINT, storage_key STRING",
-        "SELECT id, storage_key FROM tmi.media_assets "
-        "WHERE id IN (SELECT media_id FROM tmi_ads.ad_creatives WHERE media_id IS NOT NULL)",
-    ),
 }
 SNAPSHOTS = tuple(name for name in COPIES if name != "db_ad_transactions")
 
@@ -93,7 +90,7 @@ SELECT c.id AS creative_id, c.version AS creative_version, c.ad_group_id, g.camp
        current_timestamp() AS snapshot_at
 FROM db_ad_creatives c JOIN db_ad_groups g ON g.id = c.ad_group_id
 JOIN db_ad_campaigns p ON p.id = g.campaign_id JOIN db_advertisers a ON a.id = p.advertiser_id
-LEFT JOIN db_ad_media m ON m.id = c.media_id
+LEFT JOIN db_media_assets m ON m.id = c.media_id
 """
 
 # 유효 노출, 무효 클릭, 본 횟수의 기준은 ad_performance.py와 같다.
@@ -377,6 +374,11 @@ def first_day(day: date, reversed_on: date | None) -> date:
     return max(first, day - timedelta(days=KEEP_DAYS["clean"] - 2))
 
 
+def media_day(day: date) -> date:
+    """사진 위치를 찾을 첨부 사본의 날. 소재는 지금 것을 읽으므로 사진도 가장 새 사본에서 찾는다."""
+    return max(day, yesterday())
+
+
 def unsettled(days: list[date], newest: date, ready: set[date]) -> list[date]:
     """7일을 기다리는 사이에 정리하지 못한 날이 있어 전환이 빠졌을 수 있는 날."""
     return [
@@ -432,6 +434,7 @@ def copy(spark, lake: Lake, engine: Engine, days: list[date], day: date) -> None
     if not lake.has(CATALOG, day):
         for name in SNAPSHOTS:
             save(name, day)
+        lake.read(MEDIA, [media_day(day)]).createOrReplaceTempView("db_media_assets")
         lake.write(spark.sql(CATALOG_SQL), CATALOG, day)
 
 
@@ -522,6 +525,9 @@ def build(
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
     if not lake.has(EVENTS, day):
         raise SystemExit(f"{day}의 정리가 끝나지 않았습니다. lake_daily를 먼저 실행하세요.")
+    # 소재 정보는 한 번 저장하면 바꾸지 않는다. 사진 위치가 빈 채로 남지 않게 먼저 본다.
+    if not lake.has(CATALOG, day) and not lake.has(MEDIA, media_day(day)):
+        raise SystemExit(f"{media_day(day)}의 첨부 사본이 없습니다. db_daily를 먼저 실행하세요.")
     if save_checks(engine, day, ledger_checks(engine, day)):
         raise SystemExit("거래 기록의 합계와 잔액이 달라 광고 표를 바꾸지 않았습니다.")
     # 지난날을 다시 만들 때도 그 뒤에 온 클릭과 전환을 모두 본다.
