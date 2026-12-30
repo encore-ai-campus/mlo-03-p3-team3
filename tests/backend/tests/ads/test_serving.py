@@ -164,7 +164,7 @@ def search_target(engine, make_ad, kind="keyword", status="approved", **params):
     return make_ad(placement="search", targets=[(kind, ref)], **params)
 
 
-def test_search_is_opt_in_and_keeps_organic_results(auth_client, make_ad, engine):
+def test_search_is_opt_in_and_keeps_organic_results(auth_client, make_ad, engine, clock):
     creative = search_target(engine, make_ad, cap=1)
     before = auth_client.get("/api/search", params={"q": "본문"}).json()
     assert before["ads"] == [] and not rows(engine, AdDailyDelivery)
@@ -175,6 +175,8 @@ def test_search_is_opt_in_and_keeps_organic_results(auth_client, make_ad, engine
     assert slot["slot_index"] == 1 and slot["creative"]["id"] == creative
     why = auth_client.get("/api/ads/why", params={"token": slot["impression_token"]})
     assert why.json()["reason"] == "context"
+    # 30분 안에 다시 찾으면 같은 광고가 다시 실리므로, 하루 횟수를 확인하려면 시각을 넘긴다(#224).
+    clock[0] += serving.RECOUNT_AFTER
     assert not search_result(auth_client)["ads"]
     assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 1
 
