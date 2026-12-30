@@ -1,8 +1,9 @@
-"""시간별 이용의 확정값 (transforms/usage_daily.py). Spark 없이 저장과 견주기만 본다."""
+"""시간별 이용의 확정값과 스트리밍에서 함께 쓰는 검색 기준을 검증한다."""
 
+import json
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
 import usage_daily as daily  # noqa: E402
 import usage_hourly as hourly  # noqa: E402
+from ad_mart import session  # noqa: E402
+from daily import FAKE_IDS  # noqa: E402
 
 DAY = date(2026, 12, 28)
 FIRST = datetime(2026, 12, 27, 15)  # 한국 시간 28일 0시
@@ -67,6 +70,50 @@ def saved(engine) -> dict[tuple, tuple]:
 def test_every_column_of_the_installed_tables_is_filled():
     assert list(daily.ACTIVITY) == columns("activity_hourly")
     assert list(daily.SEARCHES) == columns("search_hourly")
+
+
+@pytest.fixture
+def spark():
+    pytest.importorskip("pyspark")
+    created = session("usage-search-test")
+    yield created
+    created.stop()
+
+
+def test_search_excludes_test_members_without_a_session_but_keeps_guests(spark):
+    at = datetime(2020, 1, 1, tzinfo=UTC)
+    records = []
+    for index, member in enumerate((None, FAKE_IDS - 1, FAKE_IDS, FAKE_IDS + 1)):
+        event = {
+            "event_id": str(index),
+            "event_type": "search.completed",
+            "occurred_at": at.isoformat(),
+            "payload": {"user_id": member, "keyword_id": 7, "result_count": int(index == 1)},
+        }
+        records.append((at, json.dumps(event)))
+    messages = spark.createDataFrame(records, "timestamp TIMESTAMP, value STRING")
+    places = hourly.places_of(hourly.events_in(messages))
+    searches = places.where("kind = 'search'").collect()
+    assert {r.who for r in searches} == {None, str(FAKE_IDS - 1)}
+    totals = {r["kind"]: r for r in daily.count(messages, at.date())}
+    row = totals["search"]
+    assert (row["total"], row["people"], row["empty"]) == (2, 1, 1)
+    # 시험 회원 번호 검사는 검색 수에만 적용한다.
+    assert totals["active_users"]["people"] == 3
+
+
+def test_stream_replay_preserves_final_values_for_the_same_hour(db):
+    daily.save(db, DAY, [counted("active_users", 3, 3), counted("search", 3, item=7)], NOW)
+    hourly.save(
+        db,
+        [counted("active_users", 9, 9), counted("search", 9, item=7), counted("search", 2, item=8)],
+        NOW,
+    )
+    assert saved(db) == {
+        ("27 15", "active_users"): (3, False),
+        ("27 15", 7): (3, False),
+        ("27 15", 8): (2, True),
+    }
 
 
 def test_the_day_becomes_final_and_other_rows_stay(db):

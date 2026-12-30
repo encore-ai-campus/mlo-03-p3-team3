@@ -49,7 +49,7 @@
 
 1. `tmi.activity.recorded.v1` 유입량과 Spark 처리율을 비교합니다. 둘 다 **전체 행동** 기준입니다. 이 스트림은 `search.completed` 외의 활동도 처리합니다.
 2. Spark는 체크포인트에서 읽을 위치를 관리하므로 Kafka 소비 그룹의 커밋 지연으로 추정하지 않습니다. 가장 밀린 파티션과 마지막 처리·커밋 시각을 확인합니다. 입력이 없는 밤에는 두 시각이 오래돼도 정상일 수 있습니다.
-3. 입력이 있는데 처리와 커밋이 멈췄다면 [Spark 운영 확인](../spark/README.md)에서 `tmi-spark-cluster@usage_hourly`와 YARN 실행 상태, `usage-hourly-v4/commits` 접근 권한을 확인합니다. 배치 실행 이력은 스트리밍 진행과 구분합니다.
+3. 입력이 있는데 처리와 커밋이 멈췄다면 [Spark 운영 확인](../spark/README.md)에서 `tmi-spark-cluster@usage_hourly`와 YARN 실행 상태, 실행 중인 [usage_hourly.py](../../data-pipelines/transforms/usage_hourly.py)의 `CHECKPOINT` 아래 `commits` 접근 권한을 확인합니다. 배치 실행 이력은 스트리밍 진행과 구분합니다.
 
 아래 `spark_` 앞에 `tmi_search_`가 붙습니다. 1분 트리거의 진행 보고를 읽어 대기 중인 집계 작업이 약 1분마다 기록합니다. 긴 처리 중에는 갱신이 늦을 수 있습니다.
 
