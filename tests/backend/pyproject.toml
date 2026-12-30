@@ -8,7 +8,10 @@ pythonpath = [
     "../../data-pipelines/transforms",
 ]
 addopts = "-q --import-mode=importlib"
-markers = ["any_event: 형식에 맞지 않는 이벤트를 일부러 쓰는 테스트"]
+markers = [
+    "any_event: 형식에 맞지 않는 이벤트를 일부러 쓰는 테스트",
+    "slow: CI에서 90초쯤 걸리는 Spark 테스트. 묶음마다 나눠 먼저 돌린다",
+]
 
 [tool.ruff]
 line-length = 100
