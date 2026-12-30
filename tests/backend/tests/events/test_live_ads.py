@@ -31,7 +31,7 @@ from tmi_sns.modules.ads.models import (
     AdHiddenCreative,
     Advertiser,
 )
-from tmi_sns.modules.posts.models import Comment, Post
+from tmi_sns.modules.posts.models import Bookmark, Comment, Post
 
 # 위의 test_live_simulator가 simulation/live를 경로에 넣는다.
 words = importlib.import_module("words")
@@ -98,6 +98,7 @@ def test_hidden_ads_do_not_come_back(world, engine, make_ad, sent, monkeypatch):
 
 def test_reactions_go_to_the_ad_post(world, engine, make_ad, monkeypatch):  # noqa: F811
     make_ad(cap=99)
+    monkeypatch.setattr(scenario, "UNDO_TOUCH", 1)
     monkeypatch.setattr(scenario, "AD_SKIP", 0)
     book = words.Book()
     book.pools["ad_comment", None, True] = [
@@ -109,6 +110,7 @@ def test_reactions_go_to_the_ad_post(world, engine, make_ad, monkeypatch):  # no
     go(monkeypatch, world, [visit(n, n, ads=ads, social=social, queries=[]) for n in range(2)])
     with Session(engine) as db:
         post = db.scalar(select(Post).where(Post.status == "ad"))
+        assert len(db.scalars(select(Bookmark).where(Bookmark.post_id == post.id)).all()) == 2
         assert post.like_count == 2 and post.comment_count >= 2
         said = set(db.scalars(select(Comment.content).where(Comment.post_id == post.id)))
     assert said == {"주문은 어떻게 해?"}
