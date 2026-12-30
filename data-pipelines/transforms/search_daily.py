@@ -4,6 +4,7 @@ import os
 from argparse import ArgumentParser
 from datetime import date, timedelta
 
+import search_conversion
 from ad_mart import session
 from daily import FAKE_IDS, bounds, fake, recorded, show, yesterday
 from feed_daily import latest, saved_at
@@ -303,6 +304,7 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
             "DQ-S13": hourly_gap(engine, day, sizes.n),
         }
         publish_checked(lake, engine, rows, day, checks)
+        search_conversion.publish(lake, engine, rows, days, sizes.n)
         return sizes.n
     finally:
         rows.unpersist()
