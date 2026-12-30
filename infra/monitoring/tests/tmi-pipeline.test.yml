@@ -152,6 +152,8 @@ tests:
       - {series: 'tmi_hdfs_master_active{master="m1"}', values: '0x60'}
       - {series: 'tmi_hdfs_master_active{master="m2"}', values: '1x60'}
       - {series: 'up{job="tmi-node", host="a"}', values: '1x30 0x30'}
+      - {series: 'probe_success{kind="ping", target="hdfs-worker-01"}', values: '1x30 0x30'}
+      - {series: 'probe_success{kind="ping", target="debezium"}', values: '0x60'}
       - {series: 'node_filesystem_avail_bytes{mountpoint="/", fstype="ext4", host="a"}', values: '20x30 14x30'}
       - {series: 'node_filesystem_size_bytes{mountpoint="/", fstype="ext4", host="a"}', values: '100x60'}
     alert_rule_test:
@@ -160,6 +162,7 @@ tests:
       - {eval_time: 25m, alertname: SparkBatchLate}
       - {eval_time: 25m, alertname: HdfsUnhealthy}
       - {eval_time: 25m, alertname: ServerDown}
+      - {eval_time: 25m, alertname: ExporterDown}
       - {eval_time: 25m, alertname: DiskLow}
       - {eval_time: 25m, alertname: ClusterMetricsMissing}
       - eval_time: 50m
@@ -185,8 +188,13 @@ tests:
       - eval_time: 50m
         alertname: ServerDown
         exp_alerts:
-          - exp_labels: {severity: critical, job: tmi-node, host: a}
-            exp_annotations: {summary: "서버나 수집기가 응답하지 않음: a tmi-node"}
+          - exp_labels: {severity: critical, kind: ping, target: hdfs-worker-01}
+            exp_annotations: {summary: "서버가 응답하지 않음: hdfs-worker-01"}
+      - eval_time: 50m
+        alertname: ExporterDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tmi-node, host: a}
+            exp_annotations: {summary: "수집기가 꺼져 상태를 알 수 없음: a tmi-node"}
       - eval_time: 50m
         alertname: DiskLow
         exp_alerts:
