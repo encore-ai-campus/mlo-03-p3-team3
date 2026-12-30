@@ -338,6 +338,15 @@ class FakeClient:
     def __init__(self, clock: VirtualClock, log: Log, rng: random.Random, visit: dict) -> None:
         self.clock, self.log, self.rng = clock, log, rng
         self.newcomer = visit["member"] if visit["join"] else None
+        # 지난 방문 뒤에 온 알림. 글 한두 개에 좋아요와 댓글이 붙은 정도로 지어낸다.
+        at = (clock.now() - timedelta(minutes=5)).isoformat()
+        self.alerts = [
+            {
+                "id": n, "type": kind, "target_type": "user" if kind == "follow" else "post",
+                "target_id": n + 1, "read": False, "created_at": at, "actor": {"handle": f"writer{n}"},
+            }
+            for n, kind in enumerate(rng.choices(("like", "comment", "follow"), (7, 2, 1), k=rng.randint(0, 3)))
+        ]  # fmt: skip
 
     def post(self, number: int) -> dict:
         rng = random.Random(f"fake-{number}")
@@ -394,6 +403,7 @@ class FakeClient:
             scope = "all" if "scope=all" in path else "other"
             more = "next" if "scope=posts" in path and len(found) == 20 else None
             return 200, {
+                "counts": {"posts": len(found), "users": 0, "tags": 0},
                 "items": [] if scope == "all" else found,
                 "sections": {"posts": found[:5]},
                 "next_cursor": more,
@@ -404,6 +414,17 @@ class FakeClient:
             return 200, post | {"media": [{"kind": kind}] if kind else []}
         if name == "profile":
             return 200, {"handle": "me"}
+        if name in ("alerts", "badge_alerts"):
+            return 200, {"items": self.alerts, "unread_count": len(self.alerts)}
+        if name == "read_alerts":
+            self.alerts = [a for a in self.alerts if a["id"] not in body.get("ids", [a["id"]])]
+            return 204, None
+        if name in ("trend_tags", "my_tags"):
+            return 200, {"items": [{"name": word} for word in ("카페", "여행", "운동", "독서")]}
+        if name in ("tag_posts", "bookmarks"):
+            return 200, {"items": self.page(20), "next_cursor": None}
+        if name == "fix_comment":
+            return 200, {"id": 1}
         if name in ("write", "comment", "reply", "report"):
             return 201, {"id": 1}
         if name == "events":
@@ -705,13 +726,19 @@ def dry_run(config: dict, day: date, root: Path) -> Path:
         for row in groups.rows(plan_day.load("personas_v2.csv"), config["groups"], day):
             log.row("groups.csv", *row)
     visits = day_plan(config, day)
+    can = [name for name in features.KNOWN if name not in config.get("off", [])]
+    for visit in visits:
+        visit["can"] = can  # 서비스에 새 기능이 모두 배포됐다고 본다
     for row in life.rows(visits):
         log.row("life.csv", *row)
-    for visit in visits:
+    for visit in visits:  # 다시 오기로 한 방문이 뒤에 더해진다
         clock = VirtualClock(visit["start"])
         client = FakeClient(clock, log, random.Random(f"fake-{visit['id']}"), visit)
         visitor(visit, client, clock, log).run()
         log.visit(visit, visit["start"], clock.now().timestamp(), "done")
+        if back := visit.get("life") and life.come_back(visit, clock.now().timestamp(), visits):
+            visits.append(back)
+            log.row("life.csv", *life.rows([back])[0])
     return folder
 
 
@@ -842,12 +869,16 @@ def run(
 
     visitor = getattr(addon(config), "Visitor", Visitor)
 
+    returning: deque[dict] = deque()  # 반응을 받아 다시 오기로 한 방문. 다시 켜면 잊는다
+
     def work(visit: dict) -> None:
         begin, result = time.time(), "error"
         try:
             visit["undone"] = undone[visit["account"]]
             visitor(visit, clients[visit["account"]], clock, log).run()
             result = "done"
+            if visit.get("back"):
+                returning.append(visit)
         except Stopped:
             result = "stopped"
         except Exception as error:  # 한 방문의 오류가 나머지를 멈추지 않게 한다
@@ -863,6 +894,11 @@ def run(
             break
         (root / "heartbeat").write_text(str(int(time.time())), encoding="utf-8")
         active = {account: thread for account, thread in active.items() if thread.is_alive()}
+        while returning:
+            if back := life.come_back(returning.popleft(), time.time(), visits):
+                visits.append(back)
+                log.row("life.csv", *life.rows([back])[0])
+                waiting = deque(sorted([*waiting, back], key=lambda visit: visit["start"]))
         begun = 0
         for visit in list(waiting):
             now = time.time()

@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "live"), str(ROOT / "personas"), str(ROOT / "events")]
 import cases  # noqa: E402
+import explore  # noqa: E402
 import memory  # noqa: E402
 import plan_day  # noqa: E402
 import rules  # noqa: E402
@@ -69,7 +70,6 @@ FRESH, WORN, WEARS_MIN = 0.65, 0.5, 40
 RECOVER = 0.5  # 쉬고 오면 피로가 이만큼 남는다
 FRIEND = 2.0  # 친한 사람의 글에 반응하는 배수
 RELOAD = 0.5  # 쉬고 와서 피드를 새로 부르는 비율
-LOOK_ALERT = 0.6  # 새 알림이 있으면 그 글을 열어 보는 비율
 HATED = 0.6  # 싫어하는 소재의 글을 보는 시간의 배수
 SLOW_AFTER, SLOW_SECONDS = 300, 60  # 가려진 지 5분이 지난 탭은 브라우저가 1분에 한 번만 깨운다
 INTERESTS = json.loads((ROOT / "live/interests.json").read_text(encoding="utf-8"))
@@ -215,7 +215,7 @@ def content_type(post: dict) -> str:
     return next((kind for kind in ("video", "image") if kind in kinds), "text")
 
 
-class Visitor:
+class Visitor(explore.Explorer):
     """방문 한 번. client.call(이름, 방법, 주소, 본문)은 (상태, 내용)을 준다."""
 
     def __init__(self, visit: dict, client, clock, log) -> None:
@@ -253,6 +253,10 @@ class Visitor:
         self.hidden: datetime | None = None  # 화면을 가린 때. 쉬는 동안에만 있다
         self.worn = 0.0  # 지금까지 쉬지 않고 본 시간(분). 쉬면 줄어든다
         self.life = visit.get("life")
+        self.more = random.Random(f"more-{visit['id']}")  # explore.py가 쓰는 난수
+        self.latest_alerts: dict | None = None  # 마지막으로 받은 알림
+        self.home_tags: list[str] = []
+        self.away = False  # 피드 밖의 목록에서 글을 여는 중인지
         if self.life:
             self.set_life(self.life)
 
@@ -296,7 +300,7 @@ class Visitor:
         slow = self.hidden and now - self.hidden >= timedelta(seconds=SLOW_AFTER)
         self.badges_at = now + timedelta(seconds=SLOW_SECONDS if slow else BADGE_SECONDS)
         self.get("badge_rooms", "/api/rooms")
-        self.get("badge_alerts", "/api/me/notifications")
+        self.latest_alerts = self.get("badge_alerts", "/api/me/notifications")
         # 추천은 최신순이 아니라서 화면도 새 글 수를 묻지 않는다.
         if self.newest and self.visit["tab"] != "recommended":
             self.get(
@@ -319,18 +323,6 @@ class Visitor:
         self.worn *= RECOVER
         if asleep:
             self.badges()
-
-    def see_alerts(self) -> None:
-        """지난번에 다녀간 뒤 온 알림을 보고 그 글을 연다. 읽음으로 바꾸지는 않는다."""
-        page = self.get("alerts", "/api/me/notifications")
-        since = datetime.fromtimestamp(self.life["since"], UTC)
-        new = [
-            item for item in (page or {}).get("items", [])
-            if item["target_type"] == "post" and not item["read"] and when(item["created_at"]) > since
-        ]  # fmt: skip
-        self.wait(self.rng.randrange(2_000, 8_000))
-        if new and self.rng.random() < (1 if self.life["check"] else LOOK_ALERT):
-            self.detail({"id": new[0]["target_id"], "title": "", "excerpt": ""})
 
     def emit(self, kind: str, payload: dict) -> str:
         now, event_id = self.clock.now(), new_id(self.rng)
@@ -391,7 +383,10 @@ class Visitor:
         until = self.clock.now()  # 지금 묶음을 마칠 때
         if self.life:
             until += timedelta(seconds=self.stints[0][0])
+            self.open_home()
             self.see_alerts()
+            self.set_up_profile()
+            self.wander()
         if self.social:
             self.answer_comments()
             if self.social["post"]:
@@ -419,12 +414,14 @@ class Visitor:
                     "feed", "/api/feed", tab=self.visit["tab"], cursor=cursor,
                     ads="true" if self.ads else None,
                 )  # fmt: skip
-                items, top = list(page["items"]) if page else [], False
+                items, top_again, top = list(page["items"]) if page else [], not cursor, False
                 self.feed_request = page.get("feed_request_id") if page else None
                 self.links = page is not None and "feed_request_id" in page
                 if items and not cursor:
                     self.newest = items[0]["id"]
                 slots = self.place_ads(page)
+                if self.life and top_again and self.surface == "home_recommended":
+                    explore.BUZZ.offer(self.clock.now(), items)
                 cursor = page["next_cursor"] if page else None
                 if not items and self.surface == "home_following" and not position:
                     # 팔로우한 사람이 없으면 추천 탭으로 옮겨 본다.
@@ -519,6 +516,9 @@ class Visitor:
     def look(self, post: dict, position: int, leave: str) -> None:
         rng, habit = self.rng, self.habit
         skip = habit.skip * (0.5 if self.appeal(post)[1] else 1)
+        buzz = bool(self.life) and explore.BUZZ.hot(self.clock.now(), post["id"])
+        if buzz:
+            skip = 0
         if rng.random() < skip:
             impression = new_id(rng)
             self.exposed(post, impression, self.surface, position, rng.randrange(80, 500), leave)
@@ -528,6 +528,8 @@ class Visitor:
             return
         impression = new_id(rng)
         ms = self.dwell(post, 1, IDLE_MS)
+        if buzz:
+            ms = max(ms, int(self.more.uniform(*explore.BUZZ_LOOK) * 1000))
         video = None
         if content_type(post) == "video" and rng.random() < habit.play:
             video = self.watch(post)
@@ -660,6 +662,8 @@ class Visitor:
             self.wait(AD_VIEW_MS)
             self.emit("ad.viewed", token | {"visible_ms": AD_VIEW_MS})
             did.append("viewed")
+            if self.life:
+                self.ask_why(ad["impression_token"])
             self.wait(ms - AD_VIEW_MS)
             if post:
                 for what, key in (("like", "좋아요"), ("bookmark", "저장")):
@@ -812,10 +816,11 @@ class Visitor:
 
     def detail(
         self, post: dict, says: bool = False, came: str | None = None, *, ad: bool = False
-    ) -> None:
+    ) -> dict | None:
+        """연 글을 준다. 지워진 글이면 None."""
         full = self.get("post", f"/api/posts/{post['id']}")
         if full is None:
-            return
+            return None
         comments = self.get("comments", f"/api/posts/{post['id']}/comments")
         impression = new_id(self.rng)
         self.emit(
@@ -838,6 +843,9 @@ class Visitor:
             self.tally("comment", post)
         if self.social:
             self.follow(full)
+        if self.life and not ad:
+            self.after_detail(full)
+        return full
 
     # ---- 글과 댓글 (visit에 social이 있을 때만) ----
 
@@ -922,6 +930,8 @@ class Visitor:
         self.wait(rng.randrange(4_000, 20_000))
         self.comments += 1
         said = self.say("reply" if reply else "comment", f"/api/posts/{post['id']}/comments", body)
+        if said and self.life:
+            self.look_back(said, body["content"])
         if said and self.who and not reply:
             memory.MEMORY.met(self.who, (post.get("author") or {}).get("handle"))
 
@@ -990,7 +1000,12 @@ class Visitor:
     def search(self, query: str, again: bool = True) -> bool:
         """찾은 글을 열었으면 True."""
         rng = self.rng
-        self.wait(rng.randrange(2_000, 6_000))  # 검색어를 적는 시간
+        if self.picked:  # 화면이 준 말을 눌렀다
+            self.picked = False
+        elif self.life:
+            query = self.type_words(query)
+        else:
+            self.wait(rng.randrange(2_000, 6_000))  # 검색어를 적는 시간
         scope = rng.choices(list(SCOPES), list(SCOPES.values()))[0]
         body = self.results(query, scope)
         if body is None:
@@ -1024,6 +1039,9 @@ class Visitor:
         self.log.search(self.visit, scope, len(found), opened)
         if not again or scope == "tags" or opened:
             return bool(opened)
+        if self.life and not found and (word := self.suggested(query, scope, body)):
+            self.picked = True
+            return self.search(word, again=False)
         # 한 번만 바꿔 찾는다. 바꿀 말을 지어 둔 검색어는 그것을, 없으면 흔한 말을 쓴다.
         better = words.BOOK.rewrite(rng, query)
         if rng.random() < (REWRITE if found else RETRY_SEARCH) and (better or not found):
