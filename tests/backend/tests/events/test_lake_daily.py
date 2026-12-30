@@ -74,6 +74,7 @@ def test_every_event_in_the_contracts_is_known():
             name
             for name, value in contract["payload"]["properties"].items()
             if name in contract["payload"]["required"]
+            and value.get("type") != "null"
             and {"type": "null"} not in value.get("anyOf", [])
         }
         assert set(lake.KNOWN[key]) == filled, key
@@ -105,6 +106,8 @@ def test_only_first_results_count_as_searches():
     # 같은 검색에서 탭을 바꾸고 여러 결과를 열어도 searches에는 한 건만 넣는다.
     assert lake.TABLES["searches"][0] == ("search.completed",)
     assert job.KEYS["searches"] == "search_id"
+    assert lake.TABLES["search_results"][0] == ("search.served",)
+    assert job.KEYS["search_results"] == "event_id, rank"
     for name, kind in (
         ("search_refinements", "search.refined"),
         ("search_clicks", "search.result_clicked"),
@@ -153,7 +156,7 @@ def test_checks_fit_the_installed_columns():
         assert len(check.rule) <= 20 and check.severity in ("warning", "critical"), name
 
 
-def test_one_result_a_day_and_only_critical_ones_stop_the_marts(db):
+def test_search_history_is_kept_and_only_critical_checks_stop_the_marts(db):
     values = dict.fromkeys(job.CHECKS, 0) | {"DQ-C03": 5, "DQ-C01": 2, "DQ-C04": 1}
     assert job.save_checks(db, DAY, values) == ["DQ-C04"]
     assert job.save_checks(db, DAY - timedelta(days=1), values | {"DQ-C04": 0}) == []
@@ -166,7 +169,8 @@ def test_one_result_a_day_and_only_critical_ones_stop_the_marts(db):
             ),
             {"day": DAY},
         ).all()
-        assert dict(tuple(run) for run in runs) == {"pass": len(values) - 1, "fail": 1}
+        history = sum("searches" in check.affects.split(",") for check in job.CHECKS.values())
+        assert dict(tuple(run) for run in runs) == {"pass": len(values) - 1 + history, "fail": 1}
         rules = text("SELECT COUNT(*) FROM tmi_admin.dq_checks")
         assert connection.scalar(rules) == len(job.CHECKS)
 

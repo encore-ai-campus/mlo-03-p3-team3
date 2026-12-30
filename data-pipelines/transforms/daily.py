@@ -14,8 +14,8 @@ from sqlalchemy.engine import Connection, Engine
 KST = timedelta(hours=9)
 KEEP = timedelta(days=30)  # MongoDB가 원본을 두는 기간(ingestion/mongodb/activity.py)
 SIMULATED = "feed0257"  # 시뮬레이터가 만든 이벤트의 session_id 앞부분
-# 서버가 피드를 내보내며 남긴 기록. 회원의 행동이 아니라 활동으로 세지 않는다.
-SERVED = ("ad.served", "feed.served")
+# 서버가 피드·광고·검색 결과를 내보낸 기록은 회원 활동에서 제외한다.
+SERVED = ("ad.served", "feed.served", "search.served")
 FAKE_IDS = 9_000_000_000  # simulation/events가 지어낸 회원 번호는 여기부터다.
 
 
@@ -118,10 +118,11 @@ def events_of(
 
 
 @contextmanager
-def recorded(engine: Engine, job: str, day: date) -> Iterator[dict]:
+def recorded(engine: Engine, job: str, day: date, *, backfill: bool = False) -> Iterator[dict]:
     """실행을 pipeline_runs에 남긴다. 안에서 run["rows"]에 쓴 행 수를 넣는다."""
     run = {"rows": 0}
-    again = os.environ.get("IS_BACKFILL") == "1"  # run_batch.sh가 날짜를 받으면 넣는다.
+    # 날짜 지정 실행과 지연 기록의 자동 재계산 모두 재처리로 남긴다.
+    again = backfill or os.environ.get("IS_BACKFILL") == "1"
     with engine.begin() as db:
         run_id = db.execute(
             text(

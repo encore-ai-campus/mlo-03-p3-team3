@@ -1,6 +1,7 @@
 <script setup>
 import { computed,provide,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
-import { sections,groups,permitted,sectionFor } from '../views/admin/sections'
+import { sections,groups,permitted,sectionFor,hiddenUnlessPermitted,withDevSections } from '../views/admin/sections'
+import { mocked } from '../api/admin/creators'
 import '../assets/admin.css'
 import {filters} from '../api/admin/filters'
 import {useResource} from '../api/admin/resource'
@@ -15,8 +16,9 @@ const roles = {admin:'관리자',operator:'운영자',analyst:'분석가'}
 const pages = import.meta.glob('../views/admin/pages/*.vue')
 const views = Object.fromEntries(Object.entries(pages).map(([url,load]) =>
   [url.split('/').at(-1).split('.')[0],defineAsyncComponent(load)]))
-const page = computed(()=>sectionFor(hash.value,props.session.sections,props.session.role))
-const can = key => permitted(key,props.session.sections,props.session.role)
+const allowed = computed(()=>withDevSections(props.session.sections,mocked))
+const page = computed(()=>sectionFor(hash.value,allowed.value,props.session.role))
+const can = key => permitted(key,allowed.value,props.session.role)
 const {data:counts,reload}=useResource(()=>can('reports')?'admin/queue-counts?t='+filters.now:'')
 const queues=computed(()=>Object.entries(counts.value||{}).filter(([,n])=>n>0))
 const total=computed(()=>queues.value.reduce((sum,[,n])=>sum+n,0))
@@ -57,7 +59,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
         <section v-for="(keys,group) in groups" :key="group">
           <h2>{{ group }}</h2>
           <template v-for="key in keys" :key="key">
-            <component :is="can(key)?'a':'span'" v-if="views[key]" :aria-disabled="!can(key)"
+            <component :is="can(key)?'a':'span'" v-if="views[key] && (!hiddenUnlessPermitted.includes(key) || can(key))" :aria-disabled="!can(key)"
               :href="can(key)?'#'+key:undefined" :aria-current="page===key?'page':undefined" @click="expanded=false">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
@@ -73,7 +75,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
         <button class="exit" @click="$emit('logout')">로그아웃</button></div>
     </aside>
     <div class="workspace">
-      <ConsoleBar :title="sections[page][0]" :page="page" :stats="page==='overview'||groups['서비스 통계'].includes(page)">
+      <ConsoleBar :title="sections[page][0]" :page="page" :stats="page==='overview'||groups['서비스 통계'].includes(page)&&page!=='creators'">
         <template #alerts>
           <details v-if="can('reports')" ref="alerts" class="alerts" @keydown.esc="alerts.open=false">
             <summary :aria-label="'검토 대기 '+(total||0)+'건'">

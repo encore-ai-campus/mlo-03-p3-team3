@@ -4,8 +4,8 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 
 [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
 
-> [v0.28.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.28.0) 기준 · 2026-12-29
-> 추천 피드의 글 메뉴에서 관심 없음을 누르면 그 글이 내 추천에서 빠지고, 되돌릴 수도 있습니다. 추천한 이유와 반응을 함께 기록해 회원별 추천에 쓸 자료를 모읍니다. 버전별 변경은 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 확인합니다.
+> [v0.29.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.29.0) 기준 · 2026-12-30
+> 검색어를 입력하면 승인된 자동완성 후보가 보이고, 오타 교정이나 재검색 제안을 선택할 수 있습니다. 관리자는 검색 순위와 클릭률·반응률을 비교하고 CSV와 Excel로 내려받을 수 있습니다. 집계가 필요한 지표는 해당 배치가 완료된 뒤 표시됩니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 주요 기능
 
@@ -37,7 +37,7 @@ SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝
 3. [공통 이벤트 기록 함수](services/sns/backend/tmi_sns/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
 4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 24개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 28개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
+[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 25개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 32개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
 
 ## 로컬에서 실행하기
 

@@ -1,9 +1,9 @@
 {
   "uid": "tmi-pipeline",
   "title": "TMI · 데이터 파이프라인",
-  "description": "Prometheus 데이터 소스를 선택하세요. 빈 구간은 수집 상태부터 확인하세요.",
+  "description": "왼쪽은 게시글 검색 색인, 오른쪽은 검색 행동을 포함한 이용 통계입니다. 0은 관측값이고 미수집 구간은 비어 있습니다.",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "Asia/Seoul",
   "time": {
     "from": "now-6h",
@@ -28,14 +28,15 @@
   },
   "panels": [
     {
-      "id": 1,
-      "title": "Outbox 미발행",
-      "type": "timeseries",
+      "id": 9,
+      "title": "색인 · 검색에 아직 보이지 않는 가장 오래된 변경",
+      "description": "최근 변경 표본 중 검색 별칭의 외부 버전이 낮거나 문서가 없을 때의 경과 시간입니다. 변경이 없으면 공란, 전부 반영되면 0초입니다.",
+      "type": "stat",
       "gridPos": {
         "x": 0,
         "y": 0,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -44,45 +45,51 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tmi_outbox_pending",
-          "legendFormat": "{{service}}",
-          "range": true
+          "expr": "(tmi_search_index_oldest_pending_seconds) and on (instance, job) (time() - tmi_search_index_collected_timestamp_seconds < 180)",
+          "legendFormat": "표본 내 최장 대기",
+          "range": false,
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
+          "unit": "s",
+          "noValue": "미수집"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
+        "reduceOptions": {
+          "values": false,
           "calcs": [
-            "lastNotNull"
-          ]
+            "last"
+          ],
+          "fields": ""
         },
-        "tooltip": {
-          "mode": "multi"
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#index",
+          "type": "link",
+          "targetBlank": true
         }
-      }
+      ]
     },
     {
-      "id": 2,
-      "title": "Outbox 재시도",
-      "type": "timeseries",
+      "id": 7,
+      "title": "통계 · Spark가 밀린 시간",
+      "description": "행동 토픽에 미처리 입력이 있을 때 마지막 처리 이벤트의 경과 시간입니다. 밀림이 없으면 0초입니다.",
+      "type": "stat",
       "gridPos": {
         "x": 12,
         "y": 0,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -91,43 +98,49 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service) (increase(tmi_outbox_retries_total[5m]))",
-          "legendFormat": "{{service}}",
-          "range": true
+          "expr": "(tmi_search_spark_lag_seconds) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "이용 집계 지연",
+          "range": false,
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
+          "unit": "s",
+          "noValue": "미수집"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
+        "reduceOptions": {
+          "values": false,
           "calcs": [
-            "lastNotNull"
-          ]
+            "last"
+          ],
+          "fields": ""
         },
-        "tooltip": {
-          "mode": "multi"
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+          "type": "link",
+          "targetBlank": true
         }
-      }
+      ]
     },
     {
       "id": 3,
-      "title": "Kafka 소비 지연",
+      "title": "색인 · Kafka와 Logstash 대기량",
+      "description": "Kafka 소비 지연은 큐 입력까지의 수치입니다. ES 반영은 위의 버전 표본으로 확인합니다.",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 5,
         "w": 12,
         "h": 8
       },
@@ -138,14 +151,23 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag)",
-          "legendFormat": "{{consumergroup}} · {{topic}}",
-          "range": true
+          "expr": "sum(kafka_consumergroup_lag{consumergroup=\"tmi-es-posts\",topic=\"tmi.posts.changed.v1\"} >= 0)",
+          "legendFormat": "Kafka 미소비",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "(tmi_search_logstash_queue_events) and on (instance, job) (time() - tmi_search_logstash_collected_timestamp_seconds < 180)",
+          "legendFormat": "Logstash 대기",
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "미수집",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -160,21 +182,30 @@
           "displayMode": "table",
           "placement": "bottom",
           "calcs": [
-            "lastNotNull"
+            "last"
           ]
         },
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#index",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 4,
-      "title": "Spark 처리율",
+      "title": "통계 · 행동 토픽 유입과 Spark 처리량",
+      "description": "검색을 포함한 전체 행동 기록 기준입니다. Kafka는 최근 5분 평균, Spark는 최근 진행 보고의 처리율입니다.",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 5,
         "w": 12,
         "h": 8
       },
@@ -185,14 +216,23 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tmi_spark_processed_rows_per_second",
-          "legendFormat": "{{pipeline}}",
-          "range": true
+          "expr": "sum(rate(kafka_topic_partition_current_offset{topic=\"tmi.activity.recorded.v1\"}[5m]))",
+          "legendFormat": "Kafka 유입",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "(tmi_search_spark_rows_per_second) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "Spark 처리",
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
+          "noValue": "미수집",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -207,23 +247,220 @@
           "displayMode": "table",
           "placement": "bottom",
           "calcs": [
-            "lastNotNull"
+            "last"
           ]
         },
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "색인 · 최근 게시글 변경 표본",
+      "description": "최근 원장 번호 1천 개 범위의 게시글 변경 최대 100건입니다. 한 게시글이 여러 번 바뀌면 변경별로 셉니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(tmi_search_index_sample_events) and on (instance, job) (time() - tmi_search_index_collected_timestamp_seconds < 180)",
+          "legendFormat": "확인 대상",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "(tmi_search_index_pending_events) and on (instance, job) (time() - tmi_search_index_collected_timestamp_seconds < 180)",
+          "legendFormat": "미반영",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "미수집",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#index",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "통계 · Spark가 가장 밀린 파티션",
+      "description": "Spark가 보고한 파티션별 미처리 오프셋의 최댓값입니다. Kafka 커밋 위치로 대체하지 않습니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(tmi_search_spark_max_offsets_behind) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "오프셋 차이",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "미수집",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "색인 · ES 문서 오류와 전송 실패 추정치 (5분)",
+      "description": "문서별 재시도 불가와 Bulk 요청 자체의 실패를 구분합니다. 같은 문서를 여러 번 전송할 수 있어 두 값을 합치지 않습니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(increase(tmi_search_logstash_document_failures_total[5m]) and tmi_search_logstash_document_failures_total) and on (instance, job) (time() - tmi_search_logstash_collected_timestamp_seconds < 180)",
+          "legendFormat": "문서 오류",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "(increase(tmi_search_logstash_bulk_failures_total[5m]) and tmi_search_logstash_bulk_failures_total) and on (instance, job) (time() - tmi_search_logstash_collected_timestamp_seconds < 180)",
+          "legendFormat": "Bulk 실패",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "미수집",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#index",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 5,
-      "title": "마지막 체크포인트 경과 시간",
-      "type": "timeseries",
+      "title": "통계 · Spark 처리와 체크포인트 시각",
+      "description": "한국 시간으로 표시합니다. 처리 시각은 집계 결과 저장 완료, 체크포인트 시각은 완료한 commits 파일의 수정 시각입니다.",
+      "type": "stat",
       "gridPos": {
-        "x": 0,
-        "y": 16,
+        "x": 12,
+        "y": 21,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -232,45 +469,178 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - tmi_spark_checkpoint_timestamp_seconds",
-          "legendFormat": "{{pipeline}}",
-          "range": true
+          "expr": "(tmi_search_spark_processed_timestamp_seconds * 1000) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "마지막 처리",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "(tmi_search_spark_checkpoint_timestamp_seconds * 1000) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "체크포인트",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "noValue": "미수집"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "last"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "통계 · 체크포인트 경과 시간",
+      "description": "입력이 없으면 체크포인트가 오래될 수 있습니다. 유입량과 오프셋 차이도 함께 확인하세요.",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - tmi_search_spark_checkpoint_timestamp_seconds) and on (instance, job) (time() - tmi_search_spark_collected_timestamp_seconds < 180)",
+          "legendFormat": "경과 시간",
+          "range": false,
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
+          "noValue": "미수집"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
+        "reduceOptions": {
+          "values": false,
           "calcs": [
-            "lastNotNull"
-          ]
+            "last"
+          ],
+          "fields": ""
         },
-        "tooltip": {
-          "mode": "multi"
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+          "type": "link",
+          "targetBlank": true
         }
-      }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "공통 · 선택 수집기 마지막 관측",
+      "description": "마지막 관측 이후 3분이 지나면 다른 패널에서 해당 수집기의 값을 숨깁니다. 수집 전에는 공란입니다.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tmi_search_index_collected_timestamp_seconds * 1000",
+          "legendFormat": "색인",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "expr": "tmi_search_logstash_collected_timestamp_seconds * 1000",
+          "legendFormat": "Logstash",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "expr": "tmi_search_spark_collected_timestamp_seconds * 1000",
+          "legendFormat": "Spark",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "noValue": "미수집"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "last"
+          ],
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#collect",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 6,
-      "title": "격리된 이벤트",
-      "type": "timeseries",
+      "title": "공통 · Kafka 격리 이벤트 추정치 (5분)",
+      "description": "전체 격리 토픽 대상이며 Logstash의 로컬 DLQ는 별개입니다.",
+      "type": "stat",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 31,
         "w": 12,
-        "h": 8
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -279,43 +649,49 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pipeline) (increase(tmi_quarantine_events_total[5m]))",
-          "legendFormat": "{{pipeline}}",
-          "range": true
+          "expr": "sum(increase(kafka_topic_partition_current_offset{topic=\"tmi.dlq.quarantined.v1\"}[5m]))",
+          "legendFormat": "격리",
+          "range": false,
+          "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
+          "noValue": "미수집"
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
+        "reduceOptions": {
+          "values": false,
           "calcs": [
-            "lastNotNull"
-          ]
+            "last"
+          ],
+          "fields": ""
         },
-        "tooltip": {
-          "mode": "multi"
+        "orientation": "horizontal",
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#collect",
+          "type": "link",
+          "targetBlank": true
         }
-      }
+      ]
     },
     {
-      "id": 7,
-      "title": "집계 지연",
+      "id": 15,
+      "title": "공통 · 발행기와 컨슈머 기존 경보",
+      "description": "발생 중인 경보만 표시합니다. 공란은 정상 판정이 아닙니다.",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -326,61 +702,16 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tmi_aggregation_lag_seconds",
-          "legendFormat": "{{pipeline}}",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "id": 8,
-      "title": "업무 원장과 집계 차이",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 24,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${prometheus}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "abs(tmi_reconciliation_difference)",
-          "legendFormat": "{{metric}}",
-          "range": true
+          "expr": "sum by (alertname) (ALERTS{alertstate=\"firing\",alertname=~\"KafkaDown|DebeziumStopped|OutboxPublisherDown|ConsumerDown|ConsumerDelayed|EventsQuarantined\"})",
+          "legendFormat": "{{alertname}}",
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "미수집",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -395,13 +726,99 @@
           "displayMode": "table",
           "placement": "bottom",
           "calcs": [
-            "lastNotNull"
+            "last"
           ]
         },
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#collect",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "공통 · Kafka 소비 지연",
+      "description": "기존 그룹별 미소비 오프셋 합계입니다. 커밋이 없는 음수 표본은 제외합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag >= 0)",
+          "legendFormat": "{{consumergroup}} · {{topic}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "미수집",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "links": [
+        {
+          "title": "확인 절차",
+          "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#collect",
+          "type": "link",
+          "targetBlank": true
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "title": "색인 반영 확인",
+      "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#index",
+      "type": "link",
+      "targetBlank": true
+    },
+    {
+      "title": "이용 통계 확인",
+      "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#spark",
+      "type": "link",
+      "targetBlank": true
+    },
+    {
+      "title": "수집 상태 확인",
+      "url": "https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/develop/infra/monitoring/SEARCH_PIPELINE.md#collect",
+      "type": "link",
+      "targetBlank": true
     }
   ]
 }

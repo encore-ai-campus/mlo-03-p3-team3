@@ -25,6 +25,7 @@ from tmi_sns.core.errors import AppError, not_found, service_unavailable
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import Profile, User
+from tmi_sns.modules.events.payloads import SearchServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from tmi_sns.modules.posts.tags import normalize_tag
@@ -114,13 +115,17 @@ def _users_stmt(hidden: set[int], q: str):
     return stmt
 
 
-def _tags_stmt(q: str):
-    """태그는 접두 일치. 반려된 태그는 검색에도 내보내지 않는다."""
+def _tag_posts(viewer: User | None, hidden: set[int]):
+    """태그별 글 목록과 같은 공개 조건을 건수·순위·추천에 적용한다."""
+    return public_posts(viewer, hidden).join_from(Post, PostHashtag, PostHashtag.post_id == Post.id)
+
+
+def _tags_stmt(viewer: User | None, hidden: set[int], q: str):
     name = normalize_tag(q) or q
     return (
-        select(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
-        .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
-        .join(Post, (Post.id == PostHashtag.post_id) & (Post.status == "active"))
+        _tag_posts(viewer, hidden)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .with_only_columns(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
         .where(
             Hashtag.name.like(_like_pattern(name, prefix_only=True), escape="\\"),
             Hashtag.review_status != "rejected",
@@ -177,7 +182,13 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
 
     참고한 원본과 바꾼 이유는 docs/design/recommendation-reference.md B1에 있다.
     """
-    in_title = case((Post.title.like(_like_pattern(q), escape="\\"), 1), else_=0)
+    pattern = _like_pattern(q)
+    # 바깥 %만 제거해, 입력의 %, _, 역슬래시는 정확 일치에서도 글자로 처리한다.
+    in_title = case(
+        (Post.title.like(pattern[1:-1], escape="\\"), 6),
+        (Post.title.like(pattern, escape="\\"), 3),
+        else_=1,
+    )
     stmt = stmt.with_only_columns(
         Post.id,
         Post.author_id,
@@ -199,7 +210,11 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
         db.scalars(
             select(PostHashtag.post_id)
             .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
-            .where(PostHashtag.post_id.in_(ids), Hashtag.name == (normalize_tag(q) or q))
+            .where(
+                PostHashtag.post_id.in_(ids),
+                Hashtag.name == (normalize_tag(q) or q),
+                Hashtag.review_status == "approved",
+            )
         )
     )
     followed: set[int] = set()
@@ -210,22 +225,24 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
     now = utcnow()
 
     def score(row) -> float:
-        text = 1 + 3 * row.in_title + 2 * (row.id in tagged)
-        reaction = 0.5 * math.log1p(row.like_count + 3 * row.comment_count)
+        # 인기도는 최대 1.3점이다. 오래된 제목 정확 일치도 부분 일치+태그(4.5)를 앞선다.
+        relevance = row.in_title + 1.5 * (row.id in tagged)
+        reaction = math.log1p(row.like_count + 3 * row.comment_count)
+        popularity = 0.2 + 0.95 * reaction / (reaction + 4) + 0.15 * (row.author_id in followed)
         hours = max(0.0, (now - row.created_at).total_seconds() / 3600)
-        boost = 1.2 if row.author_id in followed else 1.0
-        return (text + reaction) * boost * 0.5 ** (hours / POPULAR_HALF_LIFE_HOURS)
+        return relevance + popularity * 0.5 ** (hours / POPULAR_HALF_LIFE_HOURS)
 
     return [row.id for row in sorted(rows, key=lambda row: (-score(row), -row.id))]
 
 
-def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
+def approved_tag_names(db: Session, viewer: User | None, hidden: set[int]) -> list[str]:
+    visible = _tag_posts(viewer, hidden).where(PostHashtag.hashtag_id == Hashtag.id)
     return list(
         db.scalars(
             select(Hashtag.name)
-            .where(Hashtag.review_status == "approved")
+            .where(Hashtag.review_status == "approved", visible.exists())
             .order_by(Hashtag.created_at.desc())
-            .limit(limit)
+            .limit(SECTION_SIZE)
         )
     )
 
@@ -256,8 +273,8 @@ def search(
     es: httpx2.Client | None = None,
     visit: UUID | None = None,
     context: str | None = None,
-) -> tuple[SearchResponse, SearchRecord | None]:
-    """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
+) -> tuple[SearchResponse, SearchRecord | None, dict]:
+    """검색 응답, 첫 조회·조건 변경 기록, 검색어와 회원 정보가 없는 페이지 기록을 준다."""
     started = time.perf_counter()
     q = normalize_query(raw_q)
     if len(q) == 1:
@@ -277,7 +294,7 @@ def search(
             db, _users_stmt(hidden, q), User, SECTION_SIZE, None
         )
         users, user_ids = _users(db, user_ids)
-        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
+        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(viewer, hidden, q), SECTION_SIZE)
         response.sections = SearchSections(
             posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
             users=users,
@@ -287,10 +304,10 @@ def search(
     elif scope == "posts" and sort == "popular":
         stmt = _posts_stmt(viewer, hidden, q)
         if cursor:
-            ids = decode_ids(cursor)
-            if es is not None:
-                visible = set(db.scalars(stmt.with_only_columns(Post.id).where(Post.id.in_(ids))))
-                ids = [i for i in ids if i in visible]
+            # 고정한 순서는 유지하되 글 수정·삭제와 새 차단을 반영한 뒤 한 쪽을 채운다.
+            ids = list(dict.fromkeys(decode_ids(cursor)))
+            visible = set(db.scalars(stmt.with_only_columns(Post.id).where(Post.id.in_(ids))))
+            ids = [i for i in ids if i in visible]
         else:
             ids = _popular_ids(db, stmt, viewer, q, hidden, es)
         page = ranked_page(db, ids, viewer, hidden, limit)
@@ -308,14 +325,32 @@ def search(
         response.items, user_ids = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
-        response.items, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), limit)
+        response.items, counts["tags"], tag_ids = _tag_rows(
+            db, _tags_stmt(viewer, hidden, q), limit
+        )
         cursor = None
 
     sort = sort if scope == "posts" else "latest"
-    action = tracking.track(response, user_id, visit, context, sort, cursor, user_ids, tag_ids)
+    # 최종 응답의 글 순서대로 클릭 증명과 페이지 기록을 만든다.
+    posts = (
+        response.sections.posts if response.sections else response.items if scope == "posts" else []
+    )
+    served_ids = [post.id for post in posts]
+    action, first_position = tracking.track(
+        response, user_id, visit, context, sort, cursor, served_ids, user_ids, tag_ids
+    )
+    served = {
+        "user_id": None,
+        "search_id": response.search_id,
+        "scope": scope,
+        "sort": sort,
+        "rank_basis": "search" if first_position is not None else "page",
+        "first_position": first_position or 1,
+        "post_ids": served_ids,
+    }
     if cursor:
-        # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
-        return response, None
+        # 이어 받기는 새 검색이 아니므로 반환한 쪽만 남긴다.
+        return response, None, served
 
     response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
     response.counts = SearchCounts(
@@ -323,15 +358,25 @@ def search(
     )
     result_count = sum(min(n or 0, COUNT_CAP) for n in counts.values())
     if result_count == 0:
-        response.suggestions = Suggestions(tags=approved_tag_names(db))
+        response.suggestions = Suggestions(tags=approved_tag_names(db, viewer, hidden))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     if action is None:
-        return response, None
+        return response, None, served
     record = SearchRecord(
         response.search_id, q, scope, result_count, latency_ms, user_id, action, sort
     )
-    return response, record
+    return response, record, served
+
+
+def record_served(bind, served: dict) -> None:
+    """페이지 기록은 응답 뒤 별도 트랜잭션으로 남긴다. 실패해도 검색을 다시 시키지 않는다."""
+    try:
+        SearchServedPayload.model_validate(served)
+        with Session(bind) as db:
+            log_event("search.served", "search", 0, served, db=db)
+    except Exception as error:
+        logger.error("search served failed: %s", type(error).__name__)
 
 
 def record_search(bind, record: SearchRecord) -> None:
@@ -362,18 +407,19 @@ def record_search(bind, record: SearchRecord) -> None:
 # ---- 공개 트렌드 (BE-SRCH-04·05) ----
 
 
-def trend_tags(db: Session) -> TrendTagsResponse:
+def trend_tags(db: Session, viewer: User | None) -> TrendTagsResponse:
     """승인 태그의 최근 24시간 공개 글 수. 집계 테이블이 생기면 그쪽에서 읽도록 바꾼다."""
     now = utcnow()
     since = now - timedelta(hours=24)
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
     rows = db.execute(
-        select(Hashtag.name, func.count(Post.id))
-        .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
-        .join(Post, Post.id == PostHashtag.post_id)
+        _tag_posts(viewer, hidden)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .with_only_columns(Hashtag.name, func.count(Post.id))
         .where(
             Hashtag.review_status == "approved",
-            Post.status == "active",
             Post.created_at >= since,
+            Post.created_at <= now,
         )
         .group_by(Hashtag.id, Hashtag.name)
         .order_by(func.count(Post.id).desc(), Hashtag.name)

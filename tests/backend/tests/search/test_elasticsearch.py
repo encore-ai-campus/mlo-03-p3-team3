@@ -79,7 +79,9 @@ def test_search_after_last_visible_post_and_refill(es_api, engine, auth_client, 
     assert [e["payload"]["search_id"] for e in searches] == [first["search_id"]]
 
 
-def test_all_rechecks_visibility_and_current_text(es_api, auth_client, other_client, engine):
+def test_all_rechecks_visibility_and_current_text(
+    es_api, auth_client, other_client, engine, caplog
+):
     api, requests, replies = es_api
     assert auth_client.put("/api/users/tester2/block").is_success
     api.cookies.update(auth_client.cookies)
@@ -92,14 +94,18 @@ def test_all_rechecks_visibility_and_current_text(es_api, auth_client, other_cli
                 post(4, status="deleted"),
                 post(5, author_id=2),
                 post(6),  # 아직 색인되지 않은 게시물
+                post(7, status="ad"),
             ]
         )
         db.commit()
-    replies.append(hits(5, 4, 3, 2, 1))
+    replies.append(hits(7, 5, 4, 3, 2, 1))
     body = api.get("/api/search", params={"q": " 고양이 "}).json()
     assert body["counts"]["posts"] == 1
     assert [p["id"] for p in body["sections"]["posts"]] == [1]
     assert requests == [_query("고양이", {2}, 101)]
+    events = [json.loads(r.getMessage()) for r in caplog.records if r.name == "app.events"]
+    [page] = [e for e in events if e["event_type"] == "search.served"]
+    assert page["payload"]["post_ids"] == [1]
 
 
 def test_popular_uses_existing_ranking_and_cursor(es_api, engine, auth_client):

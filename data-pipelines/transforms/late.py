@@ -21,7 +21,7 @@ def redo(engine: Engine, job: str, days: Iterable[date], work: Callable[[date], 
     for past in days:
         print(f"{past}: 늦게 도착한 기록이 있어 다시 계산합니다.")
         try:
-            with recorded(engine, job, past) as run:
+            with recorded(engine, job, past, backfill=True) as run:
                 run["rows"] = work(past)
         except SystemExit as reason:
             print(reason)

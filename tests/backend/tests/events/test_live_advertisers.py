@@ -2,6 +2,7 @@
 
 import importlib
 import json  # noqa: I001  # 아래 순서대로 불러야 simulation/live가 경로에 들어간다
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from PIL import Image
@@ -91,19 +92,22 @@ def test_pictures_go_on_after_the_ad_is_returned(company, advertiser_client, ope
     assert len(calls) == before
 
     # 승인된 뒤 주소를 바꾸면 캠페인은 그대로이고 소재만 다시 심사받는다.
-    assert [c["landing_url"] for c in sorted(made, key=lambda c: c["creative_id"])] == [
-        *advertisers.LINKS
-    ]
+    assert len(made) == 3
+    for item in made:
+        url = urlsplit(item["landing_url"])
+        assert (url.scheme, url.netloc, url.path) == ("https", "search.naver.com", "/search.naver")
+        assert parse_qs(url.query) == {"query": ["겨울 니트"]}
     for c in made:
         judged = {"decision": "APPROVED", "reason": "확인", "review_version": c["review_version"]}
         ok(operator.patch(f"{BASE}/ad-creatives/{c['creative_id']}/review", json=judged))
     campaign = f"/ad-campaigns/{company.done['campaign']}"
     ok(operator.patch(f"{BASE}{campaign}/review", json={"decision": "APPROVED", "reason": "확인"}))
-    company.turn = 1
+    company.row["field"] = "니트 & 코트"
     company.relink()
     moved = sorted(creatives(), key=lambda c: c["creative_id"])
-    google, naver, coupang = advertisers.LINKS
-    assert [c["landing_url"] for c in moved] == [naver, coupang, google]
+    assert len(moved) == 3
+    for item in moved:
+        assert parse_qs(urlsplit(item["landing_url"]).query) == {"query": ["니트 & 코트"]}
     assert {c["review_status"] for c in moved} == {"PENDING"}
     path = f"/api/advertiser/campaigns/{company.done['campaign']}"
     assert ok(advertiser_client.get(path))["review_status"] == "APPROVED"
