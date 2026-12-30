@@ -265,7 +265,7 @@ def main():
     if day > latest:
         raise ValueError("마감되지 않은 날입니다")
     spark = (
-        SparkSession.builder.appName("member-retention")
+        SparkSession.builder.appName(f"tmi-member-retention {day}")
         .config("spark.sql.session.timeZone", "UTC")
         .getOrCreate()
     )

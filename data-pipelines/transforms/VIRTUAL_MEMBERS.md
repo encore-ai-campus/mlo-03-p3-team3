@@ -10,7 +10,7 @@
 | 들어 있지 않은 것 | DB에 없는 90억번대 시험 번호. 이것은 `is_simulated`로 이미 뺌 |
 | 순서 | [회원 일별 배치](MEMBER_RETENTION.md)보다 먼저 |
 
-회원 일별 배치(06:10)는 같은 날짜의 완료된 명단을 읽고 겹친 번호는 한 번만 셉니다. 06:00 전까지 `dt=일자/_SUCCESS`를 두어야 하고, 없으면 그날 `clean.users.is_virtual`은 NULL입니다. 외부에서 관리하는 기존 Parquet 명단을 쓸 때는 `VIRTUAL_MEMBERS_PATH`로 지정합니다.
+회원 일별 배치(06:14)는 같은 날짜의 완료된 명단을 읽고 겹친 번호는 한 번만 셉니다. 06:00 전까지 `dt=일자/_SUCCESS`를 두어야 하고, 없으면 그날 `clean.users.is_virtual`은 NULL입니다. 외부에서 관리하는 기존 Parquet 명단을 쓸 때는 `VIRTUAL_MEMBERS_PATH`로 지정합니다.
 
 ## 켜기 전에
 
