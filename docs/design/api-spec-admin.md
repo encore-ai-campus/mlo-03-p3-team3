@@ -227,6 +227,15 @@
 
 파일은 UTF-8 BOM 형식입니다. 클릭 과금은 음수, 크레딧 지급과 과금 취소는 양수입니다. 취소 행은 원거래 번호를 담고, 과금 행은 조회 기간 밖에서 취소됐어도 취소 여부를 표시합니다. 자유 입력 사유, 노출 번호, 처리자와 중복 방지 키는 제외합니다.
 
+### 3.7 광고 집계와 심사 보조 조회
+
+- `GET /api/admin/ads/health`는 기존 리포트와 같은 권한과 한국 시간 자정 기준 [from, to)로 조회한다. 날짜별 pipeline_runs의 가장 최근 시도와 마지막 대상일의 원장·과금·노출 품질 검사 결과를 표시한다. 재처리를 실행하지 않는다.
+- `GET /api/admin/ads/reports/mart`는 같은 기간에 level(advertiser, campaign, group, creative)과 audience(real 기본, virtual, unknown)를 받는다. fact_ad_impression에서 기간 내 유효 노출 회원을 중복 제거한다. 복구 클릭은 기록된 클릭에 포함한다. 순과금은 양수 금액이 귀속된 송출 수이며 금액 미상 시 표시하지 않는다. 거래 건수와 잔액의 대조 기준은 MariaDB 원장이다.
+- `GET /api/advertiser/reports/insights`는 로그인한 광고주 본인의 실제 회원 자료만 반환한다. from, to는 날짜로 주며 종료일 제외 최대 92일이다. ad_daily와 ad_fatigue_daily를 사용한다. 전환 확정은 Spark의 7일 귀속 플래그를 따른다. CVR은 전환 수를 유효 클릭 수로, CPA는 귀속 금액을 전환 수로 나눈다. 분모가 0이면 null이다.
+- 두 서비스의 AD_MART_ROOT는 읽기 전용 로컬 마운트의 mart 디렉터리다. 각 표의 dt=YYYY-MM-DD 아래 _SUCCESS와 part-*.parquet가 모두 있어야 읽는다. 설정을 제거하면 조회가 비활성화된다. 미연결(unconfigured), 조회 실패(unavailable), 미집계(missing), 일부 날짜 누락(partial), 집계 완료(ready)를 구분한다. 일부 누락 시 확정과 피로도 권고를 보류한다. 기존 회원 미구분 집계로 대체하지 않는다.
+- 참고 기준은 캠페인별 회원 유효 노출 20회 이상이면서 CTR 50% 이상, 또는 일별 첫 노출과 4회차 이상 노출이 각 50건 이상이면서 유효 노출률이 상대적으로 30% 초과 하락한 경우다. 자동 취소나 송출 변경은 없다. 일반 송출 중 관심사 대체 여부는 원천에 별도 표시가 없다.
+- `GET /api/admin/ad-creatives/{id}/related-reports`는 admin, operator에게 광고주 계정과 연결 게시글의 미처리 신고 건수만 제공한다. 소재 자체 신고로 집계하지 않는다. 최근 변경 사유는 기존 audit 조회 권한을 따른다.
+
 ## 4. 실험 관리 (experiments, P1)
 
 | 메서드 | 경로 | 인증 | 설명 |

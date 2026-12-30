@@ -8,7 +8,7 @@ from tmi_admin.common.deps import Db
 from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.access import OPERATIONS, staff_only
-from tmi_admin.modules.ads.admin import billing, report, service
+from tmi_admin.modules.ads.admin import billing, health, mart, report, service
 from tmi_admin.modules.ads.admin.schemas import (
     Adjustment,
     AdvertiserAccount,
@@ -59,6 +59,21 @@ def export_report(
 @router.get("/ads/dashboard")
 def dashboard(user: AdStaff, db: Db, days: Annotated[int, Query(ge=1, le=90)] = 7) -> dict:
     return billing.dashboard(db, days)
+
+
+@router.get("/ads/reports/mart")
+def mart_report(
+    user: ReportReader,
+    window: Window,
+    level: report.Level = "campaign",
+    audience: mart.Audience = "real",
+) -> dict:
+    return mart.read(*report._days(window.start, window.end), level, audience)
+
+
+@router.get("/ads/health")
+def ad_health(user: ReportReader, db: Db, window: Window) -> dict:
+    return health.history(db, *report._days(window.start, window.end))
 
 
 @router.get("/ads/review-queue")
@@ -267,6 +282,11 @@ def get_creative(creative_id: int, user: AdStaff, db: Db) -> dict:
 @router.patch("/ad-creatives/{creative_id}")
 def edit_creative(creative_id: int, payload: CreativeEdit, user: AdManager, db: Db) -> dict:
     return service.edit_creative(db, user, creative_id, payload)
+
+
+@router.get("/ad-creatives/{creative_id}/related-reports")
+def related_reports(creative_id: int, user: Reviewer, db: Db) -> dict:
+    return service.related_reports(db, creative_id)
 
 
 @router.patch("/ad-creatives/{creative_id}/review")

@@ -7,7 +7,7 @@ from io import StringIO
 from typing import Literal
 
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from tmi_admin.core.errors import AppError, not_found
@@ -49,13 +49,34 @@ def _sums(db: Session, *conditions) -> dict[str, int]:
 
 def summary(db: Session) -> dict:
     found = _sums(db)
+    tx = AdTransaction
+    counts = dict(db.execute(select(tx.type, func.count()).group_by(tx.type)).all())
+    ledger = (
+        select(tx.advertiser_id, func.sum(tx.amount).label("net"))
+        .group_by(tx.advertiser_id)
+        .subquery()
+    )
+    # 광고주별로 대조해야 서로 반대 방향의 차액도 드러난다.
+    actual = func.coalesce(AdAccount.balance, 0)
+    gap = actual - func.coalesce(ledger.c.net, 0)
+    balance, mismatches, difference = db.execute(
+        select(func.sum(actual), func.sum(case((gap != 0, 1), else_=0)), func.sum(func.abs(gap)))
+        .select_from(Advertiser)
+        .outerjoin(AdAccount, AdAccount.advertiser_id == Advertiser.id)
+        .outerjoin(ledger, ledger.c.advertiser_id == Advertiser.id)
+    ).one()
     return {
         "currency": "KRW",
         "is_simulated": True,
         "credited": found.get("virtual_credit", 0),
         "charged": -found.get("click_charge", 0),
         "reversed": found.get("click_reversal", 0),
-        "balance": int(db.scalar(select(func.sum(AdAccount.balance))) or 0),
+        "balance": int(balance or 0),
+        "mismatches": int(mismatches or 0),
+        "absolute_gap": int(difference or 0),
+        "charge_count": counts.get("click_charge", 0),
+        "reversal_count": counts.get("click_reversal", 0),
+        "net_spend": -found.get("click_charge", 0) - found.get("click_reversal", 0),
         "as_of": timestamp(utcnow()),
     }
 
