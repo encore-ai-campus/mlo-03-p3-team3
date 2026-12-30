@@ -4,13 +4,12 @@
 기록이 빠진 채로 남는다. 늦은 기록이 일어난 날을 찾아 그날도 다시 계산한다.
 """
 
-import os
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 
-from daily import KST, bounds, fake, recorded, utcnow
+from daily import KST, asked_day, batch, bounds, fake, recorded, utcnow, yesterday
 from members_daily import readable
-from post_surge import kafka_options
+from post_surge import kafka_since
 from sqlalchemy.engine import Engine
 
 RUNS = timedelta(hours=4)  # 새벽 배치는 한국 시간 4시 30분부터 돈다. 그 전에 온 것은 이미 셌다.
@@ -27,6 +26,19 @@ def redo(engine: Engine, job: str, days: Iterable[date], work: Callable[[date], 
             print(reason)
 
 
+def recount(doc: str, job: str, app: str, group: str, topics: str, work: Callable) -> None:
+    """어제와, 늦은 기록이 온 날을 Kafka에서 다시 세는 배치. --date가 있으면 그날만 센다."""
+    asked = asked_day(doc, "한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날")
+    day = asked or yesterday()
+    if not readable(day, utcnow()):
+        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
+    with batch(job, day, f"{app} {day}") as (run, spark, engine):
+        if asked is None:
+            late = late_days(spark, group, topics, day)
+            redo(engine, job, late, lambda past: work(spark, engine, past))
+        run["rows"] = work(spark, engine, day)
+
+
 # ---- Spark ----
 
 
@@ -34,12 +46,7 @@ def arrived(spark, group: str, topics: str, since: datetime):
     """그 시각 뒤에 Kafka에 도착한 기록이 일어난 시각(at)."""
     from pyspark.sql import functions as F
 
-    options = kafka_options(os.environ, group) | {
-        "subscribe": topics,
-        "startingTimestamp": str(int(since.timestamp() * 1000)),
-        "startingOffsetsByTimestampStrategy": "latest",
-    }
-    messages = spark.read.format("kafka").options(**options).load()
+    messages = kafka_since(spark, group, topics, since)
     return happened(
         messages.where(F.col("timestamp") >= F.lit(since.isoformat()).cast("timestamp"))
     )

@@ -6,17 +6,16 @@
 - 전환은 클릭 뒤 7일을 기다리므로 최근 9일을 매일 다시 만든다. 기준은 AD_MART.md에 있다.
 """
 
-import os
-from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from ad_performance import LARGE_RATIO, MAX_NTH, REPEAT_CLICK, VIEW_MS, VIEW_RATIO
-from daily import FAKE_IDS, SIMULATED, bounds, fake, recorded, show, utcnow, yesterday
-from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
+from daily import FAKE_IDS, SIMULATED, bounds, fake, yesterday
+from daily import session as session  # 이 이름으로 가져다 쓰는 작업이 있다.
+from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake, run_days
 from lake_daily import days_between, save_checks
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 JOB = "ad_mart"
@@ -535,37 +534,8 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date
             print(f"{table}: 보존 기간이 지난 {len(old)}일을 지웠습니다.")
 
 
-def session(name: str):
-    from pyspark.sql import SparkSession
-
-    spark = (
-        SparkSession.builder.appName(name)
-        .config("spark.sql.session.timeZone", "UTC")
-        .config("spark.sql.shuffle.partitions", "4")
-        .getOrCreate()
-    )
-    spark.sparkContext.setLogLevel("WARN")
-    return spark
-
-
 def main() -> None:
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
-    )
-    day = parser.parse_args().date
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = session(f"tmi-ad-mart {day}")
-        started = utcnow()
-        for past, made in run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day):
-            run["rows"] += sum(made.values())
-            show(past, made)
-        print(f"{(utcnow() - started).seconds}초 걸렸습니다.")
-        spark.stop()
+    run_days(__doc__, JOB, "tmi-ad-mart", run_day)
 
 
 if __name__ == "__main__":

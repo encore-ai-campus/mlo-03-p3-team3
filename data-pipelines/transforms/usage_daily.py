@@ -6,16 +6,13 @@
 - 하루 회원 수(dau)는 members_daily.py가 확정한다. 실행 방법과 기준은 USAGE_HOURLY.md에 있다.
 """
 
-import os
-from argparse import ArgumentParser
 from datetime import date, datetime
 
-from daily import bounds, insert, no_events, recorded, show, utcnow, yesterday
+from daily import bounds, insert, no_events, show, utcnow
 from lake_daily import save_checks
-from late import late_days, redo
-from members_daily import readable
-from post_surge import TOPIC, kafka_options
-from sqlalchemy import bindparam, create_engine, text
+from late import recount
+from post_surge import TOPIC, kafka_since
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
 from usage_hourly import FEED, SEARCH, events_in, places_of
 
@@ -133,13 +130,7 @@ def count(messages, day: date) -> list[dict]:
 
 
 def work(spark, engine: Engine, day: date) -> int:
-    # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
-    # 날짜는 읽은 뒤 거른다.
-    options = kafka_options(os.environ, GROUP) | {
-        "startingTimestamp": str(int(bounds(day)[0].timestamp() * 1000)),
-        "startingOffsetsByTimestampStrategy": "latest",
-    }
-    rows = count(spark.read.format("kafka").options(**options).load(), day)
+    rows = count(kafka_since(spark, GROUP, TOPIC, bounds(day)[0]), day)
     if not rows:
         raise no_events(day)
     found = save(engine, day, rows, utcnow())
@@ -151,33 +142,7 @@ def work(spark, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    from pyspark.sql import SparkSession
-
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날"
-    )
-    asked = parser.parse_args().date
-    day = asked or last
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    if not readable(day, utcnow()):
-        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-usage-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
-        if asked is None:
-            late = late_days(spark, GROUP, TOPIC, day)
-            redo(engine, JOB, late, lambda past: work(spark, engine, past))
-        run["rows"] = work(spark, engine, day)
-        spark.stop()
+    recount(__doc__, JOB, "tmi-usage-daily", GROUP, TOPIC, work)
 
 
 if __name__ == "__main__":

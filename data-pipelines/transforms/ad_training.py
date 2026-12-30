@@ -13,11 +13,10 @@ import os
 from argparse import ArgumentParser
 from datetime import date, timedelta
 
-from ad_mart import CATALOG, EVENTS, FACT, REACTED, session, widened
-from daily import KST, recorded, show, utcnow, yesterday
+from ad_mart import CATALOG, EVENTS, FACT, REACTED, widened
+from daily import KST, batch, show, utcnow, yesterday
 from lake import AI, Lake
 from lake_daily import days_between
-from sqlalchemy import create_engine
 
 JOB = "ad_training"
 NAME = "ad_click_training"
@@ -187,32 +186,38 @@ def make(spark, lake: Lake, days: list[date], version: date) -> dict:
         "features": [name for name in saved.columns if name.startswith("f_")],
         "sources": [FACT, CATALOG],
     }
-    # 설명이 있어야 다 만든 버전이다. 도중에 멈추면 같은 날 다시 만들 수 있다.
+    return save_card(lake, path, card)
+
+
+def save_card(lake: Lake, path, card: dict) -> dict:
+    """설명이 있어야 다 만든 버전이다. 도중에 멈추면 같은 날 다시 만들 수 있다."""
     out = lake.fs.create(path, True)
     out.write(bytearray(json.dumps(card, ensure_ascii=False, indent=2), "utf-8"))
     out.close()
     return card
 
 
-def main() -> None:
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
+def asked_days(doc: str, days: int) -> list[date]:
+    """--date로 끝나는 --days일. 다음 날의 정리까지 끝난 날만 쓴다."""
+    parser = ArgumentParser(description=doc.splitlines()[0])
     last = yesterday() - timedelta(days=1)
     parser.add_argument(
         "--date", type=date.fromisoformat, default=last, help="마지막 날. 없으면 그제"
     )
-    parser.add_argument("--days", type=int, default=DAYS, help=f"며칠 치. 없으면 {DAYS}")
+    parser.add_argument("--days", type=int, default=days, help=f"며칠 치. 없으면 {days}")
     args = parser.parse_args()
     if args.date > last or args.days < 1:
         raise SystemExit("다음 날의 정리까지 끝난 날만 쓸 수 있습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, args.date) as run:
-        spark = session(f"tmi-ad-training {args.date}")
-        days = days_between(args.date - timedelta(days=args.days - 1), args.date)
+    return days_between(args.date - timedelta(days=args.days - 1), args.date)
+
+
+def main() -> None:
+    days = asked_days(__doc__, DAYS)
+    with batch(JOB, days[-1], f"tmi-ad-training {days[-1]}") as (run, spark, _):
         card = make(spark, Lake(spark, os.environ["LAKE_DIR"]), days, (utcnow() + KST).date())
         run["rows"] = card["rows"]
         ones = {name: found["positives"] for name, found in card["labels"].items()}
-        show(args.date, {"행": card["rows"]} | ones)
-        spark.stop()
+        show(days[-1], {"행": card["rows"]} | ones)
 
 
 if __name__ == "__main__":

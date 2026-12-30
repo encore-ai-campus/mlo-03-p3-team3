@@ -10,11 +10,10 @@ import os
 from argparse import ArgumentParser
 from datetime import date
 
-from ad_mart import session, typed, utc
-from daily import recorded, show, utcnow, yesterday
+from ad_mart import typed, utc
+from daily import batch, show, utcnow, yesterday
 from lake import CLEAN, RAW_ROOT, Lake
 from lake_daily import save_checks
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 JOB = "db_daily"
@@ -138,13 +137,10 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
 def main() -> None:
     ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     day = yesterday()
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = session(f"tmi-db-daily {day}")
+    with batch(JOB, day, f"tmi-db-daily {day}") as (run, spark, engine):
         made = run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
         run["rows"] = sum(made.values())
         show(day, made)
-        spark.stop()
 
 
 if __name__ == "__main__":

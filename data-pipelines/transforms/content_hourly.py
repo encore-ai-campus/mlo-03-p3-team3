@@ -5,16 +5,15 @@
 - 끝난 시간만 센다. 다시 실행해도 결과가 같다. 실행 방법과 기준은 CONTENT_HOURLY.md에 있다.
 """
 
-import os
 from argparse import ArgumentParser
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from daily import KST, bounds, fake, insert, recorded, utcnow
+from daily import KST, batch, bounds, fake, insert, utcnow
 from late import oldest
 from members_daily import IN_KAFKA, readable
-from post_surge import kafka_options
-from sqlalchemy import bindparam, create_engine, text
+from post_surge import kafka_since
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
 JOB = "content_hourly"
@@ -126,8 +125,6 @@ def count(spark, events, types: dict[int, str]) -> list[dict]:
 
 
 def main() -> None:
-    from pyspark.sql import SparkSession
-
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 지난 24시간"
@@ -139,31 +136,17 @@ def main() -> None:
         raise SystemExit("아직 끝난 시간이 없어 계산하지 않습니다.")
     if asked and not readable(asked, now):
         raise SystemExit(f"{asked}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, asked or (now + KST).date()) as run:
-        spark = (
-            SparkSession.builder.appName("tmi-content-hourly")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
+    day = asked or (now + KST).date()
+    with batch(JOB, day, "tmi-content-hourly") as (run, spark, engine):
         if asked is None:
             start = reach(start, oldest(spark, GROUP, TOPICS, now - RECENT), now)
-        # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
-        options = kafka_options(os.environ, GROUP) | {
-            "subscribe": TOPICS,
-            "startingTimestamp": str(int((start - datetime(1970, 1, 1)).total_seconds() * 1000)),
-            "startingOffsetsByTimestampStrategy": "latest",
-        }
-        messages = spark.read.format("kafka").options(**options).load()
+        messages = kafka_since(spark, GROUP, TOPICS, start.replace(tzinfo=UTC))
         events = events_in(messages, start, end).cache()
         posts = {row.post_id for row in events.select("post_id").distinct().collect()}
         if not posts:
             raise SystemExit("그동안의 이벤트가 없습니다. 저장된 결과는 바꾸지 않았습니다.")
         rows = count(spark, events, types_of(engine, posts))
         run["rows"] = save(engine, start, end, rows)
-        spark.stop()
     totals = {name: sum(row[name] for row in rows) for name in COUNTS.values()}
     print(f"{start} ~ {end} UTC:", ", ".join(f"{name} {n:,}" for name, n in totals.items()))
 

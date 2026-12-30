@@ -8,13 +8,22 @@
 """
 
 import os
-from argparse import ArgumentParser
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
-from daily import SERVED, bounds, fake, no_events, recorded, show, utcnow, yesterday
-from post_surge import TOPIC, kafka_options
-from sqlalchemy import create_engine, text
+from daily import (
+    SERVED,
+    asked_day,
+    batch,
+    bounds,
+    fake,
+    no_events,
+    show,
+    utcnow,
+    yesterday,
+)
+from post_surge import TOPIC, kafka_since
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 JOB = "members_daily"
@@ -129,13 +138,7 @@ def collect(spark, store: Store, day: date) -> None:
         if store.has(day):
             return
         raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌고 남겨 둔 것도 없어 계산하지 않습니다.")
-    # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다. 날짜는 읽은 뒤 거른다.
-    options = kafka_options(os.environ, GROUP) | {
-        "startingTimestamp": str(int(bounds(day)[0].timestamp() * 1000)),
-        # 그 시각 뒤로 새 기록이 없는 파티션은 읽을 것이 없다.
-        "startingOffsetsByTimestampStrategy": "latest",
-    }
-    members = members_of(spark.read.format("kafka").options(**options).load(), day).cache()
+    members = members_of(kafka_since(spark, GROUP, TOPIC, bounds(day)[0]), day).cache()
     if members.isEmpty():
         raise no_events(day)
     store.write(day, members)
@@ -163,26 +166,10 @@ def work(store: Store, engine: Engine, day: date) -> int:
 
 def main() -> None:
     from late import late_days, redo  # late.py가 이 파일의 readable을 쓴다.
-    from pyspark.sql import SparkSession
 
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날"
-    )
-    asked = parser.parse_args().date
-    day = asked or last
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-members-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
+    asked = asked_day(__doc__, "한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날")
+    day = asked or yesterday()
+    with batch(JOB, day, f"tmi-members-daily {day}") as (run, spark, engine):
         store = Store(spark, os.environ["MEMBER_DAYS_DIR"])
         late = late_days(spark, GROUP, TOPIC, day) if asked is None else []
         for past in late:
@@ -196,7 +183,6 @@ def main() -> None:
         redo(engine, JOB, after, lambda past: work(store, engine, past))
         collect(spark, store, day)
         run["rows"] = work(store, engine, day)
-        spark.stop()
 
 
 if __name__ == "__main__":

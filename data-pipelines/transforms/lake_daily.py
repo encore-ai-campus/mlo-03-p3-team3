@@ -8,7 +8,6 @@
 """
 
 import os
-from argparse import ArgumentParser
 from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
@@ -17,7 +16,7 @@ from typing import NamedTuple
 
 import mart
 import quality
-from daily import bounds, fake, no_events, recorded, show, utcnow, yesterday
+from daily import asked_day, batch, bounds, fake, no_events, show, utcnow, yesterday
 from lake import (
     CLEAN,
     EVENT_SCHEMA,
@@ -32,9 +31,9 @@ from lake import (
     required,
 )
 from members_daily import readable
-from post_surge import kafka_options
+from post_surge import kafka_since
 from quality import missing_in_db
-from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
 
 JOB = "lake_daily"
@@ -216,18 +215,9 @@ def received(spark, day: date):
     """Kafka가 그날 받은 메시지를 바꾸지 않고 읽는다."""
     from pyspark.sql import functions as F
 
-    options = kafka_options(os.environ, GROUP) | {
-        "subscribe": ",".join(TOPICS),
-        "includeHeaders": "true",
-        # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
-        "startingTimestamp": str(int(bounds(day)[0].timestamp() * 1000)),
-        "startingOffsetsByTimestampStrategy": "latest",
-    }
     kind = F.expr("filter(headers, h -> h.key = 'event_type')[0].value").cast("string")
     return (
-        spark.read.format("kafka")
-        .options(**options)
-        .load()
+        kafka_since(spark, GROUP, ",".join(TOPICS), bounds(day)[0], includeHeaders="true")
         .where(kst_day("timestamp") == F.lit(day))
         .select(
             "topic",
@@ -493,31 +483,13 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date
 
 
 def main() -> None:
-    from pyspark.sql import SparkSession
-
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="Kafka가 받은 날. 없으면 어제"
-    )
-    day = parser.parse_args().date
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-lake-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
+    day = asked_day(__doc__, "Kafka가 받은 날. 없으면 어제") or yesterday()
+    with batch(JOB, day, f"tmi-lake-daily {day}") as (run, spark, engine):
         lake = Lake(spark, os.environ["LAKE_DIR"])
         for past, made in run_day(spark, lake, engine, day):
             run["rows"] += sum(made.values())
             show(past, made)
         run["rows"] += mart.save_funnel(engine, lake, day)
-        spark.stop()
 
 
 if __name__ == "__main__":

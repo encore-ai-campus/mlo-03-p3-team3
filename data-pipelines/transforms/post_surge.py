@@ -137,6 +137,20 @@ def kafka_options(env: dict[str, str], group: str = GROUP) -> dict[str, str]:
     return options
 
 
+def kafka_since(spark, group: str, topics: str, start: datetime, **extra: str):
+    """그 시각부터 도착한 기록을 한 번 읽는다.
+
+    끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다. 날짜는 읽은 뒤 거른다.
+    """
+    options = kafka_options(os.environ, group) | {
+        "subscribe": topics,
+        "startingTimestamp": str(int(start.timestamp() * 1000)),
+        # 그 시각 뒤로 새 기록이 없는 파티션은 읽을 것이 없다.
+        "startingOffsetsByTimestampStrategy": "latest",
+    }
+    return spark.read.format("kafka").options(**options, **extra).load()
+
+
 def count(messages):
     """Kafka 메시지를 5분 구간별, 글별로 센다."""
     from pyspark.sql import functions as F
