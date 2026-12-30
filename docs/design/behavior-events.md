@@ -7,6 +7,27 @@
 - 후속: 지표 집계와 화면, 추천 반영([9장](#9-모은-데이터로-계산할-지표))
 - 제외: 광고 과금
 
+## Kafka 발행 필드와 중복 처리
+
+아래 표는 [수집 API](../../services/sns/backend/tmi_sns/modules/events/service.py)가 토큰을 확인한 뒤 보내는 **Kafka 메시지**와 서버가 직접 생성하는 메시지의 필수 `payload` 필드입니다. 화면 요청 예시는 뒤의 각 절에서 확인하세요. 모든 행에 `user_id` 필드가 필요합니다. 비회원은 `null`이며 `search.served`는 회원도 `null`입니다.
+
+| 이벤트 계약 | `user_id` 외 필수 필드 |
+| --- | --- |
+| [`post.viewed`](../../contracts/events/post.viewed.v1.json) | `impression_id`, `post_id` |
+| [`post.exposed`](../../contracts/events/post.exposed.v1.json) | `impression_id`, `post_id`, `content_type`, 아래 노출 공통 필드 |
+| [`video.watched`](../../contracts/events/video.watched.v1.json) | `impression_id`, `post_id`, `surface`, `duration_ms`, `watched_ms`, `covered_ms`, `max_progress_pct`, `play_count`, `pause_count`, `seek_count`, `replay_count`, `autoplay`, `completed` |
+| [`ad.clicked`](../../contracts/events/ad.clicked.v1.json) | `impression_id`, `creative_id`, `campaign_id` |
+| [`ad.viewed`](../../contracts/events/ad.viewed.v1.json) | `ad.clicked`의 필드와 `visible_ms` |
+| [`ad.exposed`](../../contracts/events/ad.exposed.v1.json) | `ad.clicked`의 필드와 아래 노출 공통 필드 |
+| [`search.completed`](../../contracts/events/search.completed.v1.json) | `search_id`, `keyword_id`, `scope`, `result_count`, `latency_ms` |
+| [`search.refined`](../../contracts/events/search.refined.v1.json) | `search.completed`의 필드와 `change`, `sort` |
+| [`search.served`](../../contracts/events/search.served.v1.json) | `search_id`, `scope`, `sort`, `rank_basis`, `first_position`, `post_ids` |
+| [`search.result_clicked`](../../contracts/events/search.result_clicked.v1.json) | `search_id`, `scope`, `sort`, `object_type`, `object_id`, `rank` |
+
+- 두 노출 이벤트의 공통 필드는 `surface`, `position`, `nth`, `visible_ms`, `max_continuous_ms`, `primary_ms`, `max_ratio`, `exit_reason`입니다. `post.exposed`의 `started_at`·`feed_request_id`와 `post.viewed`의 `from_impression_id`는 선택 필드입니다.
+- 재전송할 때는 같은 `event_id`를 사용하세요. [정제 작업](../../data-pipelines/transforms/lake_daily.py)은 `event_id`로 중복을 거릅니다. 한 노출의 시청·상세·체류 기록이나 한 검색의 여러 클릭은 서로 다른 이벤트입니다. `impression_id`와 `search_id`는 이들을 연결합니다.
+- [검색 결과 정제](../../data-pipelines/transforms/LAKE_DAILY.md)는 같은 한국 날짜에 `search_id`·`scope`·`sort`·`rank_basis`·`first_position`·`post_ids`가 같은 응답 중 `occurred_at`, `event_id` 순으로 첫 번째 응답을 펼칩니다. 결과 한 행의 키는 `event_id`와 `rank`입니다.
+
 ## 1. 지금 있는 것과 없는 것
 
 2026-12-28 develop 기준으로 코드를 확인했습니다.

@@ -38,7 +38,13 @@ flowchart TD
 | **열 추가** | 그 표를 만드는 작업(`job`)의 담당과 정한 뒤, 맨 뒤에 NULL을 허용하는 열로 더하고 사전에 뜻을 적습니다 |
 | **신규** | 표 목록에 `planned`로 한 줄, 골드와 AI-ready는 사전에 열과 뜻을 적은 뒤 개발합니다. 코드를 올릴 때 `built`로 바꿉니다 |
 
-검사는 `python scripts/verify_lake_tables.py`입니다. 겹치는 표와 고칠 방법을 알려 주며, CI에서도 같은 검사가 돕니다.
+변경 후에는 저장소 루트에서 Python 3.12 이상으로 [계약 검사](../../scripts/verify_lake_tables.py)를 실행하세요. CI에서도 같은 검사를 실행합니다.
+
+```bash
+python scripts/verify_lake_tables.py
+```
+
+`--find`는 검색만 합니다. 인수 없이 실행하면 표 목록, 설치 SQL, 변환 코드, 골드·AI 데이터 사전을 대조합니다. `PASS`가 나오면 검사를 통과한 것입니다. `FAIL`이면 누락된 표, 생성 작업 불일치, 구현한 표의 `planned` 상태 등 출력된 항목을 수정하고 다시 실행하세요. 행의 의미가 같은지는 위의 기준으로 직접 확인하세요.
 
 목록에 `planned`로 있는 표가 먼저 필요해졌다면 새 이름을 짓지 않습니다. **담당과 정하고 목록에 적힌 이름과 작업 파일로 만듭니다.**
 
@@ -65,7 +71,7 @@ flowchart TD
 | 겹치는 것 | 지금 | 합칠 방법 |
 | --- | --- | --- |
 | 글의 하루 사본 | 요청서 1은 `clean.posts`, 6은 `clean.post_authors`를 만들 계획. 5는 DB에서 바로 읽음 | `raw.db_posts` → `clean.posts` 하나. 6과 5는 여기의 `author_id`를 씀 |
-| 회원의 하루 사본 | 옛 경로는 `raw.members_db`, `clean.members_db` | 요청서 5가 `raw.db_users`, `clean.users`를 씀. 기존 경로에서 사본이 발견되면 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#회원-사본-전환)에 따라 이력을 복사하고, 전환 확인 후 옛 등록을 별도 PR에서 지움 |
+| 회원의 하루 사본 | 옛 경로는 `raw.members_db`, `clean.members_db` | 요청서 5가 `raw.db_users`, `clean.users`를 씀. 기존 경로에서 사본이 발견되면 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#배포-단계)에 따라 이력을 복사하고, 전환 확인 후 옛 등록을 별도 PR에서 지움 |
 | 첨부 파일의 사본 | 요청서 4가 `raw.db_ad_media`로 광고 것만 복사. 1은 전체를 복사할 계획 | `raw.db_media_assets`가 매일 쌓이면 4가 그것을 읽음 |
 | 가상 회원 구분 | 요청서 4는 `session_id`로 짐작하고, 5는 회원 명단을 받음 | `clean.users`의 `is_virtual` 하나. 명단은 [`clean.virtual_members`](../../data-pipelines/transforms/VIRTUAL_MEMBERS.md) |
 | 받은 좋아요, 댓글, 팔로워 | 요청서 5의 `fact_member_day`와 6의 `fact_creator_week`가 따로 계산 | `mart.py`의 `received()` 하나를 함께 씀(요청서 6이 만듦, 5는 옮길 예정). 자기 글에 한 반응은 둘 다 뺌. [옮기는 방법](../../data-pipelines/transforms/CREATOR_WEEKLY.md#받은-반응-공용-함수-martreceived) |
