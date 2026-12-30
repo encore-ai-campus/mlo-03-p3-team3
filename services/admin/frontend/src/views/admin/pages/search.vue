@@ -41,6 +41,7 @@ const detail = computed(() => {
   if (quality) counts.push(['클릭한 검색',row.clicked_searches],['반응한 검색',row.reacted_searches])
   return { total, counts, differs: total!==row.volume || empty!==row.empty }
 })
+import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
 </script>
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -101,6 +102,7 @@ const detail = computed(() => {
         검색 후 반응률은 클릭한 검색 중 클릭 후 30분 안에 같은 글에 반응한 검색의 비율입니다.</small>
     </article>
   </section>
+  <KeywordTrends />
 </template>
 <style scoped>
 .bar {display:grid;grid-template-columns:80px minmax(0,1fr) 90px;align-items:center;gap:12px}

@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Numeric, String
+from sqlalchemy import JSON, CheckConstraint, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tmi_admin.db.base import Base, BigId, UtcDateTime
@@ -22,3 +22,28 @@ class TrendTopic(Base):
     reviewed_by: Mapped[int | None] = mapped_column(BigId)
     reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     computed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class ContentTagHourly(Base):
+    __tablename__ = "content_tag_hourly"
+    __table_args__ = (
+        CheckConstraint(
+            "(tag_id = 0 AND unique_authors = 0 AND posts = 0) OR "
+            "(tag_id > 0 AND unique_authors >= 5 AND unique_authors <= posts)",
+            name="ck_content_tag_counts",
+        ),
+        CheckConstraint("is_provisional IN (0, 1)", name="ck_content_tag_provisional"),
+        CheckConstraint(
+            "MINUTE(bucket_start) = 0 AND SECOND(bucket_start) = 0 "
+            "AND MICROSECOND(bucket_start) = 0",
+            name="ck_content_tag_hour",
+        ).ddl_if(dialect=("mysql", "mariadb")),
+        {"schema": "tmi_admin"},
+    )
+
+    bucket_start: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    tag_id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    posts: Mapped[int] = mapped_column(BigId)
+    unique_authors: Mapped[int] = mapped_column(BigId)
+    computed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    is_provisional: Mapped[bool]

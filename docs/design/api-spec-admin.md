@@ -275,6 +275,10 @@
 - 고유 작성자가 5명 미만인 키워드는 결과에 나오지 않습니다(TR06).
 - `status` 값: `rising`(기획서 §4.6 기준 충족), `new`(직전 0건), `insufficient`(표본 부족), `steady`.
 
+`items`는 마지막 완료 구간의 상위 항목이며 `series`는 시작 포함·종료 제외 범위에 완전히 들어오는 구간별 목록입니다. 시간과 한국 날짜는 서로 다른 표를 사용합니다. `source=both`이면 출처별 구간을 각각 제공합니다. 출처 기본값은 `both`, 정렬은 `volume`, 한도는 10입니다. `topic_id`는 검토된 주제 연결이 없으면 null입니다.
+
+각 구간의 `visible_terms`는 공개 키워드 수입니다. 처리한 구간에서 공개 항목이 없으면 0, 작업 미확인 또는 조회 실패면 null입니다. `freshness.state`는 확정(final), 잠정(provisional), 일부 미집계(partial), 미집계(missing), 실패(error)이며 `as_of`는 출처별 최신 완료 구간의 종료 시각 중 이른 값입니다. `lag_seconds`는 요청한 완료 구간 끝까지의 지연이며 확인할 수 없으면 null입니다. [저장·산식·검증](search-keyword-trends.md)을 참고합니다.
+
 ### GET /api/admin/trends/gaps 및 GET /api/admin/trends/topics
 
 `day=YYYY-MM-DD`는 한국 시간 어제까지(기본 어제), `limit`은 1~100(기본 50)입니다. [글감 순위 산식](../data/gold-dictionary.md#martkeyword_gap_daily)에 따라 정렬합니다. 조회 시점에도 사전에서 승인한 검색어만 줍니다.
