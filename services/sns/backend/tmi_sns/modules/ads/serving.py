@@ -42,6 +42,8 @@ from tmi_sns.modules.moderation.models import OPEN_REPORT_STATUSES, Report
 from tmi_sns.modules.posts.models import Hashtag, MediaAsset, Post, PostHashtag, PostLike
 from tmi_sns.modules.posts.schemas import PostSummary
 from tmi_sns.modules.posts.service import bookmarked_post_ids, liked_post_ids
+from tmi_sns.modules.posts.tags import normalize_tag
+from tmi_sns.modules.search.models import SearchKeyword
 from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger("app.ads")
@@ -76,7 +78,8 @@ class Candidate(NamedTuple):
     starts_at: datetime
     ends_at: datetime
     frequency_cap: int
-    interest_tags: frozenset[int] | None  # None이면 타겟이 없는 광고
+    interest_tags: frozenset[int] | None  # 피드에서 None이면 관심 타겟 없음
+    search_group_id: int | None = None
 
 
 class CandidateCache:
@@ -138,7 +141,7 @@ def _load_candidates(db: Session) -> list[Candidate]:
             AdCampaign.review_status == "approved",
             AdCampaign.suspended_at.is_(None),
             AdGroup.status == "active",
-            AdGroup.placement == "feed",
+            AdGroup.placement.in_(("feed", "search")),
             AdCampaign.status == "active",
             AdCampaign.starts_at <= now + timedelta(seconds=CANDIDATE_TTL),
             AdCampaign.ends_at > now,
@@ -162,7 +165,10 @@ def _load_candidates(db: Session) -> list[Candidate]:
     for creative, group, campaign, owner_id, handle, image_key in rows:
         mine = targets.get(group.id, [])
         tags = None
-        if group.use_interest:
+        if group.placement == "search":
+            if group.use_interest or not mine:
+                continue
+        elif group.use_interest:
             tags = frozenset(
                 tag
                 for t in mine
@@ -174,7 +180,9 @@ def _load_candidates(db: Session) -> list[Candidate]:
                     else ()
                 )
             )
-        if (group.use_interest and not tags) or (mine and not group.use_interest):
+        if group.placement == "feed" and (
+            (group.use_interest and not tags) or (mine and not group.use_interest)
+        ):
             # 피드에는 검색어·태그 문맥이 없다. 맞는 대상인지 알 수 없는 광고는 뺀다.
             continue
         found.append(
@@ -199,6 +207,7 @@ def _load_candidates(db: Session) -> list[Candidate]:
                 ends_at=campaign.ends_at,
                 frequency_cap=group.frequency_cap_daily,
                 interest_tags=tags,
+                search_group_id=group.id if group.placement == "search" else None,
             )
         )
     return found
@@ -258,15 +267,48 @@ def _interests(db: Session, user_id: int, tags: set[int], now: datetime) -> set[
     )
 
 
+def _matching_groups(db: Session, items: list[Candidate], query: str) -> set[int]:
+    """승인된 문맥과 정확히 일치하는 검색 광고만 고른다. 검색어는 저장하지 않는다."""
+    target = AdGroupTarget
+    keyword = select(SearchKeyword.id).where(
+        SearchKeyword.normalized == query, SearchKeyword.review_status == "approved"
+    )
+    tag = select(Hashtag.id).where(
+        Hashtag.name == normalize_tag(query), Hashtag.review_status == "approved"
+    )
+    return set(
+        db.scalars(
+            select(target.ad_group_id).where(
+                target.ad_group_id.in_({c.search_group_id for c in items}),
+                ((target.target_type == "keyword") & target.target_ref.in_(keyword))
+                | ((target.target_type == "tag") & target.target_ref.in_(tag)),
+            )
+        )
+    )
+
+
 def _eligible(
-    db: Session, viewer_id: int | None, personalized: bool, today: date, hour: int, now: datetime
+    db: Session,
+    viewer_id: int | None,
+    personalized: bool,
+    today: date,
+    hour: int,
+    now: datetime,
+    query: str | None = None,
 ) -> list[tuple[Candidate, int | None]]:
     """(광고, 맞은 관심 태그) 목록. 관심 태그가 맞은 광고, 모두에게 내는 광고, 나머지 순서다.
 
     활동이 없는 새 회원에게도 광고가 나가도록 관심 태그가 맞지 않는 광고도 뒤에 붙인다.
     맞춤형 광고를 끈 회원과 비회원에게는 모두에게 내는 광고만 낸다(기획서 U28).
     """
-    items = [c for c in candidate_cache.get(db) if c.starts_at <= now < c.ends_at]
+    items = [
+        c
+        for c in candidate_cache.get(db)
+        if c.starts_at <= now < c.ends_at and (c.search_group_id is None) == (query is None)
+    ]
+    if query is not None and items:
+        matching = _matching_groups(db, items, query)
+        items = [c for c in items if c.search_group_id in matching]
     if viewer_id is None or not personalized:
         items = [c for c in items if c.interest_tags is None]
     if not items:
@@ -382,6 +424,10 @@ def _open_slots(db: Session, items: Sequence[PostSummary]) -> list[int]:
         slot: {post.id for post in items[slot - 2 : slot]}
         for slot in (SLOT_INDEX + POSTS_PER_AD * n for n in range(count))
     }
+    return _safe_slots(db, beside)
+
+
+def _safe_slots(db: Session, beside: dict[int, set[int]]) -> list[int]:
     reported = set(
         db.scalars(
             select(Report.target_id).where(
@@ -460,14 +506,35 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
     """
     if not settings.impression_signing_key or len(items) < POSTS_PER_AD:
         return []
+    return _serve(db, viewer, items=items)
+
+
+def search_ads(db: Session, viewer: User | None, query: str, first_post: int) -> list[AdSlot]:
+    """검색 결과 맨 앞 한 칸. 검색어와 태그만 쓰며 회원 행동은 조회하지 않는다."""
+    if not settings.impression_signing_key:
+        return []
+    return _serve(db, viewer, context=(query, first_post))
+
+
+def _serve(
+    db: Session,
+    viewer: User | None,
+    *,
+    items: Sequence[PostSummary] = (),
+    context: tuple[str, int] | None = None,
+) -> list[AdSlot]:
     viewer_id = viewer.id if viewer else None
     personalized = bool(viewer and viewer.personalized_ads)
     now = utcnow()
     local = now + KST
     today, hour = local.date(), local.hour
     try:
-        choices = _eligible(db, viewer_id, personalized, today, hour, now)
-        open_slots = _open_slots(db, items) if choices else []
+        choices = _eligible(
+            db, viewer_id, personalized, today, hour, now, context[0] if context else None
+        )
+        if not choices:
+            return []
+        open_slots = _safe_slots(db, {1: {context[1]}}) if context else _open_slots(db, items)
         if not open_slots:
             return []
         # 캠페인마다 하나씩 앞에서부터 고른다.
@@ -491,7 +558,13 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
         slots = []
         # log_event가 커밋하면 격리 수준이 풀리므로, DB를 읽고 쓰는 일을 모두 끝낸 뒤 기록한다.
         for (slot, (chosen, tag_id)), reactions in ready:
-            signed, seen = token.issue(chosen.creative_id, chosen.campaign_id, viewer_id, tag_id)
+            signed, seen = token.issue(
+                chosen.creative_id,
+                chosen.campaign_id,
+                viewer_id,
+                tag_id,
+                contextual=context is not None,
+            )
             log_event(
                 "ad.served",
                 "ad_creative",
@@ -501,9 +574,11 @@ def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> 
                     "impression_id": seen.id,
                     "creative_id": chosen.creative_id,
                     "campaign_id": chosen.campaign_id,
-                    "placement": "feed",
+                    "placement": "search" if context else "feed",
                     "slot_index": slot,
-                    "match_reason": "general" if tag_id is None else "interest",
+                    "match_reason": "context"
+                    if context
+                    else ("general" if tag_id is None else "interest"),
                     "is_personalized": personalized,
                 },
                 db=db,
@@ -655,6 +730,10 @@ def why(db: Session, user: User, raw_token: str) -> AdReason:
     seen = token.read(raw_token, user.id)
     if seen is None:
         raise AppError(422, "INVALID_AD_TOKEN", "광고 정보를 확인할 수 없어요. 새로고침해 주세요.")
+    if seen.contextual:
+        return AdReason(
+            reason="context", tag=None, message="지금 검색한 단어나 태그와 관련된 광고예요."
+        )
     if seen.tag_id is None:
         return AdReason(
             reason="general",

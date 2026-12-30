@@ -54,7 +54,7 @@ class FeedPage(PostPage):
 
 
 class AdReason(BaseModel):
-    reason: Literal["interest", "general"]
+    reason: Literal["interest", "general", "context"]
     # 관심 태그로 고른 광고일 때 그 태그
     tag: str | None
     message: str
