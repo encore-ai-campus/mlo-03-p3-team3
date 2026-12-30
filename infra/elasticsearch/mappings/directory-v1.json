@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "tokenizer": {
+        "pairs": {"type": "ngram", "min_gram": 2, "max_gram": 2, "token_chars": []}
+      },
+      "analyzer": {
+        "nickname_pairs": {"type": "custom", "tokenizer": "pairs", "filter": ["lowercase"]}
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "kind": {"type": "keyword"},
+      "nickname": {"type": "text", "analyzer": "nickname_pairs", "norms": false},
+      "handle": {"type": "keyword"},
+      "check_collation": {"type": "boolean"},
+      "tag": {"type": "keyword"}
+    }
+  }
+}

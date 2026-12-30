@@ -75,7 +75,7 @@
 | [`search.result_clicked`](../../contracts/events/search.result_clicked.v1.json) | 게시글·사용자·태그 결과 클릭 | `tmi.activity.recorded.v1` | `user_id` |
 | `ad.served`·`hidden` | 피드나 검색 결과에 광고를 넣음, 회원이 광고를 숨김 | `tmi.activity.recorded.v1` | `user_id` |
 | `post.exposed`·`viewed`, `video.watched` | 게시물이 보였다 사라짐, 상세를 엶, 동영상을 봄 | `tmi.activity.recorded.v1` | `user_id` |
-| `account.created`·`withdrawn` | 가입, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |
+| `account.created`·`nickname_changed`·`withdrawn` | 가입, 닉네임 변경, 탈퇴 | `tmi.ops.recorded.v1` | 회원 번호 |
 | `block.created`·`removed` | 회원을 차단하고 해제 | `tmi.ops.recorded.v1` | 회원 번호 |
 | `report.created` | 신고 | `tmi.ops.recorded.v1` | 신고 번호 |
 | `moderation.action_applied` | 관리자 조치(숨김, 복구, 경고, 정지 등) | `tmi.ops.recorded.v1` | 조치 번호 |
@@ -238,6 +238,14 @@
   "aggregate_type": "user", "aggregate_id": 40,
   "payload": {"blocker_id": 41, "blocked_id": 40} }
 ```
+
+`ACCOUNT_NICKNAME_OUTBOX_ENABLED=1`이면 회원이 닉네임을 바꿀 때 프로필과 같은 트랜잭션에 [account.nickname_changed v1](../../contracts/events/examples/account.nickname_changed.v1.json)을 남깁니다. 앞뒤 공백을 제거한 닉네임이 같거나 소개·사진만 바꾸면 남기지 않습니다. 변경 전후 이름과 프로필 내용은 전송하지 않습니다.
+
+회원 검색 소비자는 가입·변경·탈퇴 모두 `user:<aggregate_id>` 문서에 현재 DB 상태를 반영합니다. 최초 적재 버전은 1이며, 변경 버전은 `event_seq + 1`입니다. 같은 회원의 변경과 탈퇴는 `users` 행 잠금으로 직렬화합니다. 탈퇴한 회원의 문서는 개인 정보 없이 탈퇴 표시와 버전을 유지하여 뒤늦게 온 이벤트로 다시 노출되지 않게 합니다.
+
+`lake_daily`는 이 이벤트도 기존 `clean.account_events`에 회원 번호와 공통 필드만 저장합니다. 가입 건수 대조(`DQ-S03`)는 `account.created`만 대상으로 합니다. 이 표에서 가입·탈퇴 건수를 계산할 때는 각각 `account.created`, `account.withdrawn`만 세어야 합니다.
+
+기본값은 0입니다. 켜기 전에 [Debezium 전체 유형 전환](../handoff/debezium-outbox-cutover.md)의 경계와 기존 발행기의 담당 범위를 확인하고, 운영 이벤트 토픽의 회원 번호 키와 새 계약을 소비자가 처리하는지 확인합니다. 회원 검색을 기존 DB로 먼저 복구한 뒤 발행을 끕니다. 발행이 끊긴 동안 바뀐 이름은 전환 전에 새 색인에 다시 적재합니다.
 
 탈퇴하면서 지워지는 팔로우와, 차단하면서 지워지는 팔로우는 `follow.removed`를 남기지 않습니다. 팔로워 수를 이벤트로 계산하려면 `account.withdrawn`과 `block.created`도 함께 봐야 합니다.
 
