@@ -23,13 +23,13 @@
 | `clean.follows` 그 주 일요일과 지난 일요일 사본 | 주말 팔로워 수, 잃은 팔로워 = 지난주 + 새 팔로워 − 이번 주. 지난 사본이 없으면 NULL |
 | `clean.post_changes` 7일 | 쓴 글(`post.created`), 숨긴 글(`post.hidden`, 고유 글) |
 | `raw.db_moderation_actions` 7일, `clean.comment_changes` 180일 | 경고·숨김·정지를 회원·글·댓글의 작성자에게 붙임 |
-| `clean.users` 일요일 사본(**꼭 있어야 함**) | 운영자 제외, `is_virtual`, `is_suspended`. 없으면 운영자를 거를 수 없어 그 주를 멈춤 |
+| `clean.users` 일요일 사본(**꼭 있어야 함**) | 운영자 제외, `is_virtual`(명단이 늦은 날 NULL), `is_suspended`(만료 시각 권한 전 NULL). 없으면 운영자를 거를 수 없어 그 주를 멈춤 |
 
 - 빼는 이유는 앞의 것부터 하나만 붙습니다: 작성자를 못 찾음 → 비회원 → 피드가 아닌 노출(`post_detail`) → 광고 글 → 운영자 → 자기 글. 품질 기록 `acts`와 `received`에 이유별 수가 있습니다.
 - 가상 회원은 거르지 않습니다. 시험 회원(`fake()`)은 `acts()`와 같게 처음부터 뺍니다.
 - 원천 하나라도 그 주의 날이 비면 `ValueError`로 멈춥니다. 회원 사본도 마찬가지입니다.
 - `monday`가 월요일이 아니면 `ValueError`입니다. 다른 요일부터 7일을 읽으면 두 달력 주가 섞여 같은 (`dt`, `author_id`)가 생깁니다.
-- `is_suspended`는 일요일 24:00(한국 시간)에 유효한 정지인지입니다. 앱과 같게 `status = 'suspended'`이고 `suspended_until`이 없거나 그 뒤일 때 true입니다. 정지가 끝나도 `status`는 `suspended`로 남으므로, **지금 회원 사본처럼 `suspended_until` 열이 없으면 정지 상태 회원은 NULL(판정 못 함)** 입니다. 요청서 5에 그 열을 맨 뒤에 NULL 허용으로 더해 달라고 요청할 예정입니다(T 규칙의 열 추가). 사본 시각(월요일 새벽)까지 사이에 걸리거나 풀린 정지는 구분하지 못합니다.
+- `is_suspended`는 일요일 24:00(한국 시간)에 유효한 정지인지입니다. `status = 'suspended'`인 회원의 `suspended_until` 값이 NULL이거나 마감보다 뒤면 true입니다. 옛 사본에 열 자체가 없으면 정지 상태 회원은 NULL(판정 못 함)입니다. 사본 시각(월요일 새벽)까지 사이에 걸리거나 풀린 정지는 구분하지 못합니다.
 - `DQ-CR02`: 붙이기 전 활동 수가 같은 주 `acts()`와 같음. `DQ-CR03`: 작성자를 못 찾은 활동 비율 ≤ 1%.
 
 ## 받은 반응 공용 함수 (`mart.received`)
@@ -48,20 +48,7 @@ received_rows(lake, days, posts)
 - 끈 것(`removed`)과 처음 옮긴 댓글(`captured`)은 세지 않습니다(`ACTS`와 같은 조건). 좋아요·북마크는 `grain` 기간 안의 (회원, 글) 쌍마다 한 번, 댓글과 새 팔로워는 이벤트마다 셉니다.
 - 자기 글에 한 좋아요·북마크·댓글은 뺍니다. 광고 글과 운영자는 거르지 않으므로 부르는 쪽이 정합니다.
 
-**요청서 5로 옮기는 방법(요청서 5 담당이 함. 이 PR은 `member_retention.py`와 데이터 사전을 고치지 않음).** 세 가지를 같은 PR에서 바꿉니다.
-
-1. `build()`에서 `spark.sql(RECEIVED).createOrReplaceTempView("received")`를 아래로 바꾸고, `snapshot()`의 `tmi.posts` 조회(`authors` 뷰)를 지웁니다.
-
-   ```python
-   from mart import received
-   posts = lake.read("clean/posts", [day])
-   received(lake, [day], posts).drop("dt").createOrReplaceTempView("received")
-   ```
-
-2. `build()`의 `counts` 최종 SELECT에 `received_bookmark_count`를 더합니다. **뷰만 바꾸면 북마크는 저장되지 않습니다.** 기존 세 열의 이름과 타입(BIGINT)은 같고, `_count`로 끝나므로 지금의 `fillna(0)`가 반응 없는 회원을 0으로 채웁니다.
-3. [데이터 사전](../../docs/data/gold-dictionary.md#martfact_member_day)의 `fact_member_day` 받은 열에 `received_bookmark_count`를 더합니다.
-
-`test_creator_weekly.py`의 `TestReceived::test_it_drops_into_fact_member_day_with_bigint_columns_and_zeros`가 같은 결합(회원 전체 LEFT JOIN, `fillna(0)`)으로 열·타입·0을 확인합니다.
+[요청서 5 일별 배치](MEMBER_RETENTION.md)는 그날의 `clean.posts`와 `mart.received()`를 사용합니다. `fact_member_day`에 받은 북마크를 BIGINT로 기록하고 반응이 없는 회원은 0으로 채웁니다. `clean.users`에는 일요일을 포함한 일별 사본과 NULL을 허용하는 `suspended_until`이 들어갑니다. 이전한 옛 사본에서 열이 아예 없을 때는 정지 상태 회원을 미확정으로 표시합니다.
 
 GRW-D2는 "받은 합계 = `reactions`·`comment_changes` 합계"가 아니라 **자기 반응을 먼저 뺀 뒤 센 값**과 비교합니다. 좋아요를 예로 들면(북마크도 같음, 댓글·팔로우는 고유 쌍 대신 건수):
 
