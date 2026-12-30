@@ -2,58 +2,43 @@
 import { computed, ref } from 'vue'
 import { linkPreview, uploadImage } from '../api'
 import { AD_TYPES, buttonOf } from '../campaign'
+import { useTask } from '../task'
 
 const form = defineModel({ type: Object, required: true })
 // postTitle: 게시물로 연결된 광고면 그 게시물 제목
 defineProps({ postTitle: { type: String, default: '' } })
 const emit = defineEmits(['expired', 'uploading'])
-const busy = ref(false)
-const error = ref('')
+const { busy, error, run: upload } = useTask(emit, err => err.status === 413 ? '사진이 너무 커요. 10MB 이하로 골라 주세요.' : err.message)
 
 async function pick(event) {
   const file = event.target.files[0]
   event.target.value = ''
   if (!file) return
-  busy.value = true
   emit('uploading', true)
-  error.value = ''
-  try {
+  await upload(async () => {
     const image = await uploadImage(file)
     form.value.media_id = image.media_id
     form.value.image_url = image.url
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else error.value = err.status === 413 ? '사진이 너무 커요. 10MB 이하로 골라 주세요.' : err.message
-  } finally {
-    busy.value = false
-    emit('uploading', false)
-  }
+  })
+  emit('uploading', false)
 }
 const link = ref(null)
-const filling = ref(false)
 const filled = ref(false)
-const linkError = ref('')
+const { busy: filling, error: linkError, run: read } = useTask(emit)
 const empty = computed(() => !form.value.headline && !form.value.body && !form.value.image_url)
 // 주소를 처음 적으면 알아서, 그다음부터는 버튼을 누를 때만 바꿔 쓴다. 찾지 못한 칸은 그대로 둔다.
 async function fill() {
   if (filling.value || busy.value || !link.value.reportValidity()) return
-  filling.value = true
   filled.value = false
-  linkError.value = ''
   emit('uploading', true)
-  try {
+  await read(async () => {
     const found = await linkPreview(form.value.landing_url)
     if (found.headline) form.value.headline = found.headline
     if (found.body) form.value.body = found.body
     if (found.media_id) Object.assign(form.value, { media_id: found.media_id, image_url: found.image_url })
     filled.value = true
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else linkError.value = err.message
-  } finally {
-    filling.value = false
-    emit('uploading', false)
-  }
+  })
+  emit('uploading', false)
 }
 function clear() {
   form.value.media_id = null

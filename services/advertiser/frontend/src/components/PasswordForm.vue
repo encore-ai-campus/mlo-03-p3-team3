@@ -1,32 +1,22 @@
 <script setup>
 import { ref } from 'vue'
 import { changePassword } from '../api'
+import { useTask } from '../task'
 
 defineProps({ email: { type: String, required: true } })
 const emit = defineEmits(['done', 'expired'])
 const current = ref('')
 const next = ref('')
 const repeat = ref('')
-const busy = ref(false)
-const error = ref('')
+const { busy, error, run } = useTask(emit)
 
-async function submit() {
+function submit() {
   if (busy.value) return
-  error.value = ''
-  if (next.value !== repeat.value) {
-    error.value = '새 비밀번호가 서로 달라요.'
-    return
-  }
-  busy.value = true
-  try {
+  run(async () => {
+    if (next.value !== repeat.value) throw new Error('새 비밀번호가 서로 달라요.')
     await changePassword(current.value, next.value)
     emit('done')
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else error.value = err.message
-  } finally {
-    busy.value = false
-  }
+  })
 }
 </script>
 <template>

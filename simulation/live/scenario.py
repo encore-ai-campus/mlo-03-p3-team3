@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
 import sys
@@ -53,6 +54,16 @@ AD_SLIP = 0.002  # 잘못 누르는 비율
 AD_HIDE_CAP = 0.5  # 반복 노출 때도 숨김 확률은 이 값을 넘지 않는다.
 # 광고를 누르고 가서 광고주를 팔로우하거나 그 글에 좋아요를 누르는 비율
 AD_FOLLOW, AD_LIKE = 0.12, 0.2
+# 관심사 글에 좋아요·저장·댓글을 더 하는 배수. 가정값이고 광고와 같다.
+INTEREST_PULL = 2
+# 관심사 글인지 판단하는 낱말과, 준비한 글 중 그 비율(share). 검색어(SEARCH_TERMS)와 따로 둔다
+TASTED = (
+    "seen",
+    "like",
+    "bookmark",
+    "comment",
+)  # tastes.csv의 순서. 관심사 글과 그 밖의 글을 차례로 센다
+INTERESTS = json.loads((ROOT / "live/interests.json").read_text(encoding="utf-8"))
 
 
 def poisson(rng: random.Random, expected: float) -> int:
@@ -227,6 +238,9 @@ class Visitor:
         self.newest: int | None = None  # 피드 맨 위의 글
         self.quiet = visit.get("quiet", ())  # 이 회원들의 글에는 좋아요와 댓글을 달지 않는다
         self.can = visit.get("can", ())  # 서비스에 있는 기능(features.py)
+        # 관심사에 따라 반응을 달리할 때만 있다. 난수는 더 쓰지 않는다
+        self.taste = INTERESTS.get(visit["interest"]) if visit.get("taste") else None
+        self.tasted: Counter[tuple[str, bool]] = Counter()
 
     # ---- 시간과 전송 ----
 
@@ -370,6 +384,24 @@ class Visitor:
             self.flush()
             if self.waiting:
                 self.clock.sleep(5)
+        if self.taste:
+            counts = (self.tasted[what, mine] for what in TASTED for mine in (True, False))
+            self.log.row("tastes.csv", self.visit["id"], *counts)
+
+    def fits(self, post: dict) -> bool:
+        text = " ".join([post["title"], post.get("excerpt") or "", *post.get("tags", [])])
+        return any(word in text for word in self.taste["words"])
+
+    def interest(self, post: dict) -> float:
+        """관심사 글이면 더, 아니면 덜 반응하는 배수. 평균은 1이라 전체 반응 수는 그대로다."""
+        if not self.taste:
+            return 1.0
+        share = self.taste["share"]
+        return INTEREST_PULL if self.fits(post) else (1 - share * INTEREST_PULL) / (1 - share)
+
+    def tally(self, what: str, post: dict) -> None:
+        if self.taste:
+            self.tasted[what, self.fits(post)] += 1
 
     def appeal(self, post: dict) -> tuple[float, bool]:
         """이 글을 얼마나 오래 볼지의 배수와, 내 관심사인지. 끌리는 정도는 글마다 모두에게 같다."""
@@ -405,6 +437,7 @@ class Visitor:
             self.exposed(post, impression, self.surface, position, ms, "hidden", video)
             self.wait(rng.randrange(20_000, 120_000))
             impression, ms, video = new_id(rng), self.dwell(post, 0.5, IDLE_MS), None
+        self.tally("seen", post)
         says = self.wants_to_comment(post)
         opens = says or rng.random() < habit.detail
         self.exposed(
@@ -412,13 +445,14 @@ class Visitor:
         )
         if opens:
             self.detail(post, says, impression)
-        like = habit.like
+        like = habit.like * self.interest(post)
         if self.social:  # 평균은 그대로 두고 인기 있는 글에 몰리게 한다
             pull = random.Random(f"like-{post['id']}")
             like = like * rules.lognormal(pull, rules.MEASURED["like_spread"])
             like = min(0.9, like * self.warmth(post))
         if rng.random() < like:
-            self.touch("like", post, impression)
+            if self.touch("like", post, impression):
+                self.tally("like", post)
         elif (
             not opens
             and ms >= 5000
@@ -693,10 +727,16 @@ class Visitor:
         ms = self.dwell(post, 1.5, DETAIL_MS)
         self.exposed(full, impression, "post_detail", None, ms, "navigate")
         save = BOOKMARK.get(self.visit["type"], BOOKMARK_OTHER)
-        if self.rng.random() < (max(save, rules.ASSUMED["save"]) if self.social else save):
-            self.touch("bookmark", full, impression, ad=ad)
+        if self.social:
+            save = max(save, rules.ASSUMED["save"])
+        if came:  # 피드에서 연 글만. 검색 결과는 거의 관심사 글이라 평균이 올라간다
+            save *= self.interest(post)
+        if self.rng.random() < save:
+            if self.touch("bookmark", full, impression, ad=ad) and came:
+                self.tally("bookmark", post)
         if says and not full.get("is_mine"):
             self.write_comment(full, comments, impression)
+            self.tally("comment", post)
         if self.social:
             self.follow(full)
 
@@ -716,7 +756,9 @@ class Visitor:
         hours = (self.clock.now() - when(post["created_at"])).total_seconds() / 3600
         age = max(rules.freshness(max(0, hours)), rules.ASSUMED["old_post"])
         chance = self.social["comments"] / max(1, self.visit["views"]) * 3
-        return self.rng.random() < min(0.6, chance * pull * age * self.warmth(post))
+        return self.rng.random() < min(
+            0.6, chance * pull * age * self.warmth(post) * self.interest(post)
+        )
 
     def is_quiet(self, post: dict) -> bool:
         return bool(self.quiet) and (post.get("author") or {}).get("handle") in self.quiet

@@ -1,10 +1,9 @@
 """인증·권한 의존성 (BE-CORE-05, BE-ACC-07).
 
-라우터는 Depends(get_current_user)·Depends(require_active)·Depends(require_role(...))만 쓴다.
+라우터는 Depends(get_current_user)·Depends(require_active)만 쓴다.
 본문·쿼리의 user_id로 권한을 판단하지 않는다.
 """
 
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated
 
@@ -14,7 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
 from tmi_sns.core.config import settings
-from tmi_sns.core.errors import AppError, auth_required, forbidden
+from tmi_sns.core.errors import AppError, auth_required
 from tmi_sns.core.security import token_hash
 from tmi_sns.db.base import utcnow
 from tmi_sns.db.session import get_db
@@ -91,14 +90,3 @@ def require_active(user: CurrentUser) -> User:
 
 
 ActiveUser = Annotated[User, Depends(require_active)]
-
-
-def require_role(*roles: str) -> Callable[[User], User]:
-    """관리자 API용. 상위 역할이 하위 권한을 자동으로 갖지 않으므로 허용 역할을 모두 적는다."""
-
-    def check(user: CurrentUser) -> User:
-        if user.role not in roles:
-            raise forbidden()
-        return user
-
-    return check

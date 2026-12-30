@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { insights, reports } from '../api'
 import { clickRate, countText, dayText, lastDays, nextDay, STATES, wonText } from '../campaign'
 import AdThumb from '../components/AdThumb.vue'
+import { useTask } from '../task'
 
 const emit = defineEmits(['expired'])
 const today = lastDays(1).until
@@ -14,51 +15,34 @@ const items = ref(null)
 const total = ref(0)
 const aggregation = ref('')
 const analysis = ref(null)
-const loading = ref(false)
-const error = ref('')
+const { busy: loading, error, run } = useTask(emit)
 // 표에 지금 그려진 단위. 새 결과가 오기 전에는 이전 표를 유지한다.
 const shown = ref('campaign')
-let latest = 0
 
 const picked = n => until.value === today && from.value === lastDays(n).from
 function pick(n) {
   from.value = lastDays(n).from
   until.value = today
 }
-async function load() {
-  const request = ++latest
+const load = () => run(async current => {
   analysis.value = null
   aggregation.value = ''
-  error.value = ''
-  if (!from.value || !until.value || from.value > until.value) {
-    error.value = '시작일은 종료일보다 늦을 수 없어요.'
-    loading.value = false
-    return
-  }
-  loading.value = true
-  try {
-    const period = { from: from.value, to: nextDay(until.value) }
-    const cutoff = until.value === today ? today : period.to
-    if (from.value >= cutoff) analysis.value = { state: 'missing' }
-    else insights({ from: period.from, to: cutoff }).then(data => {
-      if (request === latest) analysis.value = data
-    }).catch(() => {
-      if (request === latest) analysis.value = { state: 'unavailable' }
-    })
-    const result = await reports({ ...period, group_by: unit.value, size: 100 })
-    if (request === latest) {
-      aggregation.value = result.aggregation
-      items.value = result.items
-      total.value = result.total
-      shown.value = result.group_by
-    }
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else if (request === latest) error.value = err.message
-  } finally {
-    if (request === latest) loading.value = false
-  }
-}
+  if (!from.value || !until.value || from.value > until.value) throw new Error('시작일은 종료일보다 늦을 수 없어요.')
+  const period = { from: from.value, to: nextDay(until.value) }
+  const cutoff = until.value === today ? today : period.to
+  if (from.value >= cutoff) analysis.value = { state: 'missing' }
+  else insights({ from: period.from, to: cutoff }).then(data => {
+    if (current()) analysis.value = data
+  }).catch(() => {
+    if (current()) analysis.value = { state: 'unavailable' }
+  })
+  const result = await reports({ ...period, group_by: unit.value, size: 100 })
+  if (!current()) return
+  aggregation.value = result.aggregation
+  items.value = result.items
+  total.value = result.total
+  shown.value = result.group_by
+})
 watch([from, until, unit], load, { immediate: true })
 const waiting = computed(() => items.value?.some(item => !item.results))
 </script>

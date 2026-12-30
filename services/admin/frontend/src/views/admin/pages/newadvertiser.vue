@@ -1,34 +1,25 @@
 <script setup>
 import { nextTick, ref } from 'vue'
 import { api } from '../../../api/admin/session'
+import { useSubmit } from '../../../api/admin/submit'
 defineOptions({ name: 'ConsoleNewAdvertiser' })
 
 const blank = () => ({ email: '', handle: '', name: '' })
 const form = ref(blank())
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit } = useSubmit()
 // 임시 비밀번호는 여기에만 있다. 화면을 떠나면 다시 볼 수 없다.
 const made = ref(null)
 const copied = ref('')
 const result = ref(null)
 
-async function open() {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    const body = { ...form.value, handle: form.value.handle.trim().replace(/^@/, '') }
-    const row = await api('admin/advertisers/accounts', { method: 'POST', body })
-    made.value = { email: body.email.trim().toLowerCase(), handle: row.handle, name: row.name, password: row.temporary_password }
-    form.value = blank()
-    copied.value = ''
-    nextTick(() => result.value?.focus())
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
+const open = () => submit(async () => {
+  const body = { ...form.value, handle: form.value.handle.trim().replace(/^@/, '') }
+  const row = await api('admin/advertisers/accounts', { method: 'POST', body })
+  made.value = { email: body.email.trim().toLowerCase(), handle: row.handle, name: row.name, password: row.temporary_password }
+  form.value = blank()
+  copied.value = ''
+  nextTick(() => result.value?.focus())
+})
 async function copy() {
   try {
     await navigator.clipboard.writeText(`이메일: ${made.value.email}\n임시 비밀번호: ${made.value.password}`)

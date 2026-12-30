@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
+import { useSubmit } from '../../api/admin/submit'
 
 // steps: [[key, 이름]], run(key, reason)이 실제 요청을 보낸다. 되돌리기 어려운 조치라 한 번 더 묻는다.
 const props = defineProps({
@@ -9,8 +10,7 @@ const props = defineProps({
 const emit = defineEmits(['done'])
 const reason = ref('')
 const picked = ref(null)
-const error = ref('')
-const busy = ref(false)
+const { busy, error, submit } = useSubmit()
 watch(reason, () => { picked.value = null })
 
 async function choose(step) {
@@ -18,16 +18,11 @@ async function choose(step) {
   error.value = ''
   if (!reason.value.trim()) { error.value = '사유를 적어 주세요. 감사 기록에 남습니다.'; return }
   if (picked.value !== step) { picked.value = step; return }
-  busy.value = true
-  try {
+  const sent = await submit(async () => {
     await props.run(step[0], reason.value.trim())
     emit('done', step[1] + ' 처리를 완료했습니다.')
-  } catch (err) {
-    error.value = err.message
-    picked.value = null
-  } finally {
-    busy.value = false
-  }
+  })
+  if (!sent) picked.value = null
 }
 </script>
 <template>

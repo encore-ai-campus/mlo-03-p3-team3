@@ -11,7 +11,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -148,31 +147,6 @@ class AdDailyDelivery(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
-class AdUserFrequency(Base):
-    __tablename__ = "ad_user_frequency"
-    __table_args__ = {"schema": "tmi_ads"}
-
-    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
-    campaign_id: Mapped[int] = mapped_column(
-        BigId, ForeignKey("tmi_ads.ad_campaigns.id"), primary_key=True
-    )
-    delivery_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    served: Mapped[int] = mapped_column(SmallInteger, default=0)
-    # 마지막으로 served를 올린 시각. 30분 안에 다시 실으면 세지 않는다(#224).
-    last_counted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
-
-
-class AdHiddenCreative(Base):
-    __tablename__ = "ad_hidden_creatives"
-    __table_args__ = {"schema": "tmi_ads"}
-
-    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
-    creative_id: Mapped[int] = mapped_column(
-        BigId, ForeignKey("tmi_ads.ad_creatives.id"), primary_key=True
-    )
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-
-
 class AdClick(Base):
     """CPC 광고를 누른 기록. 백엔드가 여러 대여도 노출 하나에 비용을 한 번만 뺀다."""
 
@@ -200,18 +174,6 @@ class AdInterest(Base):
     name: Mapped[str] = mapped_column(String(50))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-
-
-class AdInterestHashtag(Base):
-    __tablename__ = "ad_interest_hashtags"
-    __table_args__ = {"schema": "tmi_ads"}
-
-    interest_code: Mapped[str] = mapped_column(
-        String(40), ForeignKey("tmi_ads.ad_interests.code"), primary_key=True
-    )
-    hashtag_id: Mapped[int] = mapped_column(
-        BigId, ForeignKey("hashtags.id"), primary_key=True, index=True
-    )
 
 
 class AdAccount(Base):
