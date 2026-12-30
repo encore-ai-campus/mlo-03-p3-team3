@@ -129,6 +129,7 @@ def assert_same(engine, lake, monday):
     return stored
 
 
+@pytest.mark.slow
 def test_monday_runs_publish_gold_weeks_to_mariadb_and_retry_failed_loads(
     spark, store, maria, tmp_path, monkeypatch
 ):

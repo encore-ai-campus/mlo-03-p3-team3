@@ -251,6 +251,7 @@ def read_quality(engine, monday):
         }
 
 
+@pytest.mark.slow
 def test_monday_overwrites_provisional_with_final_and_uses_the_new_value(
     spark, store, quality_db, tmp_path, monkeypatch
 ):

@@ -401,6 +401,7 @@ def test_members_come_from_the_copy_that_already_exists(feed):
     assert set(rows[0].asDict()) == set(re.findall(r"^\| `(\w+)`", part, re.M))
 
 
+@pytest.mark.slow
 def test_a_failed_day_keeps_what_was_saved(feed):
     feed.events(shown("a"))
     feed.run()
@@ -411,6 +412,7 @@ def test_a_failed_day_keeps_what_was_saved(feed):
     assert feed.fact().keys() == {"a"}
 
 
+@pytest.mark.slow
 def test_an_old_day_is_built_again_when_its_records_change(feed):
     old = DAY - timedelta(days=3)
     span = [old + timedelta(days=n) for n in range(5)]

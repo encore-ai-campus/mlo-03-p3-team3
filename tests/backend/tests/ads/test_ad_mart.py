@@ -388,6 +388,7 @@ def days_to(day: date, back: int) -> list[date]:
     return [day - timedelta(days=n) for n in range(back, -1, -1)]
 
 
+@pytest.mark.slow
 def test_the_whole_story(world, spark, db):
     """전환, 무효, 취소, 유실, 숨기기, 가상 회원을 한 번에 본다."""
     books, day = Books(db), DAY - timedelta(days=8)
@@ -629,6 +630,7 @@ def test_same_numbers_as_the_report(world, spark, db):
     }
 
 
+@pytest.mark.slow
 def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
     books = Books(db)
     world.seen(at(DAY), "a", 1)
@@ -651,6 +653,7 @@ def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
     assert world.fact(DAY).keys() == {"a", "b"}
 
 
+@pytest.mark.slow
 def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     """7일이 안 됐거나 사이가 비면 잠정이다. 이유를 남기기 전의 기록은 비워 둔다."""
     old_day = DAY - timedelta(days=8)
@@ -675,6 +678,7 @@ def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     assert {row["match_reason"] for row in world.fact(hole).values()} == {"interest"}
 
 
+@pytest.mark.slow
 def test_pictures_come_from_the_shared_copy(world, spark, db, monkeypatch):
     """첨부 사본이 없으면 아무것도 쓰지 않고 멈추고, 생기면 이어서 만든다."""
     Books(db)

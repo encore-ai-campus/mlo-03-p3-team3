@@ -50,7 +50,9 @@ def pytest_addoption(parser) -> None:
 def pytest_collection_modifyitems(config, items) -> None:
     if part := config.getoption("spark_part"):
         turn, parts = map(int, part.split("/"))
-        items[:] = items[turn - 1 :: parts]  # 오래 걸리는 파일도 시험 단위로 나뉜다.
+        # 오래 걸리는 시험(slow)이 한 묶음에 몰리거나 마지막에 혼자 남지 않게 앞에 둔다.
+        items.sort(key=lambda item: item.get_closest_marker("slow") is None)
+        items[:] = items[turn - 1 :: parts]
 
 
 @pytest.hookimpl(wrapper=True)
