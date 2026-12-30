@@ -86,7 +86,12 @@ it('게시물·프로필 광고는 내부로 연결하고 URL 광고는 시연 �
 
 it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한다', () => {
   const landing = { type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item' }
-  const link = list.adLink(landing)
+  const title = '목이 편한 하프넥 니트'
+  const link = list.adLink(landing, title)
+  const catalog = '/TMI-ad-preview.html?demo-ad=all'
+  expect(list.adLink(landing, '다른 상품').href).toBe(catalog)
+  expect(list.adLink(landing).href).toBe(catalog)
+  expect(list.adLink({ ...landing, handle: 'harukan_note' }, title).href).toBe(catalog)
   expect(link.href).toBe('/TMI-ad-preview.html?demo-ad=ongyeol_knit')
   expect(link.demo).toBe(true)
 })
