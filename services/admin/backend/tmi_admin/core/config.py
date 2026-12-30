@@ -44,7 +44,7 @@ class Settings:
     media_url_prefix: str = "/media/"
     post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
     media_serve_local: bool = False
-    creator_growth_enabled: bool = True
+    creator_growth_enabled: bool = False
     creator_min_active_weeks: int = 6
 
 
@@ -60,7 +60,7 @@ def load_settings() -> Settings:
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
         post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
         media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
-        creator_growth_enabled=_bool("CREATOR_GROWTH_ENABLED", True),
+        creator_growth_enabled=_bool("CREATOR_GROWTH_ENABLED", False),
         creator_min_active_weeks=_int("CREATOR_MIN_ACTIVE_WEEKS", 6),
     )
     if settings.session_ttl_days < 1:

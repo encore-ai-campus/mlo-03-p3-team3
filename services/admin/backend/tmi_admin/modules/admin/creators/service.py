@@ -153,6 +153,15 @@ def latest_review_id(week, author):
     )
 
 
+def latest_review(week):
+    # 주 조건을 함께 걸어 심사 표 전체 대신 주별 인덱스 범위만 읽는다.
+    return and_(
+        Review.week_start == week.week_start,
+        Review.author_id == week.author_id,
+        Review.id == latest_review_id(week.week_start, week.author_id),
+    )
+
+
 def week_rows():
     return (
         select(Week, Publication, Review, User.handle, Profile.nickname)
@@ -160,7 +169,7 @@ def week_rows():
             load_only(Review.id, Review.decision, Review.metric_version, Review.metric_snapshot)
         )
         .join(Publication, Publication.week_start == Week.week_start)
-        .outerjoin(Review, Review.id == latest_review_id(Week.week_start, Week.author_id))
+        .outerjoin(Review, latest_review(Week))
         .outerjoin(User, visible_user(User, Week.author_id))
         .outerjoin(Profile, Profile.user_id == User.id)
     )
@@ -228,7 +237,7 @@ def list_weeks(db, week, sort, min_active, hide_sanctioned, limit, cursor):
         .options(
             load_only(Review.id, Review.decision, Review.metric_version, Review.metric_snapshot)
         )
-        .join(Review, Review.id == latest_review_id(Week.week_start, Week.author_id))
+        .join(Review, latest_review(Week))
         .where(*filt)
         .execution_options(yield_per=500)
     )

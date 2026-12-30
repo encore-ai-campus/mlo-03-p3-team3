@@ -110,7 +110,8 @@ VALUES
     ('creator_active_weeks_8w', 1, '최근 8주 중 글을 쓴 주 수', 'weeks', 'COUNT(CASE WHEN post_count > 0 THEN 1 END) /* 최근 8개 달력 주 */', 'insight', 1),
     ('creator_follower_net', 1, '주간 팔로워 순증', 'count', 'CAST(received_follow_count AS SIGNED) - lost_follower_count', 'insight', 1);
 
-INSERT INTO tmi_admin.dq_checks (check_id, dataset, rule, threshold, severity, affects_metrics)
+-- Gold 작업(lake_daily.save_checks)이 먼저 같은 정의를 등록했을 수 있어 같은 값으로 덮어쓴다.
+REPLACE INTO tmi_admin.dq_checks (check_id, dataset, rule, threshold, severity, affects_metrics)
 VALUES
     ('DQ-CR01', 'mart.fact_creator_week', 'unique', 0, 'critical', 'creator_growth'),
     ('DQ-CR02', 'mart.fact_creator_week', 'row_count_diff', 0, 'critical', 'creator_growth'),

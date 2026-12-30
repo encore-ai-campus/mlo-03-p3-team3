@@ -51,7 +51,7 @@ KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_st
 
 예시 `GET /api/admin/creators?week=2027-01-04&min_active_weeks=6&sort=follower_net&limit=20`은 잠정 검토값인 최근 8주 중 6주를 요청으로 명시한 경우다. 필터를 해제하려면 `min_active_weeks=0`을 보낸다.
 
-#515 구현의 잠정 설정 `CREATOR_MIN_ACTIVE_WEEKS` 기본값은 6이다. 필터를 끄는 환경에서는 명시적으로 0을 설정한다. `CREATOR_GROWTH_ENABLED=0`이면 access 응답에서 섹션이 빠지고, 기능 API는 404를 반환한다.
+#515 구현의 잠정 설정 `CREATOR_MIN_ACTIVE_WEEKS` 기본값은 6이다. 필터를 끄는 환경에서는 명시적으로 0을 설정한다. `CREATOR_GROWTH_ENABLED`의 기본값은 0이다. 0이면 access 응답에서 섹션이 빠지고 기능 API는 404를 반환한다. 031 적용, Gold 게시 검증과 화면의 실제 API 전환을 마친 슬롯에서만 1로 연다.
 
 ```json
 {

@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.helpers import set_user
-from tmi_admin.core.config import settings
+from tmi_admin.core.config import load_settings, settings
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.creators import pagination, schemas, service
 from tmi_admin.modules.admin.creators.models import CreatorPublication, CreatorReview, CreatorWeek
@@ -28,6 +28,7 @@ def calendar(monkeypatch):
             return NOW.replace(tzinfo=schemas.KST)
 
     monkeypatch.setattr(schemas, "datetime", FixedTime)
+    monkeypatch.setattr(settings, "creator_growth_enabled", True)
 
 
 @pytest.fixture
@@ -367,3 +368,21 @@ def test_expired_cursor(operator, target, monkeypatch, engine):
     now = pagination.time()
     monkeypatch.setattr(pagination, "time", lambda: now + pagination.MAX_AGE)
     assert operator.get(URL, params={"limit": 1, "cursor": cursor}).status_code == 409
+
+
+def test_removed_author_keeps_history(operator, engine, target):
+    created = submit(operator)
+    assert created.status_code == 201, created.text
+    with Session(engine) as db, db.begin():
+        publish(db, number=2, count=0)
+        db.delete(db.get(CreatorWeek, (WEEK, AUTHOR)))
+    history = operator.get(f"{URL}/reviews?week={WEEK}").json()["items"]
+    assert [row["decision"] for row in history] == ["approved"]
+    assert history[0]["is_current"] is False
+    body = payload(expected_publication_id="2", expected_review_id=created.json()["id"])
+    assert submit(operator, body).status_code == 404
+
+
+def test_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("CREATOR_GROWTH_ENABLED", raising=False)
+    assert load_settings().creator_growth_enabled is False
