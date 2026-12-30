@@ -69,6 +69,8 @@ class Settings:
     impression_signing_key: str = field(default="", repr=False)
     # 추천 인기 글 점수에 체류 시간을 반영하는 정도(%)(#260). 0이면 쓰지 않고 DB도 읽지 않는다.
     feed_dwell_percent: int = 0
+    # 추천 글 점수에 회원의 관심도를 반영하는 정도(%)(#429). 0이면 쓰지 않고 DB도 읽지 않는다.
+    feed_interest_percent: int = 0
     # 사진 저장소(BE-MED). MEDIA_ROOT가 없으면 업로드 API가 503을 보낸다.
     # Blue/Green 두 서버가 같은 사진을 보려면 MEDIA_ROOT는 NFS 같은 공용 디렉터리여야 한다.
     storage_backend: str = "local"
@@ -132,6 +134,7 @@ def load_settings() -> Settings:
         account_nickname_outbox_enabled=_bool("ACCOUNT_NICKNAME_OUTBOX_ENABLED", False),
         impression_signing_key=getenv("IMPRESSION_SIGNING_KEY") or "",
         feed_dwell_percent=_int("FEED_DWELL_PERCENT", 0),
+        feed_interest_percent=_int("FEED_INTEREST_PERCENT", 0),
         storage_backend=getenv("STORAGE_BACKEND") or "local",
         media_root=getenv("MEDIA_ROOT") or None,
         chat_media_root=getenv("CHAT_MEDIA_ROOT") or None,
@@ -154,6 +157,8 @@ def load_settings() -> Settings:
         raise RuntimeError("OUTBOX_CDC_ALL_MIN_ID는 OUTBOX_CDC_MIN_ID 이상이어야 합니다.")
     if not 0 <= settings.feed_dwell_percent <= 50:
         raise RuntimeError("FEED_DWELL_PERCENT는 0부터 50까지여야 합니다.")
+    if not 0 <= settings.feed_interest_percent <= 50:
+        raise RuntimeError("FEED_INTEREST_PERCENT는 0부터 50까지여야 합니다.")
     if 0 < len(settings.impression_signing_key) < 32:
         raise RuntimeError("IMPRESSION_SIGNING_KEY는 32자 이상이어야 합니다.")
     _check_kafka(settings)

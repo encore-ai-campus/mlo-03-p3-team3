@@ -82,6 +82,7 @@ export const discovery = {
   // @ 자동 완성과 채팅 상대 찾기는 통합 검색 횟수와 분리한다.
   suggestPeople: async (q, limit = 6) => (await api('search' + query({ q, scope: 'users', suggest: true, limit }))).items,
   trendingTags: () => api('trends/tags'),
+  interestTags: () => api('me/interest-tags'),
   notifications: cursor => api('me/notifications' + query({ cursor })),
   readNotifications: body => api('me/notifications/read', { method: 'POST', body }),
   notificationSettings: () => api('me/notification-settings'),

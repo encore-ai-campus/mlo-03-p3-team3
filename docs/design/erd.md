@@ -563,6 +563,15 @@ erDiagram
     boolean is_surge
     datetime computed_at
   }
+  user_interest_scores {
+    bigint user_id PK
+    varchar interest_type PK "tag/author/post"
+    bigint interest_id PK
+    int impression_count "태그와 글쓴이는 3번 이상만"
+    int interested_count
+    decimal score "-1~1, 0이면 평소와 같음"
+    datetime computed_at
+  }
   retention_cohort {
     date cohort_date PK
     smallint day_n PK "1/7/30"
@@ -595,6 +604,7 @@ erDiagram
 | search_quality_hourly | tmi_admin | S11 | `mart.fact_search`에서 검색 시작 시간과 검색어별로 집계합니다. `search_hourly`는 기존 검색량과 공개 조건에 사용하며 순위 집계 미가동 시 기존 검색량을 제공합니다. 두 표는 동일한 시간과 검색어 번호로 연결합니다. 검색어 원문·회원 번호·검색 번호는 저장하지 않습니다. |
 | post_dwell_daily | tmi_admin | S09 | 게시물별 하루 체류 시간입니다. [집계 배치](../../data-pipelines/transforms/post_dwell.py)가 그날 행을 통째로 바꿉니다. 노출이 50번보다 적으면 중앙값이 NULL입니다(#256). |
 | post_surge_5m | tmi_admin | S09 | 최근 5분 동안 관심이 급증한 게시물입니다. [Spark 작업](../../data-pipelines/transforms/POST_SURGE.md)이 1분마다 같은 구간의 행을 바꿉니다. 7일 뒤 지웁니다(#261). |
+| user_interest_scores | tmi_admin | U26 | 회원의 지금 관심도입니다. [Spark 작업](../../data-pipelines/transforms/user_interest_live.py)만 씁니다. 골드 `mart.user_interest_daily`에 그 뒤의 행동을 더해 회원마다 태그와 글쓴이를 20개까지, 최근 7일에 본 글을 모두 둡니다. 추천 API는 로그인한 회원의 행만 읽습니다(#429, 033). |
 | aggregation_freshness | tmi_admin | C06·O05 | 관리자 화면에 "마지막 집계 시각·지연·잠정" 정보를 줍니다. |
 
 검색 품질의 무결과율은 무결과 검색 수를 전체 검색 수로, 클릭률은 클릭한 검색 수를 결과가 있는 검색 수로, 반응률은 반응한 검색 수를 클릭한 검색 수로 나눕니다. 모두 기간 합계로 계산하며 한 검색의 여러 클릭은 클릭 횟수에만 모두 포함합니다. 최초 결과가 0건이던 검색은 탭 전환 뒤 클릭해도 클릭률과 반응률의 대상에서 제외합니다. 각 비율의 분모가 없으면 NULL이며, 집계되지 않은 시간의 수치를 0으로 간주하지 않습니다.
