@@ -36,8 +36,18 @@
 ## 주간 Gold 저장 (Phase 4)
 
 - 월요일 06:30에 제재 사본을 먼저 뜬 뒤 전전 주를 확정하고 직전 주를 잠정으로 쓴다. 월요일 이외에는 제재 사본만 뜬다. `--date`는 마감일이므로 일요일을 주면 두 주를 재처리한다.
-- 한 주의 결과로 `dt=월요일` 폴더 전체를 덮어쓴다. 과거 일요일을 다시 실행할 때 이미 확정된 작성자 행을 잠정으로 바꾸지 않는다. 광고 글과 그 댓글을 대상으로 한 제재는 세지 않는다. 직전 확정 주와 최근 확정 이력으로 반응률 변화·연속 상승·꾸준함을 계산한다. 열과 타입은 [데이터 사전](../../docs/data/gold-dictionary.md#martfact_creator_week)에 있다.
-- 한 주의 원천이 빠졌거나 중요 검사가 실패하면 그 폴더를 보존한다. 나머지 주는 자체 검사 후 처리한다. `DQ-CR03`과 `DQ-CR04`는 경고를 기록하고 쓰기를 계속한다. [품질 기준](../../docs/design/creator-growth-pipeline.md#43-작성자-주간-품질-검사)
+- 일별 중요 검사, 마지막 수신일 `raw.events`의 완료 표시, 마감 뒤 시작한 해당 수신일의 최신 `lake_daily` 실행을 확인한다. 확정 주가 멈추면 그 주를 참조하는 잠정 주도 기존 게시본을 유지한다. 과거 일요일 정정은 이미 게시한 후속 주를 달력 순서로 다시 계산한다. 원천 보존 기간이 지난 주는 남아 있는 게시본을 계속 사용한다.
+- 광고 글과 그 댓글을 대상으로 한 제재와 회원이 아닌 계정의 수신 활동을 제외한다. 댓글 작성자는 확인되지만 부모 글이 사본에 없을 때는 자체 귀속을 보존하며 광고 여부는 알 수 없다. 직전 확정 주와 최근 확정 이력으로 반응률 변화·연속 상승·꾸준함을 계산한다. [데이터 사전](../../docs/data/gold-dictionary.md#martfact_creator_week)
+
+### Gold 완료 정보
+
+주별 최신 결과는 `creator_publication.publication(lake, monday)`로 찾고, 반환한 완료 정보를 `read_published(lake, manifest)` 또는 Phase 5에 전달한다. 완료 정보가 없으면 미게시 주다. 주 라벨 `dt`와 `is_final`은 작성자마다 같으며, 0행 주의 확정 여부는 문서의 `is_final`에 남는다.
+
+각 게시본은 `dt=<월요일>/_generations/<publication_id>/`에 `data/`의 Parquet·`_SUCCESS`와 `_publication.json`을 함께 둔다. 쓰는 동안에는 같은 파일시스템의 임시 경로에서 행 수·키·합계·NULL·정규화한 행 지문을 대조한다. 완료한 디렉터리를 번호 경로로 한 번에 이름을 바꾼다. 독자는 번호 하나를 고정해 읽으므로 재게시 중에도 직전 게시본을 사용할 수 있다. 중단된 임시 폴더는 게시 번호 탐색 대상에서 빠진다.
+
+완료 정보에는 `week_start`, `publication_id`, `is_final`, `metric_version`, `computed_at`(UTC), `cutoff_utc`, `receive_through_utc`, `partition`, `row_count`, `source_versions`, `source_fingerprint`, `contents`, `checks`, `quality_warning`가 있다. 소스 버전은 원천 파일 식별 정보, 최근 일별 실행과 검사 ID, 확정 주 지문을 담는다. `contents`에는 행의 정규화 지문, 주요 합계와 NULL 건수가 있고 `activity`에는 원시 활동의 제외 분류와 좋아요·북마크 중복 제거 수가 있다. 소스와 데이터 지문이 같은 재실행은 기존 번호와 계산 시각을 유지한다.
+
+`DQ-CR03`과 `DQ-CR04`의 경고는 해당 게시본에 저장한다. 기존 MariaDB 품질 표는 Gold 게시 후 그 결과를 반영한다. SQL 기록이 실패한 경우 같은 번호를 유지한 채 재시도로 품질 표를 다시 동기화할 수 있다. [품질 기준](../../docs/design/creator-growth-pipeline.md#43-작성자-주간-품질-검사)
 
 ## 받은 반응 공용 함수 (`mart.received`)
 
