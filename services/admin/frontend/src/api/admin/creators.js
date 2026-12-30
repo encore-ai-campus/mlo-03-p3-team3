@@ -116,15 +116,25 @@ export function reviewCreator(authorId, body, key) {
 
 // 결과를 확인하지 못한 제출(예: 504)의 키. 대상·주·결정·메모가 같으면 창을 닫았다 다시 열거나 화면을 옮겨도
 // 같은 키로 다시 보내 서버가 한 번만 기록하게 한다. 성공을 확인하면 지우고, 내용이 바뀌면 새 키를 쓴다.
+// 키는 로그인 세션에 묶는다. 로그아웃·만료·새 로그인 때 resetReviewKeys()로 모두 버려 다른 운영자가 이전 키를 쓰지 않게 한다.
 const pendingKeys = new Map()
+let session = 0
+export function resetReviewKeys() {
+  session++
+  pendingKeys.clear()
+}
 export const reviewSignature = (authorId, body) => JSON.stringify([Number(authorId), body.week_start, body.decision, body.note])
+const slot = (authorId, body) => session + ':' + reviewSignature(authorId, body)
 export function reviewKey(authorId, body, make = () => crypto.randomUUID()) {
-  const signature = reviewSignature(authorId, body)
+  const signature = slot(authorId, body)
   if (!pendingKeys.has(signature)) pendingKeys.set(signature, make())
   return pendingKeys.get(signature)
 }
 export async function submitReview(authorId, body) {
-  const result = await reviewCreator(authorId, body, reviewKey(authorId, body))
-  pendingKeys.delete(reviewSignature(authorId, body))
+  const signature = slot(authorId, body)
+  const key = reviewKey(authorId, body)
+  const result = await reviewCreator(authorId, body, key)
+  // 늦게 온 응답이 그 뒤 제출(다른 키)이나 새 세션의 키를 지우지 않도록, 보낸 키와 같을 때만 지운다.
+  if (pendingKeys.get(signature) === key) pendingKeys.delete(signature)
   return result
 }

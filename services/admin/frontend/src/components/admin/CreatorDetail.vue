@@ -102,9 +102,12 @@ function done(message) {
           <div class="line"><h2>{{ weekRange(week) }} 심사</h2>
             <span v-if="!current?.missing" class="tag" :class="current?.is_final?'ok':'warn'">{{ current?.is_final?'확정 주':'잠정 주' }}</span></div>
           <p v-if="current?.missing" class="muted">이 주에 집계된 활동이 없어 심사할 수 없습니다.</p>
-          <CreatorReview v-else-if="canReview(role)" :author-id="authorId" :name="name" :week="week" :final="current?.is_final"
-            :ready="historyReady" :warnings="warnings" @done="done" />
-          <small v-if="canReview(role) && !current?.missing && !historyReady">결정 기록을 확인한 뒤 심사할 수 있습니다.</small>
+          <!-- 권한 안내는 역할로만, 이력 대기 안내는 심사 가능한 역할 안에서만 보인다. -->
+          <template v-else-if="canReview(role)">
+            <CreatorReview :author-id="authorId" :name="name" :week="week" :final="current?.is_final"
+              :ready="historyReady" :warnings="warnings" @done="done" />
+            <small v-if="!historyReady">결정 기록을 확인한 뒤 심사할 수 있습니다.</small>
+          </template>
           <p v-else class="muted">심사는 운영자와 관리자만 할 수 있습니다. 지표는 볼 수 있습니다.</p>
         </article>
         <article class="panel stack">

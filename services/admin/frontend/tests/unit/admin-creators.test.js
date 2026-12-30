@@ -5,7 +5,7 @@ import { useResource as resource } from '../../src/api/admin/resource'
 import CreatorsPage from '../../src/views/admin/pages/creators.vue'
 import CreatorDetail from '../../src/components/admin/CreatorDetail.vue'
 import CreatorReview from '../../src/components/admin/CreatorReview.vue'
-import { detailPath, listPath, mocked, normalizeWeek, reviewCreator, reviewKey, reviewsPath, submitReview } from '../../src/api/admin/creators'
+import { detailPath, listPath, mocked, normalizeWeek, reviewCreator, resetReviewKeys, reviewKey, reviewsPath, submitReview } from '../../src/api/admin/creators'
 import { mockApi, resetMock } from '../../src/api/admin/creatorsMock'
 import {
   canReview, change, expectedFinal, followerNet, latestDecisions, mondayOf, trend, weekOptions,
@@ -81,6 +81,73 @@ describe('API 계약', () => {
     // 성공을 확인한 뒤의 새 제출은 새 키다.
     await submitReview(2000, { ...body })
     expect(fetch.mock.calls[2][1].headers['Idempotency-Key']).not.toBe(first)
+  })
+
+  // 응답 순서를 시험이 정하도록 fetch를 하나씩 붙잡아 둔다.
+  function heldFetch() {
+    const calls = []
+    const fetch = vi.fn((url, options) => new Promise(resolve => calls.push({ key: options.headers['Idempotency-Key'], resolve })))
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('window', { dispatchEvent: vi.fn() })
+    return calls
+  }
+  const ok = () => Response.json({ id: 1 })
+  const timeout = () => Response.json({ detail: 'Gateway Timeout' }, { status: 504 })
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  it('로그아웃·새 로그인 뒤에는 이전 운영자의 키를 쓰지 않고, 이전 세션의 늦은 응답은 새 키를 지우지 않는다', async () => {
+    resetReviewKeys()
+    const calls = heldFetch()
+    const body = { week_start: '2026-12-14', decision: 'approved', note: '세션' }
+    // 운영자 A: 저장 뒤 504
+    const a = submitReview(3000, body)
+    await flush()
+    calls[0].resolve(timeout())
+    await expect(a).rejects.toMatchObject({ status: 504 })
+    const keyA = calls[0].key
+    // A의 같은 내용 재시도가 아직 진행 중일 때 로그아웃하고 운영자 B가 로그인한다.
+    const lateA = submitReview(3000, body)
+    await flush()
+    expect(calls[1].key).toBe(keyA)
+    resetReviewKeys()
+    const b = submitReview(3000, body)
+    await flush()
+    expect(calls[2].key).not.toBe(keyA)
+    const keyB = calls[2].key
+    calls[1].resolve(ok())
+    await lateA
+    calls[2].resolve(timeout())
+    await expect(b).rejects.toMatchObject({ status: 504 })
+    // 늦은 A 성공이 B의 키를 지우지 않았으므로 B의 재시도는 같은 키다.
+    expect(reviewKey(3000, body)).toBe(keyB)
+  })
+
+  it('같은 키의 늦은 성공 응답은 그 뒤 제출의 키를 지우지 않는다', async () => {
+    resetReviewKeys()
+    const calls = heldFetch()
+    const body = { week_start: '2026-12-14', decision: 'held', note: '경합' }
+    // 화면 재진입으로 같은 키 A 요청이 둘 진행된다.
+    const a1 = submitReview(3001, body)
+    const a2 = submitReview(3001, body)
+    await flush()
+    expect(calls[0].key).toBe(calls[1].key)
+    const keyA = calls[0].key
+    calls[0].resolve(ok())
+    await a1
+    // 새 제출 B는 새 키를 받는다.
+    const b = submitReview(3001, body)
+    await flush()
+    const keyB = calls[2].key
+    expect(keyB).not.toBe(keyA)
+    calls[1].resolve(ok())
+    await a2
+    calls[2].resolve(timeout())
+    await expect(b).rejects.toMatchObject({ status: 504 })
+    const retry = submitReview(3001, body)
+    await flush()
+    expect(calls[3].key).toBe(keyB)
+    calls[3].resolve(ok())
+    await retry
   })
 
   it('문자열 DECIMAL을 숫자로 바꾸고 NULL은 그대로 둔다', () => {
@@ -225,6 +292,28 @@ describe('화면', () => {
     const empty = await render(CreatorDetail, { ...base, reviews: [] }, 'operator')
     expect(empty).toContain('아직 결정이 없습니다')
     expect(empty).not.toMatch(/<button[^>]*disabled[^>]*>승인<\/button>/)
+  })
+
+  it('권한 안내는 역할로만 보이고, 이력 대기 안내는 심사 가능한 역할에서만 보인다', async () => {
+    Object.assign(responses, { 'admin/creators/1000': { author_id: 1000, metric_version: 'crg-v1', weeks: [row] } })
+    const restricted = '운영자와 관리자만'
+    const waiting = '결정 기록을 확인한 뒤 심사할 수 있습니다'
+    const loaded = { authorId: 1000, week: '2026-12-21', weekInfo: list, reviews: [] }
+    for (const role of ['operator', 'admin']) {
+      const html = await render(CreatorDetail, loaded, role)
+      expect(html).toContain('심사 메모')
+      expect(html).not.toContain(restricted)
+      expect(html).not.toContain(waiting)
+      const pending = await render(CreatorDetail, { ...loaded, reviews: null, reviewsBusy: true }, role)
+      expect(pending).toContain(waiting)
+      expect(pending).not.toContain(restricted)
+    }
+    for (const reviews of [[], null]) {
+      const html = await render(CreatorDetail, { ...loaded, reviews }, 'analyst')
+      expect(html).toContain(restricted)
+      expect(html).not.toContain('심사 메모')
+      expect(html).not.toContain(waiting)
+    }
   })
 
   it('확인 창은 취소에 첫 초점을 두고 품질 경고를 함께 보인다', async () => {
