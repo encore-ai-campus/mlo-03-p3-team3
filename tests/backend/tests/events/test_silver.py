@@ -81,8 +81,7 @@ class Saved:
         self.days = days
 
     def has(self, table: str, day: date) -> bool:
-        assert table == silver.EVENTS
-        return day in self.days
+        return table == silver.EVENTS and day in self.days
 
 
 # ---- 읽으면 안 되는 날 ----
@@ -90,7 +89,7 @@ class Saved:
 
 def test_a_day_is_read_only_after_lake_daily_passed(db):
     assert "clean/events" in silver.problem(Saved(), db, DAY)
-    assert "clean/x" in silver.problem(Saved(), db, DAY, "clean/x")
+    assert "clean/x" in silver.problem(Saved(DAY), db, DAY, "clean/x")
     assert "기록 없음" in silver.problem(Saved(DAY), db, DAY)
     ran(db, "lake_daily", DAY)
     assert "DQ-C03" in silver.problem(Saved(DAY), db, DAY)  # 검사 결과가 없다.
@@ -164,10 +163,11 @@ def test_lake_daily_runs_before_the_batches_that_read_clean():
 
     readers = [
         path.stem
-        for path in (ROOT / "data-pipelines/transforms").glob("*_daily.py")
+        for path in (ROOT / "data-pipelines/transforms").glob("*.py")
         if re.search(r"^\s*from silver import", path.read_text("utf-8"), re.M)
     ]
-    assert sorted(readers) == ["members_daily", "trend_daily", "usage_daily"]
+    daily = {"members_daily", "trend_daily", "usage_daily", "ad_mart", "feed_daily", "safety_daily"}
+    assert set(readers) == daily | {"creator_weekly"}
     assert all(at("lake_daily") < at(job) for job in readers)
 
 
