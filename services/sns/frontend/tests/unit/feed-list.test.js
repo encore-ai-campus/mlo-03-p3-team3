@@ -78,18 +78,15 @@ it('게시물·프로필 광고는 내부로 연결하고 URL 광고는 시연 �
   expect(list.adLink({ type: 'post', handle: 'cafe', post_id: 7 })).toEqual({ href: '#/post/7', label: '게시물 보기' })
   expect(list.adLink({ type: 'profile', handle: 'cafe' })).toEqual({ href: '#/profile/cafe', label: '프로필 보기' })
   expect(list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a' })).toEqual({
-    href: '/?demo-ad=cafe', label: '시연용 가상 광고', demo: true,
+    href: '/TMI-ad-preview.html?demo-ad=all', label: '시연용 가상 광고', demo: true,
   })
   const label = link_type => list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a', link_type }).label
   expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(Array(5).fill('시연용 가상 광고'))
 })
 
-it('URL 광고 제목과 본문을 가상 시연 화면에 표시한다', () => {
+it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한다', () => {
   const landing = { type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item' }
-  const link = list.adLink(landing, '다른 상품 광고', '관련 소개')
-  expect(link.href).toContain('demo-ad=ongyeol_knit')
-  expect(link.href).toContain('demo-title=')
-  expect(link.href).toContain('demo-body=')
-  expect(link.href).not.toContain('shop.example')
+  const link = list.adLink(landing)
+  expect(link.href).toBe('/TMI-ad-preview.html?demo-ad=ongyeol_knit')
   expect(link.demo).toBe(true)
 })
