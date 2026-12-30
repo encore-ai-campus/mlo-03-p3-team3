@@ -4,7 +4,15 @@
 - 서비스명: TMI (Trust, Moderation, Intelligence). 팀명 `tmi`는 [12/18 회의](../../meetings/2026-12-18.md)에서 결정, 약자 풀이는 제안
 - 참고: [SNS 기능 기획서 v0.2(보관)](sns-service-plan.md), [v0.2 검토 결과](sns-plan-review.md), [v0.3 검토와 CI 결정](tmi-spec-review.md), [팀 가이드라인](../team/guideline.md), [서비스 분담](../team/service-roles.md)
 - 문서 범위: 사용자 서비스, 관리자·관제 시스템, 통계 정의, 주요 정책, API 계약, 구현 단계, 개발·배포 파이프라인 및 인수 조건
-- 기능 우선순위·수치·기술 선택은 팀 합의 전 제안이다.
+- 기능 우선순위·수치·기술 선택은 팀 합의 전 제안입니다.
+
+이 기획서는 기능 ID와 요구사항, 인수 조건을 관리합니다. 구현을 확인할 때는 다음 자료를 함께 보세요.
+
+| 확인할 내용 | 구현 자료 |
+| --- | --- |
+| 앱 경계와 API | [프로젝트 구조](../project-structure.md), [API 공통 규칙](../design/api-spec.md). 구현된 요청과 응답은 각 앱의 FastAPI `/docs`에서 확인하세요. |
+| 이벤트와 집계 | [Kafka 이벤트 명세](../design/kafka-event-spec.md), [Spark 변환과 예약](../../data-pipelines/transforms/README.md) |
+| 앱 배포와 관제 | [배포 스크립트](../../infra/jenkins/README.md), [모니터링 구성](../../infra/monitoring/README.md) |
 
 > 2026-12-23 변경: 채팅을 MongoDB에 적재하기로 해, **채팅 본문을 채팅 전용 토픽의 이벤트에 담을 수 있게** 했다(팀 합의). 로그에는 계속 남기지 않는다(§5.2·§5.3). 토픽과 형식은 [Kafka 이벤트 명세](../design/kafka-event-spec.md)를 따른다.
 >

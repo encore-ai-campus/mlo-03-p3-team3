@@ -7,8 +7,8 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | 앱 하나를 직접 실행하기 | [SNS](../services/sns/README.md) · [관리자](../services/admin/README.md) · [광고주](../services/advertiser/README.md) | [환경 설정과 문제 해결](../infra/local/README.md) |
 | 기능이나 문서 수정하기 | [기여 가이드](../CONTRIBUTING.md) | [공통 개발 규칙](development-guide.md) · [문서 작성 가이드](style-guide.md) |
 | 요청이 처리되는 과정 이해하기 | [서비스 구조와 데이터 흐름](TMI-service-architecture.md) | [코드 위치](project-structure.md) · [설계 결정](adr/README.md) |
-| 지표의 계산 기준 찾기 | [데이터 요청서와 처리 작업](#데이터-요청서와-처리-작업) | [이벤트와 테이블](#이벤트와-테이블) |
-| 배포 결과 또는 장애 확인하기 | [배포와 문제 해결](#배포와-문제-해결) | [시스템 모니터링](../infra/monitoring/README.md) |
+| 지표의 계산 기준 찾기 | [요청서별 데이터 흐름](../data-pipelines/README.md) · [처리 작업](#데이터-요청서와-처리-작업) | [이벤트와 테이블](#이벤트와-테이블) |
+| 배포 결과 또는 장애 확인하기 | [배포와 문제 해결](#배포와-문제-해결) | [증상별 진단](../infra/README.md#증상별-진단) · [시스템 모니터링](../infra/monitoring/README.md) |
 
 이 문서는 **현재 보고 있는 브랜치의 코드**를 기준으로 합니다. 특정 배포 버전의 동작을 확인할 때는 [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)에서 해당 태그를 선택하세요. 운영 상태는 배포 기록과 실행 이력에서 확인합니다.
 
@@ -26,13 +26,13 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 
 ## 데이터 요청서와 처리 작업
 
-요청서는 해결할 문제와 인수 기준을 설명합니다. 계산 방법과 입력 데이터는 오른쪽 작업 문서와 구현에서 확인하세요.
+요청서는 해결할 문제와 인수 기준을 설명합니다. [데이터 처리 흐름](../data-pipelines/README.md)에서 입력부터 사용처까지 확인하고, 아래 표에서 필요한 계산 기준을 찾으세요.
 
 | 요청서 | 처리 작업과 결과 |
 | --- | --- |
 | [1. 피드 개인화](planning/data-requests/01-feed-personalization.md) | [피드 노출과 회원별 관심 집계](../data-pipelines/transforms/feed_daily.py) · [추천 순위 학습용 자료](../data-pipelines/transforms/feed_ranking.py) |
 | [2. 검색 품질과 콘텐츠 수요](planning/data-requests/02-search-content-gap.md) | [검색별 행동](../data-pipelines/transforms/SEARCH_DAILY.md) · [검색 품질](../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md) · [수요와 공급](../data-pipelines/transforms/keyword_gap_daily.py) |
-| [3. 안전 관제](planning/data-requests/03-safety-review.md) | [도배·반복 활동 탐지](../data-pipelines/transforms/ABUSE_WATCH.md) · [관리자 검토](admin-safety.md) |
+| [3. 안전 관제](planning/data-requests/03-safety-review.md) | [도배·반복 활동 탐지](../data-pipelines/transforms/ABUSE_WATCH.md) · [안전 관제 일 배치](../data-pipelines/transforms/SAFETY_DAILY.md) · [관리자 검토](admin-safety.md) |
 | [4. 광고 성과](planning/data-requests/04-ad-performance.md) | [광고 집계](../data-pipelines/transforms/ad_performance.py) · [노출과 학습 자료](../data-pipelines/transforms/AD_MART.md) |
 | [5. 회원 유지](planning/data-requests/05-member-retention.md) | [활동 회원과 재방문율](../data-pipelines/transforms/MEMBERS_DAILY.md) · [회원 일별 데이터](../data-pipelines/transforms/MEMBER_RETENTION.md) |
 | [6. 작성자 성장](planning/data-requests/06-creator-growth.md) | [주간 집계](../data-pipelines/transforms/CREATOR_WEEKLY.md) · [관리자 제공 테이블](design/creator-growth-admin-serving.md) · [심사 API](design/creator-growth-admin-api.md) |
@@ -53,9 +53,11 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | 발행과 적재 | [Debezium](../infra/debezium/README.md) · [Python 발행기](../data-pipelines/ingestion/kafka/README.md) · [MongoDB 컨슈머](../data-pipelines/ingestion/mongodb/README.md) |
 | 실행 주기와 선행 조건 | [스트리밍·배치 목록](../data-pipelines/transforms/README.md) · [검색 배치 예약](../data-pipelines/transforms/README.md#검색-배치-예약) |
 | 데이터 레이크 | [저장과 품질 검사](../data-pipelines/transforms/LAKE_DAILY.md) · [테이블 목록과 상태](../contracts/lake/tables.json) · [골드·학습 데이터 사전](data/gold-dictionary.md) |
-| 표를 추가하기 전 확인할 사항 | [표 중복 확인](data/table-rules.md) · [메타데이터 규칙](data/metadata.md) · [Hive 도입 계획](data/hive.md) · [요청서 양식](planning/data-requests/TEMPLATE.md) |
+| 표를 추가하기 전 확인할 사항 | [표 중복 확인](data/table-rules.md) · [메타데이터 규칙](data/metadata.md) · [Hive 도입 계획](data/hive.md) · [카탈로그 등록과 검증](../data-pipelines/transforms/HIVE_CATALOG.md) · [요청서 양식](planning/data-requests/TEMPLATE.md) |
 
 ## 배포와 문제 해결
+
+[배포와 장애 진단](../infra/README.md)에서 앱과 데이터 작업의 [배포 단위와 복구](../infra/README.md#배포-단위와-복구)를 확인하세요. 검색 문제는 [게시물 조회와 색인](design/search-architecture.md), [사용 기록과 지표](../data-pipelines/README.md#2-검색-품질과-콘텐츠-수요) 중 어느 단계에서 발생했는지 먼저 구분하세요.
 
 | 상황 | 확인 순서 |
 | --- | --- |
@@ -72,7 +74,7 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 ## 기획과 결정 기록
 
 - [TMI 기준 기획서](planning/tmi-service-spec.md) · [추가 요구사항](planning/job-market-requirements.md) · [기획 검토와 CI 선택](planning/tmi-spec-review.md)
-- [아키텍처 결정 목록](adr/README.md) · [MongoDB 적재에 Python 컨슈머를 유지한 이유](adr/0001-keep-python-mongodb-consumers.md) · [회의록](../meetings)
+- [아키텍처 결정 목록](adr/README.md) · [MongoDB 적재에 Python 컨슈머를 유지한 이유](adr/0001-keep-python-mongodb-consumers.md) · [회의록](../meetings) · [날짜별 안건](../meetings/README.md)
 - [기능 분담](team/service-roles.md) · [팀 추가 가이드라인](team/guideline.md) · [공통 작업 지침](../AGENTS.md) · [팀 공용 스킬](team-skills.md)
 
 <details>
@@ -81,7 +83,17 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 다음 자료는 작성 당시의 판단과 실험 조건을 설명합니다. 실행과 배포에는 위의 앱별 안내와 운영 절차를 사용하세요.
 
 - **서비스** · [초기 SNS 기획](planning/sns-service-plan.md) · [기획 검토](planning/sns-plan-review.md) · [백엔드 기능 분할](design/sns-backend-features.md) · [미디어 인수인계](handoff/backend-media.md) · [추천 알고리즘 조사](design/recommendation-reference.md)
-- **검색** · [초기 색인 설계](design/search-architecture.md) · [검색 엔진 비교](design/search-es-mariadb-comparison.md) · [집계 DB 검토](design/search-storage-review.md) · [성능 시험 계획](design/search-performance-plan.md)
+- **검색** · [색인 방식 검토 이력](design/search-architecture.md) · [한국어 분석기 비교](design/search-analyzers.md) · [검색 엔진 비교](design/search-es-mariadb-comparison.md) · [집계 DB 검토](design/search-storage-review.md) · [성능 시험 계획](design/search-performance-plan.md)
 - **작성자 성장** · [파이프라인 설계](design/creator-growth-pipeline.md) · [지표 계산 위치](design/creator-growth-phase1-record.md) · [원천 확인](design/creator-growth-phase2-record.md) · [작성자 연결과 제외 기준](design/creator-growth-phase3-record.md) · [주간 결과](design/creator-growth-phase4-record.md)
+
+### 구성도와 기획 예제
+
+기록을 비교할 때는 다음 파일을 원래 경로에서 열어 보세요. 날짜는 회의일 또는 해당 경로의 Git 변경일입니다. 서버별 배포 현황은 해당 릴리스의 배포 기록을 확인하세요.
+
+| 날짜 | 관련 자료 |
+| --- | --- |
+| 2026-12-17 | [회의록](../meetings/2026-12-17.md) · [전체 흐름](architecture-flow.png) · [데이터 흐름](data-flow.png) · [서비스 흐름](service-flow.png) · [웹 서비스 구성](web-service-architecture.png) |
+| 2026-12-18 | [초기 SNS 기획서](planning/sns-service-plan.md)의 [검색 추이 화면 예제](planning/sns-trend-demo.html) |
+| 2026-12-28 | [시스템 구성](system-architecture.png) · [구성도 v9](design/TMI-architecture-v9.png) · [저장소 첫 화면의 v10](design/TMI-architecture-v10.png) |
 
 </details>
