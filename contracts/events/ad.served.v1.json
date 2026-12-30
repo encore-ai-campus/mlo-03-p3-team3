@@ -29,7 +29,10 @@
           "type": "integer"
         },
         "placement": {
-          "const": "feed",
+          "enum": [
+            "feed",
+            "search"
+          ],
           "title": "Placement",
           "type": "string"
         },
@@ -50,7 +53,8 @@
             {
               "enum": [
                 "interest",
-                "general"
+                "general",
+                "context"
               ],
               "type": "string"
             },
