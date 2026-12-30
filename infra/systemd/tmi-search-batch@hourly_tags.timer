@@ -1,0 +1,9 @@
+[Unit]
+Description=TMI search hourly_tags on Asia/Seoul time
+[Timer]
+OnCalendar=*-*-* *:06:00 Asia/Seoul
+Persistent=false
+AccuracySec=5s
+Unit=tmi-search-batch@hourly_tags.service
+[Install]
+WantedBy=timers.target

@@ -31,6 +31,7 @@
 | [switch_haproxy.py](switch_haproxy.py) | 세 포트의 연결을 한 번에 전환합니다. 실패하면 이전 설정으로 되돌립니다. |
 | [install_frontend.sh](install_frontend.sh) | 대기 Nginx 서버에 세 화면을 설치하고 주소별 응답을 확인합니다. 실패하면 이전 화면으로 되돌립니다. |
 | [install_data_pipelines.sh](install_data_pipelines.sh) | FastAPI 서버에 발행기와 컨슈머의 새 코드를 설치합니다. 켜져 있던 서비스만 새 코드로 다시 켜고, 계속 켜져 있지 않으면 이전 코드로 되돌립니다. |
+| [package_spark.sh](package_spark.sh) | Gateway 전용으로 승인한 한 커밋의 타이머·실행 코드와 별도 설치기를 묶고 파일을 확인합니다. 전송이나 설치는 하지 않습니다. |
 | [install_spark.sh](install_spark.sh) | [Spark VM](../spark/README.md)에 새 코드를 설치하고 켭니다. Kafka와 DB에 닿지 못하면 이전 코드로 되돌립니다. |
 | [install_simulator.py](install_simulator.py) | 시뮬레이션 PC의 [가상 사용자 실행기](../../simulation/live/README.md)를 잠깐 멈추고 새 코드로 바꿉니다. 다시 돌지 못하면 이전 코드로 되돌립니다. root가 필요 없고, 동시 접속을 재는 시간에는 설치하지 않습니다. |
 
