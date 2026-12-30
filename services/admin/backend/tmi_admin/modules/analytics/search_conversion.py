@@ -12,7 +12,9 @@ LATENCY = ("ms_under_100", "ms_100_299", "ms_300_499", "ms_500_plus", "ms_unknow
 METRICS = {*STAGES, *LATENCY, "members", "clicked"}
 
 # 새 Gold가 실패하거나 전환 집계만 실패한 경우 옛 단계 수를 최신으로 표시하지 않는다.
-TOTALS = """
+# 이름은 위 고정 목록에서만 가져온다. 화면의 기간과 탭은 바인딩한다.
+METRIC_NAMES = ", ".join(f"'search_flow_{name}'" for name in sorted(METRICS))
+TOTALS = f"""
 WITH latest AS (
     SELECT partition_dt, MAX(CASE WHEN job='search_daily' THEN id END) AS gold_id,
            MAX(CASE WHEN job='search_conversion_hourly' THEN id END) AS flow_id
@@ -34,14 +36,21 @@ WITH latest AS (
     JOIN tmi_admin.pipeline_runs c ON c.id=l.flow_id AND c.status='success'
     JOIN checked q ON q.partition_dt=l.partition_dt AND q.checked_at>=g.started_at
     WHERE l.flow_id>l.gold_id AND c.rows_written=:expected
+), hourly AS (
+    SELECT a.metric, a.value, a.is_provisional,
+           COUNT(*) OVER (PARTITION BY a.bucket_start) AS metric_count,
+           MAX(CASE WHEN a.metric='search_flow_searches' THEN a.value END)
+               OVER (PARTITION BY a.bucket_start) AS searches
+    FROM tmi_admin.activity_hourly a
+    JOIN ready r ON r.partition_dt=DATE(a.bucket_start + INTERVAL 9 HOUR)
+    WHERE a.bucket_start>=:start AND a.bucket_start<:end AND a.dimension=:dimension
+      AND a.metric IN ({METRIC_NAMES})
 )
-SELECT a.metric, SUM(a.value) AS total, MAX(a.value) AS peak,
-       COUNT(*) AS hours, MAX(a.is_provisional) AS pending
-FROM tmi_admin.activity_hourly a
-JOIN ready r ON r.partition_dt=DATE(a.bucket_start + INTERVAL 9 HOUR)
-WHERE a.bucket_start>=:start AND a.bucket_start<:end AND a.dimension=:dimension
-  AND SUBSTR(a.metric,1,12)='search_flow_'
-GROUP BY a.metric
+SELECT metric, SUM(value) AS total, MIN(CASE WHEN searches>0 THEN value END) AS minimum,
+       COUNT(*) AS hours, MAX(is_provisional) AS pending
+FROM hourly
+WHERE metric_count={len(METRICS)}
+GROUP BY metric
 """
 
 
@@ -51,7 +60,8 @@ def summarize(rows, hours):
         return {"state": "missing", "hours": 0}
     covered = rows[0]["hours"]
     n = {key: int(row["total"]) for key, row in totals.items()}
-    if n["searches"] and totals["members"]["peak"] < 5:
+    # 기간 차이로 소수 구간의 행동을 알아낼 수 없게 검색이 있던 모든 시간을 확인한다.
+    if n["searches"] and (totals["members"]["minimum"] or 0) < 5:
         return {"state": "protected", "hours": covered}
     pending = any(row["pending"] for row in rows)
     state = "partial" if covered != hours else "provisional" if pending else "final"

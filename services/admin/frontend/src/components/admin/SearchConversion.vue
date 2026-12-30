@@ -33,10 +33,10 @@ const rate = (value, pending) => pending ? '관찰 중' : value == null ? '분�
       <section v-for="(row, name) in {현재:data.current, 비교:data.previous}" :key="name" class="stack">
         <strong>{{ name }} · {{ states[row.state] }} · {{ row.hours }}/{{ data.hours }}시간</strong>
         <small>{{ when(row.start) }} ~ {{ when(row.end) }}</small>
-        <p v-if="row.state==='protected'">한 시간에 검색한 회원이 5명 이상인 구간이 없습니다.</p>
+        <p v-if="row.state==='protected'">검색한 회원이 5명 미만인 시간이 포함되어 이 기간의 수치는 표시하지 않습니다.</p>
         <p v-else-if="!row.stages">집계가 완료된 시간이 없습니다.</p>
         <template v-else>
-          <p v-if="row.state==='partial'">집계된 시간만 표시합니다.</p>
+          <p v-if="row.state==='partial'">모든 지표가 집계된 시간만 표시합니다.</p>
           <p>회원·태그 포함 클릭률 <b>{{ rate(row.click_rate, row.pending) }}</b> · {{ count(row.clicked) }}</p>
           <div v-for="step in row.stages" :key="step.stage" class="step">
             <span>{{ labels[step.stage] }}</span>

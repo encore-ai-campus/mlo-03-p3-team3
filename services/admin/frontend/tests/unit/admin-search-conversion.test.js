@@ -39,3 +39,11 @@ it('미집계와 관찰 중, 조회 오류를 0%로 표시하지 않는다', asy
   expect(await render({...record,pending:true,click_rate:null,state:'provisional'})).toContain('관찰 중')
   expect(await render(record,'error')).toContain('다시 시도')
 })
+
+it('소수 검색자가 있는 기간은 숨기고 누락된 시간은 따로 안내한다', async()=>{
+  const hidden=await render({state:'protected',hours:1})
+  expect(hidden).toContain('검색한 회원이 5명 미만인 시간')
+  expect(hidden).not.toContain('회원·태그 포함 클릭률')
+  expect(hidden).not.toContain('응답 시간 분포')
+  expect(await render({...record,state:'partial'})).toContain('모든 지표가 집계된 시간만')
+})
