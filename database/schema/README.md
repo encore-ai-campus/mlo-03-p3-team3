@@ -120,3 +120,10 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 2. [격리 로컬 앱 권한](../../infra/local/grants.sql)은 새 표를 조회하고 심사와 감사에 INSERT할 수 있다. [별도 로컬 게시 계정](../../infra/local/creator-weekly-grants.sql)의 기본 DB는 `tmi_admin`이다. 운영 권한은 별도로 승인받는다.
 3. [Gold 게시 검증](../../docs/design/creator-growth-admin-serving.md#3-게시-재처리와-심사-연결) 후 `CREATOR_GROWTH_ENABLED=1`인 관리자 API 슬롯과 화면을 차례로 연다. 문제가 생기면 메뉴와 심사 쓰기를 설정으로 닫고 게시 작업을 중지한다. 추가한 표와 심사·감사 기록을 보존한다.
 4. 주 지표와 게시 상태는 주 종료 365일 후 주 단위로 삭제한다. 730일이 지난 심사 및 해당 감사는 승인된 작업에서 함께 정리한다. 앱과 게시 계정에 심사·감사 수정 또는 삭제 권한을 주지 않는다.
+
+## 광고 하루 횟수 재노출 기준 (#224)
+
+1. 기존 DB는 031까지 적용했는지 확인하고 `tmi_ads.ad_user_frequency`의 스키마와 행 수를 기록한 뒤 [032번 SQL](../migrations/032_add_ad_frequency_last_counted.sql)을 **새 SNS 백엔드 배포 전에** 한 번 적용한다. NULL 허용 열 하나만 더하고 기존 행은 바꾸지 않는다. DDL은 자동 커밋되며 잠금 대기나 오류가 발생하면 중단한다. Jenkins는 이 SQL을 실행하지 않는다.
+2. `SHOW CREATE TABLE tmi_ads.ad_user_frequency`로 `last_counted_at DATETIME(3) NULL`을 확인한다. 이전 백엔드는 이 열을 쓰지 않아 두 슬롯이 함께 돌아도 된다.
+3. 적용하지 않고 새 백엔드를 배포하면 피드 광고만 나오지 않고(오류 기록 후 빈 목록) 피드는 그대로다. 되돌릴 때는 백엔드만 이전 버전으로 돌리고 열은 그대로 둔다.
+

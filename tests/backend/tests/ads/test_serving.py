@@ -217,13 +217,59 @@ def test_short_page_has_no_ad(auth_client, make_ad):
     assert len(ads(auth_client, limit=10)) == 1
 
 
-def test_daily_frequency_stops_ad_and_next_campaign_takes_over(auth_client, make_ad, engine):
+@pytest.fixture
+def clock(monkeypatch):
+    """serving이 보는 지금. 30분 재노출 기준을 넘기려고 앞으로 돌린다."""
+    now = [utcnow()]
+    monkeypatch.setattr(serving, "utcnow", lambda: now[0])
+    return now
+
+
+def test_daily_frequency_stops_ad_and_next_campaign_takes_over(auth_client, make_ad, engine, clock):
     first = make_ad(cap=2)
-    assert [len(ads(auth_client)) for _ in range(3)] == [1, 1, 0]
+    shown = []
+    for _ in range(3):
+        shown.append(len(ads(auth_client)))
+        clock[0] += serving.RECOUNT_AFTER
+    assert shown == [1, 1, 0]
     second = make_ad(cap=1)
     assert ads(auth_client)[0]["creative"]["id"] == second != first
+    clock[0] += serving.RECOUNT_AFTER
     assert ads(auth_client) == []
     assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 3
+
+
+def test_refresh_within_30_minutes_does_not_use_daily_turn(auth_client, make_ad, engine, clock):
+    """새로 고침만으로 하루 횟수를 다 쓰지 않는다(#224)."""
+    make_ad(cap=2)
+    start = clock[0]
+    assert [len(ads(auth_client)) for _ in range(5)] == [1] * 5
+    [row] = rows(engine, AdUserFrequency)
+    assert (row.served, row.last_counted_at) == (1, start)
+    # 30분이 지나면 다시 센다.
+    clock[0] = start + serving.RECOUNT_AFTER
+    assert len(ads(auth_client)) == 1
+    assert [row.served for row in rows(engine, AdUserFrequency)] == [2]
+    # 횟수를 다 썼어도 방금 센 광고는 30분 동안 계속 나온다.
+    clock[0] += timedelta(minutes=29)
+    assert len(ads(auth_client)) == 1
+    assert [row.served for row in rows(engine, AdUserFrequency)] == [2]
+    clock[0] += timedelta(minutes=1)
+    assert ads(auth_client) == []
+    # 회원의 하루 횟수와 달리 시간별 송출 수는 실린 만큼 센다.
+    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 7
+
+
+def test_frequency_row_without_time_counts_again(auth_client, make_ad, engine, clock):
+    """열을 더하기 전에 센 행은 시각이 비어 있고, 30분이 지난 것으로 본다."""
+    make_ad(cap=2)
+    ads(auth_client)
+    with Session(engine) as db:
+        db.scalar(select(AdUserFrequency)).last_counted_at = None
+        db.commit()
+    assert len(ads(auth_client)) == 1
+    [row] = rows(engine, AdUserFrequency)
+    assert (row.served, row.last_counted_at) == (2, clock[0])
 
 
 def test_total_budget_stops_ad(client, make_ad, engine):
