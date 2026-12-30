@@ -38,13 +38,12 @@ def kafka_searches(messages):
     )
 
 
-def aggregate(searches, start: datetime, end: datetime) -> list[dict]:
+def ranking_minutes(searches, start: datetime, end: datetime):
     """#354와 동일한 정각 기준 1분 버킷이다. 품질 계산에 쓰는 입력은 수정하지 않는다."""
     from pyspark.sql import functions as F
 
-    hour = F.date_format(F.date_trunc("hour", "minute"), "yyyy-MM-dd HH:mm:ss")
     # 시간 경계에서 파이썬 프로세스의 로컬 시간대에 영향받지 않도록 Spark UTC로 해석한다.
-    grouped = (
+    return (
         searches.where(
             F.col("user_id").between(1, FAKE_IDS - 1) & (F.col("keyword_id") > 0)
         )
@@ -61,6 +60,15 @@ def aggregate(searches, start: datetime, end: datetime) -> list[dict]:
             F.date_trunc("minute", "searched_at").alias("minute"),
         )
         .distinct()
+    )
+
+
+def aggregate(searches, start: datetime, end: datetime) -> list[dict]:
+    from pyspark.sql import functions as F
+
+    hour = F.date_format(F.date_trunc("hour", "minute"), "yyyy-MM-dd HH:mm:ss")
+    grouped = (
+        ranking_minutes(searches, start, end)
         .groupBy(hour.alias("bucket_start"), "keyword_id")
         .agg(
             F.count("*").alias("searches"),
