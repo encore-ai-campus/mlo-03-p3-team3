@@ -25,6 +25,11 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 | `ConsumerDown` | 검색·댓글·채팅·행동 컨슈머가 2분 동안 꺼짐 | 그 컨슈머의 로그 |
 | `ConsumerDelayed` | 5분 전 메시지를 아직 읽지 못함 | 받는 쪽 DB, 컨슈머 로그 |
 | `EventsQuarantined` | 격리 토픽에 새 메시지가 들어옴 | `tmi.dlq.quarantined.v1` |
+| `SparkStreamStopped` | Spark 실시간 작업이 10분 멈춤 | `journalctl -u tmi-spark-cluster@<작업>` |
+| `SparkBatchFailed`, `SparkBatchLate` | 배치가 실패하거나 예약 시각에 돌지 않음 | `journalctl -u tmi-spark-batch@<작업>`, 그 결과를 읽는 뒤 배치 |
+| `HdfsUnhealthy` | 저장 서버가 꺼지거나 블록을 읽지 못함 | `hdfs dfsadmin -report` |
+| `ClusterMetricsMissing` | Spark·HDFS 값이 10분 끊김 | 모니터링 서버의 `cluster` 수집기 |
+| `ServerDown`, `DiskLow` | 서버가 5분 응답하지 않거나 디스크가 15%보다 적음 | 그 서버 |
 
 - 발행기의 완료 확인 그룹 `tmi-outbox-cdc-ack`도 밀림을 봅니다. 발행기를 처음 켜면 지난 기록을 훑는 10여 분 동안 한 번 울릴 수 있습니다.
 - 켜져 있지만 Kafka가 거절해 못 보낸 이벤트는 잡지 못합니다. `event_outbox.last_error`에서 확인합니다.
