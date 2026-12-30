@@ -140,7 +140,9 @@ tests:
       - {series: 'tmi_spark_state{job_id="usage_hourly"}', values: '1x30 5x30'}
       # 설치하는 몇 분은 알리지 않는다.
       - {series: 'tmi_spark_state{job_id="abuse_watch"}', values: '1x10 5x7 1x42'}
-      - {series: 'tmi_spark_state{job_id="lake_daily"}', values: '2x30 0x30'}
+      - {series: 'tmi_spark_state{job_id="lake_daily"}', values: '2x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-spark-batch@lake_daily.service", state="failed"}', values: '0x30 1x30'}
+      - {series: 'node_systemd_unit_state{name="tmi-search-batch@rank_recent.service", state="failed"}', values: '0x60'}
       - {series: 'tmi_spark_state{job_id="db_daily"}', values: '2x30 4x30'}
       # 아직 한 번도 돌지 않았거나 차례를 기다리는 배치
       - {series: 'tmi_spark_state{job_id="feed_ranking"}', values: '3x60'}
@@ -168,8 +170,8 @@ tests:
       - eval_time: 50m
         alertname: SparkBatchFailed
         exp_alerts:
-          - exp_labels: {severity: warning, job_id: lake_daily}
-            exp_annotations: {summary: "Spark 배치가 실패함: lake_daily. 이 결과를 읽는 뒤 배치도 확인"}
+          - exp_labels: {severity: warning, name: tmi-spark-batch@lake_daily.service, state: failed}
+            exp_annotations: {summary: "Spark 배치가 실패함: tmi-spark-batch@lake_daily.service. 이 결과를 읽는 뒤 배치도 확인"}
       - eval_time: 50m
         alertname: SparkBatchLate
         exp_alerts:
