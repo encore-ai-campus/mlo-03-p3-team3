@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, event, text
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
+import creator_weekly  # noqa: E402
 import db_daily as job  # noqa: E402
 import lake  # noqa: E402
 import lake_daily  # noqa: E402
@@ -47,11 +48,15 @@ def db(tmp_path):
     @event.listens_for(engine, "connect")
     def attach(connection, _record):
         connection.create_function("CHAR_LENGTH", 1, len)
-        connection.execute(f"ATTACH DATABASE '{(tmp_path / 'tmi').as_posix()}.db' AS tmi")
+        for name in ("tmi", "tmi_admin"):
+            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
 
     with engine.begin() as connection:
         for name in DB_TABLES:
             connection.execute(text(f"CREATE TABLE tmi.{name} ({', '.join(columns(name))})"))
+        for name in ("dq_checks", "dq_check_runs"):
+            made = ", ".join(columns(name))
+            connection.execute(text(f"CREATE TABLE tmi_admin.{name} ({made})"))
     yield engine
     engine.dispose()
 
@@ -96,6 +101,12 @@ def test_every_copy_becomes_one_clean_table():
     assert {source for source, _ in job.TABLES.values()} == job.COPIES.keys()
 
 
+def test_the_checked_keys_are_the_ones_in_the_table_list():
+    listed = json.loads((ROOT / "contracts/lake/tables.json").read_text(encoding="utf-8"))
+    for name in job.COPIES:
+        assert ["dt", *job.KEYS[name].split(", ")] == listed[f"raw.{name}"]["key"]
+
+
 def test_every_event_the_server_shows_exists():
     assert set(SERVED) <= {kind for kind, _ in lake.KNOWN}
 
@@ -121,6 +132,36 @@ def rows(store, table: str, day: date = DAY) -> list[dict]:
     return [row.asDict() for row in store.read(table, [day]).collect()]
 
 
+def results(db) -> dict[str, tuple[str, float]]:
+    query = "SELECT check_id, status, observed FROM tmi_admin.dq_check_runs"
+    with db.connect() as connection:
+        return {row.check_id: (row.status, row.observed) for row in connection.execute(text(query))}
+
+
+def test_a_copy_with_the_same_key_twice_is_not_used(spark, store, db):
+    fill(db)
+    with db.begin() as connection:
+        put(connection, "post_hashtags", post_id=1, hashtag_id=5, position=1)
+
+    with pytest.raises(SystemExit):
+        job.run_day(spark, store, db, DAY)
+    assert results(db) == {"DQ-U10": ("fail", 1)}
+    assert not any(store.has(table, DAY) for table in job.TABLES)
+
+
+def test_rows_lost_on_the_way_to_clean_fail_the_job(spark, store, db, monkeypatch):
+    fill(db)
+    write = lake.Lake.write
+
+    def loses(self, frame, table, day, *by):
+        write(self, frame.limit(2) if table == "clean/posts" else frame, table, day, *by)
+
+    monkeypatch.setattr(lake.Lake, "write", loses)
+    with pytest.raises(SystemExit):
+        job.run_day(spark, store, db, DAY)
+    assert results(db) == {"DQ-U10": ("pass", 0), "DQ-C10": ("fail", 1)}
+
+
 def test_the_copy_has_everything_and_only_lengths_of_text(spark, store, db):
     fill(db)
     made = job.run_day(spark, store, db, DAY)
@@ -144,7 +185,14 @@ def test_the_copy_has_everything_and_only_lengths_of_text(spark, store, db):
     spark.sql("SET TIME ZONE 'UTC'")
     saved = store.read("clean/posts", [DAY]).selectExpr("string(post_created_at) AS at")
     assert {row.at for row in saved.collect()} == {"2026-12-30 01:02:03.004"}
-    assert rows(store, "clean/post_hashtags")[0]["tag_name"] == "여행"
+    [tag] = rows(store, "clean/post_hashtags")
+    assert (tag["tag_name"], tag["tag_position"]) == ("여행", 0)
+    [follow] = rows(store, "clean/follows")
+    assert (follow["user_id"], follow["target_user_id"]) == (8, 7)
+    # 작성자 주간 집계가 이 사본의 열 이름으로 팔로워를 센다
+    counted = creator_weekly.followers(store, DAY).collect()
+    assert [(row["author_id"], row["count"]) for row in counted] == [(7, 1)]
+    assert results(db) == {"DQ-U10": ("pass", 0), "DQ-C10": ("pass", 0)}
     assert {row["post_id"] for row in rows(store, "clean/post_media")} == {1, None}
     # 여섯 표가 같은 시각의 사본이다.
     assert len({row["captured_at"] for table in job.TABLES for row in rows(store, table)}) == 1

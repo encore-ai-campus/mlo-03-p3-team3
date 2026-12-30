@@ -52,6 +52,7 @@
 | PATCH | /api/admin/incidents/{id} | 운영자·관리자 | P0 | 배정·상태 변경(R02) |
 | GET | /api/admin/reports | 운영자·관리자 | P0 | 신고 목록(R01) |
 | POST | /api/admin/actions | 운영자·관리자 | P0 | 조치(R03) |
+| GET | /api/admin/quality | 운영자·관리자 | P0 | 정책별 안전 사건 검토 결과 |
 | GET | /api/admin/appeals · PATCH /api/admin/appeals/{id} | 운영자·관리자 | P0 | 이의제기 처리 |
 | GET | /api/admin/users · /api/admin/users/{handle} | 운영자·관리자 | P0 | 회원 검색·제재 내역(A01) |
 | PATCH | /api/admin/users/{handle}/role | 관리자 | P0 | 역할 변경(A02) |
@@ -110,6 +111,16 @@
 - `suspend`는 `expires_at`이 필수입니다. 영구 정지는 관리자만 할 수 있습니다(Q-9).
 - 응답 `201 { "id": 55, "action_type": "suspend", "created_at": "…" }`.
 - 같은 트랜잭션에서 다음을 처리합니다: 대상 상태 변경, 사건과 연결 신고 종결, `admin_audit_logs` 기록, outbox `moderation.action_applied`, 이용자 알림.
+
+### GET /api/admin/quality
+
+전날 `safety_daily`가 성공하면 한국 시간 전날까지 7일 동안 탐지된 사건을 `tmi_admin.incident_summary`에서 규칙별로 합산합니다. `through`는 마지막 탐지일입니다. `hits`는 누적 적중 수, `incidents`는 사건 수, `actioned`는 조치 및 원조치 유지, `dismissed`는 기각 및 원조치 번복 건수입니다. 이의 심사 중인 사건은 두 판정 수에서 제외합니다.
+
+```json
+{"through":"2026-12-29","policies":{"N01":{"hits":5,"incidents":3,"actioned":1,"dismissed":1}}}
+```
+
+전날 성공 기록이 없으면 기존 응답을 유지합니다. 이때는 `through`가 없고 최근 168시간에 처리한 사건의 `actioned`, `dismissed`만 반환합니다.
 
 ### PATCH /api/admin/appeals/{id}
 

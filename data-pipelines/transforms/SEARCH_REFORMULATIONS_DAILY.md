@@ -10,6 +10,6 @@
 ## 실행과 복구
 
 1. [설치 SQL](../../database/schema/install.sql) 또는 [기존 DB용 변경 SQL](../../database/migrations/030_add_search_reformulations_daily.sql)의 적용 여부를 확인합니다. SNS DB 계정에 새 집계 표의 **SELECT만** 허용합니다. Spark 계정에는 집계 표의 SELECT·DELETE·INSERT, `tmi.search_keywords`의 SELECT, `tmi_admin.pipeline_runs`의 SELECT·INSERT·UPDATE가 필요합니다.
-2. [`search_daily`](search_daily.py) 성공 후 같은 Spark 환경에서 `run_batch.sh search_reformulations_daily`를 실행합니다. 날짜를 지정하려면 `--date YYYY-MM-DD`를 사용합니다. 날짜를 생략하면 어제와 최근 7일 및 자정 직전 하루 중 Gold가 바뀌거나 집계가 빠진 날을 처리합니다. 작업마다 `pipeline_runs`에 저장한 쌍의 수를 기록합니다. 자동 실행 일정은 추가하지 않습니다.
+2. [정식 예약](README.md#검색-배치-예약)은 매일 한국 시간 07:45에 [`search_daily`](search_daily.py)가 성공한 어제 자료를 처리합니다. 수동 재처리는 `run_batch.sh search_reformulations_daily --date YYYY-MM-DD`를 사용합니다. 수동 실행에서 날짜를 생략하면 어제와 최근 7일 및 자정 직전 하루 중 Gold가 바뀌거나 집계가 빠진 날을 처리합니다. 작업마다 `pipeline_runs`에 저장한 쌍의 수를 기록합니다.
 3. 같은 날짜의 최신 `search_daily` 성공 기록과 `_SUCCESS`, 검색 수가 맞아야 합니다. 해당 날짜 삭제와 재삽입을 한 트랜잭션으로 묶습니다. MariaDB에서는 읽어 온 Gold 실행 행만 기본 키로 잠급니다. 커밋 전 같은 날짜의 최신 실행 번호·상태·건수를 다시 확인합니다. 새 실행 또는 쓰기 오류가 확인되면 기존 값을 유지합니다. 같은 날의 재집계에서 자격을 잃은 쌍은 제거합니다.
 4. HDFS 교체와 DB 커밋은 별개이므로 기존 `run_batch.sh`의 동시 실행 잠금을 사용합니다. 새 Gold가 나온 뒤에는 같은 날짜의 재검색어 집계를 다시 실행합니다. SNS는 한국 시간 어제 자료만 사용합니다. 집계 누락·조회 권한 오류 시에는 지난 날짜로 대체하지 않고 제안을 숨깁니다.

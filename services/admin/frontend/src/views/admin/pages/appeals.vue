@@ -15,9 +15,15 @@ const columns={id:'번호',target_type:'대상',action:'원조치',status:'상�
     </DirectoryView>
     <RequestStatus :error="error" :busy="busy" @retry="reload" />
     <article v-if="data" class="panel stack"><h2>정책별 검토 결과 · 최근 7일</h2>
+      <small v-if="data.through">{{ data.through }}까지 탐지된 사건 · 이의제기 판정 반영</small>
+      <small v-else>전일 집계 전 · 최근 7일에 처리된 사건 기준</small>
       <p v-if="!Object.keys(data.policies).length" class="muted">정책 기반 검토 결과가 없습니다.</p>
-      <table v-else><thead><tr><th>규칙</th><th class="number">조치</th><th class="number">기각</th></tr></thead>
-        <tbody><tr v-for="(r,key) in data.policies" :key="key"><td>{{ key }}</td><td class="number">{{ r.actioned }}</td><td class="number">{{ r.dismissed }}</td></tr></tbody>
+      <table v-else><thead><tr><th>규칙</th><template v-if="data.through"><th class="number">적중</th><th class="number">사건</th></template>
+        <th class="number">{{ data.through ? '확정' : '조치' }}</th>
+        <th class="number">{{ data.through ? '오탐' : '기각' }}</th></tr></thead>
+        <tbody><tr v-for="(r,key) in data.policies" :key="key"><td>{{ key }}</td>
+          <template v-if="data.through"><td class="number">{{ r.hits }}</td><td class="number">{{ r.incidents }}</td></template>
+          <td class="number">{{ r.actioned }}</td><td class="number">{{ r.dismissed }}</td></tr></tbody>
       </table>
     </article>
   </section>

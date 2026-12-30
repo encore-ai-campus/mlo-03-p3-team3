@@ -56,6 +56,9 @@ CANDIDATE_TTL = 30
 KST = timedelta(hours=9)
 # 같은 광고를 이 안에 다시 누르면 비용을 빼지 않는다. 성과 집계(ad_performance.py)와 같은 값이다.
 REPEAT_CLICK = timedelta(seconds=30)
+# 같은 회원에게 같은 광고를 이 시간 안에 다시 실으면 하루 횟수를 세지 않는다(#224). 새로 고침만으로
+# 광고를 보지도 못하고 횟수를 다 쓰는 일을 막는다.
+RECOUNT_AFTER = timedelta(minutes=30)
 
 
 class Candidate(NamedTuple):
@@ -326,14 +329,19 @@ def _eligible(
         ]
         wanted = set().union(*(c.interest_tags or () for c in items))
         interests = _interests(db, viewer_id, wanted, now) if wanted else set()
-        served = dict(
-            db.execute(
-                select(AdUserFrequency.campaign_id, AdUserFrequency.served).where(
+        counted = {
+            campaign_id: (served, last)
+            for campaign_id, served, last in db.execute(
+                select(
+                    AdUserFrequency.campaign_id,
+                    AdUserFrequency.served,
+                    AdUserFrequency.last_counted_at,
+                ).where(
                     AdUserFrequency.user_id == viewer_id, AdUserFrequency.delivery_date == today
                 )
-            ).all()
-        )
-        items = [c for c in items if served.get(c.campaign_id, 0) < c.frequency_cap]
+            )
+        }
+        items = [c for c in items if _has_turn(counted.get(c.campaign_id), c.frequency_cap, now)]
     if not items:
         return []
     items = _within_budget(db, items, today, hour)
@@ -371,29 +379,66 @@ def _begin_counting(db: Session) -> None:
         db.connection(execution_options={"isolation_level": "READ COMMITTED"})
 
 
+def _recent(last: datetime | None, now: datetime) -> bool:
+    """마지막으로 센 때부터 RECOUNT_AFTER가 지나지 않았는가."""
+    return last is not None and now - last < RECOUNT_AFTER
+
+
+def _has_turn(counted: tuple[int, datetime | None] | None, cap: int, now: datetime) -> bool:
+    """오늘 이 광고를 더 낼 수 있는가. 횟수가 남았거나, 30분 안에 센 광고를 다시 싣는 경우다."""
+    if cap < 1:
+        return False
+    if counted is None:
+        return True
+    served, last = counted
+    return served < cap or _recent(last, now)
+
+
 def _take_turn(db: Session, viewer_id: int | None, c: Candidate, today: date) -> bool:
-    """회원의 하루 횟수를 하나 쓴다. 이미 다 썼으면 False. 비회원은 세지 않는다."""
+    """회원의 하루 횟수를 하나 쓴다. 다 썼으면 False. 비회원은 세지 않는다.
+
+    마지막으로 센 때부터 30분 안에 다시 실으면 세지 않고 낸다. 시각이 비어 있는 행(열을 더하기 전에
+    센 것)은 30분이 지난 것으로 본다.
+    """
     if c.frequency_cap < 1:
         return False
     if viewer_id is None:
         return True
+    now = utcnow()
     row = AdUserFrequency
+    key = (row.user_id == viewer_id, row.campaign_id == c.campaign_id, row.delivery_date == today)
     bump = (
         update(row)
         .where(
-            row.user_id == viewer_id,
-            row.campaign_id == c.campaign_id,
-            row.delivery_date == today,
+            *key,
             row.served < c.frequency_cap,
+            (row.last_counted_at.is_(None)) | (row.last_counted_at <= now - RECOUNT_AFTER),
         )
-        .values(served=row.served + 1)
+        .values(served=row.served + 1, last_counted_at=now)
         .execution_options(synchronize_session=False)
     )
-    return _upsert(
-        db,
-        bump,
-        row(user_id=viewer_id, campaign_id=c.campaign_id, delivery_date=today, served=1),
-    )
+    if db.execute(bump).rowcount:
+        return True
+    last = db.execute(select(row.last_counted_at).where(*key)).first()
+    if last is None:
+        try:
+            with db.begin_nested():
+                db.add(
+                    row(
+                        user_id=viewer_id,
+                        campaign_id=c.campaign_id,
+                        delivery_date=today,
+                        served=1,
+                        last_counted_at=now,
+                    )
+                )
+            return True
+        except IntegrityError:
+            # 그 사이 다른 요청이 만들었다. 그 요청이 막 셌으면 30분 안이라 세지 않고 낸다.
+            if db.execute(bump).rowcount:
+                return True
+            last = db.execute(select(row.last_counted_at).where(*key)).first()
+    return last is not None and _recent(last[0], now)
 
 
 def _count_delivery(db: Session, c: Candidate, today: date, hour: int) -> None:

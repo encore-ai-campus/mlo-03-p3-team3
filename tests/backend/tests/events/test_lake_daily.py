@@ -302,9 +302,8 @@ def test_days_whose_original_is_gone_are_not_made_again():
 
 
 def test_backfill_is_written_in_the_run_log(monkeypatch):
-    """run_batch.sh가 날짜를 받으면 IS_BACKFILL을 넣는다."""
-    run = (ROOT / "data-pipelines/transforms/run_batch.sh").read_text(encoding="utf-8")
-    assert "[ $# = 0 ] || export IS_BACKFILL=1" in run
+    """실행기가 넘긴 재처리 여부를 실행 기록에 반영한다."""
+    monkeypatch.delenv("IS_BACKFILL", raising=False)
     engine = create_engine("sqlite://")
 
     @event.listens_for(engine, "connect")

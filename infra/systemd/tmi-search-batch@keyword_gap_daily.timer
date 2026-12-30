@@ -1,0 +1,9 @@
+[Unit]
+Description=TMI search keyword_gap_daily on Asia/Seoul time
+[Timer]
+OnCalendar=*-*-* 07:52:00 Asia/Seoul
+Persistent=false
+AccuracySec=5s
+Unit=tmi-search-batch@keyword_gap_daily.service
+[Install]
+WantedBy=timers.target

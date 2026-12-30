@@ -1,10 +1,12 @@
 # 공통 개발 규칙
 
-팀 합의용 초안입니다. 코드 위치는 [프로젝트 폴더 구조](project-structure.md), 기획은 [TMI 기획서](planning/tmi-service-spec.md), 서비스 분담과 추가 규칙은 [서비스 분담](team/service-roles.md)·[팀 추가 가이드라인](team/guideline.md)을 참고합니다.
+팀 합의용 초안입니다. 처음 기여한다면 [기여 가이드](../CONTRIBUTING.md)에서 이슈 작성부터 풀 리퀘스트(PR) 제출까지의 순서를 확인하세요.
+
+[문서 홈](README.md) · [프로젝트 폴더 구조](project-structure.md) · [TMI 기획서](planning/tmi-service-spec.md) · [서비스 분담](team/service-roles.md) · [팀 추가 가이드라인](team/guideline.md) · [문서 작성 가이드](style-guide.md)
 
 ## 로컬 개발
 
-팀 공용 환경은 [Docker Compose 실행 안내](../infra/local/README.md)를 따릅니다. 새 DB에는 [확정 ERD 설치 SQL](../database/schema/README.md)이 자동 적용됩니다. 아래 명령은 직접 실행할 때 사용합니다.
+세 앱을 함께 실행하려면 [Docker Compose 실행 안내](../infra/local/README.md)를 따르세요. 빈 DB 볼륨으로 처음 시작할 때 [확정 ERD 설치 SQL](../database/schema/README.md)이 자동으로 실행됩니다.
 
 백엔드는 Python 3.12 이상, 프론트엔드는 Node.js 24를 사용합니다. 각 서비스 폴더의 README에 개별 실행 방법이 있습니다.
 
@@ -12,24 +14,36 @@
 - [관리자](../services/admin/README.md)
 - [광고주](../services/advertiser/README.md)
 
-전체 검사 전에 가상환경을 활성화하고 저장소 루트에서 `python -m pip install -r tests/backend/requirements.txt`를 실행합니다. 세 서비스의 `frontend/`에서 각각 `npm ci`를 실행합니다. 실제 환경 변수는 배포 환경이나 개인 셸에서 주입합니다.
+전체 검사에 필요한 의존성을 설치하려면 Python 가상환경을 활성화하고 저장소 루트에서 다음 명령을 실행하세요.
+
+```bash
+python -m pip install -r tests/backend/requirements.txt
+npm ci --prefix services/sns/frontend
+npm ci --prefix services/admin/frontend
+npm ci --prefix services/advertiser/frontend
+```
+
+환경 변수는 배포 환경이나 개인 셸에서 설정하세요. 실제 `.env` 파일과 인증 정보는 커밋하지 마세요.
 
 ## 검사와 CI
 
-PR 전 저장소 루트에서 전체 검사를 실행합니다. 실패한 단계에서 멈추고 이후 단계는 실행하지 않습니다.
+PR을 열기 전에 저장소 루트에서 전체 검사를 실행하세요. [검사 스크립트](../scripts/verify.py)는 첫 실패에서 멈춥니다. 이후 단계는 미실행(`NOT_RUN`)으로 기록하세요.
 
 ```bash
-python scripts/verify.py            # 전체
-python scripts/verify.py backend    # backend | frontend | repo
+python scripts/verify.py
 ```
 
-| 영역 | 검사 |
-| --- | --- |
-| backend | `ruff check .`, `ruff format --check .`, `pytest` |
-| frontend | `npm run lint`(ESLint), `npm test`(Vitest), `npm run build` |
-| repo | `python scripts/verify_team_skills.py`, PR의 `git diff --check` |
+개발 중에는 `python scripts/verify.py backend`처럼 검사할 영역을 지정할 수 있습니다.
 
-GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대상 PR과 `develop` push에서 같은 검사를 실행합니다. 배포는 `main` 병합 후 Jenkins가 맡습니다(CI는 Actions, CD는 Jenkins). 테스트를 하나도 찾지 못하면 실패로 처리합니다.
+| 영역 | 검사 범위 |
+| --- | --- |
+| `backend` | 세 앱의 백엔드와 `tests/backend/`에서 `ruff check .`와 `ruff format --check .`를 실행하고, `tests/backend/`에서 pytest를 실행합니다. 수집한 테스트가 0건이면 실패합니다. |
+| `frontend` | 세 앱의 프론트엔드에서 각각 `npm run lint`(ESLint), `npm run test`(Vitest), `npm run build`를 실행합니다. |
+| `repo` | `python scripts/verify_team_skills.py`로 팀 공용 스킬을 확인하고 `python -m unittest discover -s scripts -p "test_*.py"`로 스크립트 테스트를 실행합니다. |
+
+[GitHub Actions CI](../.github/workflows/ci.yml)는 `develop`·`main` 대상 PR, `develop` 푸시, 수동 실행에서 세 영역을 별도 작업으로 검사합니다. PR에서는 `repo` 작업이 대상 브랜치와의 차이에 `git diff --check`를 추가로 실행합니다. Markdown 링크와 이미지 경로는 별도로 확인하세요.
+
+`main` 병합 후에는 Jenkins가 배포를 담당합니다. [배포와 버전 관리](#배포와-버전-관리)에서 실제 배포 여부와 활성 슬롯을 확인하는 방법을 참고하세요.
 
 ## Codex와 Git
 
@@ -50,12 +64,12 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 | 코드 영역 | `area: frontend`·`backend`·`database`·`contracts`·`data-pipelines`·`infra`·`repo` | 이슈·기능 PR | 바꾼 영역 모두 |
 | 서비스 | `service: account`·`content`·`discovery`·`insight`·`ops` | 이슈·기능 PR | 소유 서비스([서비스 분담](team/service-roles.md)). 여러 서비스면 모두 |
 | 우선순위 | `priority: P0`·`P1`·`P2` | 이슈 | 기획서 우선순위와 같게 |
-| 상태 | `status: blocked`·`status: needs-decision` | 이슈·PR | 해당할 때만. 풀리면 뗀다 |
+| 상태 | `status: blocked`·`status: needs-decision` | 이슈·PR | 해당할 때만 지정하고 해소되면 제거합니다. |
 | 배포 대상 | `deploy: backend`·`deploy: frontend` | `develop → main` PR | 배포할 대상 모두 |
-| 배포 슬롯 | `deploy: blue`·`deploy: green` | `develop → main` PR | 배포 대상이 있으면 **정확히 하나**. 현재 대기(비활성) 슬롯을 고른다 |
+| 배포 슬롯 | `deploy: blue`·`deploy: green` | `develop → main` PR | 배포 대상이 있으면 **정확히 하나**. 현재 대기(비활성) 슬롯을 선택합니다. |
 | 릴리스 버전 | `release: major`·`minor`·`patch` | `develop → main` PR | **정확히 하나**. 병합 시 버전 태그 생성 |
 
-예: 게시글 수정 API 버그 → `type: bug`, `area: backend`, `service: content`, `priority: P0`.
+예를 들어 게시글 수정 API의 P0 버그 이슈에는 `type: bug`, `area: backend`, `service: content`, `priority: P0` 라벨을 붙입니다.
 
 #### 배포와 버전 관리
 
@@ -119,14 +133,15 @@ GitHub Actions([ci.yml](../.github/workflows/ci.yml))가 `develop`·`main` 대�
 ## 기능 담당과 API
 
 - 기능 담당자는 화면, API, 테스트를 함께 확인합니다. 공용 API를 바꿀 때는 다른 담당자와 요청·응답 형식, 오류 응답을 맞춥니다.
-- API는 `/api`로 시작합니다. 게시글은 `/api/posts`를 표준 경로로 씁니다(현재 `POST /api/posts`, `PATCH·DELETE /api/posts/{id}` 구현, 목록 `GET /api/posts`는 미구현). 나머지 경로 제안은 [기획서 §5.5](planning/tmi-service-spec.md#55-api-계약-제안)를 따릅니다.
-- 게시글이 없으면 `404`와 `{"detail": "게시글을 찾을 수 없습니다."}`를 반환합니다. 피드 페이지네이션은 구현 전에 요청 파라미터와 다음 페이지 응답 필드를 합의합니다.
+- API 경로는 `/api`로 시작합니다. [기획서 §5.5](planning/tmi-service-spec.md#55-api-계약-제안)는 경로 제안을 담고 있습니다. 구현된 계약은 해당 앱의 FastAPI `/docs`에서 확인하세요.
+- [게시글 API](../services/sns/backend/tmi_sns/modules/posts/router.py)는 `/api/posts`에서 목록 조회(GET)와 작성(POST)을, `/api/posts/{post_id}`에서 상세 조회(GET)·수정(PATCH)·삭제(DELETE)를 처리합니다. 게시글이 없으면 [공통 오류 형식](../services/sns/backend/tmi_sns/core/errors.py)에 따라 HTTP 404와 `{"detail": "게시글을 찾을 수 없습니다.", "code": "NOT_FOUND"}`를 반환합니다.
+- [피드 페이지네이션](../services/sns/backend/tmi_sns/modules/feed/router.py)을 변경할 때는 구현 전에 요청 매개변수(`limit`, `cursor`)와 다음 페이지 응답 필드(`next_cursor`)를 함께 합의하세요.
 
 ## DB 변경과 PR 전 확인
 
 [확정 ERD](design/erd.md)를 기준으로 개발합니다. 기능 구현 중 설계와 다른 부분이 발견되면 변경 사유와 데이터·API·배포 영향을 공유하고 승인 후 진행합니다. 이미 적용한 SQL은 보존하고 새 번호로 변경을 기록합니다. [신규 설치용 SQL](../database/schema/README.md)은 기존 DB에 재실행하지 않습니다.
 
-- DB 테이블을 변경하면 ORM 모델과 `database/migrations/`의 마이그레이션을 같은 PR에 넣습니다. 로컬 DB에 적용한 뒤 관련 조회와 저장을 확인합니다. `main`의 마이그레이션과 충돌하면 각 변경의 담당자가 적용 순서를 함께 정리합니다.
+- 승인된 DB 테이블 변경은 ERD, ORM 모델, `database/migrations/`의 새 SQL, 신규 설치 SQL과 관련 테스트에 같은 PR로 반영합니다. 격리된 로컬 MariaDB에서 신규 설치와 기존 데이터 업그레이드를 각각 검증하고 관련 조회와 저장을 확인합니다. `main`의 마이그레이션과 충돌하면 각 변경의 담당자가 적용 순서를 함께 정리합니다.
 - 무중단 배포 중에는 구·신 코드가 같은 DB를 씁니다. 컬럼 삭제·이름 변경은 한 번에 하지 않고 추가 → 보완 → 전환 → 정리 순서로 나눕니다([팀 추가 가이드라인 §3](team/guideline.md#3-db마이그레이션-규칙)).
 - 프론트엔드 변경은 `npm run lint`·`npm test`·`npm run build`와 화면에서, 백엔드 변경은 ruff·pytest와 해당 API의 응답으로 확인합니다. 실행한 명령과 결과는 PR에 적습니다.
-- 백엔드 연결은 `curl -fsS http://127.0.0.1:8000/api/health`로 확인합니다. 배포 환경의 웹과 API 연결은 HAProxy 주소에서 확인합니다.
+- SNS 백엔드를 기본 포트로 직접 실행했다면 `curl -fsS http://127.0.0.1:8000/api/health`로 연결을 확인하세요. 배포 환경의 웹과 API 연결은 HAProxy 주소에서 확인합니다.

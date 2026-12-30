@@ -1,0 +1,9 @@
+[Unit]
+Description=TMI search rank_recent on Asia/Seoul time
+[Timer]
+OnCalendar=*-*-* *:02:00 Asia/Seoul
+Persistent=false
+AccuracySec=5s
+Unit=tmi-search-batch@rank_recent.service
+[Install]
+WantedBy=timers.target

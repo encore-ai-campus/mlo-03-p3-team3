@@ -177,6 +177,8 @@ erDiagram
   posts ||--o{ media_assets : "attaches"
   users ||--o{ bookmarks : "saves"
   posts ||--o{ bookmarks : "saved"
+  users ||--o{ hidden_posts : "hides"
+  posts ||--o{ hidden_posts : "hidden by"
 
   posts {
     bigint id PK
@@ -241,6 +243,11 @@ erDiagram
     bigint post_id PK,FK
     datetime created_at
   }
+  hidden_posts {
+    bigint user_id PK,FK
+    bigint post_id PK,FK
+    datetime created_at
+  }
 ```
 
 | 테이블 | 기능 | 제약·인덱스 | 비고 |
@@ -252,6 +259,7 @@ erDiagram
 | post_hashtags | U12 | PK(post_id, hashtag_id), IDX(hashtag_id, post_id) | 글을 수정하면 이 행들을 다시 계산합니다. 한 글에 최대 5개입니다. |
 | media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
 | bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
+| hidden_posts | 추천 피드 | PK(user_id, post_id), IDX(post_id) | 회원이 관심 없음을 누른 글입니다. 그 회원의 추천에서만 빼고, 취소하면 행을 지웁니다. 운영자가 숨긴 글(`posts.status = 'hidden'`)과 다릅니다. |
 
 신규 설치 시 `posts.author_id`는 필수이며 `users.id`를 참조한다. 작성자 없는 게시글은 저장할 수 없다.
 
@@ -673,6 +681,7 @@ erDiagram
     bigint campaign_id PK,FK
     date delivery_date PK
     smallint served
+    datetime last_counted_at "마지막으로 센 시각, 30분 안 재노출은 세지 않음"
   }
   ad_clicks {
     char impression_id PK "노출 토큰의 번호"
@@ -697,7 +706,7 @@ erDiagram
 | ad_group_targets | AD03 | IDX(ad_group_id), IDX(target_type, target_ref) | 관심 태그는 `hashtags.id`, 문맥 검색어는 `search_keywords.id`를 가리킵니다. 나이·성별·위치 타겟은 두지 않습니다. |
 | ad_creatives | AD01·AD02 | IDX(ad_group_id, review_status) | 등록·수정되면 `review_status=pending`과 `version+1`로 바뀌고, 콘텐츠 탐지가 돌아갑니다. 결과는 `moderation_incidents`(`target_type=ad_creative`)에 남습니다. |
 | ad_daily_delivery | AD03 페이싱 | PK(campaign_id, delivery_date, hour) | 서빙 때 `UPDATE … SET served=served+1, spend=spend+?` 원자 증가로 예산 초과를 막습니다. CPC 지출은 누를 때 `POST /api/events`가 바로 반영합니다(#286). 확정 지출은 `tmi_admin.ad_hourly` 기준입니다. |
-| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
+| ad_user_frequency | AD03 빈도 제한 | PK(user_id, campaign_id, delivery_date) | 같은 광고를 30분 안에 다시 실으면 `served`를 올리지 않습니다(`last_counted_at`, #224, 032). 7일 지난 행은 정기 작업으로 지웁니다. 서버 2대의 공유 카운터를 Redis로 옮길지는 API Q-3과 함께 정합니다. |
 | ad_clicks | AD03 페이싱 | PK(impression_id) | CPC 광고를 누른 기록입니다. 노출 하나에 비용을 한 번만 뺍니다(#286). |
 | ad_hidden_creatives | AD08 | PK(user_id, creative_id) | 숨긴 소재는 다시 내보내지 않습니다. |
 
