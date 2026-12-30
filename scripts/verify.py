@@ -3,6 +3,7 @@
 사용법(저장소 루트, Python 3.12+):
     python scripts/verify.py            # 전체
     python scripts/verify.py backend    # backend | frontend | repo 중 선택
+    python scripts/verify.py backend --since origin/develop   # 바뀐 것과 관련된 검사만(PR의 CI)
 """
 
 import os
@@ -10,6 +11,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import affected
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND_TESTS = ROOT / "tests/backend"
@@ -34,8 +37,9 @@ def npm() -> str:
     return found
 
 
-def steps(target: str) -> list[tuple[str, list[str], Path]]:
+def steps(target: str, base: str = "") -> list[tuple[str, list[str], Path]]:
     py = backend_python()
+    changed = affected.since(base) if base else None
     backend = []
     for service in SERVICE_NAMES:
         cwd = SERVICES / service / "backend"
@@ -49,13 +53,20 @@ def steps(target: str) -> list[tuple[str, list[str], Path]]:
         [
             ("테스트 Ruff 검사", [py, "-m", "ruff", "check", "."], BACKEND_TESTS),
             ("테스트 Ruff 포맷", [py, "-m", "ruff", "format", "--check", "."], BACKEND_TESTS),
-            ("백엔드 pytest", [py, "-m", "pytest", "-p", "no:cacheprovider"], BACKEND_TESTS),
         ]
     )
+    tests = None if changed is None else affected.backend(changed)
+    if tests == []:
+        print("백엔드 pytest: 이번 변경과 관련된 시험이 없어 돌리지 않습니다(NOT_RUN).")
+    else:
+        # 시험마다 DB 파일을 따로 써서 동시에 돌려도 섞이지 않는다.
+        run = [py, "-m", "pytest", "-p", "no:cacheprovider", "-n", "auto", "--maxprocesses=8"]
+        chosen = [str((ROOT / path).relative_to(BACKEND_TESTS)) for path in tests or ()]
+        backend.append(("백엔드 pytest", [*run, *chosen], BACKEND_TESTS))
     frontend = []
     if target in {"all", "frontend"}:
         npm_command = npm()
-        for service in SERVICE_NAMES:
+        for service in SERVICE_NAMES if changed is None else affected.frontend(changed):
             cwd = SERVICES / service / "frontend"
             for command in ("lint", "test", "build"):
                 frontend.append((f"{service} {command}", [npm_command, "run", command], cwd))
@@ -76,9 +87,15 @@ def steps(target: str) -> list[tuple[str, list[str], Path]]:
 
 
 def main() -> int:
-    target = sys.argv[1] if len(sys.argv) > 1 else "all"
+    args = sys.argv[1:]
+    base = ""
+    if "--since" in args:
+        at = args.index("--since")
+        base = args[at + 1]
+        del args[at : at + 2]
+    target = args[0] if args else "all"
     env = {**os.environ, "PYTHONUTF8": "1"}
-    for name, argv, cwd in steps(target):
+    for name, argv, cwd in steps(target, base):
         shown = " ".join([Path(argv[0]).name, *argv[1:]])
         print(f"== {name}: {shown}")
         code = subprocess.run(argv, cwd=cwd, env=env).returncode

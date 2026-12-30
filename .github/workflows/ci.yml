@@ -15,12 +15,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# develop으로 가는 PR은 바뀐 것과 관련된 검사만 한다. develop 푸시와 main으로 가는 PR은 전부 한다.
+env:
+  SINCE: ${{ github.base_ref == 'develop' && 'origin/develop' || '' }}
+
 jobs:
   backend:
     name: backend (ruff · pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -30,13 +36,15 @@ jobs:
             tests/backend/requirements.txt
       - run: python -m pip install -r tests/backend/requirements.txt
       # 테스트가 0건이면 pytest가 종료 코드 5로 실패한다.
-      - run: python scripts/verify.py backend
+      - run: python scripts/verify.py backend ${SINCE:+--since "$SINCE"}
 
   frontend:
     name: frontend (eslint · vitest · build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -44,10 +52,10 @@ jobs:
           cache-dependency-path: services/*/frontend/package-lock.json
       - name: 서비스별 의존성 설치
         run: |
-          for service in sns admin advertiser; do
+          for service in $(python3 scripts/affected.py frontend "$SINCE"); do
             npm ci --prefix "services/${service}/frontend"
           done
-      - run: python3 scripts/verify.py frontend
+      - run: python3 scripts/verify.py frontend ${SINCE:+--since "$SINCE"}
 
   repo:
     name: repo (skills · whitespace)
