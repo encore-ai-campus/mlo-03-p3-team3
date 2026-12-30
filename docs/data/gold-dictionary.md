@@ -48,6 +48,7 @@
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
+| `user_id` | BIGINT | 활동한 회원. 비회원은 넣지 않음 |
 | `exposures`, `views`, `videos` | BIGINT | 본 글, 연 상세, 본 동영상 수 |
 | `searches` | BIGINT | 검색 수 |
 | `likes`, `bookmarks`, `follows` | BIGINT | 켠 수. 끈 것은 세지 않음 |
@@ -67,6 +68,7 @@
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
+| `user_id` | BIGINT | 회원 번호. 비회원이면 NULL |
 | `session_id` | STRING | 비회원만 있음. 회원이면 NULL |
 | `started_at`, `ended_at` | TIMESTAMP | 첫 활동과 마지막 활동(UTC). 30분 이상 끊기면 새 이용 |
 | `event_count` | BIGINT | 활동 수 |

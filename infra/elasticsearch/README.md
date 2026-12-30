@@ -182,4 +182,4 @@ $result.hits.hits | Select-Object _id, sort
 
 인덱스 생성 JSON은 별칭을 자동 등록하지 않습니다. 실제 데이터 적재와 변경분 반영, 공개 상태·건수·순서 대조가 끝나면 읽기 별칭 `tmi-posts`를 검증된 인덱스 하나에 연결합니다. 분석기를 바꿀 때는 새 버전으로 재색인한 후 [별칭을 한 번에 교체](https://www.elastic.co/docs/manage-data/data-store/aliases)합니다. 이전 인덱스에 변경분이 반영되지 않았다면 롤백 전에 동기화합니다.
 
-[검색 성능 계획](../../docs/design/search-performance-plan.md)의 동일한 검색어·데이터로 SQL과 ES를 비교합니다. API 전체 p95, MariaDB CPU, 색인 크기, 색인 지연, 결과 ID 차이를 함께 봅니다. 일반 검색이 빨라져도 한 글자 검색과 후보 검증에 드는 DB 비용은 따로 측정합니다.
+[부하 시험](../../simulation/loadtest/README.md)과 동일한 검색어·데이터로 SQL과 ES를 비교합니다. API 전체 p95, MariaDB CPU, 색인 크기, 색인 지연, 결과 ID 차이를 함께 봅니다. 일반 검색이 빨라져도 한 글자 검색과 후보 검증에 드는 DB 비용은 따로 측정합니다.

@@ -220,7 +220,8 @@ def test_rank_run_log(tmp_path, monkeypatch, run):
     monkeypatch.setattr(rank, "create_engine", lambda _: engine)
     monkeypatch.setattr(rank, "utcnow", lambda: datetime(2026, 12, 31, 1, 2))
     monkeypatch.setattr(rank, "yesterday", lambda: date.fromisoformat(DAY))
-    monkeypatch.setattr(ad_mart, "session", lambda _: MagicMock())
+    apps = []
+    monkeypatch.setattr(ad_mart, "session", lambda name: apps.append(name) or MagicMock())
     monkeypatch.setattr(rank, "recent", lambda *_: 2)
     monkeypatch.setattr(rank, "finalize", lambda *_: 24)
     for args in (
@@ -232,6 +233,9 @@ def test_rank_run_log(tmp_path, monkeypatch, run):
         monkeypatch.setattr(sys, "argv", [script, *options])
         monkeypatch.setenv("IS_BACKFILL", flag)
         rank.main()
+    # 날짜 없는 옛 이름(tmi-search-rank-hourly)은 잠정과 확정이 섞여 있어 다시 쓰지 않는다.
+    confirmed = f"tmi-search-rank-hourly {DAY}"
+    assert apps == ["tmi-rank-recent", confirmed, confirmed]
     with engine.connect() as db:
         saved = db.execute(
             text(

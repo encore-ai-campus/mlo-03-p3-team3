@@ -289,7 +289,8 @@ def main():
     end = utcnow().replace(minute=0, second=0, microsecond=0)
     day = (end + KST - HOUR).date() if args.recent else args.date or yesterday()
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    spark = session("tmi-search-rank-hourly")
+    # 앱 이름은 예약 이름(작업 ID)과 같다. 확정에는 날짜를 붙여 날짜 없는 옛 공용 이름과 구분한다.
+    spark = session("tmi-rank-recent" if args.recent else f"tmi-search-rank-hourly {day}")
     try:
         with recorded(engine, JOB if not args.recent else JOB + "_recent", day) as run:
             if args.recent:

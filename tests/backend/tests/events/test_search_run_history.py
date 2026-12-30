@@ -140,12 +140,15 @@ def test_all_gateway_schedules_have_independent_attempts(db):
 
     dashboard = json.loads(DASHBOARD.read_text("utf-8"))
     variables = {v["name"]: v for v in dashboard["templating"]["list"]}
-    assert {opt["value"] for opt in variables["job"]["options"]} == set(
-        variables["job"]["query"].split(",")
-    )
+    assert [(opt["text"], opt["value"]) for opt in variables["job"]["options"]] == [
+        (item.split(" : ")[0], item.split(" : ")[-1])
+        for item in variables["job"]["query"].split(",")
+    ]
+    names = {job: name for name, job in search_schedule.HOURLY_JOBS.items()}
     for job in jobs:
         assert f"'{job}'" in variables["day"]["query"]
         [failed] = query(db, 1, job, "failed", day)
+        assert failed["작업"] == names.get(job, job)
         assert failed["최종 상태"] == ("success" if job == "search_rank_hourly" else "failed")
         assert failed["기록 건수"] is None
     [recovered] = query(db, 1, "search_rank_hourly", "success", day)
