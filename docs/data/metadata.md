@@ -86,7 +86,7 @@ TBLPROPERTIES ('external.table.purge' = 'false');
 | --- | --- | --- |
 | M1 | 모두 `EXTERNAL`로 만들고 `external.table.purge`를 켜지 않음 | 표를 지워도 HDFS의 파일은 남음 |
 | M2 | 위치에 서버 이름이나 IP를 적지 않음 | 마스터가 바뀌어도 그대로 읽음 |
-| M3 | 표와 모든 열에 `COMMENT`. 데이터 사전의 "뜻"과 같은 글 | `DESCRIBE`만으로 뜻을 앎 |
+| M3 | 표와 모든 열에 `COMMENT`. 데이터 사전의 "뜻"과 같은 글. **운영 Metastore가 latin1인 동안은 영문 설명만** 넣고 뜻은 표 목록·데이터 사전에 둠 | `DESCRIBE`만으로 뜻을 앎. 한글은 latin1 열에 들어가지 않음 |
 | M4 | 날짜 파티션은 `dt DATE`. `raw.events`만 `dt`, `event_type` 두 단계 | 지금 폴더 구조와 같음 |
 | M5 | 열과 타입은 `lake.py`와 `mart.py`에서 만들어 냄. 손으로 따로 적지 않음 | 코드와 표가 어긋나지 않음 |
 | M6 | `raw.events`의 `partition`과 `offset`은 백틱으로 감쌈 | Hive에서 특별하게 쓰는 단어 |
@@ -136,7 +136,7 @@ Spark가 폴더만 바꾸면 Hive는 새 날짜를 모릅니다. 저장하는 �
 | 순서 | 할 일 | 끝난 기준 |
 | ---: | --- | --- |
 | 1 | 초안 브랜치의 사전과 이 규칙을 팀이 확인 | [정할 것](#8-정할-것)에 답이 적힘 |
-| 2 | `lake.py`에서 `CREATE TABLE`을 만들어 내는 스크립트 | 실버 15개와 골드 3개의 열이 코드와 같음 |
+| 2 | 그날 폴더의 Parquet 스키마에서 `CREATE TABLE`을 만들어 내는 스크립트([hive_catalog.py](../../data-pipelines/transforms/HIVE_CATALOG.md), #538) | 실버 15개와 골드 3개의 열이 폴더와 같음 |
 | 3 | 시험 환경에서 Metastore와 Spark 연결 | [시험할 것](hive.md#5-시험할-것)을 모두 확인 |
 | 4 | 운영에 Metastore 설치 | Spark 배치가 켜기 전과 같은 결과를 냄 |
 | 5 | `lake_daily`에 날짜 등록과 삭제 추가 | 새벽 배치 뒤 어제 날짜가 조회됨 |
