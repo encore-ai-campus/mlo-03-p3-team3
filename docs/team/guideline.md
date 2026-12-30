@@ -67,7 +67,7 @@
 | 저장소 | 스킬팩 검증 | `python scripts/verify_team_skills.py` |
 
 - 백엔드 개발 도구 설치: `backend`에서 `python -m pip install -r requirements-dev.txt`. 서버 배포용 `requirements.txt`에 개발 도구를 넣지 마세요.
-- **PR 전 전체 검사**: 저장소 루트에서 `python scripts/verify.py`(대상만: `backend`·`frontend`·`repo`). GitHub Actions CI가 같은 검사를 PR마다 실행합니다.
+- **PR 전 전체 검사**: 저장소 루트에서 `python scripts/verify.py`(대상만: `backend`·`frontend`·`repo`). GitHub Actions CI는 `develop` 대상 PR에서 바뀐 것과 관련된 검사만 하고, 병합한 뒤 전부 검사합니다.
 - 테스트 0건은 통과가 아닙니다. pytest·Vitest 모두 테스트를 찾지 못하면 실패합니다.
 
 ## 5. 테스트 규칙
