@@ -88,6 +88,8 @@ def status(name, rows, runs, beats, start, end, now):
         state = "missing"
     elif pending:
         state = "provisional"
+    elif len(values) * step < end - first:
+        state = "partial"
     else:
         state = "final"
     return dict(

@@ -116,12 +116,24 @@ def report(db, w, role):
     previous_start = previous_end - span
     coverage = analytics(
         db,
-        """SELECT COUNT(DISTINCT bucket_start) AS bucket_count
+        """SELECT
+        COUNT(DISTINCT CASE WHEN bucket_start>=:prior AND bucket_start<:prior_end
+          THEN bucket_start END) AS bucket_count,
+        COUNT(DISTINCT CASE WHEN bucket_start>=:start AND bucket_start<:end
+          THEN bucket_start END) AS current_count
         FROM tmi_admin.search_hourly
-        WHERE bucket_start>=:start AND bucket_start<:end""",
-        start=previous_start,
-        end=previous_end,
+        WHERE (bucket_start>=:prior AND bucket_start<:prior_end)
+           OR (bucket_start>=:start AND bucket_start<:end)""",
+        prior=previous_start,
+        prior_end=previous_end,
+        start=end - span,
+        end=end,
     )
     complete = coverage and coverage[0]["bucket_count"] == span // hour
     items = rank(current, load(previous_start, previous_end) if complete else [])
+    # 일부 시간에만 자료가 있으면 표시 가능한 행도 조회 기간 전체의 확정치가 아니다.
+    if not coverage or coverage[0]["current_count"] != span // hour:
+        for item in items:
+            if item["quality_state"] == "final":
+                item["quality_state"] = "partial"
     return {"items": items[:100], "available": True}

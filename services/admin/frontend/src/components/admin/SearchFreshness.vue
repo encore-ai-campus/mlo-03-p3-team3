@@ -7,7 +7,7 @@ const { data, error, busy, reload } = useResource(
   () => searchQuery.value ? 'admin/freshness/search?' + searchQuery.value : '', refreshVersion,
 )
 const labels = { volume: '검색량', quality: '검색 품질', trend: '검색 트렌드' }
-const states = { final: '확정', provisional: '잠정', missing: '미집계 또는 작업 정보 없음',
+const states = { partial: '일부 집계', final: '확정', provisional: '잠정', missing: '미집계 또는 작업 정보 없음',
   delayed: '지연', error: '조회 실패', demo: '시연 자료' }
 </script>
 <template>
