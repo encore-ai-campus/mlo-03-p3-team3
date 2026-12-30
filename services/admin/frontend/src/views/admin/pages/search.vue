@@ -43,6 +43,7 @@ const detail = computed(() => {
   return { total, counts, differs: total!==row.volume || empty!==row.empty }
 })
 import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
+import SearchConversion from "../../../components/admin/SearchConversion.vue"
 </script>
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -103,6 +104,7 @@ import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
         검색 후 반응률은 클릭한 검색 중 클릭 후 30분 안에 같은 글에 반응한 검색의 비율입니다.</small>
     </article>
   </section>
+  <SearchConversion />
   <KeywordTrends />
 </template>
 <style scoped>
