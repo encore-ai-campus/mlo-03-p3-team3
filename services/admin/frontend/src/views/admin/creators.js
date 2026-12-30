@@ -14,7 +14,6 @@ export function weekOptions(now, count = 12) {
   const latest = addDays(mondayOf(now), -7)
   return Array.from({ length: count }, (_, i) => addDays(latest, -7 * i))
 }
-export const expectedFinal = (week, now) => addDays(week, 14) <= mondayOf(now)
 export const weekRange = week => week.slice(5).replace('-', '/') + ' ~ ' + addDays(week, 6).slice(5).replace('-', '/')
 
 // 심사(POST)는 서버의 Operator(admin, operator)만. 분석가는 보기만 한다.
@@ -25,16 +24,13 @@ export const sorts = [
   ['engagement_change', '반응률 변화'],
   ['follower_net', '팔로워 순증'],
 ]
-export const followerNet = row => row.lost_follower_count == null ? null : row.received_follow_count - row.lost_follower_count
 export const percent = (rate, digits = 1) => rate == null ? null : Math.round(rate * 100 * 10 ** digits) / 10 ** digits
 export function signed(value, unit = '') {
   if (value == null) return '—'
   return (value > 0 ? '+' : '') + value.toLocaleString('ko-KR') + unit
 }
 // engagement_change_ratio는 이번 주 ÷ 직전 4주. 1.25는 +25%다.
-export const change = ratio => ratio == null ? '—' : signed(Math.round((ratio - 1) * 1000) / 10, '%')
-
-export const flagged = row => (row.sanction_count || 0) > 0 || row.is_suspended || row.hidden_post_count > 0
+export const change = ratio => ratio == null ? '비교 불가' : signed(Math.round((ratio - 1) * 1000) / 10, '%')
 
 // 설계 4.1의 품질 검사. 알 수 없는 번호는 그대로 보인다.
 const checks = {
@@ -45,25 +41,17 @@ const checks = {
 }
 export const checkLabel = id => checks[id] ?? id
 export const decisions = { approved: '승인', held: '보류' }
+export const reviewLabels = { ...decisions, unreviewed: '미심사', stale: '심사 근거 변경' }
+export const authorName = row => [row.author_nickname, row.author_handle && '@' + row.author_handle]
+  .filter(Boolean).join(' · ') || '계정 ' + row.author_id
 
-// 상세 추이: 고른 주까지 n주를 채운다. 활동이 없던 주는 행이 없어(CRG-D1) null로 둔다.
-export function trend(weeks, until, count = 12) {
+// 게시 상태와 활동 행을 같이 표시한다. 활동 행 결측은 차트의 빈 점으로 남긴다.
+export function trend(weeks, publications) {
   const byWeek = new Map(weeks.map(row => [row.week_start, row]))
-  return Array.from({ length: count }, (_, i) => {
-    const week = addDays(until, -7 * (count - 1 - i))
-    return byWeek.get(week) ?? { week_start: week, missing: true }
-  })
+  return publications.map(publication => ({
+    ...publication, ...byWeek.get(publication.week_start), missing: !byWeek.has(publication.week_start),
+  }))
 }
 export const series = (rows, pick) => rows.map(row => ({
   label: row.week_start, value: row.missing ? null : pick(row), provisional: !row.missing && !row.is_final,
 }))
-
-// 같은 주의 결정 목록에서 계정마다 마지막 결정을 고른다(추가만 하는 표).
-export function latestDecisions(reviews) {
-  const latest = new Map()
-  for (const row of reviews || []) {
-    const prev = latest.get(row.author_id)
-    if (!prev || row.created_at > prev.created_at || (row.created_at === prev.created_at && row.id > prev.id)) latest.set(row.author_id, row)
-  }
-  return latest
-}
