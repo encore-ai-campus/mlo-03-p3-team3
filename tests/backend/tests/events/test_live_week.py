@@ -28,7 +28,7 @@ from tests.events.test_live_simulator import (  # noqa: F401
 )
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.moderation.models import Report
-from tmi_sns.modules.posts.models import HiddenPost, Post, PostLike
+from tmi_sns.modules.posts.models import Bookmark, HiddenPost, Post, PostLike
 from tmi_sns.modules.social.models import Follow
 
 # test_live_simulator가 simulation/live를 경로에 넣는다.
@@ -102,12 +102,17 @@ def test_like_after_a_click_goes_to_the_linked_post(world, engine, make_ad, monk
         linked = db.scalar(select(Post.id).where(Post.author_id == owner).limit(1))
     make_ad(bid_type="cpc", bid_amount=100, cap=99, landing_type="post", landing_post_id=linked)
     monkeypatch.setattr(scenario, "AD_SLIP", 0)
+    for kind in scenario.HABITS:
+        monkeypatch.setitem(scenario.BOOKMARK, kind, 1)
+    monkeypatch.setattr(scenario, "UNDO_TOUCH", 1)
     monkeypatch.setattr(scenario, "AD_LIKE", 1)
     _, folder, _ = go(monkeypatch, world, [visit(n, n, ads=CLICKS, queries=[]) for n in range(4)])
     clicked = {row[0] for row in live.rows(folder, "ads.csv") if "clicked" in row[5]}
     with Session(engine) as db:
         likes = select(func.count()).select_from(PostLike).where(PostLike.post_id == linked)
         assert db.scalar(likes) == len(clicked) > 0
+        saves = select(func.count()).select_from(Bookmark).where(Bookmark.post_id == linked)
+        assert db.scalar(saves) == len(clicked)
 
 
 def test_a_slip_is_not_a_conversion(world, make_ad, monkeypatch):  # noqa: F811
@@ -125,6 +130,7 @@ def test_a_slip_is_not_a_conversion(world, make_ad, monkeypatch):  # noqa: F811
 
 
 def test_skipped_recommendations_can_be_disliked(world, engine, sent, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(scenario, "UNDO_DISLIKE", 0)
     monkeypatch.setattr(scenario, "DISLIKE", 1)
     monkeypatch.setattr(scenario.Visitor, "appeal", lambda *_: (1.0, False))
     habit = scenario.HABITS["TALKER"]._replace(skip=1)
