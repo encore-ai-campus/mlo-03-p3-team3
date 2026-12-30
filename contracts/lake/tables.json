@@ -74,7 +74,7 @@
   "mart.dim_post": {"row": "글 하나", "job": "feed_daily", "status": "built", "key": ["post_id"]},
   "mart.dim_ad": {"row": "광고 소재 하나", "job": null, "status": "planned"},
   "mart.dim_keyword": {"row": "검색어 하나", "job": null, "status": "planned"},
-  "ai.ad_click_training": {"row": "광고 유효 노출 한 번", "job": "ad_training", "status": "built", "key": ["sample_id"]},
+  "ai.ad_click_training": {"row": "화면에 나온 광고 한 번", "job": "ad_training", "status": "built", "key": ["sample_id"]},
   "ai.churn_training": {"row": "회원 한 명과 기준일", "job": "member_retention", "status": "built"},
   "ai.feed_ranking": {"row": "글 노출 한 번", "job": "feed_ranking", "status": "built", "key": ["sample_id"]},
   "ai.search_relevance": {"row": "검색어와 글 한 쌍", "job": null, "status": "planned", "request": 2},

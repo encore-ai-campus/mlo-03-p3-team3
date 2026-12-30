@@ -166,7 +166,7 @@
 
 ### `mart.fact_ad_impression`
 
-[요청서 4](../planning/data-requests/04-ad-performance.md) · 원천 `clean.ad_events`, `ad_ledger`, `ad_catalog`, `relations`, `reactions` · [매일 최근 9일을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **내보낸 날**
+[요청서 4](../planning/data-requests/04-ad-performance.md) · 원천 `clean.ad_events`, `ad_ledger`, `ad_catalog`, `relations`, `reactions`, `comment_changes`, `post_exposures`, `post_views` · [매일 최근 9일을 다시 씀](hive.md#4-나중에-값이-바뀌는-표). `dt`는 **내보낸 날**
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -187,6 +187,7 @@
 | `charged_amount` | BIGINT | 취소를 뺀 과금 금액(가상 원). `ad_transactions`가 기준. CPM 광고는 NULL |
 | `is_converted`, `is_conversion_final` | BOOLEAN | 클릭 뒤 7일 안에 전환했는지, 더 바뀌지 않는지 |
 | `conversion_type`, `converted_at` | STRING, TIMESTAMP | 처음 한 전환이 `follow`인지 `like`인지, 그 시각(UTC) |
+| `is_liked`, `is_bookmarked`, `is_commented` | BOOLEAN | 내보낸 뒤 30분 안에 광고를 보고 좋아요, 저장, 댓글을 했는지. 누르지 않고 카드에서 바로 한 것도 셈. 피드의 글에서 한 것은 빼고, 취소해도 그대로 둠. 비회원은 거짓 |
 
 ### `mart.ad_daily`
 
@@ -323,7 +324,7 @@ erDiagram
 | `ai.search_relevance` | 검색어와 글 한 쌍 | 맞는 정도 0, 1, 2 | 2 |
 | `ai.post_documents` | 공개 글의 한 조각 | 없음. 검색용 문서 | 2 |
 | `ai.moderation_labels` | 판정이 끝난 글이나 댓글 | 사람의 마지막 판정 | 3 |
-| `ai.ad_click_training` | 광고 유효 노출 한 번 | 유효 클릭인지 | 4 |
+| `ai.ad_click_training` | 화면에 나온 광고 한 번 | 유효 클릭인지. 좋은 반응, 숨김, 유효 노출도 있음 | 4 |
 | `ai.churn_training` | 회원 한 명과 기준일 | 14일 동안 활동이 없는지 | 5 |
 | `ai.creator_growth_training` | 작성자 한 명과 기준 주 | 뒤 4주 동안 꾸준히 쓰고 팔로워가 늘었는지 | 6 |
 
@@ -355,7 +356,16 @@ erDiagram
 
 ### `ai.ad_click_training`의 특징
 
-`label`은 INT(1 유효 클릭, 0 누르지 않음)입니다. 공통 열 말고 `is_virtual`, `creative_id`, `dt`가 있고, 이 셋은 자료를 고르거나 나눌 때만 쓰고 특징으로 쓰지 않습니다. **지면과 시간을 뺀 특징은 맞춤형 광고를 켠 회원에게만 있고 나머지는 NULL입니다.**
+정답은 네 가지이고 모두 INT입니다. **학습할 정답이 NULL인 행은 빼고 씁니다.**
+
+| 정답 | 1 | NULL |
+| --- | --- | --- |
+| `label` | 유효 클릭 | 유효 노출이 아님 |
+| `label_engaged` | 유효 클릭, 좋아요, 저장, 댓글 가운데 하나라도 함 | 유효 노출이 아니거나, 반응을 붙이기 전에 만든 날 |
+| `label_hidden` | 숨김 | 유효 노출이 아님 |
+| `label_viewable` | 유효 노출 | 없음 |
+
+공통 열 말고 `is_virtual`, `creative_id`, `dt`가 있고, 이 셋은 자료를 고르거나 나눌 때만 쓰고 특징으로 쓰지 않습니다. **지면과 시간을 뺀 특징은 맞춤형 광고를 켠 회원에게만 있고 나머지는 NULL입니다.**
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |

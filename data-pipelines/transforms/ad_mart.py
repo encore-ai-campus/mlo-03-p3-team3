@@ -23,6 +23,8 @@ JOB = "ad_mart"
 WINDOW_DAYS = 7  # 기획서 4.15: 클릭 뒤 이 안의 팔로우와 좋아요가 전환이다.
 # 자정 직전에 내보낸 광고는 다음 날 눌릴 수 있다. 그 클릭의 7일까지 기다린다.
 SETTLE_DAYS = WINDOW_DAYS + 1
+# 노출 토큰의 수명과 같다. 이보다 늦은 좋아요, 저장, 댓글은 광고를 보고 한 것으로 치지 않는다.
+REACT_MINUTES = 30
 FACT = f"{MART}/fact_ad_impression"
 EVENTS = f"{CLEAN}/ad_events"
 LEDGER = f"{CLEAN}/ad_ledger"
@@ -178,6 +180,32 @@ WITH served AS (
     FROM ads h JOIN served s ON s.user_id = h.user_id AND s.creative_id = h.creative_id
      AND s.served_at <= h.occurred_at AND s.served_at > h.occurred_at - INTERVAL 1 DAY
     WHERE h.event_type = 'ad.hidden') WHERE turn = 1
+), elsewhere AS (
+  -- 피드의 글 카드와, 그 카드에서 연 글 화면. 여기서 한 반응은 광고를 보고 한 것이 아니다.
+  SELECT impression_id FROM post_exposures WHERE surface <> 'post_detail'
+  UNION ALL
+  SELECT impression_id FROM post_views WHERE from_impression_id IS NOT NULL
+), responses AS (
+  SELECT event_id, occurred_at, user_id, reaction_type AS type, post_id, impression_id
+  FROM reactions WHERE is_added
+  UNION ALL
+  SELECT event_id, occurred_at, author_id, 'comment', post_id, impression_id
+  FROM comment_changes WHERE event_type = 'comment.created'
+), reacted AS (
+  -- 반응 하나는 그 회원에게 보인 가장 가까운 앞의 광고 하나에만 붙인다.
+  SELECT impression_id, bool_or(type = 'like') AS is_liked,
+         bool_or(type = 'bookmark') AS is_bookmarked, bool_or(type = 'comment') AS is_commented
+  FROM (
+    SELECT s.impression_id, a.type, row_number() OVER (
+        PARTITION BY a.event_id
+        ORDER BY e.impression_id IS NULL, s.served_at DESC, s.impression_id) AS turn
+    FROM responses a LEFT ANTI JOIN elsewhere o ON o.impression_id = a.impression_id
+    JOIN catalog k ON k.landing_post_id = a.post_id
+    JOIN served s ON s.creative_id = k.creative_id AND s.user_id = a.user_id
+     AND s.served_at <= a.occurred_at
+     AND s.served_at > a.occurred_at - INTERVAL {REACT_MINUTES} MINUTES
+    LEFT JOIN exposed e ON e.impression_id = s.impression_id)
+  WHERE turn = 1 GROUP BY impression_id
 ), guests AS (
   SELECT impression_id, bool_or(session_id LIKE '{SIMULATED}%') AS is_virtual
   FROM ads WHERE session_id IS NOT NULL GROUP BY impression_id
@@ -203,6 +231,9 @@ SELECT b.impression_id, b.creative_id, k.ad_group_id, b.campaign_id, k.advertise
             WHEN c.impression_id IS NOT NULL AND c.invalid_reason IS NULL
             THEN c.clicked_at + INTERVAL {WINDOW_DAYS} DAYS <= TIMESTAMP'{{end}}'
             ELSE b.dt < DATE'{{newest}}' END AS is_conversion_final,
+       coalesce(a.is_liked, false) AS is_liked,
+       coalesce(a.is_bookmarked, false) AS is_bookmarked,
+       coalesce(a.is_commented, false) AS is_commented,
        b.dt
 FROM base b
 LEFT JOIN catalog k ON k.creative_id = b.creative_id
@@ -212,6 +243,7 @@ LEFT JOIN clicked c ON c.impression_id = b.impression_id
 LEFT JOIN paid p ON p.impression_id = b.impression_id
 LEFT JOIN converted t ON t.impression_id = b.impression_id
 LEFT JOIN hidden h ON h.impression_id = b.impression_id
+LEFT JOIN reacted a ON a.impression_id = b.impression_id
 LEFT JOIN guests g ON g.impression_id = b.impression_id
 LEFT JOIN members v ON v.user_id = b.user_id
 """
@@ -233,6 +265,16 @@ FROM fact WHERE is_exposed GROUP BY creative_id, is_virtual, least(user_day_nth,
 TABLES = {"ad_daily": DAILY_SQL, "ad_fatigue_daily": FATIGUE_SQL}
 # 나중에 더한 열. 그 전에 저장한 날에는 없으므로 비워서 읽는다.
 ADDED = {"slot_index": "INT", "match_reason": "STRING", "is_personalized": "BOOLEAN"}
+# 광고 이벤트 말고 함께 읽는 clean의 표와, 나중에 더해 옛날 자료에 없을 수 있는 열.
+USED = {
+    "relations": {},
+    "reactions": {"impression_id": "STRING"},
+    "comment_changes": {"impression_id": "STRING"},
+    "post_exposures": {"impression_id": "STRING", "surface": "STRING"},
+    "post_views": {"impression_id": "STRING", "from_impression_id": "STRING"},
+}
+# 반응을 붙이기 전에 만든 fact_ad_impression에는 없다.
+REACTED = {"is_liked": "BOOLEAN", "is_bookmarked": "BOOLEAN", "is_commented": "BOOLEAN"}
 
 
 # ---- DB ----
@@ -360,6 +402,17 @@ def money_gap(wanted: dict[str, tuple[date, int]], found: dict[str, tuple[date, 
 # ---- Spark ----
 
 
+def widened(lake: Lake, table: str, days: list[date], added: dict[str, str]):
+    """나중에 더한 열이 없는 날도 함께 읽는다. 없는 값은 NULL이다."""
+    from pyspark.sql import functions as F
+
+    frame = lake.read(table, days, merge=True)
+    for name, kind in added.items():
+        if name not in frame.columns:
+            frame = frame.withColumn(name, F.lit(None).cast(kind))
+    return frame
+
+
 def copy(spark, lake: Lake, engine: Engine, days: list[date], day: date) -> None:
     """아직 없는 날의 거래와, 그날의 소재 정보를 저장한다.
 
@@ -389,14 +442,14 @@ def impressions(spark, lake: Lake, first: date, last: date, newest: date, ready:
     until = min(newest, last + timedelta(days=SETTLE_DAYS))
     days = days_between(first - timedelta(days=1), until)
     real = f"NOT {fake()} AND coalesce(user_id, 0) < {FAKE_IDS}"
-    ads = lake.read(EVENTS, days, merge=True)
-    for name, kind in ADDED.items():
-        if name not in ads.columns:
-            ads = ads.withColumn(name, F.lit(None).cast(kind))
-    ads = ads.where(real).withColumn("viewer", F.expr("coalesce(string(user_id), session_id)"))
+    ads = (
+        widened(lake, EVENTS, days, ADDED)
+        .where(real)
+        .withColumn("viewer", F.expr("coalesce(string(user_id), session_id)"))
+    )
     ads.cache().createOrReplaceTempView("ads")
-    for name in ("relations", "reactions"):
-        lake.read(f"{CLEAN}/{name}", days).createOrReplaceTempView(name)
+    for name, added in USED.items():
+        widened(lake, f"{CLEAN}/{name}", days, added).createOrReplaceTempView(name)
     # 취소는 며칠 뒤에도 생긴다. 과금은 newest까지 모두 읽는다.
     paid = lake.read(LEDGER, days_between(first - timedelta(days=1), newest))
     paid.createOrReplaceTempView("ledger")
@@ -410,7 +463,7 @@ def impressions(spark, lake: Lake, first: date, last: date, newest: date, ready:
     # 서버가 남긴 기록에는 session_id가 없다. 같은 회원의 화면 기록에서 가상 회원인지 안다.
     seen = ads.where("session_id IS NOT NULL").select("user_id", "session_id")
     for name in ("post_exposures", "post_views"):
-        seen = seen.unionByName(lake.read(f"{CLEAN}/{name}", days).select("user_id", "session_id"))
+        seen = seen.unionByName(spark.table(name).select("user_id", "session_id"))
     seen.where("user_id IS NOT NULL").groupBy("user_id").agg(
         F.expr(f"bool_or(session_id LIKE '{SIMULATED}%')").alias("is_virtual")
     ).createOrReplaceTempView("members")
