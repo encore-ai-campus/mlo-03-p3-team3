@@ -5,7 +5,6 @@
   "raw.db_ad_groups": {"row": "광고그룹 하나의 하루", "job": "ad_mart", "status": "built", "key": ["dt", "id"], "source": "tmi_ads.ad_groups"},
   "raw.db_ad_campaigns": {"row": "캠페인 하나의 하루", "job": "ad_mart", "status": "built", "key": ["dt", "id"], "source": "tmi_ads.ad_campaigns"},
   "raw.db_advertisers": {"row": "광고주 하나의 하루", "job": "ad_mart", "status": "built", "key": ["dt", "id"], "source": "tmi_ads.advertisers"},
-  "raw.db_ad_media": {"row": "광고에 쓴 첨부 파일 하나의 하루", "job": "ad_mart", "status": "retiring", "key": ["dt", "id"], "source": "tmi.media_assets", "use": "raw.db_media_assets"},
   "raw.members_db": {"row": "회원 한 명의 하루", "job": "member_retention", "status": "retiring", "key": ["dt", "user_id"], "source": "tmi.users", "use": "raw.db_users"},
   "raw.db_users": {"row": "회원 한 명의 하루", "job": "member_retention", "status": "built", "key": ["dt", "id"], "source": "tmi.users", "request": 5},
   "raw.db_posts": {"row": "글 하나의 하루", "job": "db_daily", "status": "built", "key": ["dt", "id"], "source": "tmi.posts"},

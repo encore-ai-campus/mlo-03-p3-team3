@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
 import ad_mart as mart  # noqa: E402
 import ad_performance as old  # noqa: E402
 import ad_training as training  # noqa: E402
+import db_daily  # noqa: E402
 import lake  # noqa: E402
 import lake_daily  # noqa: E402
 
@@ -169,10 +170,31 @@ class Books:
 
 def test_copies_read_only_real_columns_without_contacts():
     for name, (schema, query) in mart.COPIES.items():
-        table = "media_assets" if name == "db_ad_media" else name.removeprefix("db_")
-        known = set(columns(table)) | {"reversed_impression_id"}
+        known = set(columns(name.removeprefix("db_"))) | {"reversed_impression_id"}
         assert {column.split()[0] for column in schema.split(", ")} <= known, name
         assert not re.search(r"contact|reason|created_by|idempotency", query), name
+
+
+def test_shared_copy_has_the_same_picture_for_every_creative(db):
+    """광고 것만 뜨던 사본을 없애도 소재마다 사진 위치가 같다(요청서 1의 사본을 함께 쓴다)."""
+    with db.begin() as connection:
+        put(connection, "tmi.media_assets", id=6, storage_key="posts/not-an-ad.jpg")
+        only_ads = connection.execute(
+            text(
+                "SELECT c.id, m.storage_key FROM tmi_ads.ad_creatives c LEFT JOIN "
+                "(SELECT id, storage_key FROM tmi.media_assets WHERE id IN "
+                "(SELECT media_id FROM tmi_ads.ad_creatives WHERE media_id IS NOT NULL)) m "
+                "ON m.id = c.media_id"
+            )
+        ).all()
+        linked = connection.execute(text("SELECT id, media_id FROM tmi_ads.ad_creatives")).all()
+        schema, query = db_daily.COPIES["db_media_assets"]
+        rows = mart.typed(connection, schema, query)
+    names = [column.split()[0] for column in schema.split(", ")]
+    keys = {row[names.index("id")]: row[names.index("storage_key")] for row in rows}
+    assert len(keys) == 2
+    assert {creative: keys.get(media) for creative, media in linked} == dict(map(tuple, only_ads))
+    assert dict(map(tuple, only_ads)) == {1: "posts/a.jpg", 2: None}
 
 
 def test_nine_days_are_made_again_and_more_after_a_reversal():
@@ -356,6 +378,16 @@ class World:
                 today = lake_daily.kst_day("occurred_at") == F.lit(day)
                 self.lake.write(frame.where(today), f"clean/{name}", day)
             frame.unpersist()
+        self.media()
+
+    def media(self, day: date = DAY) -> None:
+        """db_daily가 뜬 첨부 사본. 광고에 쓰지 않은 것도 들어 있다."""
+        schema, _ = db_daily.COPIES["db_media_assets"]
+        rows = [
+            (5, None, "image", "posts/a.jpg", None, "ready", 0),
+            (6, 1, "image", "posts/b.jpg", None, "ready", 0),
+        ]
+        self.lake.write(self.spark.createDataFrame(rows, schema), mart.MEDIA, day)
 
     def fact(self, day: date) -> dict[str, dict]:
         rows = self.lake.read(mart.FACT, [day]).drop("served_at", "exposed_at", "clicked_at")
@@ -667,6 +699,30 @@ def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     }
     assert {row["match_reason"] for row in recent.values()} == {None}
     assert {row["match_reason"] for row in world.fact(hole).values()} == {"interest"}
+
+
+def test_pictures_come_from_the_shared_copy(world, spark, db, monkeypatch):
+    """첨부 사본이 없으면 아무것도 쓰지 않고 멈추고, 생기면 이어서 만든다."""
+    Books(db)
+    world.seen(at(DAY), "a", 1)
+    monkeypatch.setattr(World, "media", lambda self: None)
+    world.save(days_to(DAY, 9))
+    monkeypatch.undo()
+    monkeypatch.setattr(mart, "yesterday", lambda: DAY)
+    with pytest.raises(SystemExit, match="db_daily"):
+        list(mart.run_day(spark, world.lake, db, DAY))
+    assert not world.lake.has(mart.CATALOG, DAY) and not world.lake.has(mart.LEDGER, DAY)
+
+    world.media()
+    list(mart.run_day(spark, world.lake, db, DAY))
+    rows = world.lake.read(mart.CATALOG, [DAY]).collect()
+    assert {row.creative_id: row.image_key for row in rows} == {1: "posts/a.jpg", 2: None}
+    assert not world.lake.has("raw/db_ad_media", DAY)
+    # 지난날을 나중에 다시 만들 때는 그날의 사본이 없어도 가장 새 사본을 쓴다.
+    before = DAY - timedelta(days=1)
+    list(mart.run_day(spark, world.lake, db, before))
+    rows = world.lake.read(mart.CATALOG, [before]).collect()
+    assert {row.image_key for row in rows} == {"posts/a.jpg", None}
 
 
 def test_training_rows_know_only_the_past(world, spark, db):

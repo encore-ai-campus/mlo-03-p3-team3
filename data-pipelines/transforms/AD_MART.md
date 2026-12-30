@@ -11,7 +11,7 @@
 
 1. [lake_daily](LAKE_DAILY.md)가 어제를 정리했는지 봅니다. 아니면 실패로 끝내고 10분 뒤 다시 합니다.
 2. 거래 합계와 잔액을 견줍니다(DQ-S05). 다르면 멈춥니다.
-3. 어제의 거래와 지금의 소재 정보를 복사합니다. **소재 정보는 이미 있으면 바꾸지 않습니다.** 지난날의 값을 되살릴 수 없기 때문입니다.
+3. 어제의 거래와 지금의 소재 정보를 복사합니다. 사진 위치는 [db_daily](db_daily.py)가 05:50에 뜬 `raw.db_media_assets`에서 읽습니다. 어제 사본이 없으면 아무것도 쓰지 않고 실패로 끝내고 10분 뒤 다시 합니다. **소재 정보는 이미 있으면 바꾸지 않습니다.** 지난날의 값을 되살릴 수 없기 때문입니다.
 4. 최근 9일을 다시 만들고 날마다 검사합니다. 실패한 날은 이전 표를 그대로 둡니다. 어제 취소한 과금이 있으면 그 클릭의 8일 전부터 다시 만듭니다.
 
 유효 노출과 무효 클릭의 기준값은 [ad_performance.py](ad_performance.py)의 것을 불러 씁니다. 관리자 리포트는 지금도 그 작업의 결과를 씁니다.
@@ -42,7 +42,6 @@ again ad_training --date 2027-01-20 --days 28
    GRANT SELECT (id, campaign_id, placement, frequency_cap_daily, use_interest, status) ON tmi_ads.ad_groups TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT (id, advertiser_id, objective, bid_type, bid_amount, daily_budget, total_budget, status, review_status) ON tmi_ads.ad_campaigns TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT (id, profile_user_id, status) ON tmi_ads.advertisers TO 'tmi_spark'@'<VM IP>';
-   GRANT SELECT (id, storage_key) ON tmi.media_assets TO 'tmi_spark'@'<VM IP>';
    ```
 
 3. `ad.served`의 새 필드는 **MongoDB 컨슈머를 먼저, SNS 백엔드를 나중에** 배포합니다. 순서가 바뀌면 옛 컨슈머가 새 이벤트를 형식 오류로 격리합니다.
