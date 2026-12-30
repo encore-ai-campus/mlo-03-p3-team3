@@ -350,3 +350,32 @@ def test_daily_run_records_failed_recalculation_separately(db, monkeypatch):
             )
         ).all()
     assert records == [(DAY.isoformat(), "failed", 0), (NEXT.isoformat(), "success", 1)]
+
+
+def test_publish_failure_keeps_last_warning_until_recovery(db, monkeypatch):
+    def latest():
+        with db.connect() as c:
+            return c.execute(
+                text("SELECT check_id,status FROM tmi_admin.dq_check_runs ORDER BY rowid")
+            ).all()
+
+    def fail(*args):
+        raise OSError("임시 폴더 교체 실패")
+
+    clean = {"DQ-U08": 0, "DQ-C08": 0, "DQ-S13": 0}
+    monkeypatch.setattr(job, "publish", fail)
+    with pytest.raises(SystemExit, match="DQ-U08"):
+        job.publish_checked(None, db, None, DAY, clean | {"DQ-U08": 1})
+    with pytest.raises(SystemExit, match="DQ-C08"):
+        job.publish_checked(None, db, None, DAY, clean | {"DQ-C08": 2})
+    before = latest()
+    assert before == [("DQ-U08", "fail"), ("DQ-C08", "fail")]
+    with pytest.raises(OSError, match="임시 폴더"):
+        job.publish_checked(None, db, None, DAY, clean)
+    assert latest() == before
+
+    observed = []
+    monkeypatch.setattr(job, "publish", lambda *args: observed.append(latest()))
+    job.publish_checked(None, db, None, DAY, clean | {"DQ-S13": 0.02})
+    assert observed == [before]
+    assert latest() == before + [("DQ-U08", "pass"), ("DQ-C08", "pass"), ("DQ-S13", "fail")]

@@ -8,8 +8,8 @@ from ad_mart import session
 from daily import FAKE_IDS, bounds, fake, recorded, show, yesterday
 from feed_daily import latest, saved_at
 from lake import CLEAN, MART, Lake
+from lake_daily import CHECKS, LATE_DAYS, days_between, save_checks, status_of
 from lake_daily import JOB as SILVER_JOB
-from lake_daily import LATE_DAYS, days_between, save_checks
 from late import redo
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -182,6 +182,21 @@ def publish(lake: Lake, rows, day: date) -> None:
         raise SystemExit(f"{day}의 교체 후 임시 사본 {backup}을 확인하세요.")
 
 
+def publish_checked(
+    lake: Lake, engine: Engine, rows, day: date, checks: dict[str, float | None]
+) -> None:
+    """교체하지 못한 입력의 통과 기록으로 기존 경고를 해제하지 않는다."""
+    failures = {
+        name: value for name, value in checks.items() if status_of(name, value) == "fail"
+    }
+    if any(CHECKS[name].severity == "critical" for name in failures):
+        broken = save_checks(engine, day, failures)
+        raise SystemExit(f"{day}의 검색 표를 바꾸지 않았습니다. 실패한 검사 {broken}")
+    # HDFS 교체와 DB 기록은 하나의 트랜잭션이 아니다. 복구는 게시 후에만 알린다.
+    publish(lake, rows, day)
+    save_checks(engine, day, checks)
+
+
 def targets(lake: Lake, day: date) -> list[date]:
     """최근 지연 허용 구간에 실버가 바뀌면 그 날과 자정 직전 검색을 다시 계산한다."""
     result = []
@@ -285,11 +300,7 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
             "DQ-C08": abs(sizes.n - expected),
             "DQ-S13": hourly_gap(engine, day, sizes.n),
         }
-        if broken := save_checks(engine, day, checks):
-            raise SystemExit(
-                f"{day}의 검색 표를 바꾸지 않았습니다. 실패한 검사 {broken}"
-            )
-        publish(lake, rows, day)
+        publish_checked(lake, engine, rows, day, checks)
         return sizes.n
     finally:
         rows.unpersist()
