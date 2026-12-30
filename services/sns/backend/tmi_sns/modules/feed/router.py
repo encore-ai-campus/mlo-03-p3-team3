@@ -1,15 +1,17 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
-from tmi_sns.common.deps import Db, OptionalUser
+from tmi_sns.common.deps import CurrentUser, Db, OptionalUser
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_sns.modules.ads.schemas import FeedPage
 from tmi_sns.modules.ads.serving import feed_ads
-from tmi_sns.modules.feed import recommend, service
+from tmi_sns.modules.feed import interest, recommend, service
+from tmi_sns.modules.feed.schemas import InterestTag, InterestTags
 from tmi_sns.modules.posts.schemas import NewCount
 
 router = APIRouter(prefix="/api/feed", tags=["feed"])
+me_router = APIRouter(prefix="/api/me", tags=["feed"])
 
 Tab = Literal["latest", "following"]
 FeedTab = Literal["latest", "following", "recommended"]
@@ -53,3 +55,10 @@ def read_new_count(
 ) -> NewCount:
     """새 글 배너용 숫자(최대 99)."""
     return NewCount(count=service.new_count(db, tab, viewer, since_id))
+
+
+@me_router.get("/interest-tags", response_model=InterestTags)
+def read_interest_tags(viewer: CurrentUser, db: Db, response: Response) -> InterestTags:
+    """로그인한 회원이 요즘 관심 있게 본 태그. 없거나 집계를 읽지 못하면 빈 목록이다."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return InterestTags(items=[InterestTag(name=name) for name in interest.my_tags(db, viewer)])
