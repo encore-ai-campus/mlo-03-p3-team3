@@ -1,6 +1,6 @@
 export const groups = {
   현황:['overview'],
-  '서비스 통계':['statistics','traffic','content','search','retention'],
+  '서비스 통계':['statistics','traffic','content','search','retention','creators'],
   '안전 관제':['posts','anomaly','reports','appeals'],
   '광고 운영':['adoverview','ads','campaigns','advertisers','newadvertiser','adbilling','adreports'],
   '운영 관리':['users','keywords','policies','audit'],
@@ -13,6 +13,8 @@ export const sections = {
   content:['콘텐츠·상호작용','M3 4h18v16H3z M7 9h10M7 14h7','statistics'],
   search:['검색·트렌드','M3 18l6-7 4 4 8-9 M14 6h7v7','statistics'],
   retention:['전환·리텐션','M3 4h18l-7 9v6l-4 2v-8z','statistics'],
+  // 계정 성장 분석(내부 이름 creators). 설계상 Staff(관리자·운영자·분석가) 모두 보므로 개요 권한을 따른다.
+  creators:['계정 성장 분석','M3 20h18M6 16l4-5 3 3 5-7M15 7h3v3','overview'],
   posts:['콘텐츠 관제','M12 2l8 3v7q0 6-8 10-8-4-8-10V5z'],
   anomaly:['이상 행동 탐지','M12 3l10 18H2zM12 9v5m0 3v.2','reports'],
   reports:['신고·조치','M5 21V4q4-2 7 0t8 0v10q-4 2-8 0t-7 0'],
