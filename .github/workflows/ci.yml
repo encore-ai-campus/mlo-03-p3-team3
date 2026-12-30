@@ -86,7 +86,6 @@ jobs:
 
   # 배치 코드, 그 시험, 레이크 표 목록이 바뀐 PR에서만 돈다. 나머지 PR은 실행기를 쓰지 않는다.
   spark:
-    name: spark (pytest) ${{ matrix.part }}
     needs: repo
     if: needs.repo.outputs.spark && needs.repo.outputs.spark != '[]'
     runs-on: ubuntu-latest
