@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from tmi_sns.common import event_log
 from tmi_sns.common.middleware import register_middleware
+from tmi_sns.common.peers import peers
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import register_error_handlers
 from tmi_sns.db import elasticsearch
@@ -28,6 +29,7 @@ from tmi_sns.modules.social.router import router as social_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    peers.open()
     try:
         if settings.search_backend == "elasticsearch":
             with elasticsearch.connect(
@@ -37,6 +39,7 @@ async def lifespan(app: FastAPI):
         else:
             yield {}
     finally:
+        peers.close()
         event_log.close()
 
 

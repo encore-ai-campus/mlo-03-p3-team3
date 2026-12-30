@@ -59,6 +59,65 @@ groups:
         annotations:
           summary: "처리하지 못해 격리한 이벤트가 있음. tmi.dlq.quarantined.v1 확인"
 
+  # Spark·HDFS와 서버. 값은 모니터링 서버의 cluster 수집기와 node_exporter가 낸다.
+  # tmi_spark_state: 0 실패, 1 실행 중, 2 끝남, 3 기록 없음, 4 늦음, 5 꺼짐, 6 자리 대기
+  - name: tmi-data
+    rules:
+      - alert: SparkStreamStopped
+        expr: tmi_spark_state{job_id=~"usage_hourly|abuse_watch|post_surge"} != 1
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Spark 실시간 작업이 10분 넘게 멈춤: {{ $labels.job_id }}"
+
+      - alert: SparkBatchFailed
+        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Spark 배치가 실패함: {{ $labels.job_id }}. 이 결과를 읽는 뒤 배치도 확인"
+
+      - alert: SparkBatchLate
+        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge"} == 4
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Spark 배치가 예약 시각에 돌지 않음: {{ $labels.job_id }}"
+
+      - alert: HdfsUnhealthy
+        expr: |
+          max(tmi_hdfs_dead_workers) > 0
+          or max(tmi_hdfs_missing_blocks) > 0
+          or max(tmi_hdfs_master_active) == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "HDFS 이상. 꺼진 저장 서버, 읽지 못하는 블록, 활성 마스터 확인"
+
+      # 수집기가 멈추면 위 경보가 모두 조용해진다.
+      - alert: ClusterMetricsMissing
+        expr: absent(tmi_spark_state)
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Spark·HDFS 상태를 읽지 못함. 모니터링 서버의 수집기 확인"
+
+      - alert: ServerDown
+        expr: up == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "서버나 수집기가 응답하지 않음: {{ $labels.host }} {{ $labels.job }}"
+
+      - alert: DiskLow
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype=~"ext4|xfs"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype=~"ext4|xfs"} < 0.15
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "디스크가 15%보다 적게 남음: {{ $labels.host }}"
+
   # N04 서비스 장애는 API 요청 수를 기준으로 한다. 회원별 행동이나 무결과율과 섞지 않는다.
   - name: tmi-search-api
     rules:
