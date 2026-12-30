@@ -41,7 +41,7 @@ python scripts/verify.py
 | `frontend` | 세 앱의 프론트엔드에서 각각 `npm run lint`(ESLint), `npm run test`(Vitest), `npm run build`를 실행합니다. |
 | `repo` | `python scripts/verify_team_skills.py`로 팀 공용 스킬을 확인하고 `python -m unittest discover -s scripts -p "test_*.py"`로 스크립트 테스트를 실행합니다. |
 
-[GitHub Actions CI](../.github/workflows/ci.yml)는 `develop`·`main` 대상 PR, `develop` 푸시, 수동 실행에서 세 영역을 별도 작업으로 검사합니다. PR에서는 `repo` 작업이 대상 브랜치와의 차이에 `git diff --check`를 추가로 실행합니다. Markdown 링크와 이미지 경로는 별도로 확인하세요.
+[GitHub Actions CI](../.github/workflows/ci.yml)는 `develop`·`main` 대상 PR, `develop` 푸시, 수동 실행에서 세 영역을 별도 작업으로 검사합니다. `develop` 대상 PR은 [바뀐 파일과 관련된 검사](../scripts/affected.py)만 하고, 나머지는 전부 검사합니다. 로컬에서 같은 범위를 보려면 `python scripts/verify.py backend --since origin/develop`을 실행하세요. PR에서는 `repo` 작업이 대상 브랜치와의 차이에 `git diff --check`를 추가로 실행합니다. Markdown 링크와 이미지 경로는 별도로 확인하세요.
 
 `main` 병합 후에는 Jenkins가 배포를 담당합니다. [배포와 버전 관리](#배포와-버전-관리)에서 실제 배포 여부와 활성 슬롯을 확인하는 방법을 참고하세요.
 
