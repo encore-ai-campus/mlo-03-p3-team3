@@ -70,6 +70,16 @@ groups:
         annotations:
           summary: "Spark 실시간 작업이 10분 넘게 멈춤: {{ $labels.job_id }}"
 
+      # 켜져 있어도 처리가 멈출 수 있다. 새벽처럼 이벤트가 없으면 처리할 것이 없으니 울리지 않는다.
+      - alert: SparkStreamStuck
+        expr: |
+          time() - tmi_spark_last_batch_seconds > 600
+          and on () sum(rate(kafka_topic_partition_current_offset{topic="tmi.activity.recorded.v1"}[10m])) > 0.1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Spark 실시간 작업이 켜져 있지만 처리하지 않음: {{ $labels.job_id }}"
+
       - alert: SparkBatchFailed
         # YARN은 배치가 오류로 끝나도 성공으로 적을 때가 있어 systemd의 결과를 본다.
         expr: node_systemd_unit_state{name=~"tmi-(spark|search)-batch@.+[.]service", state="failed"} == 1
