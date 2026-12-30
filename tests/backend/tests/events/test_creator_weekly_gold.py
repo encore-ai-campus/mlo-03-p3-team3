@@ -54,6 +54,9 @@ def fixture_clock(monkeypatch):
     monkeypatch.setattr(daily, "utcnow", next_tick)
     monkeypatch.setattr(lake_daily, "utcnow", next_tick)
     monkeypatch.setattr(gold, "utcnow", next_tick)
+    # MariaDB 게시는 test_creator_weekly_serving_gold.py가 확인한다. 여기서는 Gold만 본다.
+    monkeypatch.setattr(job.serving, "publish_completed", lambda *_: 0)
+    monkeypatch.setattr(job.serving, "prune_weeks", lambda _engine: 0)
 
 
 def test_gold_key_and_quality_threshold():
@@ -263,7 +266,11 @@ def test_monday_overwrites_provisional_with_final_and_uses_the_new_value(
     start = perf_counter()
     made = job.run_day(spark, store, quality_db, SUNDAY)
     first_run = perf_counter() - start
-    assert list(made) == [job.ACTIONS, f"{job.FACT}/dt={older}", f"{job.FACT}/dt={MONDAY}"]
+    assert [key for key in made if not key.startswith(job.serving.TABLE)] == [
+        job.ACTIONS,
+        f"{job.FACT}/dt={older}",
+        f"{job.FACT}/dt={MONDAY}",
+    ]
     old_final = gold.publication(store, older)
     assert old_final["is_final"] and old_final["row_count"] == 0
     previous = gold.publication(store, MONDAY)
@@ -540,8 +547,11 @@ def test_historical_repair_recomputes_final_dependencies_in_calendar_order(monke
         job, "publication", lambda _store, day: {"is_final": states.get(day, False)}
     )
     monkeypatch.setattr(job, "build_week", build)
+    served = []
+    monkeypatch.setattr(job.serving, "publish_completed", lambda *args: served.append(args[2]))
     job.run_day(None, Store(), None, SUNDAY)
     assert seen == [(older, True), (MONDAY, True), (FUTURE, True), (newest, False)]
+    assert len(served) == len(seen)
 
 
 def test_expired_week_cannot_be_resurrected():

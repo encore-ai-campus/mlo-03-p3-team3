@@ -1,74 +1,91 @@
 <script setup>
-import { ref, watch } from 'vue'
-import { submitReview } from '../../api/admin/creators'
+import { ref } from 'vue'
+import { pendingReview, submitReview } from '../../api/admin/creators'
 import { checkLabel, decisions, weekRange } from '../../views/admin/creators'
 
-// 보상 후보 승인·보류(CRG-F3). 기록만 남기고 보상은 하지 않는다. 확인 대화상자를 거쳐야 보낸다.
 const props = defineProps({
-  authorId: { type: Number, required: true }, name: { type: String, required: true },
-  week: { type: String, required: true }, final: Boolean,
-  // 결정 기록을 아직 못 읽었거나 실패하면 심사를 막는다(이미 결정이 있는지 모르는 채로 보내지 않게).
-  ready: Boolean, warnings: { type: Array, default: () => [] },
+  authorId: { type: String, required: true }, name: { type: String, required: true },
+  week: { type: String, required: true }, current: { type: Object, default: null },
+  warnings: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['done'])
-const note = ref('')
-const picked = ref('')
+const emit = defineEmits(['done', 'conflict'])
+const pending = ref(pendingReview(props.authorId, props.week))
+const note = ref(pending.value?.body.note ?? '')
+const picked = ref(null)
 const error = ref('')
 const busy = ref(false)
 const dialog = ref(null)
-watch([note, () => props.week, () => props.authorId], () => { error.value = '' })
+const memo = ref(null)
 
 function choose(decision) {
   error.value = ''
-  if (decision === 'held' && !note.value.trim()) { error.value = '보류하는 이유를 적어 주세요. 감사 기록에 남습니다.'; return }
-  picked.value = decision
+  if (decision === 'held' && !note.value.trim()) {
+    error.value = '보류하는 이유를 적어 주세요.'
+    memo.value?.focus()
+    return
+  }
+  picked.value = {
+    week_start: props.week, decision, note: note.value.trim(),
+    expected_publication_id: props.current.publication_id,
+    expected_review_id: props.current.latest_review_id,
+  }
   dialog.value?.showModal()
 }
 function close() {
   if (busy.value) return
   dialog.value?.close()
-  picked.value = ''
+  picked.value = null
 }
-async function confirm() {
+async function confirm(body, key) {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    // 결과를 모르는 채 실패한 제출은 같은 내용이면 같은 키로 다시 보낸다(submitReview).
-    const body = { week_start: props.week, decision: picked.value, note: note.value.trim() }
-    await submitReview(props.authorId, body)
-    const name = decisions[body.decision]
+    await submitReview(props.authorId, body, key ? () => key : undefined)
+    pending.value = null
     note.value = ''
     busy.value = false
     close()
-    emit('done', name + ' 결정을 기록했습니다.')
+    emit('done', decisions[body.decision] + ' 결정을 기록했습니다.')
   } catch (err) {
-    error.value = err.message
-  } finally { busy.value = false }
+    pending.value = pendingReview(props.authorId, props.week)
+    busy.value = false
+    close()
+    error.value = pending.value ? '심사 결과를 확인하지 못했습니다. 같은 요청으로 결과를 확인해 주세요.' : err.message
+    if (err.status === 409 || err.status === 404) emit('conflict')
+  } finally {
+    busy.value = false
+  }
 }
 </script>
+
 <template>
-  <form class="stack" @submit.prevent>
-    <label>심사 메모
-      <textarea v-model="note" rows="3" maxlength="500" :disabled="busy" placeholder="보류할 때는 꼭 적어 주세요. 연락처나 개인정보는 적지 마세요."></textarea>
-    </label>
-    <small>승인·보류는 기록만 남깁니다. 보상은 자동으로 지급되지 않습니다.</small>
-    <p v-if="error && !picked" role="alert">{{ error }}</p>
-    <div class="tools">
-      <button type="button" class="primary" :disabled="busy || !ready" @click="choose('approved')">승인</button>
-      <button type="button" :disabled="busy || !ready" @click="choose('held')">보류</button>
-    </div>
+  <form v-if="current?.is_final || pending || error" class="stack" @submit.prevent>
+    <template v-if="pending">
+      <p>결과 확인 대기 · {{ decisions[pending.body.decision] }}</p>
+      <button type="button" :disabled="busy" @click="confirm(pending.body, pending.key)">같은 요청으로 결과 확인</button>
+    </template>
+    <template v-else-if="current?.is_final">
+      <label>심사 메모
+        <textarea ref="memo" v-model="note" rows="3" maxlength="500" :disabled="busy"
+          placeholder="보류할 때는 꼭 적어 주세요. 연락처나 개인정보는 적지 마세요." @input="error = ''"></textarea>
+      </label>
+      <small>보상은 수동으로 지급합니다.</small>
+      <div class="tools">
+        <button type="button" class="primary" :disabled="busy" @click="choose('approved')">승인</button>
+        <button type="button" :disabled="busy" @click="choose('held')">보류</button>
+      </div>
+    </template>
+    <p v-if="error" role="alert">{{ error }}</p>
     <dialog ref="dialog" aria-labelledby="review-title" @cancel.prevent="close">
-      <div class="stack">
-        <h2 id="review-title">{{ decisions[picked] }} 결정을 기록할까요?</h2>
+      <div v-if="picked" class="stack">
+        <h2 id="review-title">{{ decisions[picked.decision] }} 결정을 기록할까요?</h2>
         <p>{{ name }} · {{ weekRange(week) }} 주</p>
-        <p v-if="!final" class="tag warn">잠정 주입니다. 확정되면 지표가 바뀔 수 있습니다.</p>
-        <p v-if="warnings.length" class="tag warn">데이터 품질 경고: {{ warnings.map(checkLabel).join(', ') }}</p>
-        <p class="muted">{{ note.trim() || '메모 없음' }}</p>
-        <small>결정은 감사 기록에 남고 고칠 수 없습니다. 바꾸려면 새 결정을 남기세요. 보상은 자동으로 지급되지 않습니다.</small>
-        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="warnings.length" class="tag warn">데이터 품질 경고 · {{ warnings.map(checkLabel).join(', ') }}</p>
+        <p class="muted">{{ picked.note || '메모 없음' }}</p>
+        <small>결정을 바꾸려면 새 결정을 기록하세요. 메모는 심사 이력에 남습니다.</small>
         <div class="tools">
-          <button type="button" class="primary" :disabled="busy" @click="confirm">{{ busy ? '기록 중…' : decisions[picked] + ' 확정' }}</button>
+          <button type="button" class="primary" :disabled="busy" @click="confirm(picked)">{{ busy ? '기록 중…' : decisions[picked.decision] + ' 확정' }}</button>
           <button type="button" autofocus :disabled="busy" @click="close">취소</button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { expect,it } from 'vitest'
-import { sectionFor, groups, hiddenUnlessPermitted, withDevSections } from '../../src/views/admin/sections'
+import { sectionFor, groups, hiddenUnlessPermitted } from '../../src/views/admin/sections'
 it('기존 주소와 세부 권한을 보존한다',()=>{
   expect(Object.values(groups).flat()).toHaveLength(22)
   expect(sectionFor('#content?period=7d',['statistics'])).toBe('content')
@@ -24,7 +24,4 @@ it('계정 성장 분석은 준비 신호(creators)가 있을 때만 Staff 모�
     expect(sectionFor('#creators?week=2026-12-21&author=1000', ['overview', 'creators'], role)).toBe('creators')
   }
   expect(sectionFor('#creators', ['overview', 'creators'], 'member')).toBe('overview')
-  // 개발 서버의 모의 자료만 준비 신호를 대신한다.
-  expect(withDevSections(['overview'], false)).toEqual(['overview'])
-  expect(withDevSections(['overview'], true)).toEqual(['overview', 'creators'])
 })

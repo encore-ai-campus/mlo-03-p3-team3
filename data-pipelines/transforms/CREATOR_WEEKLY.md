@@ -49,6 +49,17 @@
 
 `DQ-CR03`과 `DQ-CR04`의 경고는 해당 게시본에 저장한다. 기존 MariaDB 품질 표는 Gold 게시 후 그 결과를 반영한다. SQL 기록이 실패한 경우 같은 번호를 유지한 채 재시도로 품질 표를 다시 동기화할 수 있다. [품질 기준](../../docs/design/creator-growth-pipeline.md#43-작성자-주간-품질-검사)
 
+## 관리자 제공 표에 게시 (Phase 5)
+
+[creator_weekly_serving.py](creator_weekly_serving.py)는 `run_day`가 주마다 Gold를 쓴 직후 그 주의 완료 정보를 받아 `tmi_admin.creator_weekly`와 `creator_weekly_publications`에 넣습니다. 설계는 [Phase 5 제공 표](../../docs/design/creator-growth-admin-serving.md#3-게시-재처리와-심사-연결)입니다.
+
+- 받는 조건: 월요일 주, 완료 7일(`clean/events`)과 마지막 수신일의 `raw/events`, 일요일 `clean/users` 사본, 7일·수신일의 `lake_daily` 중요 검사(DQ-U03·C03·C04) 번호, UTC 계산 시각이 수신 마감 뒤, 확정 주는 일요일 + 7일까지 수신, CR01~04 결과가 모두 있고 CR01·02 통과. 하나라도 어긋나면 그 주를 멈추고 이전 게시를 그대로 둡니다.
+- 쓰기 전에 Gold 행을 작성자 순으로 읽어 행 수·합계·NULL 수·행 지문·`source_fingerprint`를 완료 정보와 대조합니다. 범위를 넘는 횟수(JavaScript 안전 정수), 소수 4자리를 넘는 비율, 노출 100 미만인데 반응률이 있는 행은 잘라 넣지 않고 멈춥니다. `follower_net`은 여기서 `received_follow_count - lost_follower_count`로 만듭니다.
+- 한 주가 한 트랜잭션입니다. 게시 상태 행을 잠그고 주 전체 DELETE → 1,000행씩 INSERT → MariaDB 행 지문 대조 → `dq_check_runs`·게시 상태 순으로 쓰고 커밋합니다. `aggregation_freshness`에는 쓰지 않습니다. 관리자 상단 바가 그 표의 모든 행 중 가장 큰 지연으로 상태를 정하므로 주 단위 행이 있으면 화면 전체가 늘 '지연'으로 보입니다(v0.29.0 슬롯도 같음). 주의 계산·게시 시각은 `creator_weekly_publications`에 있습니다. 같은 번호와 같은 지문은 아무것도 바꾸지 않고 0을 돌려주며, 같은 번호에 다른 지문, 낮은 번호, 확정 → 잠정은 거부합니다.
+- Gold가 바뀌지 않은 주도 매번 다시 넘깁니다. MariaDB 쓰기만 실패했다면 다음 실행에서 Gold 번호를 그대로 두고 그 주만 채웁니다. 실패는 `pipeline_runs`의 `creator_weekly_serving`에 남습니다.
+- DQ-CR03·04 경고는 `quality_warning`에 `{check_id, severity, status}` 목록으로 남고 화면에 함께 보입니다.
+- 주 종료 뒤 365일이 지난 주는 지표와 게시 상태를 함께 지웁니다. 심사와 감사 기록은 지우지 않습니다(730일, 승인된 보존 작업).
+
 ## 받은 반응 공용 함수 (`mart.received`)
 
 `fact_member_day`(요청서 5)와 `fact_creator_week`가 함께 씁니다(표 규칙 T7).
@@ -87,6 +98,13 @@ WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
    GRANT SELECT (id, action_type, target_type, target_id, created_at) ON tmi_admin.moderation_actions TO 'tmi_spark'@'<VM IP>';
    ```
 
+   관리자 제공 표 게시에는 아래 권한이 더 필요합니다. `dq_checks`·`dq_check_runs`·`pipeline_runs`는 `lake_daily`와 같습니다. 운영 적용은 별도 승인 뒤 합니다.
+
+   ```sql
+   GRANT SELECT, INSERT, UPDATE, DELETE ON tmi_admin.creator_weekly_publications TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT, INSERT, DELETE ON tmi_admin.creator_weekly TO 'tmi_spark'@'<VM IP>';
+   ```
+
 2. [배포](../../infra/spark/README.md#배포)하면 `install_spark.sh`의 `batches`에 있어 06:30에 예약됩니다. 권한이 없으면 이 작업만 실패하고 다른 작업에는 영향이 없습니다.
 
 ## 시험
@@ -95,4 +113,4 @@ WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
 cd tests/backend && python -m pytest tests/events/test_creator_weekly.py
 ```
 
-사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. Gold의 저장·롤링·품질 시험은 `tests/events/test_creator_weekly_gold.py`에 있습니다. [Phase 4 측정과 재현](../../docs/design/creator-growth-phase4-record.md)
+사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. Gold의 저장·롤링·품질 시험은 `tests/events/test_creator_weekly_gold.py`에 있습니다. 관리자 제공 표 게시는 `tests/events/test_creator_weekly_serving.py`(완료 정보 검증, 격리 MariaDB가 있으면 주 교체·동시 게시·심사 경합)와 `tests/events/test_creator_weekly_serving_gold.py`(pyspark와 격리 MariaDB가 모두 있을 때, 실제 Gold 게시본 → MariaDB, 재실행·확정 승격·실패 뒤 채우기)에 있습니다. 격리 MariaDB는 `CREATOR_TEST_ADMIN_URL`(`tmi`, 소유 계정)과 `CREATOR_TEST_LOADER_URL`(`tmi_admin`, [게시 계정 권한](../../infra/local/creator-weekly-grants.sql))로 넘기며 `127.0.0.1`만 받습니다. [Phase 4 측정과 재현](../../docs/design/creator-growth-phase4-record.md)
