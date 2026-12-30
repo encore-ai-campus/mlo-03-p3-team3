@@ -6,7 +6,7 @@ import math
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import islice
 from tempfile import TemporaryFile
@@ -422,7 +422,9 @@ def completed_manifest(info: Mapping) -> CompletedWeek:
             ),
             "Gold 완료본에 일별 검사 또는 회원 사본 증빙이 없습니다.",
         )
-        computed = datetime.fromisoformat(info["computed_at"].removesuffix("Z") + "+00:00")
+        computed = datetime.fromisoformat(info["computed_at"].removesuffix("Z"))
+        if computed.tzinfo is None:  # Gold는 naive UTC 뒤에 Z를 붙인다
+            computed = computed.replace(tzinfo=UTC)
         require(
             computed.utcoffset() == timedelta(0)
             and datetime.fromisoformat(info["cutoff_utc"]) == bounds(sunday)[1]

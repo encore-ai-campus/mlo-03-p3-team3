@@ -38,7 +38,7 @@ CLEAN = [
 def fixture_clock(monkeypatch):
     for module in (job, serving):
         monkeypatch.setattr(module, "yesterday", lambda: FACT_SUNDAY)
-    tick = at(FACT_SUNDAY, 30)
+    tick = at(FACT_SUNDAY, 30).replace(tzinfo=None)  # 운영 utcnow()처럼 naive UTC
 
     def next_tick():
         nonlocal tick
@@ -196,7 +196,7 @@ def test_monday_runs_publish_gold_weeks_to_mariadb_and_retry_failed_loads(
             text("SELECT COUNT(*) FROM tmi_admin.aggregation_freshness WHERE pipeline = :job"),
             {"job": serving.JOB},
         )
-    assert computed.isoformat(timespec="milliseconds") + "Z" == gold_next["computed_at"]
+    assert computed == serving.completed_manifest(gold_next).computed_at
     assert fresh == 0  # 관리자 상단 바의 최대 지연에 주 단위 행을 섞지 않는다
     assert failed_runs(maria) == failed_before + 1
     assert following.publication_id == gold_next["publication_id"]
