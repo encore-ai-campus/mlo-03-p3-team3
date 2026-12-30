@@ -76,3 +76,60 @@ tests:
       - {series: 'node_systemd_unit_state{name="tmi-outbox-publisher.service", state="active", host="b"}', values: '_x20 1x40'}
     alert_rule_test:
       - {eval_time: 25m, alertname: OutboxPublisherDown}
+
+  - name: 검색 서버 오류 급증과 복구
+    interval: 30s
+    input_series:
+      - {series: 'tmi_search_api_requests_total{instance="a"}', values: '0+8x32'}
+      - {series: 'tmi_search_api_failures_total{instance="a"}', values: '0x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="a"}', values: '0+30x32'}
+      - {series: 'tmi_search_api_requests_total{instance="b"}', values: '0+2x15 30x17'}
+      - {series: 'tmi_search_api_failures_total{instance="b"}', values: '0+2x15 30x17'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="b"}', values: '0+30x32'}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: SearchApiHighFailureRate}
+      - eval_time: 6m
+        alertname: SearchApiHighFailureRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "최근 5분 검색 API 응답 50건 이상에서 서버 오류율 10% 이상이 2분간 지속됨"}
+      - {eval_time: 14m, alertname: SearchApiHighFailureRate}
+
+  - name: 적은 표본으로 울리지 않는다
+    interval: 30s
+    input_series:
+      - {series: 'tmi_search_api_requests_total{instance="a"}', values: '0+2x32'}
+      - {series: 'tmi_search_api_failures_total{instance="a"}', values: '0+2x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="a"}', values: '0+30x32'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: SearchApiHighFailureRate}
+
+  - name: 인스턴스별 비율의 평균 대신 전체 건수로 계산한다
+    interval: 30s
+    input_series:
+      - {series: 'tmi_search_api_requests_total{instance="a"}', values: '0+30x32'}
+      - {series: 'tmi_search_api_failures_total{instance="a"}', values: '0x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="a"}', values: '0+30x32'}
+      - {series: 'tmi_search_api_requests_total{instance="b"}', values: '0+1x32'}
+      - {series: 'tmi_search_api_failures_total{instance="b"}', values: '0+1x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="b"}', values: '0+30x32'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: SearchApiHighFailureRate}
+
+  - name: 수집 중단 뒤의 오래된 파일을 무시한다
+    interval: 30s
+    input_series:
+      - {series: 'tmi_search_api_requests_total{instance="a"}', values: '0+20x32'}
+      - {series: 'tmi_search_api_failures_total{instance="a"}', values: '0+12x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="a"}', values: '0x32'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: SearchApiHighFailureRate}
+
+  - name: 검색 응답이 없을 때 오류로 판단하지 않는다
+    interval: 30s
+    input_series:
+      - {series: 'tmi_search_api_requests_total{instance="a"}', values: '0x32'}
+      - {series: 'tmi_search_api_failures_total{instance="a"}', values: '0x32'}
+      - {series: 'tmi_search_api_collected_timestamp_seconds{instance="a"}', values: '0+30x32'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: SearchApiHighFailureRate}

@@ -1,4 +1,4 @@
-# 이벤트 파이프라인 경보 (#252). kafka_exporter와 node_exporter(systemd)의 값만 쓴다.
+# 이벤트 파이프라인 경보 (#252). 기존 Kafka·systemd 경보와 선택형 검색 API 응답 경보(#469).
 # 규칙을 고치면 infra/monitoring/tests/tmi-pipeline.test.yml도 함께 고친다.
 groups:
   - name: tmi-pipeline
@@ -58,3 +58,23 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "처리하지 못해 격리한 이벤트가 있음. tmi.dlq.quarantined.v1 확인"
+
+  # N04 서비스 장애는 API 요청 수를 기준으로 한다. 회원별 행동이나 무결과율과 섞지 않는다.
+  - name: tmi-search-api
+    rules:
+      - alert: SearchApiHighFailureRate
+        expr: |
+          (
+            sum(increase(tmi_search_api_failures_total[5m])
+              and (time() - tmi_search_api_collected_timestamp_seconds < 90))
+            /
+            sum(increase(tmi_search_api_requests_total[5m])
+              and (time() - tmi_search_api_collected_timestamp_seconds < 90))
+          ) >= 0.10
+          and on ()
+          sum(increase(tmi_search_api_requests_total[5m])
+            and (time() - tmi_search_api_collected_timestamp_seconds < 90)) >= 50
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 5분 검색 API 응답 50건 이상에서 서버 오류율 10% 이상이 2분간 지속됨"
