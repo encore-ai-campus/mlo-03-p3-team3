@@ -1,7 +1,7 @@
 # 계정 성장 분석 Phase 5 · 관리자 제공 테이블
 
-- ID TMI-CRG-P5-001 · 2026-12-30 · 상태 **제안** · CRG-F2/F3
-- [성장 파이프라인 §5·§10](creator-growth-pipeline.md) · [요청서 6](../planning/data-requests/06-creator-growth.md#5-함께-개발할-기능) · [Phase 6 API](creator-growth-admin-api.md) · [ERD](erd.md#103-계정-성장-분석-제공-표-승인-대기)
+- ID TMI-CRG-P5-001 · 2026-12-30 · 상태 **설계 승인** · CRG-F2/F3
+- [소유자 결정](creator-growth-pipeline.md#phase-56-소유자-결정-2026-12-30) · [요청서 6](../planning/data-requests/06-creator-growth.md#5-함께-개발할-기능) · [Phase 6 API](creator-growth-admin-api.md) · [ERD](erd.md#103-계정-성장-분석-제공-표)
 
 ## 1. 근거와 상태
 
@@ -12,7 +12,7 @@
 | 관측 | [Draft #511](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/511) [64e3db5](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/64e3db5047ae558dbd080f01514510be2f67da40/data-pipelines/transforms/mart.py)의 `received_rows()`·`received(grain="day"\|"week")`가 작성자에게 받은 반응을 붙이고 기간 내 고유 쌍을 센다. `creator_weekly.week()`은 결과를 반환하고 Gold에 쓰지 않는다. 회원 사본이 없으면 운영자 제외를 건너뛰는 경로가 있으므로 관리자 게시에는 별도의 필수 조건이 필요하다. 요청서 5의 `member_retention.RECEIVED` 전환과 완료 기준 조정도 후속이다. |
 | 관측 | 로컬 참조 `.docs/db/{README,admin-analytics,admin-data,admin-moderation,sns-accounts}.md`, [설치 SQL](../../database/schema/install.sql), [관리자 ORM](../../services/admin/backend/tmi_admin/modules/admin/models.py)을 대조했다. 집계 표의 논리 참조와 `admin_audit_logs.actor_id`의 물리 FK, `users.handle`과 `profiles.nickname`의 분리, `BIGINT UNSIGNED` ID 관례를 따른다. 저장소 코드·DDL에서 확인한 사항이며 실제 배포 데이터 상태는 미검증이다. |
 | 확정 | 가상 회원은 동일 집계하고 `is_virtual`만 표시한다. 좋아요와 북마크는 주 안에서 (회원, 게시물) 고유 쌍을 센다. 자기 활동, 운영자, 광고 게시물, 비회원 노출은 제외한다. 광고주 프로필의 일반 글은 포함한다. 반응률 분모는 회원의 피드 노출이고 100 미만이면 NULL이다. 운영자가 승인·보류를 기록하고 보상은 수동이다. 스키마 적용은 Owner의 별도 승인 대상이다. |
-| 제안 | Spark가 Gold를 만들고 같은 작업의 SQLAlchemy 연결이 MariaDB로 제공한다. API는 제공 표만 읽고 계산과 재처리는 Spark가 맡는다. [표 규칙 T2·T7·T9](../data/table-rules.md#2-지킬-것)에 따라 기존 레이크 표와 공용 함수를 사용한다. |
+| 설계 승인 | Spark가 Gold를 만들고 같은 작업의 SQLAlchemy 연결이 MariaDB로 제공한다. API는 제공 표만 읽고 계산과 재처리는 Spark가 맡는다. [표 규칙 T2·T7·T9](../data/table-rules.md#2-지킬-것)에 따라 기존 레이크 표와 공용 함수를 사용한다. |
 | TBD | Phase 4의 실제 Gold 스키마, 주별 완료 정보, 버전·순서 계약, 오래된 주 복구 범위와 `clean.users` 전환 시점. 운영 GRANT·타이머·적재 성공 여부는 각 담당이 확인한다. |
 
 ```mermaid
@@ -24,13 +24,13 @@ flowchart LR
   A --> R[(심사 이력과 감사 로그)]
 ```
 
-## 2. MariaDB 스키마 제안
+## 2. MariaDB 스키마
 
 InnoDB, `utf8mb4_unicode_ci`, UTC `DATETIME(3)`를 기본으로 한다. 아래 `NOT NULL` 열은 모두 필수이며 별도 기본값이 없다. 불리언은 0/1 CHECK를 둔다. `week_start`는 KST 월요일이고 `WEEKDAY(week_start)=0`을 검사한다.
 
 ### creator_weekly
 
-한 행은 게시된 기준 주의 작성자 한 명이다. PK는 `(week_start, author_id)`다. 작성자 ID는 `tmi.users.id`에 대한 논리 참조이며, 계정·Gold 정정 및 보존 종료가 심사 삭제로 전파되지 않는다. 주 게시 상태를 먼저 준비하는 조건에서 `week_start`는 아래 게시 표에 `ON DELETE RESTRICT`로 참조하는 방안을 제안한다.
+한 행은 게시된 기준 주의 작성자 한 명이다. PK는 `(week_start, author_id)`다. 작성자 ID는 `tmi.users.id`에 대한 논리 참조이며, 계정·Gold 정정 및 보존 종료가 심사 삭제로 전파되지 않는다. 주 게시 상태를 먼저 준비하고 `week_start`는 아래 게시 표를 `ON DELETE RESTRICT`로 참조한다.
 
 | 열 | 자료형 | NULL과 제약 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ InnoDB, `utf8mb4_unicode_ci`, UTC `DATETIME(3)`를 기본으로 한다. 아래 `
 
 ### creator_reviews
 
-append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, author_id)`를 재심사할 때 새로 추가한다. 가장 큰 `id`가 최신 결정이다. `creator_weekly` 또는 게시 표에 물리 FK를 두지 않는다. `reviewer_id`는 `tmi.users.id`의 논리 참조를 제안한다. 5장 초안의 물리 FK는 계정 정리와 독립적인 보존을 막으므로 Owner가 확정해야 한다. 기존 감사 표의 `actor_id` FK는 현행 제약을 따른다.
+append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, author_id)`를 재심사할 때 새로 추가한다. 가장 큰 `id`가 최신 결정이다. `creator_weekly` 또는 게시 표에 물리 FK를 두지 않는다. `reviewer_id`는 `tmi.users.id`에 대한 논리 참조이며 계정 정리와 독립적으로 보존한다. 기존 감사 표의 `actor_id` FK는 현행 제약을 따른다.
 
 | 열 | 자료형 | NULL과 제약 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, aut
 | `metric_snapshot` | `JSON` | NOT NULL. 당시 화면 판단 지표(§3), 판본·확정 표시를 보존. 사용자명·메일·게시물 본문·메모·인증값 제외. |
 | `created_at` | `DATETIME(3)` | NOT NULL, DB 기본 `CURRENT_TIMESTAMP(3)`, UTC 세션. |
 
-### creator_weekly_publications · 추가 표 승인 필요
+### creator_weekly_publications
 
 한 행은 게시된 주 하나다. PK `week_start DATE`, 모두 NOT NULL. `publication_id BIGINT UNSIGNED`(양수, 대상 주별 Gold 검증 완료본 증가 번호), `metric_version VARCHAR(32)` ASCII(정의 묶음), `is_final BOOLEAN`, `computed_at DATETIME(3)`(Gold 계산 UTC), `published_at DATETIME(3)`(MariaDB 게시 UTC), `row_count BIGINT UNSIGNED`, `source_fingerprint CHAR(64)` ASCII(정규화 산출물·입력 버전의 SHA-256 소문자 16진수), `quality_warning JSON`(체크 ID·심각도·결과 목록, 미발생 시 빈 배열). `member_removal`을 포함한 개인 정정은 게시 번호 증가로 표시한다. 지표 행에서 `is_final`·`computed_at`·`metric_version`을 중복 저장하지 않고 이를 함께 읽는다.
 
@@ -81,7 +81,7 @@ append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, aut
 | `creator_reviews` | IDX `(week_start, id)`, IDX `(author_id, id)`, IDX `(created_at, id)` | 주 전체·계정 전체 이력, 순서가 정해진 감사 보존 삭제. |
 | `creator_weekly_publications` | PK `(week_start)` | 주 상태·행 수·게시 번호 확인, 발행 트랜잭션 잠금과 기간 삭제. |
 
-테이블 전체의 일회성 집계는 요청의 일관 읽기에서 시행한다. `EXPLAIN`은 배포 대상 버전과 같은 격리 MariaDB에서 후보 기본 필터·세 정렬·NULL 뒤쪽·동점·해당 주 최신 심사·작성자 기간을 확인한다. 이 문서 시점에는 실행 계획과 처리 시간이 미검증이다.
+테이블 전체의 일회성 집계는 요청의 일관 읽기에서 시행한다. `EXPLAIN`은 배포 대상 버전과 같은 격리 MariaDB에서 설정된 후보 필터 및 필터 해제·세 정렬·NULL 뒤쪽·동점·해당 주 최신 심사·작성자 기간을 확인한다. 이 문서 시점에는 실행 계획과 처리 시간이 미검증이다.
 
 ## 3. 게시, 재처리와 심사 연결
 
@@ -91,12 +91,12 @@ append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, aut
 4. Gold 전량은 트랜잭션 밖에서 제한된 배치 크기로 검증한 뒤 한 InnoDB 트랜잭션에서 해당 주 PK를 확보하고 잠근다. 신규 주는 PK 유일 삽입으로 서로의 생성을 직렬화한다. 이미 게시한 번호·fingerprint이면 시각과 심사에 손대지 않고 성공으로 반환한다. 낮은 번호나 확정→잠정은 거부한다. 새 번호이면 주 전체 DELETE → 묶음 INSERT → 정합성 대조 → 게시 상태·DQ·freshness를 갱신하고 커밋한다. `save_checks(Connection, ...)` 형태의 [트랜잭션 재사용](../../data-pipelines/transforms/lake_daily.py)을 따른다. 실패 시도는 `pipeline_runs`로 추적하고 게시에 노출된 DQ·freshness는 기존 주와 함께 유지한다. `aggregation_freshness.pipeline='creator_weekly'`에는 API가 사용할 최신 주의 게시 정보와 지연을 기록하며 과거 정정의 별도 이력은 실행 기록에 남긴다.
 5. 읽기는 한 요청의 일관 스냅샷에서 상태·지표·심사를 조회한다. 커밋 전 실패는 롤백, 커밋 응답 유실은 주의 게시 번호·fingerprint를 재확인하고 같은 입력을 재시도한다. 원본이 불완전하거나 보존 범위를 넘어서면 기존 제공값을 유지하고 원천 복구 승인을 받는다. 잘못된 게시를 되돌릴 때는 검증된 결과를 더 높은 정정 번호로 다시 게시하며, 가림/삭제 요청을 반영한 버전만 복원한다.
 6. 늦은 이벤트·삭제·상태 정정으로 Gold에서 사라진 계정은 주 교체로 함께 사라진다. 원천 정정의 영향은 4주 비교의 다음 4주, 꾸준함의 다음 7주, 상승 연속 구간이 끊길 때까지, 팔로워 항등식의 다음 주까지 추적한다. 적용 순서는 오래된 주부터이며 원자성의 단위는 한 주다. 원천 유실과 확인된 빈 파티션을 구분한다. 일반 게시물 삭제의 과거 받은 활동 집계는 §2 파이프라인 정의를 따르고 개인정보 정정·삭제는 승인된 별도 정정 입력으로 처리한다.
-7. 심사와 감사 한 건은 같은 트랜잭션에서 추가한다. 최신 결정과 독립적으로 심사 당시 `CreatorWeek` 숫자·상태(이름과 결정 미포함), 게시 번호·지표 버전을 보존한다. 현재 게시 번호가 달라지거나 해당 지표 행이 없어지면 과거 결정은 그대로 보이고 현재판 유효 결정은 없다. 화면은 재확인 상태를 표시한다. 완전히 동일한 재실행은 게시 번호를 바꾸지 않아 심사를 다시 요구하지 않는다.
+7. 심사와 감사 한 건은 같은 트랜잭션에서 추가한다. 심사 당시 `CreatorWeek` 숫자·상태(이름과 결정 미포함), 게시 번호·지표 버전을 보존한다. 재게시로 해당 작성자의 심사 근거 지표·상태·지표 버전이 달라지거나 지표 행이 없어지면 기존 승인·보류는 이력에 유지하고 화면에 근거 변경을 표시한다. 게시 번호·시각만 달라지고 해당 작성자의 심사 근거가 같으면 변경 표시를 붙이지 않는다. 새 심사 요청은 현재 게시 번호를 확인한다.
 
-## 4. 보존과 삭제 제안
+## 4. 보존과 삭제
 
 - 주간 지표·주 게시 상태는 해당 주 종료 후 KST 365일 경과 시 지표부터 제거한다. 만료된 주는 배치 재실행으로 되살리지 않는다. Gold·Silver의 서로 다른 보존 기간 때문에 365일 전체를 원천에서 다시 만들 수 있다는 보장은 없다.
-- 심사 본문·멱등 키·판단 근거 및 해당 감사 이벤트는 **730일 검토안**이다. 기간 기준은 심사 UTC 생성 시각이며 다른 감사 이벤트의 정책은 기존 담당에게 확인한다. 평상시 앱과 배치에 심사·감사 UPDATE/DELETE를 주지 않는다. 보존 종료·삭제 요청은 승인된 데이터 관리 작업에서 대상·이유·기간을 확인하고 심사와 대응 감사 정리를 함께 처리한다. 법적 보존 예외와 백업의 별도 만료·복구 후 삭제 재적용 절차는 Owner 결정이다.
+- 심사 본문·멱등 키·판단 근거 및 해당 감사 이벤트는 **730일** 보존한다. 기간 기준은 심사 UTC 생성 시각이다. 평상시 앱과 배치에 심사·감사 UPDATE/DELETE를 주지 않는다. 보존 종료·삭제 요청은 승인된 데이터 관리 작업에서 대상·이유·기간을 확인하고 심사와 대응 감사 정리를 함께 처리한다. 개별 법적 보존 예외와 백업 만료·복구 후 삭제 절차는 실행 전 소유자가 확인한다.
 - 탈퇴 회원/프로필 없는 계정의 이름은 현재 조인에서 숨긴다. 승인된 개인 삭제 절차는 Gold·관리자 지표의 재게시, 별도 심사·감사 접근 제한/가명화 또는 삭제, 로그·백업 만료 범위를 정한다. 기존 감사 actor FK를 자동 삭제로 바꾸지 않는다. 메모에 개인정보를 적지 않도록 안내하고 일반 운영 로그에서 메모·멱등 키·사용자 식별 필드를 제거한다.
 
 ## 5. 번호와 구현 순서
@@ -105,10 +105,10 @@ append-only다. 한 행은 심사 한 건이고 PK는 `id`다. `(week_start, aut
 
 | 순서 | 구현 PR 위치와 작업 |
 | --- | --- |
-| 1. 승인·의존성 | [ERD](erd.md#103-계정-성장-분석-제공-표-승인-대기)의 제안과 Gold 계약, 번호 예약을 확정한다. Phase 4가 `contracts/lake/tables.json`, `docs/data/gold-dictionary.md`와 Gold 완료 정보를 동기화한다. |
+| 1. 의존성과 번호 예약 | 승인된 [ERD](erd.md#103-계정-성장-분석-제공-표)를 기준으로 Gold 계약을 확인하고 번호를 예약한다. Phase 4가 `contracts/lake/tables.json`, `docs/data/gold-dictionary.md`와 Gold 완료 정보를 동기화한다. |
 | 2. 호환 DDL·설치본 | 새 `database/migrations/031_create_creator_admin_tables.sql`(후보 이름)을 추가한다. 상태 → 지표 → 심사 → 자산/정의 등록 순으로 진행한다. 기존 설치는 새 번호 순서, 신규 설치는 [database/schema/install.sql](../../database/schema/install.sql)의 생성 및 INSERT 절, [README.md](../../database/schema/README.md)의 업그레이드 절과 [verify.sql](../../database/schema/verify.sql)의 검증을 함께 맞춘다. 기존 설치본을 운영 DB에 재실행하지 않는다. |
 | 3. ORM·메타데이터 | 새 `services/admin/backend/tmi_admin/modules/admin/creators/models.py`에 `creator_*` 매핑을 둔다. 기존 [admin/models.py](../../services/admin/backend/tmi_admin/modules/admin/models.py)의 `AuditLog`를 사용한다. `data_assets`는 새 설치본 하단과 새 마이그레이션에 계정 지표·심사·게시 상태의 분류/권한/보존을 등록한다. `metric_definitions`도 같은 두 SQL에서 `creator_engagement_rate`, `creator_engagement_change_ratio`, `creator_active_weeks_8w`, `creator_follower_net`의 버전·정의를 함께 넣는다. `dq_checks` 등록은 [lake_daily.py](../../data-pipelines/transforms/lake_daily.py)의 `CHECKS`·`save_checks` 및 새 SQL 초기 정의를 동기화하고 `dq_check_runs`에는 성공적으로 게시한 주의 검사 결과를 쓴다. |
 | 4. GRANT·격리 검증 | 로컬 경로 [infra/local/grants.sql](../../infra/local/grants.sql). 관리자 앱은 새 표 SELECT와 심사/감사 INSERT만 필요하다. 게시 작업은 `creator_weekly`, 주 상태, freshness 및 DQ에 필요한 읽기·쓰기만 보유한다. [CREATOR_WEEKLY.md](../../data-pipelines/transforms/CREATOR_WEEKLY.md)와 [LAKE_DAILY.md](../../data-pipelines/transforms/LAKE_DAILY.md)에 배치 권한 기준을 적고 운영 GRANT는 별도 승인한다. 격리 MariaDB에서 빈 설치와 030 업그레이드를 각각 검증하고 권한별 거부, 행 잠금, 트랜잭션 롤백, 실행 계획을 검사한다. |
 | 5. 제공 전환 | [creator_weekly.py](../../data-pipelines/transforms/creator_weekly.py)에 게시 단계를 붙이고 새 `tests/backend/tests/events/test_creator_weekly_serving.py`에서 검증한다. 구·신 슬롯 공존 동안 추가형 DDL → 게시 및 데이터 검증 → 서버 API → access 메뉴·Vue 순서로 켠다. DDL은 암시 커밋되므로 DDL 전에 백업 및 단계별 중지 지점을 확인한다. 실패 시 메뉴·신규 쓰기를 중지하고 추가 표는 다음 수정까지 보존한다. 대상 데이터를 폐기하는 조치는 별도 승인을 받는다. |
 
-구현 전 검증 사례와 Owner 결정 질문은 [API 문서 §5](creator-growth-admin-api.md#5-owner-결정과-검증-사례)에 모았다.
+마이그레이션은 별도 구현 PR에서 작성하고, 운영 적용은 소유자에게 별도로 승인받는다. 구현 전 확인 사항과 검증 사례는 [API 문서 §5](creator-growth-admin-api.md#5-남은-결정과-검증-사례)에 모았다.

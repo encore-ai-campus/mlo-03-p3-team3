@@ -929,9 +929,9 @@ erDiagram
 
 raw·clean·mart는 레이크하우스의 bronze·silver·gold와 같은 뜻입니다.
 
-### 10.3 계정 성장 분석 제공 표 (승인 대기)
+### 10.3 계정 성장 분석 제공 표
 
-CRG-F2/F3의 `tmi_admin` 제공 표 설계 제안입니다. [Phase 5 제공 표](creator-growth-admin-serving.md#2-mariadb-스키마-제안)에 전체 열·타입·제약·인덱스와 보존 기준을 기록합니다. [Phase 6 API](creator-growth-admin-api.md)에서 심사 권한과 판본 비교를 정의합니다.
+소유자가 승인한 CRG-F2/F3의 `tmi_admin` 제공 표 설계입니다. [Phase 5 제공 표](creator-growth-admin-serving.md#2-mariadb-스키마)에 전체 열·타입·제약·인덱스와 보존 기준을 기록합니다. [Phase 6 API](creator-growth-admin-api.md)에서 심사 권한과 판단 근거 변경 표시를 정의합니다.
 
 ```mermaid
 erDiagram
@@ -995,7 +995,7 @@ erDiagram
 | `tmi_admin.creator_reviews` | 승인·보류 한 건. PK `id`, UK `idempotency_key`, 주·계정별 최신/이력 인덱스. 판단 당시 지표·버전과 함께 추가한다. | 관리자 API. 기존 `admin_audit_logs`와 함께 커밋. |
 | `tmi_admin.creator_weekly_publications` | 게시된 주 하나, 빈 주도 포함. PK `week_start`. 지표 행과 같은 트랜잭션으로 공개. | Spark 게시 작업 |
 
-심사에서 주 지표, 게시 판본, 작성자·심사자 연결은 논리 참조입니다. 지표의 재게시·만료 뒤에도 심사 이력에서 당시 판본을 확인할 수 있습니다. 주별 제공 표와 게시 상태 표의 물리 FK는 DELETE RESTRICT 제안입니다. 스키마 적용은 담당자 검토와 Owner 승인 후 별도 구현 PR에서 진행합니다.
+심사에서 주 지표, 게시 판본, 작성자·심사자 연결은 논리 참조입니다. 지표의 재게시·만료 뒤에도 심사 이력에서 당시 판본을 확인할 수 있습니다. 주별 제공 표에서 게시 상태 표를 참조하는 물리 FK에 DELETE RESTRICT를 사용합니다. 마이그레이션은 별도 구현 PR에서 작성하며 운영 적용은 소유자에게 별도로 승인받습니다.
 
 ## 11. 결정이 필요한 사항
 

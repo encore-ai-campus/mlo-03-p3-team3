@@ -124,10 +124,10 @@ flowchart LR
 
 요청서 6장 그대로. 확정 주만, 작성자 단위로 학습·평가 분리, `_card.json`. **가상 회원도 빼지 않고** 비율을 `_card.json`에 적음. `ad_training.py`의 구조와 [공통 열](../data/gold-dictionary.md#4-ai-ready-표)을 따름. 12주 확정이 쌓인 뒤(9장 일정).
 
-## 5. 관리자 제공 표와 API (Phase 5·6, 승인 대기)
+## 5. 관리자 제공 표와 API (Phase 5·6)
 
-- [Phase 5 제공 표](creator-growth-admin-serving.md)는 `tmi_admin.creator_weekly`와 `creator_reviews`의 스키마, 주 단위 게시·복구·보존, 마이그레이션 후보 번호와 적용 순서를 정의한다. 검증된 빈 주와 미게시 주를 구분하는 `creator_weekly_publications`도 승인 대상으로 제안한다. [ERD §10.3](erd.md#103-계정-성장-분석-제공-표-승인-대기)을 함께 확인한다.
-- [Phase 6 API](creator-growth-admin-api.md)는 목록·상세·심사 쓰기·이력 조회의 요청/응답과 권한, 오류, 감사, 동시 요청·재시도 규칙을 정의한다. [Draft #508의 13개 항목](creator-growth-admin-api.md#4-draft-508-항목별-응답과-적응)과 [Owner 결정 및 검증 사례](creator-growth-admin-api.md#5-owner-결정과-검증-사례)를 포함한다.
+- [Phase 5 제공 표](creator-growth-admin-serving.md)는 `tmi_admin.creator_weekly`, `creator_reviews`, `creator_weekly_publications`의 승인된 스키마와 주 단위 게시·복구·보존을 정의한다. 주 게시 상태는 검증된 빈 주와 미게시 주를 구분한다. [ERD §10.3](erd.md#103-계정-성장-분석-제공-표)을 함께 확인한다.
+- [Phase 6 API](creator-growth-admin-api.md)는 목록·상세·심사 쓰기·이력 조회의 요청/응답과 권한, 오류, 감사, 동시 요청·재시도 규칙을 정의한다. [Draft #508의 13개 항목](creator-growth-admin-api.md#4-draft-508-항목별-응답과-적응)과 [남은 결정 및 검증 사례](creator-growth-admin-api.md#5-남은-결정과-검증-사례)를 포함한다.
 
 ## 6. 기술 선택
 
@@ -170,7 +170,7 @@ flowchart LR
 | 2. 공용 함수 | 받은 반응을 세는 함수(`mart.py`), #430의 `RECEIVED`를 이것으로 바꿈(자기 반응 제외) | #430 담당과 합의, 요청서 6 머지 | 같은 날 두 표의 받은 좋아요·댓글·팔로우 합이 같음, 자기 반응 0 | 없음 |
 | 3. 원천 확인 | 새 표 없음. `clean.posts`·`follows`(#429), `clean.users`(#430), `raw.db_moderation_actions`(요청서 3)가 쌓이는지 확인 | 각 담당의 작업 | 작성자 못 찾은 활동 비율, 사본 행 수 = DB 행 수 | **운영 DB GRANT**는 각 사본 담당이 받음(`tmi.posts.author_id`, `tmi.follows`, `tmi_admin.moderation_actions`) |
 | 4. Gold | `creator_weekly.py`(공용 함수 + 주 묶기 + 롤링), `DQ-CR01~04`, 표 목록을 `built`로, 시험(pytest, Spark 있을 때) | 2, 3 | 4.1의 검사, 같은 주 두 번 실행 시 결과 같음, 늦은 기록 넣고 다시 돌리기 | 없음 |
-| 5. 관리자 표 | 마이그레이션(5장), ERD·schema·ORM·`data_assets`, 적재 단계 | 4 | 격리 MariaDB에서 새 설치와 업그레이드 각각, 재적재 시 행 수 같음 | **DB 구조 변경**, 운영 적용 |
+| 5. 관리자 표 | 마이그레이션(5장), ERD·schema·ORM·`data_assets`, 적재 단계 | 4 | 격리 MariaDB에서 새 설치와 업그레이드 각각, 재적재 시 행 수 같음 | 설계 승인 완료, 운영 적용은 별도 소유자 승인 |
 | 6. API·화면 | 5장의 API 4개, `creators.vue`, 감사 로그 | 5 | API 시험, 권한 시험, 화면 단위 시험 | 없음(기능 PR) |
 | 7. CRG-F1 (선택) | 차단·탈퇴에서 `follow.removed` v2(`reason`) | 6 이후 필요할 때 | 컨슈머가 v1·v2 모두 받는지, lake `KNOWN`에 v2 | **이벤트 버전 변경**, 배포 순서(컨슈머 → 레이크 → 백엔드) |
 | 8. AI-ready | `creator_growth_training`, `_card.json` | 확정 12주 | 6장 조건, 기준 주 뒤 값이 특징에 없음 | 학습 자료 접근 권한 |
@@ -189,11 +189,19 @@ flowchart LR
 - 요청서 5의 받은 반응도 자기 반응을 뺌. 공용 함수로 Phase 2에서 만듦.
 - 리뷰 반영: `clean.posts`, `clean.follows`, `clean.users`, `raw.db_moderation_actions`를 읽고 새 Bronze·Silver 표를 만들지 않음.
 
+### Phase 5·6 소유자 결정 (2026-12-30)
+
+- [설계 문서 PR #512](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/512)에서 주별 게시 상태 표와 주간 지표·심사 표의 스키마를 승인했다. 마이그레이션은 후속 구현 PR에서 작성하고, 031은 구현 시 재확인할 미예약 후보다. 운영 적용은 별도 소유자 승인을 받는다.
+- `admin`·`operator`·`analyst`는 조회할 수 있고, `admin`·`operator`는 확정 주를 심사할 수 있다. 작성자는 현재 핸들과 닉네임을 표시하고, 심사자 핸들과 메모는 설계대로 운영자·관리자에게만 제공한다.
+- 활동 주 기준은 요청 필터와 서버 기본값으로 설정할 수 있다. **최근 8주 중 6주는 잠정 검토값**이다. 운영 데이터의 활동 주 분포와 후보 규모를 확인한 뒤 운영 기본값을 결정한다.
+- 재집계로 근거 지표가 바뀌면 기존 승인·보류와 판단 스냅샷을 보존하고 화면에 근거 변경을 표시한다. 지표는 주 종료 후 365일, 심사와 대응 감사 이벤트는 심사 시각부터 730일 보존한다.
+- 같은 게시·심사 버전을 기준으로 제출한 동시 심사 중 한 건만 커밋한다. 필수 원천이나 중요 품질 검사가 미완료인 주는 기존 게시를 유지하고, 최초 게시 전이면 미게시로 남긴다.
+
 **남은 것**
 
 1. #429의 `clean.follows`는 `created_at`과 `captured_at`을 남기고 실행일 기준 KST 전날 사본을 쓴다. 운영 수집 이력과 사본 시각 오차는 [Phase 5 §1](creator-growth-admin-serving.md#1-근거와-상태)의 확인 범위를 따른다.
 2. ~~요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점~~ → 이 작업이 만듦(2026-12-30). 운영 GRANT 승인이 남음.
 3. 요청서 5: GRW-D2 완료 기준을 "자기 반응을 빼기 전 합계"로 바꾸는 것.
-4. 꾸준함 기준(8주 중 6주). 로컬 데이터에서는 작성자 110명 중 90명이 6주 이상이라 거의 거르지 못함.
-5. `creator_weekly`·`creator_reviews`·주 게시 상태의 마이그레이션 승인, 후보 목록을 볼 역할, 확정 주 심사 및 정정·보존 정책. [Owner 질문](creator-growth-admin-api.md#5-owner-결정과-검증-사례)을 확인한다.
+4. 보상 후보의 운영 기본값. 잠정 검토값인 6/8주는 기존 로컬 표본에서 작성자 110명 중 90명에게 해당했다.
+5. Phase 4 Gold 연동과 원천 준비 상태 확인, 구현 시 번호 예약, 운영 스키마 적용 승인. [구현 전 확인 사항](creator-growth-admin-api.md#5-남은-결정과-검증-사례)을 확인한다.
 6. CRG-F1을 할지(이유별 분리가 필요할 때만).
