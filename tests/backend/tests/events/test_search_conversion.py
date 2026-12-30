@@ -1,18 +1,13 @@
 """#468 검색 단계, 미측정과 재계산 안전성."""
 
-import sys
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import search_conversion as flow
+import search_daily as gold
+from ad_mart import session
+from lake import Lake
 from sqlalchemy import create_engine, text
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_conversion as flow  # noqa: E402
-import search_daily as gold  # noqa: E402
-from ad_mart import session  # noqa: E402
-from lake import Lake  # noqa: E402
 
 DAY = date(2026, 12, 30)
 AT = datetime(2026, 12, 30, 14, 59, 50, tzinfo=UTC)

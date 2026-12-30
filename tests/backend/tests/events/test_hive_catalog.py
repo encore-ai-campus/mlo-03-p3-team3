@@ -1,14 +1,9 @@
 """레이크 표의 Hive 등록 문장 (transforms/hive_catalog.py). Spark 없이 문장과 멈추는 조건만 본다."""
 
-import sys
 from datetime import date
-from pathlib import Path
 
+import hive_catalog as hive
 import pytest
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import hive_catalog as hive  # noqa: E402
 
 SEARCHES = [
     ("search_id", "string"),

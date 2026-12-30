@@ -1,35 +1,25 @@
 """시간별 이용의 확정값과 스트리밍에서 함께 쓰는 검색 기준을 검증한다."""
 
 import json
-import re
-import sys
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event, text
+import usage_daily as daily
+import usage_hourly as hourly
+from ad_mart import session
+from daily import FAKE_IDS
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import usage_daily as daily  # noqa: E402
-import usage_hourly as hourly  # noqa: E402
-from ad_mart import session  # noqa: E402
-from daily import FAKE_IDS  # noqa: E402
+from tests.batch import columns, make
 
 DAY = date(2026, 12, 28)
 FIRST = datetime(2026, 12, 27, 15)  # 한국 시간 28일 0시
 NEXT = FIRST + timedelta(days=1)
 NOW = datetime(2026, 12, 28, 20, 40)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 KEYS = {
     "activity_hourly": "bucket_start, metric, dimension",
     "search_hourly": "bucket_start, keyword_id",
 }
-
-
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 def counted(kind: str, total: int, people: int = 1, **changes) -> dict:
@@ -38,22 +28,12 @@ def counted(kind: str, total: int, people: int = 1, **changes) -> dict:
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-    path = (tmp_path / "analytics.db").as_posix()
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_admin")
-
+def db(split_db):
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
         for table, key in KEYS.items():
-            names = ", ".join(columns(table))
-            connection.execute(
-                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({key}))")
-            )
-    yield engine
-    engine.dispose()
+            make(connection, f"tmi_admin.{table}", key=key)
+    return engine
 
 
 def saved(engine) -> dict[tuple, tuple]:

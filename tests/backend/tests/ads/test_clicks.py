@@ -1,10 +1,9 @@
 """CPC 광고의 클릭 비용 (#286). 광고를 받고, 누르고, 예산이 차면 멈추는 흐름을 API로 확인한다."""
 
-import sys
 from datetime import timedelta
-from pathlib import Path
 from uuid import uuid4
 
+import ad_performance
 import pytest
 from sqlalchemy import event, select, update
 from sqlalchemy.exc import OperationalError
@@ -15,9 +14,6 @@ from tests.helpers import signed_up
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.ads import serving
 from tmi_sns.modules.ads.models import AdCampaign, AdClick, AdDailyDelivery
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import ad_performance  # noqa: E402
 
 CPC = {"bid_type": "cpc", "bid_amount": 100, "cap": 99}
 

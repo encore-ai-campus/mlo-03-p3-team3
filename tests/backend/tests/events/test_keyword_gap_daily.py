@@ -1,52 +1,38 @@
 """검색별 Gold, 날짜별 글 사본, 트렌드를 붙여 소수 표본·재처리를 확인한다."""
 
 import json
-import sys
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 
+import keyword_gap_daily as job
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from tests.batch import make
 from tmi_admin.modules.trends import service
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import keyword_gap_daily as job  # noqa: E402
 
 DAY = date(2026, 12, 28)
 START = datetime(2026, 12, 27, 15, tzinfo=UTC)
 
 
 @pytest.fixture
-def db():
-    engine = create_engine("sqlite://")
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as db:
-        for name in ("tmi", "tmi_admin"):
-            db.execute(text(f"ATTACH DATABASE ':memory:' AS {name}"))
-        db.execute(
-            text(
-                "CREATE TABLE tmi_admin.pipeline_runs "
-                "(id INTEGER PRIMARY KEY, job, partition_dt, status, rows_written)"
-            )
+        make(db, "tmi_admin.pipeline_runs")
+        make(db, "tmi.search_keywords", "id, normalized, review_status")
+        make(
+            db,
+            "tmi_admin.trend_keywords_hourly",
+            "term, bucket_start, source, doc_count, unique_authors, growth_rate, is_provisional",
         )
-        db.execute(text("CREATE TABLE tmi.search_keywords (id, normalized, review_status)"))
-        db.execute(
-            text(
-                "CREATE TABLE tmi_admin.trend_keywords_hourly "
-                "(term, bucket_start, source, doc_count, unique_authors, "
-                "growth_rate, is_provisional)"
-            )
-        )
-        db.execute(
-            text(
-                "CREATE TABLE tmi_admin.trend_topics (id INTEGER PRIMARY KEY, period_start, "
-                "period, "
-                "label, keywords, score NUMERIC, search_to_post_ratio NUMERIC, "
-                "computed_at, review_status DEFAULT "
-                "'pending', reviewed_by, reviewed_at)"
-            )
+        make(
+            db,
+            "tmi_admin.trend_topics",
+            "id INTEGER PRIMARY KEY, period_start, period, label, keywords, score NUMERIC, "
+            "search_to_post_ratio NUMERIC, computed_at, review_status DEFAULT 'pending', "
+            "reviewed_by, reviewed_at",
         )
         for key, term in enumerate(
             ["없음", "일부", "공개", "제외", "소수", "010(1234)5678", "대기"], 1
@@ -66,8 +52,7 @@ def db():
                 ),
                 {"term": term, "at": START.replace(tzinfo=None)},
             )
-    yield engine
-    engine.dispose()
+    return engine
 
 
 def record_run(db, name, count, status="success", day=DAY):
@@ -175,15 +160,6 @@ def test_growth_rechecks_previous_day_instead_of_copying_legacy_rate(
     growth = {word: rate for _, word, _, rate in job.trends(db, DAY)}
     assert growth["공개"] == expected
     assert growth["없음"] is None  # 전일 행이 없어도 오늘의 후보는 유지한다.
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = job.session("test-keyword-gap-daily")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 def test_thresholds_snapshots_and_gold_replay(spark, db, tmp_path, monkeypatch):

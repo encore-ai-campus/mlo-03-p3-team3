@@ -2,18 +2,15 @@
 
 import sys
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine, text
+import search_quality_hourly as job
+from lake import Lake
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_quality_hourly as job  # noqa: E402
-from ad_mart import session  # noqa: E402
-from lake import Lake  # noqa: E402
+from tests.batch import columns, make
 
 DAY = date(2026, 12, 28)
 START = datetime(2026, 12, 27, 15)  # 한국 시간 28일 0시
@@ -22,42 +19,18 @@ NOW = END + timedelta(hours=6)
 
 
 @pytest.fixture
-def db():
-    engine = create_engine("sqlite://")
-    with engine.begin() as conn:
-        conn.execute(text("ATTACH DATABASE ':memory:' AS tmi_admin"))
-        conn.execute(text("ATTACH DATABASE ':memory:' AS tmi"))
-        conn.execute(text("CREATE TABLE tmi.search_keywords (id INTEGER PRIMARY KEY)"))
-        conn.execute(text("INSERT INTO tmi.search_keywords VALUES (7),(8)"))
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.dq_checks (check_id PRIMARY KEY, dataset, "
-                "rule, threshold, severity, affects_metrics)"
-            )
-        )
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.dq_check_runs (id INTEGER PRIMARY KEY, check_id, "
-                "partition_dt, status, observed, expected, run_at)"
-            )
-        )
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.search_quality_hourly ("
-                "bucket_start, keyword_id, searches, zero_results, clicks, clicked_searches, "
-                "reacted_searches, is_provisional, computed_at NOT NULL, "
-                "PRIMARY KEY (bucket_start, keyword_id))"
-            )
-        )
-        conn.execute(
-            text(
-                "CREATE TABLE tmi_admin.pipeline_runs ("
-                "id INTEGER PRIMARY KEY, job, partition_dt, status, rows_written, "
-                "is_backfill, started_at, ended_at)"
-            )
-        )
-    yield engine
-    engine.dispose()
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
+    with engine.begin() as connection:
+        make(connection, "tmi.search_keywords", "id INTEGER PRIMARY KEY")
+        connection.execute(text("INSERT INTO tmi.search_keywords VALUES (7),(8)"))
+        make(connection, "tmi_admin.dq_checks", key="check_id")
+        for table in ("pipeline_runs", "dq_check_runs"):
+            make(connection, f"tmi_admin.{table}")
+        listed = ", ".join(columns("search_quality_hourly"))
+        listed = listed.replace("computed_at", "computed_at NOT NULL")
+        make(connection, "tmi_admin.search_quality_hourly", listed, "bucket_start, keyword_id")
+    return engine
 
 
 def run_log(engine, day=DAY, job_name="search_daily", status="success", n=10):
@@ -194,15 +167,6 @@ def test_manual_run_is_scoped_and_default_rebuilds_changed_dates(db, monkeypatch
     job.main()
     assert requested == [last, DAY]
     assert job.targets(db, last) == []
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = session("search-quality-test")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 def facts(spark, records):

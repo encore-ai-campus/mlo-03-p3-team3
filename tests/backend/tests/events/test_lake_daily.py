@@ -2,22 +2,21 @@
 
 import json
 import re
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import lake
+import lake_daily as job
+import mart
 import pytest
-from sqlalchemy import create_engine, event, text
+import quality
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import lake  # noqa: E402
-import lake_daily as job  # noqa: E402
-import mart  # noqa: E402
-import quality  # noqa: E402
 
 DAY = date(2026, 12, 27)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 
 
 def contracts() -> dict[tuple[str, int], dict]:
@@ -33,36 +32,15 @@ def contracts() -> dict[tuple[str, int], dict]:
     return {key: value for key, value in found.items() if not key[0].startswith("message.")}
 
 
-def columns(table: str) -> str:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    names = re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-    return ", ".join("id INTEGER PRIMARY KEY" if name == "id" else name for name in names)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text("CREATE TABLE tmi.posts (id INTEGER, created_at, status, updated_at, deleted_at)")
-        )
-        connection.execute(text("CREATE TABLE tmi.comments (id INTEGER, created_at, deleted_at)"))
-        connection.execute(
-            text(
-                f"CREATE TABLE tmi_admin.dq_checks ({columns('dq_checks')}, PRIMARY KEY(check_id))"
-            )
-        )
-        connection.execute(
-            text(f"CREATE TABLE tmi_admin.dq_check_runs ({columns('dq_check_runs')})")
-        )
-    yield engine
-    engine.dispose()
+        make(connection, "tmi.posts", "id INTEGER, created_at, status, updated_at, deleted_at")
+        make(connection, "tmi.comments", "id INTEGER, created_at, deleted_at")
+        make(connection, "tmi_admin.dq_checks", key="check_id")
+        make(connection, "tmi_admin.dq_check_runs")
+    return engine
 
 
 def test_every_event_in_the_contracts_is_known():
@@ -301,19 +279,12 @@ def test_days_whose_original_is_gone_are_not_made_again():
     assert job.with_raw({DAY, first, first - timedelta(days=1)}, DAY) == [first, DAY]
 
 
-def test_backfill_is_written_in_the_run_log(monkeypatch):
+def test_backfill_is_written_in_the_run_log(monkeypatch, split_db):
     """실행기가 넘긴 재처리 여부를 실행 기록에 반영한다."""
     monkeypatch.delenv("IS_BACKFILL", raising=False)
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute("ATTACH DATABASE ':memory:' AS tmi_admin")
-
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text(f"CREATE TABLE tmi_admin.pipeline_runs ({columns('pipeline_runs')})")
-        )
+        make(connection, "tmi_admin.pipeline_runs")
     for value in (None, "1"):
         if value:
             monkeypatch.setenv("IS_BACKFILL", value)
