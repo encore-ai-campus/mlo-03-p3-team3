@@ -42,6 +42,8 @@ CONFIG = {
     "seed": 1,
     "max_visits": 5,
     "max_requests_per_second": 500,
+    "logins_per_second": 500,
+    "starts_per_second": 500,
     "stop_fail_ratio": 0.05,
     "stop_p95_ms": 60_000,
 }

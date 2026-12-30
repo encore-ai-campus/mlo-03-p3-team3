@@ -1,0 +1,470 @@
+{"from": "10km", "to": "10km 마라톤 코스", "kind": "narrower"}
+{"from": "10km", "to": "10km 달리기 기록", "kind": "narrower"}
+{"from": "10km", "to": "10킬로", "kind": "other"}
+{"from": "10km", "to": "10km 러닝", "kind": "other"}
+{"from": "10km", "to": "10km 마라톤", "kind": "typo"}
+{"from": "LP", "to": "LP 플레이어 추천", "kind": "narrower"}
+{"from": "LP", "to": "LP 수납장", "kind": "narrower"}
+{"from": "LP", "to": "바이닐", "kind": "other"}
+{"from": "LP", "to": "턴테이블", "kind": "other"}
+{"from": "LP", "to": "LP플레이어", "kind": "typo"}
+{"from": "OST", "to": "게임 OST 리스트", "kind": "narrower"}
+{"from": "OST", "to": "영화 OST 배경음악", "kind": "narrower"}
+{"from": "OST", "to": "배경음악", "kind": "other"}
+{"from": "OST", "to": "사운드트랙", "kind": "other"}
+{"from": "OST", "to": "OST 리스트", "kind": "typo"}
+{"from": "가방", "to": "대학생 에코백", "kind": "narrower"}
+{"from": "가방", "to": "여행용 백팩", "kind": "narrower"}
+{"from": "가방", "to": "가방 종류", "kind": "other"}
+{"from": "가방", "to": "숄더백", "kind": "other"}
+{"from": "가방", "to": "가방추천", "kind": "typo"}
+{"from": "간식", "to": "아이들 건강 간식", "kind": "narrower"}
+{"from": "간식", "to": "다이어트용 간식", "kind": "narrower"}
+{"from": "간식", "to": "군것질", "kind": "other"}
+{"from": "간식", "to": "간식류", "kind": "other"}
+{"from": "간식", "to": "간식추천", "kind": "typo"}
+{"from": "강아지 산책", "to": "강아지 산책 매너", "kind": "narrower"}
+{"from": "강아지 산책", "to": "강아지 산책 용품", "kind": "narrower"}
+{"from": "강아지 산책", "to": "댕댕이 외출", "kind": "other"}
+{"from": "강아지 산책", "to": "강아지 산책로", "kind": "other"}
+{"from": "강아지 산책", "to": "강아지 산책코스", "kind": "typo"}
+{"from": "개발", "to": "웹 개발 기초", "kind": "narrower"}
+{"from": "개발", "to": "앱 개발 공부", "kind": "narrower"}
+{"from": "개발", "to": "코딩", "kind": "other"}
+{"from": "개발", "to": "프로그래밍", "kind": "other"}
+{"from": "개발", "to": "개발공부", "kind": "typo"}
+{"from": "게임 추천", "to": "스팀 인디 게임 추천", "kind": "narrower"}
+{"from": "게임 추천", "to": "모바일 퍼즐 게임 추천", "kind": "narrower"}
+{"from": "게임 추천", "to": "할만한 게임", "kind": "other"}
+{"from": "게임 추천", "to": "재미있는 게임", "kind": "other"}
+{"from": "게임 추천", "to": "게임추천", "kind": "typo"}
+{"from": "겨울 코트", "to": "롱 울 코트", "kind": "narrower"}
+{"from": "겨울 코트", "to": "여성용 트렌치코트", "kind": "narrower"}
+{"from": "겨울 코트", "to": "겨울 아우터", "kind": "other"}
+{"from": "겨울 코트", "to": "겨울 외투", "kind": "other"}
+{"from": "고양이", "to": "치즈 고양이", "kind": "narrower"}
+{"from": "고양이", "to": "아기 고양이", "kind": "narrower"}
+{"from": "고양이", "to": "야옹이", "kind": "other"}
+{"from": "고양이", "to": "냥이", "kind": "other"}
+{"from": "골목 사진", "to": "비좁은 골목 풍경", "kind": "narrower"}
+{"from": "골목 사진", "to": "오래된 골목길", "kind": "narrower"}
+{"from": "골목 사진", "to": "동네 사진", "kind": "other"}
+{"from": "골목 사진", "to": "골목길 풍경", "kind": "other"}
+{"from": "골목 사진", "to": "골목 썴", "kind": "typo"}
+{"from": "공연", "to": "무대 연극", "kind": "narrower"}
+{"from": "공연", "to": "뮤지컬 공연", "kind": "narrower"}
+{"from": "공연", "to": "공연 관람", "kind": "other"}
+{"from": "공연", "to": "공연 정보", "kind": "other"}
+{"from": "그림 연습", "to": "인물 스케치", "kind": "narrower"}
+{"from": "그림 연습", "to": "수채화 기초", "kind": "narrower"}
+{"from": "그림 연습", "to": "드로잉 연습", "kind": "other"}
+{"from": "그림 연습", "to": "그림 공부", "kind": "other"}
+{"from": "극장", "to": "소극장 대관", "kind": "narrower"}
+{"from": "극장", "to": "대형 극장", "kind": "narrower"}
+{"from": "극장", "to": "공연장", "kind": "other"}
+{"from": "극장", "to": "영화관", "kind": "other"}
+{"from": "기차 여행", "to": "내륙 기차 여행", "kind": "narrower"}
+{"from": "기차 여행", "to": "기차 창밖 풍경", "kind": "narrower"}
+{"from": "기차 여행", "to": "기차 여행지", "kind": "other"}
+{"from": "기차 여행", "to": "기차 여행 코스", "kind": "other"}
+{"from": "기차 여행", "to": "기차 여해", "kind": "typo"}
+{"from": "냉장고 파먹기", "to": "남은 재료 요리", "kind": "narrower"}
+{"from": "냉장고 파먹기", "to": "냉장고 속 식재료", "kind": "narrower"}
+{"from": "냉장고 파먹기", "to": "냉파 레시피", "kind": "other"}
+{"from": "냉장고 파먹기", "to": "냉장고 털기", "kind": "other"}
+{"from": "냥스타그램", "to": "고양이 일상", "kind": "narrower"}
+{"from": "냥스타그램", "to": "귀여운 고양이 영상", "kind": "narrower"}
+{"from": "냥스타그램", "to": "집사 일기", "kind": "other"}
+{"from": "냥스타그램", "to": "냥이 계정", "kind": "other"}
+{"from": "냥스타그램", "to": "냥스타그람", "kind": "typo"}
+{"from": "넷플릭스", "to": "스릴러 영화 추천", "kind": "narrower"}
+{"from": "넷플릭스", "to": "최신 드라마 리스트", "kind": "narrower"}
+{"from": "넷플릭스", "to": "OTT 서비스", "kind": "other"}
+{"from": "넷플릭스", "to": "영상 스트리밍", "kind": "other"}
+{"from": "넷플릭스", "to": "넷플릭스스", "kind": "typo"}
+{"from": "노래 추천", "to": "잔잔한 인디 음악", "kind": "narrower"}
+{"from": "노래 추천", "to": "운동할 때 듣는 곡", "kind": "narrower"}
+{"from": "노래 추천", "to": "플레이리스트", "kind": "other"}
+{"from": "노래 추천", "to": "좋은 노래", "kind": "other"}
+{"from": "노래 추천", "to": "노래추천ㄴ", "kind": "typo"}
+{"from": "노을", "to": "석양 풍경", "kind": "narrower"}
+{"from": "노을", "to": "붉은 하늘", "kind": "narrower"}
+{"from": "노을", "to": "해질녘", "kind": "other"}
+{"from": "노을", "to": "황혼", "kind": "other"}
+{"from": "노을", "to": "노을ㄹ", "kind": "typo"}
+{"from": "노을 사진", "to": "감성적인 노을 풍경", "kind": "narrower"}
+{"from": "노을 사진", "to": "노을 배경화면", "kind": "narrower"}
+{"from": "노을 사진", "to": "석양 촬영", "kind": "other"}
+{"from": "노을 사진", "to": "저녁 하늘", "kind": "other"}
+{"from": "노을 사진", "to": "노을사진ㄴ", "kind": "typo"}
+{"from": "농구", "to": "농구 기초 기술", "kind": "narrower"}
+{"from": "농구", "to": "농구 경기 일정", "kind": "narrower"}
+{"from": "농구", "to": "농구 운동", "kind": "other"}
+{"from": "농구", "to": "농구공", "kind": "other"}
+{"from": "농구", "to": "농구ㅜ", "kind": "typo"}
+{"from": "눈", "to": "내리는 눈 풍경", "kind": "narrower"}
+{"from": "눈", "to": "눈 쌓인 거리", "kind": "narrower"}
+{"from": "눈", "to": "강설", "kind": "other"}
+{"from": "눈", "to": "겨울 눈", "kind": "other"}
+{"from": "눈", "to": "눈ㄴ", "kind": "typo"}
+{"from": "닌텐도", "to": "닌텐도 스위치 게임", "kind": "narrower"}
+{"from": "닌텐도", "to": "닌텐도 신작", "kind": "narrower"}
+{"from": "닌텐도", "to": "콘솔 게임기", "kind": "other"}
+{"from": "닌텐도", "to": "게임기", "kind": "other"}
+{"from": "닌텐도", "to": "닌텐도ㅜ", "kind": "typo"}
+{"from": "단풍", "to": "단풍 구경 명소", "kind": "narrower"}
+{"from": "단풍", "to": "단풍 절정 시기", "kind": "narrower"}
+{"from": "단풍", "to": "가을 산책로", "kind": "other"}
+{"from": "단풍", "to": "단풍 풍경", "kind": "other"}
+{"from": "단풍", "to": "단픔", "kind": "typo"}
+{"from": "당일치기", "to": "당일치기 여행 코스", "kind": "narrower"}
+{"from": "당일치기", "to": "당일치기 근교", "kind": "narrower"}
+{"from": "당일치기", "to": "당일 여행", "kind": "other"}
+{"from": "당일치기", "to": "하루 여행", "kind": "other"}
+{"from": "당일치기", "to": "당일치기ㄱ", "kind": "typo"}
+{"from": "데일리룩", "to": "직장인 데일리룩", "kind": "narrower"}
+{"from": "데일리룩", "to": "심플한 데일리룩", "kind": "narrower"}
+{"from": "데일리룩", "to": "일상복 코디", "kind": "other"}
+{"from": "데일리룩", "to": "매일 입는 옷", "kind": "other"}
+{"from": "도시락", "to": "직장인 도시락 메뉴", "kind": "narrower"}
+{"from": "도시락", "to": "간편한 도시락", "kind": "narrower"}
+{"from": "도시락", "to": "집밥 도시락", "kind": "other"}
+{"from": "도시락", "to": "도시락 반찬", "kind": "other"}
+{"from": "도시락", "to": "도시락ㄱ", "kind": "typo"}
+{"from": "도자기", "to": "수제 도자기 그릇", "kind": "narrower"}
+{"from": "도자기", "to": "도자기 공방 체험", "kind": "narrower"}
+{"from": "도자기", "to": "세라믹 용기", "kind": "other"}
+{"from": "도자기", "to": "도자기 작품", "kind": "other"}
+{"from": "도자기", "to": "도자끼", "kind": "typo"}
+{"from": "도트", "to": "도트 무늬 옷", "kind": "narrower"}
+{"from": "도트", "to": "도트 디자인 가구", "kind": "narrower"}
+{"from": "도트", "to": "땡땡이 무늬", "kind": "other"}
+{"from": "도트", "to": "도트 패턴", "kind": "other"}
+{"from": "도트", "to": "도트트", "kind": "typo"}
+{"from": "독서 기록", "to": "독서 기록 앱", "kind": "narrower"}
+{"from": "독서 기록", "to": "독서 기록 양식", "kind": "narrower"}
+{"from": "독서 기록", "to": "책 읽은 기록", "kind": "other"}
+{"from": "독서 기록", "to": "독서 노트", "kind": "other"}
+{"from": "독서 기록", "to": "독서기록ㄱ", "kind": "typo"}
+{"from": "동네 카페", "to": "동네 조용한 카페", "kind": "narrower"}
+{"from": "동네 카페", "to": "동네 대형 카페", "kind": "narrower"}
+{"from": "동네 카페", "to": "근처 카페", "kind": "other"}
+{"from": "동네 카페", "to": "동네 커피집", "kind": "other"}
+{"from": "동네 카페", "to": "동네카베", "kind": "typo"}
+{"from": "드로잉", "to": "연필 드로잉 기법", "kind": "narrower"}
+{"from": "드로잉", "to": "수채화 드로잉 연습", "kind": "narrower"}
+{"from": "드로잉", "to": "소묘", "kind": "other"}
+{"from": "드로잉", "to": "스케치", "kind": "other"}
+{"from": "드로잉", "to": "드롱잉", "kind": "typo"}
+{"from": "디카페인", "to": "디카페인 원두 추천", "kind": "narrower"}
+{"from": "디카페인", "to": "디카페인 커피 머신", "kind": "narrower"}
+{"from": "디카페인", "to": "카페인 없는 커피", "kind": "other"}
+{"from": "디카페인", "to": "디캐", "kind": "other"}
+{"from": "뜨개질", "to": "목도리 뜨개질 코수", "kind": "narrower"}
+{"from": "뜨개질", "to": "초보자 뜨개질 도안", "kind": "narrower"}
+{"from": "뜨개질", "to": "니트 뜨개", "kind": "other"}
+{"from": "뜨개질", "to": "수공예 뜨개질", "kind": "other"}
+{"from": "뜨개질", "to": "뜨개질ㄹ", "kind": "typo"}
+{"from": "라떼", "to": "바닐라 라떼 비율", "kind": "narrower"}
+{"from": "라떼", "to": "카페라떼 우유 양", "kind": "narrower"}
+{"from": "라떼", "to": "커피라떼", "kind": "other"}
+{"from": "라떼", "to": "라떼 메뉴", "kind": "other"}
+{"from": "라떼", "to": "라떼ㅐ", "kind": "typo"}
+{"from": "러닝", "to": "초보자 러닝 코스", "kind": "narrower"}
+{"from": "러닝", "to": "러닝화 사이즈 팁", "kind": "narrower"}
+{"from": "러닝", "to": "달리기 운동", "kind": "other"}
+{"from": "러닝", "to": "조깅", "kind": "other"}
+{"from": "러닝", "to": "ㄹ닝", "kind": "typo"}
+{"from": "레시피", "to": "백종원 스타일 레시피", "kind": "narrower"}
+{"from": "레시피", "to": "간단한 저녁 레시피", "kind": "narrower"}
+{"from": "레시피", "to": "요리법", "kind": "other"}
+{"from": "레시피", "to": "만드는 법", "kind": "other"}
+{"from": "레시피", "to": "레스피", "kind": "typo"}
+{"from": "맛집", "to": "조용한 동네 맛집", "kind": "narrower"}
+{"from": "맛집", "to": "가성비 좋은 맛집", "kind": "narrower"}
+{"from": "맛집", "to": "식당 추천", "kind": "other"}
+{"from": "맛집", "to": "먹거리", "kind": "other"}
+{"from": "맛집", "to": "맛짐", "kind": "typo"}
+{"from": "목도리", "to": "두꺼운 목도리 코디", "kind": "narrower"}
+{"from": "목도리", "to": "목도리 세탁 방법", "kind": "narrower"}
+{"from": "목도리", "to": "머플러", "kind": "other"}
+{"from": "목도리", "to": "방한용품", "kind": "other"}
+{"from": "목도리", "to": "목도리ㅣ", "kind": "typo"}
+{"from": "몬스테라", "to": "몬스테라 분갈이", "kind": "narrower"}
+{"from": "몬스테라", "to": "몬스테라 잎 닦기", "kind": "narrower"}
+{"from": "몬스테라", "to": "대형 관엽식물", "kind": "other"}
+{"from": "몬스테라", "to": "거실 화분", "kind": "other"}
+{"from": "밑줄", "to": "노트 앱 밑줄", "kind": "narrower"}
+{"from": "밑줄", "to": "아이패드 밑줄 그리기", "kind": "narrower"}
+{"from": "밑줄", "to": "밑선", "kind": "other"}
+{"from": "밑줄", "to": "강조 표시", "kind": "other"}
+{"from": "반려동물 장난감", "to": "강아지 노즈워크", "kind": "narrower"}
+{"from": "반려동물 장난감", "to": "고양이 낚시대", "kind": "narrower"}
+{"from": "반려동물 장난감", "to": "애완동물 용품", "kind": "other"}
+{"from": "반려동물 장난감", "to": "반려견 장난감", "kind": "other"}
+{"from": "반려동물 장난감", "to": "반려동물 장난검", "kind": "typo"}
+{"from": "버그", "to": "게임 오류 코드", "kind": "narrower"}
+{"from": "버그", "to": "앱 실행 멈춤", "kind": "narrower"}
+{"from": "버그", "to": "시스템 오류", "kind": "other"}
+{"from": "버그", "to": "프로그램 꼬임", "kind": "other"}
+{"from": "벚꽃", "to": "벚꽃 가지 치기", "kind": "narrower"}
+{"from": "벚꽃", "to": "벚꽃 나무 키우기", "kind": "narrower"}
+{"from": "벚꽃", "to": "꽃나무", "kind": "other"}
+{"from": "벚꽃", "to": "봄꽃", "kind": "other"}
+{"from": "베란다 텃밭", "to": "베란다 상추 키우기", "kind": "narrower"}
+{"from": "베란다 텃밭", "to": "베란다 수경재배", "kind": "narrower"}
+{"from": "베란다 텃밭", "to": "실내 농장", "kind": "other"}
+{"from": "베란다 텃밭", "to": "베란다 채소", "kind": "other"}
+{"from": "보정", "to": "풍경 사진 색감", "kind": "narrower"}
+{"from": "보정", "to": "인물 얼굴 보정", "kind": "narrower"}
+{"from": "보정", "to": "사진 편집", "kind": "other"}
+{"from": "보정", "to": "필터 적용", "kind": "other"}
+{"from": "부산 맛집", "to": "부산 돼지국밥", "kind": "narrower"}
+{"from": "부산 맛집", "to": "부산 밀면", "kind": "narrower"}
+{"from": "부산 맛집", "to": "부산 현지인 맛집", "kind": "other"}
+{"from": "부산 맛집", "to": "부산 먹거리", "kind": "other"}
+{"from": "부산 맛집", "to": "부산 맛짐", "kind": "typo"}
+{"from": "분갈이", "to": "실내 화분 분갈이", "kind": "narrower"}
+{"from": "분갈이", "to": "작은 화분 분갈이", "kind": "narrower"}
+{"from": "분갈이", "to": "분갈이 방법", "kind": "other"}
+{"from": "분갈이", "to": "화분 옮기기", "kind": "other"}
+{"from": "빵집", "to": "천연발효종 빵집", "kind": "narrower"}
+{"from": "빵집", "to": "소금빵 파는 곳", "kind": "narrower"}
+{"from": "빵집", "to": "베이커리", "kind": "other"}
+{"from": "빵집", "to": "빵 가게", "kind": "other"}
+{"from": "빵집", "to": "빵즤", "kind": "typo"}
+{"from": "사이드 프로젝트", "to": "직장인 부업", "kind": "narrower"}
+{"from": "사이드 프로젝트", "to": "자기계발 프로젝트", "kind": "narrower"}
+{"from": "사이드 프로젝트", "to": "개인 작업", "kind": "other"}
+{"from": "사이드 프로젝트", "to": "취미 활동", "kind": "other"}
+{"from": "사이드 프로젝트", "to": "사이드 프로제트", "kind": "typo"}
+{"from": "산책", "to": "강아지랑 산책", "kind": "narrower"}
+{"from": "산책", "to": "동네 한 바퀴", "kind": "narrower"}
+{"from": "산책", "to": "트레킹", "kind": "other"}
+{"from": "산책", "to": "걷기 운동", "kind": "other"}
+{"from": "산책", "to": "산챍", "kind": "typo"}
+{"from": "새", "to": "반려조 키우기", "kind": "narrower"}
+{"from": "새", "to": "작은 새 종류", "kind": "narrower"}
+{"from": "새", "to": "조류", "kind": "other"}
+{"from": "새", "to": "새 모형", "kind": "other"}
+{"from": "새순", "to": "봄에 나는 새순", "kind": "narrower"}
+{"from": "새순", "to": "새순 요리", "kind": "narrower"}
+{"from": "새순", "to": "어린 잎", "kind": "other"}
+{"from": "새순", "to": "순채", "kind": "other"}
+{"from": "소설", "to": "단편 소설", "kind": "narrower"}
+{"from": "소설", "to": "추리 소설", "kind": "narrower"}
+{"from": "소설", "to": "이야기 책", "kind": "other"}
+{"from": "소설", "to": "허구 문학", "kind": "other"}
+{"from": "수채화", "to": "수채화 물감 추천", "kind": "narrower"}
+{"from": "수채화", "to": "수채화 그리기 기초", "kind": "narrower"}
+{"from": "수채화", "to": "번짐 효과", "kind": "other"}
+{"from": "수채화", "to": "물감화", "kind": "other"}
+{"from": "숙소 추천", "to": "가족 여행 숙소", "kind": "narrower"}
+{"from": "숙소 추천", "to": "애견 동반 숙소", "kind": "narrower"}
+{"from": "숙소 추천", "to": "숙박 시설", "kind": "other"}
+{"from": "숙소 추천", "to": "민박집", "kind": "other"}
+{"from": "숙소 추천", "to": "숙소 츨면", "kind": "typo"}
+{"from": "스팀", "to": "스팀 인디 게임", "kind": "narrower"}
+{"from": "스팀", "to": "스팀 무료 게임", "kind": "narrower"}
+{"from": "스팀", "to": "PC 게임 플랫폼", "kind": "other"}
+{"from": "스팀", "to": "게임 매장", "kind": "other"}
+{"from": "식물 키우기", "to": "거실 식물 추천", "kind": "narrower"}
+{"from": "식물 키우기", "to": "수경 재배 방법", "kind": "narrower"}
+{"from": "식물 키우기", "to": "반려 식물", "kind": "other"}
+{"from": "식물 키우기", "to": "홈 가드닝", "kind": "other"}
+{"from": "식물 키우기", "to": "식플 키우기", "kind": "typo"}
+{"from": "애니", "to": "일상 힐링 애니", "kind": "narrower"}
+{"from": "애니", "to": "판타지 애니메이션", "kind": "narrower"}
+{"from": "애니", "to": "만화 영화", "kind": "other"}
+{"from": "애니", "to": "일본 애니", "kind": "other"}
+{"from": "애니", "to": "애니ㅁ", "kind": "typo"}
+{"from": "야구", "to": "야구 규칙 설명", "kind": "narrower"}
+{"from": "야구", "to": "야구 직관 명당", "kind": "narrower"}
+{"from": "야구", "to": "야구 경기", "kind": "other"}
+{"from": "야구", "to": "야구 중계", "kind": "other"}
+{"from": "에세이", "to": "감성 에세이", "kind": "narrower"}
+{"from": "에세이", "to": "직장인 에세이", "kind": "narrower"}
+{"from": "에세이", "to": "수필", "kind": "other"}
+{"from": "에세이", "to": "글쓰기 책", "kind": "other"}
+{"from": "연말", "to": "연말 모임 장소", "kind": "narrower"}
+{"from": "연말", "to": "연말 파티 아이디어", "kind": "narrower"}
+{"from": "연말", "to": "한해 마무리", "kind": "other"}
+{"from": "연말", "to": "겨울 축제", "kind": "other"}
+{"from": "영화 추천", "to": "스릴러 영화 추천", "kind": "narrower"}
+{"from": "영화 추천", "to": "로맨스 영화 추천", "kind": "narrower"}
+{"from": "영화 추천", "to": "볼만한 영화", "kind": "other"}
+{"from": "영화 추천", "to": "영화 목록", "kind": "other"}
+{"from": "영화 추천", "to": "영햏 추천", "kind": "typo"}
+{"from": "오늘", "to": "오늘 점심 메뉴", "kind": "narrower"}
+{"from": "오늘", "to": "오늘 할 일 목록", "kind": "narrower"}
+{"from": "오늘", "to": "오늘 일정", "kind": "other"}
+{"from": "오늘", "to": "오늘 계획", "kind": "other"}
+{"from": "오늘의 코디", "to": "무채색 겨울 코디", "kind": "narrower"}
+{"from": "오늘의 코디", "to": "롱패딩 코디법", "kind": "narrower"}
+{"from": "오늘의 코디", "to": "오늘 입은 옷", "kind": "other"}
+{"from": "오늘의 코디", "to": "데일리 룩", "kind": "other"}
+{"from": "오늘의 코디", "to": "오늘의 꼬디", "kind": "typo"}
+{"from": "운동화", "to": "발볼 넓은 운동화", "kind": "narrower"}
+{"from": "운동화", "to": "런닝용 운동화", "kind": "narrower"}
+{"from": "운동화", "to": "스니커즈", "kind": "other"}
+{"from": "운동화", "to": "운동신발", "kind": "other"}
+{"from": "원두 추천", "to": "고소한 원두 추천", "kind": "narrower"}
+{"from": "원두 추천", "to": "산미 적은 원두", "kind": "narrower"}
+{"from": "원두 추천", "to": "커피콩 추천", "kind": "other"}
+{"from": "원두 추천", "to": "홈카페 원두", "kind": "other"}
+{"from": "원두 추천", "to": "원두 ㅊㅜㅊㅐㄴ", "kind": "typo"}
+{"from": "인디 밴드", "to": "잔잔한 인디 밴드", "kind": "narrower"}
+{"from": "인디 밴드", "to": "악기 연주 위주 밴드", "kind": "narrower"}
+{"from": "인디 밴드", "to": "독립 밴드", "kind": "other"}
+{"from": "인디 밴드", "to": "숨은 밴드", "kind": "other"}
+{"from": "인디 밴드", "to": "인디 뱌드", "kind": "typo"}
+{"from": "인디게임", "to": "스팀 인디게임 추천", "kind": "narrower"}
+{"from": "인디게임", "to": "힐링 인디게임", "kind": "narrower"}
+{"from": "인디게임", "to": "소규모 게임", "kind": "other"}
+{"from": "인디게임", "to": "인디 게임", "kind": "other"}
+{"from": "일러스트", "to": "동물 일러스트", "kind": "narrower"}
+{"from": "일러스트", "to": "수채화 느낌 일러스트", "kind": "narrower"}
+{"from": "일러스트", "to": "그림체", "kind": "other"}
+{"from": "일러스트", "to": "캐릭터 드로잉", "kind": "other"}
+{"from": "일러스트", "to": "일러스트ㄹ", "kind": "typo"}
+{"from": "자수", "to": "손자수 기초", "kind": "narrower"}
+{"from": "자수", "to": "자수 도안 무료", "kind": "narrower"}
+{"from": "자수", "to": "바느질 자수", "kind": "other"}
+{"from": "자수", "to": "자수 놓기", "kind": "other"}
+{"from": "자수", "to": "자수ㄹ", "kind": "typo"}
+{"from": "자전거", "to": "입문용 자전거 추천", "kind": "narrower"}
+{"from": "자전거", "to": "자전거 거치대", "kind": "narrower"}
+{"from": "자전거", "to": "라이딩 용품", "kind": "other"}
+{"from": "자전거", "to": "자전거 도로", "kind": "other"}
+{"from": "자전거", "to": "자전거ㄱ", "kind": "typo"}
+{"from": "자취 요리", "to": "자취생 간단한 반찬", "kind": "narrower"}
+{"from": "자취 요리", "to": "전자레인지 자취 요리", "kind": "narrower"}
+{"from": "자취 요리", "to": "원룸 혼밥", "kind": "other"}
+{"from": "자취 요리", "to": "간편식 레시피", "kind": "other"}
+{"from": "자취 요리", "to": "자취요ㄹ", "kind": "typo"}
+{"from": "점심 메뉴", "to": "직장인 점심 메뉴 추천", "kind": "narrower"}
+{"from": "점심 메뉴", "to": "가벼운 점심 식단", "kind": "narrower"}
+{"from": "점심 메뉴", "to": "오늘 뭐 먹지", "kind": "other"}
+{"from": "점심 메뉴", "to": "혼밥 메뉴", "kind": "other"}
+{"from": "점심 메뉴", "to": "점심메뉴", "kind": "typo"}
+{"from": "제주 여행", "to": "제주도 동쪽 코스", "kind": "narrower"}
+{"from": "제주 여행", "to": "제주도 숙소 추천", "kind": "narrower"}
+{"from": "제주 여행", "to": "제주도 가볼만한곳", "kind": "other"}
+{"from": "제주 여행", "to": "제주 여행 계획", "kind": "other"}
+{"from": "제주 여행", "to": "제주여행", "kind": "typo"}
+{"from": "주말", "to": "주말 실내 데이트", "kind": "narrower"}
+{"from": "주말", "to": "주말에 할만한 것", "kind": "narrower"}
+{"from": "주말", "to": "휴일 계획", "kind": "other"}
+{"from": "주말", "to": "여가 활동", "kind": "other"}
+{"from": "주말", "to": "주말ㅎ", "kind": "typo"}
+{"from": "직관", "to": "스포츠 직관 후기", "kind": "narrower"}
+{"from": "직관", "to": "직관 응원법", "kind": "narrower"}
+{"from": "직관", "to": "현장 관람", "kind": "other"}
+{"from": "직관", "to": "경기 직관", "kind": "other"}
+{"from": "직관", "to": "직관ㅇ", "kind": "typo"}
+{"from": "집밥", "to": "건강한 집밥 메뉴", "kind": "narrower"}
+{"from": "집밥", "to": "집밥 반찬 만들기", "kind": "narrower"}
+{"from": "집밥", "to": "가정식 요리", "kind": "other"}
+{"from": "집밥", "to": "집에서 먹는 밥", "kind": "other"}
+{"from": "집밥", "to": "집바ㅂ", "kind": "typo"}
+{"from": "책 추천", "to": "소설 책 추천", "kind": "narrower"}
+{"from": "책 추천", "to": "자기계발서 추천", "kind": "narrower"}
+{"from": "책 추천", "to": "읽을만한 책", "kind": "other"}
+{"from": "책 추천", "to": "베스트셀러 추천", "kind": "other"}
+{"from": "책 추천", "to": "책ㅊ", "kind": "typo"}
+{"from": "추천", "to": "인기 있는 영화", "kind": "narrower"}
+{"from": "추천", "to": "최신 웹소설", "kind": "narrower"}
+{"from": "추천", "to": "콘텐츠 추천", "kind": "other"}
+{"from": "추천", "to": "볼만한 거", "kind": "other"}
+{"from": "추천", "to": "추천ㄴ", "kind": "typo"}
+{"from": "축구", "to": "유소년 축구 훈련", "kind": "narrower"}
+{"from": "축구", "to": "축구 전술 분석", "kind": "narrower"}
+{"from": "축구", "to": "공차기", "kind": "other"}
+{"from": "축구", "to": "축구 경기", "kind": "other"}
+{"from": "축구", "to": "축구구", "kind": "typo"}
+{"from": "출근길", "to": "지하철 출근길 상황", "kind": "narrower"}
+{"from": "출근길", "to": "출근길 운동 루틴", "kind": "narrower"}
+{"from": "출근길", "to": "직장인 이동 경로", "kind": "other"}
+{"from": "출근길", "to": "아침 등교길", "kind": "other"}
+{"from": "출근길", "to": "출근길ㄹ", "kind": "typo"}
+{"from": "출사", "to": "야경 출사 명소", "kind": "narrower"}
+{"from": "출사", "to": "출사용 렌즈 추천", "kind": "narrower"}
+{"from": "출사", "to": "사진 찍으러 가기", "kind": "other"}
+{"from": "출사", "to": "출사 포인트", "kind": "other"}
+{"from": "출사", "to": "출사ㄹ", "kind": "typo"}
+{"from": "카페", "to": "조용한 공부 카페", "kind": "narrower"}
+{"from": "카페", "to": "반려동물 동반 카페", "kind": "narrower"}
+{"from": "카페", "to": "커피숍", "kind": "other"}
+{"from": "카페", "to": "디저트 카페", "kind": "other"}
+{"from": "카페", "to": "카페ㅔ", "kind": "typo"}
+{"from": "커피", "to": "콜드브루 원두", "kind": "narrower"}
+{"from": "커피", "to": "커피 내리기 방법", "kind": "narrower"}
+{"from": "커피", "to": "카페인 음료", "kind": "other"}
+{"from": "커피", "to": "커피 추출", "kind": "other"}
+{"from": "커피", "to": "커피피", "kind": "typo"}
+{"from": "크리스마스", "to": "크리스마스 장식 아이디어", "kind": "narrower"}
+{"from": "크리스마스", "to": "크리스마스 파티 메뉴", "kind": "narrower"}
+{"from": "크리스마스", "to": "성탄절", "kind": "other"}
+{"from": "크리스마스", "to": "크리스마스 트리", "kind": "other"}
+{"from": "크리스마스", "to": "크리스마스ㅅ", "kind": "typo"}
+{"from": "키보드", "to": "무소음 기계식 키보드", "kind": "narrower"}
+{"from": "키보드", "to": "키보드 배열 커스텀", "kind": "narrower"}
+{"from": "키보드", "to": "타이핑 도구", "kind": "other"}
+{"from": "키보드", "to": "컴퓨터 키보드", "kind": "other"}
+{"from": "키보드", "to": "키보드ㄹ", "kind": "typo"}
+{"from": "퇴근", "to": "퇴근 후 할 일", "kind": "narrower"}
+{"from": "퇴근", "to": "퇴근 시간", "kind": "narrower"}
+{"from": "퇴근", "to": "조기퇴근", "kind": "other"}
+{"from": "퇴근", "to": "퇴근루틴", "kind": "other"}
+{"from": "퇴근", "to": "퇴건", "kind": "typo"}
+{"from": "파이썬", "to": "파이썬 기초 문법", "kind": "narrower"}
+{"from": "파이썬", "to": "파이썬 데이터 분석", "kind": "narrower"}
+{"from": "파이썬", "to": "파이썬 강의", "kind": "other"}
+{"from": "파이썬", "to": "파이썬 공부", "kind": "other"}
+{"from": "파이썬", "to": "파이썬ㄴ", "kind": "typo"}
+{"from": "팬아트", "to": "팬아트 그리는 법", "kind": "narrower"}
+{"from": "팬아트", "to": "팬아트 도안", "kind": "narrower"}
+{"from": "팬아트", "to": "2차창작", "kind": "other"}
+{"from": "팬아트", "to": "캐릭터 그림", "kind": "other"}
+{"from": "팬아트", "to": "팬아트트", "kind": "typo"}
+{"from": "플레이리스트", "to": "운동할 때 듣는 노래", "kind": "narrower"}
+{"from": "플레이리스트", "to": "재즈 플레이리스트", "kind": "narrower"}
+{"from": "플레이리스트", "to": "노래 모음", "kind": "other"}
+{"from": "플레이리스트", "to": "음악 리스트", "kind": "other"}
+{"from": "플레이리스트", "to": "플레리스트", "kind": "typo"}
+{"from": "필라테스", "to": "필라테스 초보 루틴", "kind": "narrower"}
+{"from": "필라테스", "to": "필라테스 복장", "kind": "narrower"}
+{"from": "필라테스", "to": "필라테스 동작", "kind": "other"}
+{"from": "필라테스", "to": "필라테스 운동", "kind": "other"}
+{"from": "필라테스", "to": "필라테스ㅅ", "kind": "typo"}
+{"from": "필름 카메라", "to": "필름 카메라 추천", "kind": "narrower"}
+{"from": "필름 카메라", "to": "필름 카메라 필터", "kind": "narrower"}
+{"from": "필름 카메라", "to": "필름 사진", "kind": "other"}
+{"from": "필름 카메라", "to": "아날로그 카메라", "kind": "other"}
+{"from": "필름 카메라", "to": "필름카메라", "kind": "typo"}
+{"from": "하늘", "to": "노을진 하늘", "kind": "narrower"}
+{"from": "하늘", "to": "구름 많은 하늘", "kind": "narrower"}
+{"from": "하늘", "to": "밤하늘", "kind": "other"}
+{"from": "하늘", "to": "하늘 사진", "kind": "other"}
+{"from": "하늘", "to": "하늘ㄴ", "kind": "typo"}
+{"from": "하이라이트", "to": "경기 하이라이트", "kind": "narrower"}
+{"from": "하이라이트", "to": "드라마 하이라이트", "kind": "narrower"}
+{"from": "하이라이트", "to": "요약 영상", "kind": "other"}
+{"from": "하이라이트", "to": "핵심 장면", "kind": "other"}
+{"from": "하이라이트", "to": "하이라이트ㅅ", "kind": "typo"}
+{"from": "핸드드립", "to": "핸드드립 원두 추천", "kind": "narrower"}
+{"from": "핸드드립", "to": "핸드드립 물 온도", "kind": "narrower"}
+{"from": "핸드드립", "to": "드립 커피", "kind": "other"}
+{"from": "핸드드립", "to": "수동 추출 커피", "kind": "other"}
+{"from": "핸드메이드", "to": "핸드메이드 가방 제작", "kind": "narrower"}
+{"from": "핸드메이드", "to": "핸드메이드 소품 만들기", "kind": "narrower"}
+{"from": "핸드메이드", "to": "수공예품", "kind": "other"}
+{"from": "핸드메이드", "to": "손으로 만든 물건", "kind": "other"}
+{"from": "홈카페", "to": "홈카페 인테리어 소품", "kind": "narrower"}
+{"from": "홈카페", "to": "홈카페 라떼 레시피", "kind": "narrower"}
+{"from": "홈카페", "to": "집카페 꾸미기", "kind": "other"}
+{"from": "홈카페", "to": "집에서 마시는 커피", "kind": "other"}
+{"from": "홈트", "to": "홈트 전신 유산소", "kind": "narrower"}
+{"from": "홈트", "to": "홈트 층간소음 없는", "kind": "narrower"}
+{"from": "홈트", "to": "집에서 하는 운동", "kind": "other"}
+{"from": "홈트", "to": "실내 운동 루틴", "kind": "other"}

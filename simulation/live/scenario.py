@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "live"), str(ROOT / "personas"), str(ROOT / "events")]
+import cases  # noqa: E402
 import memory  # noqa: E402
 import plan_day  # noqa: E402
 import rules  # noqa: E402
@@ -30,6 +31,9 @@ MIN_VIEWS = 5  # 방문 한 번에 보는 최소 글 수
 OPEN_RESULT = 0.6  # 검색 결과에서 글을 여는 비율
 RETRY_SEARCH = 0.3  # 결과가 없을 때 다른 말로 다시 찾는 비율
 REFINE = 0.15  # 검색한 뒤 탭이나 정렬을 바꾸는 비율. 가정값
+NEXT_PAGE = 0.2  # 게시글 탭에서 두 번째 쪽까지 보는 비율. 가정값
+REWRITE = 0.3  # 결과를 열지 않았을 때 검색어를 바꿔 다시 찾는 비율. 가정값
+DISLIKE = 0.02  # 넘긴 추천 글에 관심 없음을 누르는 비율. 가정값
 LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
 BOOKMARK = {"CURATOR": 0.05}  # 상세를 연 글을 저장하는 비율
 BOOKMARK_OTHER = 0.01
@@ -42,6 +46,9 @@ HOT_PULL = 1.25  # 요즘 뜨는 내 관심사의 글을 더 오래 보는 정�
 AD_VIEW_MS = 1_000  # 화면은 광고가 끊기지 않고 1초 보이면 유효 노출로 센다
 AD_SKIP = 0.35  # 광고를 거의 보지 않고 넘기는 비율. 오래 머무는 성향일수록 줄어든다
 AD_SLIP = 0.002  # 잘못 누르는 비율
+AD_HIDE_CAP = 0.5  # 반복 노출 때도 숨김 확률은 이 값을 넘지 않는다.
+# 광고를 누르고 가서 광고주를 팔로우하거나 그 글에 좋아요를 누르는 비율
+AD_FOLLOW, AD_LIKE = 0.12, 0.2
 
 
 def poisson(rng: random.Random, expected: float) -> int:
@@ -212,6 +219,7 @@ class Visitor:
             None  # 다음에 새 글과 알림을 확인할 때. None이면 하지 않는다
         )
         self.newest: int | None = None  # 피드 맨 위의 글
+        self.quiet = visit.get("quiet", ())  # 이 회원들의 글에는 좋아요와 댓글을 달지 않는다
         self.can = visit.get("can", ())  # 서비스에 있는 기능(features.py)
 
     # ---- 시간과 전송 ----
@@ -240,11 +248,11 @@ class Visitor:
                 "badge_feed", "/api/feed/new-count", tab=self.visit["tab"], since_id=self.newest
             )
 
-    def emit(self, kind: str, payload: dict) -> None:
-        now = self.clock.now()
+    def emit(self, kind: str, payload: dict) -> str:
+        now, event_id = self.clock.now(), new_id(self.rng)
         self.waiting.append(
             {
-                "event_id": new_id(self.rng),
+                "event_id": event_id,
                 "event_type": kind,
                 "occurred_at": now.isoformat(timespec="milliseconds"),
                 "payload": payload,
@@ -252,22 +260,13 @@ class Visitor:
         )
         if len(self.waiting) >= BATCH:
             self.flush()
+        return event_id
 
     def flush(self) -> None:
         self.send_at = self.clock.now() + timedelta(seconds=SEND_SECONDS)
         while self.waiting:
             batch = self.waiting[:BATCH]
-            status, answer = self.client.call(
-                "events",
-                "POST",
-                "/api/events",
-                {
-                    "session_id": self.session,
-                    "sent_at": self.clock.now().isoformat(),
-                    "device": self.visit["device"],
-                    "events": batch,
-                },
-            )
+            status, answer = self.post_events(batch)
             if status == 202:
                 self.log.events(self.visit, batch, answer)
             else:
@@ -278,6 +277,19 @@ class Visitor:
                 self.log.lost(self.visit, batch, status)
             self.tries = 0
             del self.waiting[: len(batch)]
+
+    def post_events(self, batch: list[dict]) -> tuple[int, dict | None]:
+        return self.client.call(
+            "events",
+            "POST",
+            "/api/events",
+            {
+                "session_id": self.session,
+                "sent_at": self.clock.now().isoformat(),
+                "device": self.visit["device"],
+                "events": batch,
+            },
+        )
 
     def get(self, name: str, path: str, **params) -> dict | None:
         query = urlencode({k: v for k, v in params.items() if v is not None})
@@ -296,8 +308,14 @@ class Visitor:
             self.answer_comments()
             if self.social["post"]:
                 self.write_post()
+        if self.visit.get("case"):
+            self.post_case(self.visit["case"])
+        for wanted in self.visit.get("reports", ()):
+            self.report(wanted)
         if self.visit.get("trade"):
             self.promote()
+        for handle in self.visit.get("unfollow", ()):
+            self.unfollow(handle)
         # 검색은 피드를 보는 사이사이에 한다.
         turns = sorted(self.rng.randrange(1, views + 1) for _ in searches)
         cursor, items, position, slots = None, [], 0, {}
@@ -338,6 +356,10 @@ class Visitor:
         # 피드가 비었거나 일찍 끝나도 검색하려던 것은 한다. 팔로우한 사람이 없으면 여기로 온다.
         for query in searches:
             self.search(query)
+        self.finish()
+
+    def finish(self) -> None:
+        """남은 기록을 모두 보낸다."""
         while self.waiting:
             self.flush()
             if self.waiting:
@@ -361,7 +383,11 @@ class Visitor:
         rng, habit = self.rng, self.habit
         skip = habit.skip * (0.5 if self.appeal(post)[1] else 1)
         if rng.random() < skip:
-            self.exposed(post, new_id(rng), self.surface, position, rng.randrange(80, 500), leave)
+            impression = new_id(rng)
+            self.exposed(post, impression, self.surface, position, rng.randrange(80, 500), leave)
+            if "not_interested" in self.can and self.surface == "home_recommended":
+                if rng.random() < DISLIKE:
+                    self.dislike(post, impression)
             return
         impression = new_id(rng)
         ms = self.dwell(post, 1, IDLE_MS)
@@ -388,10 +414,17 @@ class Visitor:
         if rng.random() < like:
             self.touch("like", post, impression)
 
+    def dislike(self, post: dict, impression: str) -> None:
+        path = f"/api/posts/{post['id']}/hide"
+        status, _ = self.client.call("dislike", "PUT", path, {"impression_id": impression})
+        if status == 204:
+            self.log.touch(self.visit, "dislike", post["id"])
+
     def exposed(
         self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None
     ) -> None:
         """ms만큼 머문 뒤 사라진 노출 하나."""
+        started = self.clock.now().isoformat(timespec="milliseconds")
         self.wait(ms)
         self.seen[post["id"]] += 1
         self.emit(
@@ -409,6 +442,7 @@ class Visitor:
                 if self.feed_request and surface == "home_recommended"
                 else {}
             )
+            | ({"started_at": started} if "started_at" in self.can else {})
             | self.shown(self.seen[post["id"]], ms, reason),
         )
         if video:
@@ -476,7 +510,7 @@ class Visitor:
                 self.emit("ad.clicked", token)
                 did.append("clicked")
                 reason = "navigate"
-            elif rng.random() < min(0.5, trait["숨기기"] * nth):
+            elif rng.random() < min(AD_HIDE_CAP, trait["숨기기"] * nth):
                 status, _ = self.client.call("hide_ad", "PUT", f"/api/ads/{creative['id']}/hide")
                 if status == 204:
                     self.hidden_ads.add(creative["id"])
@@ -509,6 +543,7 @@ class Visitor:
             self.detail(
                 {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]}
             )
+            self.won(to)
             return
         if to["type"] == "profile":
             self.get("profile", f"/api/users/{to['handle']}")
@@ -516,6 +551,34 @@ class Visitor:
         elif to["type"] == "post":
             self.get("post", f"/api/posts/{to['post_id']}")
         self.wait(self.rng.randrange(500, 2_500) if brief else self.rng.randrange(5_000, 45_000))
+        if not brief:
+            self.won(to)
+
+    def won(self, to: dict) -> None:
+        """광고를 보고 마음에 들었을 때. 성과 표는 누른 뒤에 한 팔로우와 좋아요만 전환으로 센다."""
+        if to["type"] == "post" and self.rng.random() < AD_LIKE:
+            self.touch("like", {"id": to["post_id"]})
+        if self.rng.random() < AD_FOLLOW:
+            self.follow_to(to["handle"], "ad")
+
+    def post_case(self, case: dict) -> None:
+        """신고받을 만한 글. 올린 번호를 적어 두어 그것만 신고하게 한다."""
+        self.wait(self.rng.randrange(20_000, 90_000))
+        title = case.get("title") or " ".join(case["content"].split())[:20]
+        wrote = self.say("write", "/api/posts", {"title": title, "content": case["content"]})
+        if wrote and cases.POSTED:
+            cases.POSTED.add(case["id"], wrote["id"])
+
+    def report(self, wanted: dict) -> None:
+        post_id = cases.POSTED and cases.POSTED.ids.get(wanted["case"])
+        if not post_id or self.get("post", f"/api/posts/{post_id}") is None:
+            return
+        self.wait(self.rng.randrange(4_000, 20_000))
+        body = {"target_type": "post", "target_id": post_id, "reason_code": wanted["reason"]}
+        status, _ = self.client.call("report", "POST", "/api/reports", body)
+        self.log.row(
+            "reports.csv", self.visit["id"], wanted["case"], post_id, wanted["reason"], status
+        )
 
     def comment_ad(self, post: dict, creative: dict) -> list[str]:
         body = words.BOOK.ad_comment(self.rng, self.social["casual"], creative["body"], self.hour)
@@ -613,11 +676,16 @@ class Visitor:
         """댓글이 몰리는 글은 모두에게 같고, 오래된 글에는 잘 달리지 않는다."""
         if not self.social or self.comments >= rules.ASSUMED["comments_a_visit"]:
             return False
+        if self.is_quiet(post):
+            return False
         pull = rules.lognormal(random.Random(f"talk-{post['id']}"), rules.MEASURED["post_spread"])
         hours = (self.clock.now() - when(post["created_at"])).total_seconds() / 3600
         age = max(rules.freshness(max(0, hours)), rules.ASSUMED["old_post"])
         chance = self.social["comments"] / max(1, self.visit["views"]) * 3
         return self.rng.random() < min(0.6, chance * pull * age * self.warmth(post))
+
+    def is_quiet(self, post: dict) -> bool:
+        return bool(self.quiet) and (post.get("author") or {}).get("handle") in self.quiet
 
     def warmth(self, post: dict) -> float:
         """전에 주고받은 사이일수록 더 반응한다."""
@@ -714,12 +782,23 @@ class Visitor:
         if not author or post.get("is_mine") or self.follows >= rules.ASSUMED["follows_a_visit"]:
             return
         if self.rng.random() < rules.ASSUMED["follow"]:
-            self.follows += 1
-            status, _ = self.client.call("follow", "PUT", f"/api/users/{author['handle']}/follow")
-            if status == 204:
-                self.log.row("said.csv", self.visit["id"], "follow", post["id"], author["handle"])
-                if self.who:
-                    memory.MEMORY.met(self.who, author["handle"])
+            self.follow_to(author["handle"], post["id"])
+
+    def follow_to(self, handle: str, seen: int | str) -> bool:
+        """seen은 어디에서 보고 팔로우했는지. 글 번호이거나 ad다."""
+        self.follows += 1
+        status, _ = self.client.call("follow", "PUT", f"/api/users/{handle}/follow")
+        if status == 204:
+            self.log.row("said.csv", self.visit["id"], "follow", seen, handle)
+            if self.who:
+                memory.MEMORY.met(self.who, handle)
+        return status == 204
+
+    def unfollow(self, handle: str) -> None:
+        self.wait(self.rng.randrange(2_000, 8_000))
+        status, _ = self.client.call("unfollow", "DELETE", f"/api/users/{handle}/follow")
+        if status == 204:
+            self.log.row("said.csv", self.visit["id"], "unfollow", "", handle)
 
     def results(self, query: str, scope: str, before: dict | None = None, **params) -> dict | None:
         """검색 결과 한 쪽. before가 있으면 그 결과에서 탭이나 정렬을 바꾼 것이다."""
@@ -733,21 +812,32 @@ class Visitor:
         status, body = self.client.call("search", "GET", path, None, headers)
         return body if status == 200 else None
 
-    def search(self, query: str, again: bool = True) -> None:
+    def search(self, query: str, again: bool = True) -> bool:
+        """찾은 글을 열었으면 True."""
         rng = self.rng
         self.wait(rng.randrange(2_000, 6_000))  # 검색어를 적는 시간
         scope = rng.choices(list(SCOPES), list(SCOPES.values()))[0]
         body = self.results(query, scope)
         if body is None:
-            return
+            return False
+        params = {}
         if "search_click" in self.can and rng.random() < REFINE:
             self.wait(rng.randrange(1_000, 5_000))
             changed, params = ("posts", {}) if scope != "posts" else (scope, {"sort": "popular"})
             if newer := self.results(query, changed, body, **params):
                 body, scope = newer, changed
+            else:
+                params = {}
         found = body["sections"]["posts"] if scope == "all" else body["items"]
         found = found if scope != "tags" else []
         self.wait(rng.randrange(1_000, 5_000))  # 결과를 훑는 시간
+        if scope == "posts" and body.get("next_cursor") and rng.random() < NEXT_PAGE:
+            # 같은 검색의 다음 쪽. 순위는 서버가 앞 쪽에 이어서 매긴다.
+            more = self.results(query, scope, body, **params, cursor=body["next_cursor"])
+            if more and more["items"]:
+                body, found = more, more["items"]
+                self.log.row("search_pages.csv", self.visit["id"], len(found))
+                self.wait(rng.randrange(1_000, 5_000))
         opened = 0
         if found and rng.random() < OPEN_RESULT:
             place = min(len(found) - 1, int(rng.expovariate(0.6)))  # 위쪽 결과를 더 누른다
@@ -757,19 +847,27 @@ class Visitor:
             self.detail(found[place])
             opened = place + 1
         self.log.search(self.visit, scope, len(found), opened)
-        if not found and scope != "tags" and again and rng.random() < RETRY_SEARCH:
-            self.search(rng.choice(plan_day.COMMON_TERMS), again=False)
+        if not again or scope == "tags" or opened:
+            return bool(opened)
+        # 한 번만 바꿔 찾는다. 바꿀 말을 지어 둔 검색어는 그것을, 없으면 흔한 말을 쓴다.
+        better = words.BOOK.rewrite(rng, query)
+        if rng.random() < (REWRITE if found else RETRY_SEARCH) and (better or not found):
+            return self.search(better or rng.choice(plan_day.COMMON_TERMS), again=False)
+        return False
 
-    def touch(self, what: str, post: dict, impression: str | None = None) -> None:
+    def touch(self, what: str, post: dict, impression: str | None = None) -> bool:
         """좋아요나 저장. 이미 되어 있으면 건드리지 않아, 기록만 보고 되돌릴 수 있다."""
         mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
         if post.get(mark) or (what, post["id"]) in self.touched:
-            return
+            return False
+        if what == "like" and self.is_quiet(post):
+            return False
         self.touched.add((what, post["id"]))
         body = {"impression_id": impression} if impression else None
         status, _ = self.client.call(what, "PUT", f"/api/posts/{post['id']}/{what}", body)
         if status == 204:
             self.log.touch(self.visit, what, post["id"])
+        return status == 204
 
 
 class VirtualClock:

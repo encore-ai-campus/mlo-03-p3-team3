@@ -1,7 +1,7 @@
 """가상 회원이 쓰는 글과 댓글. 모두 새로 지은 문장이며 실제 이용자의 글이 아니다.
 
 phrases 폴더에 posts, comments, replies, chats(.jsonl)가 있으면 그것을 쓰고, 맞는 것이 없으면 아래 문장을 쓴다.
-trend(뜨는 주제), fresh(새로 뜬 검색어), ads(광고)는 줄마다 kind가 있다.
+trend(뜨는 주제), season(때마다 도는 주제), fresh(새로 뜬 검색어), ads(광고)는 줄마다 kind가 있다.
 """
 
 import json
@@ -67,6 +67,7 @@ HOURS = (
     (re.compile(r"점심|맛점"), range(11, 15)),
     (re.compile(r"퇴근|노을|저녁|야근"), range(17, 23)),
     (re.compile(r"출근|아침|모닝|등교"), range(6, 11)),
+    (re.compile(r"해돋이|일출"), range(6, 12)),
     (re.compile(r"새벽|한밤|잠이 안|자야|잘 준비|하루 끝|하루의 끝"), (22, 23, 0, 1, 2, 3, 4)),
 )
 
@@ -94,7 +95,12 @@ class Book:
         self.pools: dict[tuple, list[dict]] = defaultdict(list)
         self.topics: dict[str, str] = {}  # 글 본문 -> 소재. 가상 회원의 글에 어울리는 댓글을 고른다
         self.used, self.lock, self.count = used, threading.Lock(), Counter()
-        for name in ("posts", "comments", "replies", "chats", "trend", "fresh", "ads"):
+        self.rewrites: dict[str, list[str]] = defaultdict(list)  # 검색어 -> 바꿔 찾을 말
+        path = folder and folder / "search-rewrites.jsonl"
+        for line in path.read_text(encoding="utf-8").splitlines() if path and path.exists() else ():
+            pair = json.loads(line)
+            self.rewrites[pair["from"]].append(pair["to"])
+        for name in ("posts", "comments", "replies", "chats", "trend", "season", "fresh", "ads"):
             path = folder and folder / f"{name}.jsonl"
             if not path or not path.exists():
                 continue
@@ -173,6 +179,11 @@ class Book:
             for n, text in enumerate(story["comments"][key]):
                 item = {"id": f"{topic}-{key}-{n}", "content": text, "hours": hours_of(text)}
                 self.pools["comment", topic, casual].append(item)
+
+    def rewrite(self, rng: random.Random, query: str) -> str | None:
+        """앞에 있는 말을 더 자주 고른다. 같은 쌍을 여러 사람이 써야 집계에 남는다."""
+        pool = self.rewrites.get(query)
+        return pool[min(len(pool) - 1, int(rng.expovariate(0.9)))] if pool else None
 
     def has(self, topic: str, casual: bool) -> bool:
         """몇 개 없으면 같은 글이 되풀이되므로 없는 것으로 본다."""

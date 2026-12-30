@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import http.client
+import importlib
 import json
 import os
 import random
@@ -37,7 +38,9 @@ from getpass import getpass
 from pathlib import Path
 from statistics import median
 
+import cases
 import features
+import groups
 import memory
 import trends
 import words
@@ -53,6 +56,11 @@ LATE = 15 * 60  # 초. 이보다 늦으면 몰아서 하지 않고 건너뛴다
 WINDOW, ENOUGH = 300, 50  # 최근 5분에 50건 이상일 때만 멈출지 정한다
 HEARTBEAT_LIMIT = 180
 LOGIN_REFUSED_LIMIT = 3
+# 비밀번호 확인은 서버 CPU를 많이 쓴다. 12-30에 1분에 100건쯤 몰리자 응답이 2초를 넘었다.
+LOGINS_A_SECOND = 1
+STARTS_A_SECOND = 3  # 켤 때 밀린 방문이 한꺼번에 시작하지 않게 한다. 300명 피크도 초당 2.5번이다
+LEAVE_AFTER = (2, 5)  # 떠나는 회원이 가입하고 며칠째부터 오지 않는지. 가정값
+TREND_SECONDS = 600  # 받아 둔 트렌드를 다시 읽는 간격. 새로 받는 것은 한 시간에 한 번이다
 AUTO = "[자동]"  # 서비스가 힘들어 보여 멈춘 것. 나아지면 스스로 다시 시작한다
 REST_MINUTES, AUTO_STOPS_A_DAY = 30, 4
 TIMEOUT = 15
@@ -147,8 +155,21 @@ class Guard:
         self.gap = 1 / config["max_requests_per_second"]
         self.recent: deque[tuple[float, bool, float]] = deque()
         self.lock, self.next, self.refused = threading.Lock(), 0.0, 0
+        self.door_gap, self.door = 1 / config.get("logins_per_second", LOGINS_A_SECOND), 0.0
+        self.door_lock = threading.Lock()
 
-    def turn(self) -> None:
+    def turn(self, name: str = "") -> None:
+        if name in ("login", "signup"):
+            # 로그인 순서를 기다리는 동안 일반 요청은 계속 보낸다.
+            with self.door_lock:
+                if self.stopper.event.wait(self.door - time.monotonic()):
+                    raise Stopped
+                self.request_turn()
+                self.door = time.monotonic() + self.door_gap
+        else:
+            self.request_turn()
+
+    def request_turn(self) -> None:
         with self.lock:
             now = time.monotonic()
             at = self.next = max(now, self.next + self.gap)
@@ -230,7 +251,7 @@ class Client:
     def send(
         self, name: str, method: str, path: str, body=None, more: dict | None = None
     ) -> tuple[int, dict | None]:
-        self.guard.turn()
+        self.guard.turn(name)
         headers = {"Accept": "application/json", "User-Agent": "tmi-sim"} | (more or {})
         if self.cookie:
             headers["Cookie"] = self.cookie
@@ -370,18 +391,27 @@ class FakeClient:
         if name == "search":
             found = self.page(self.rng.choice((0, 3, 20)))
             scope = "all" if "scope=all" in path else "other"
-            return 200, {"items": [] if scope == "all" else found, "sections": {"posts": found[:5]}}
+            more = "next" if "scope=posts" in path and len(found) == 20 else None
+            return 200, {
+                "items": [] if scope == "all" else found,
+                "sections": {"posts": found[:5]},
+                "next_cursor": more,
+            }
         if name == "post":
             post = self.post(int(path.rsplit("/", 1)[1]))
             kind = post.pop("thumbnail_kind")
             return 200, post | {"media": [{"kind": kind}] if kind else []}
         if name == "profile":
             return 200, {"handle": "me"}
-        if name in ("write", "comment", "reply"):
+        if name in ("write", "comment", "reply", "report"):
             return 201, {"id": 1}
         if name == "events":
             return 202, {"accepted": len(body["events"]), "rejected": 0}
-        return (204, None) if method == "PUT" else (200, {"items": [], "next_cursor": None})
+        return (
+            (204, None)
+            if method in ("PUT", "DELETE")
+            else (200, {"items": [], "next_cursor": None})
+        )
 
 
 # ---- 계획 ----
@@ -508,6 +538,63 @@ def add_night(visits: list[dict], day: date, hours: dict[str, int], seed: int) -
     visits.sort(key=lambda visit: (visit["start"], visit["id"]))
 
 
+def without_leavers(visits: list[dict], config: dict, day: date) -> list[dict]:
+    """leave의 비율만큼은 며칠 다니다 오지 않는다. 마지막 날에는 한 번만 들른다.
+
+    누가 언제 떠나는지는 회원마다 정해져 있어 날이 바뀌어도 같고, 떠난 회원은 돌아오지 않는다.
+    """
+    days = sorted((date.fromisoformat(text), n) for text, n in config["days"].items())
+    last: dict[int, date | None] = {}
+    for account in {visit["account"] for visit in visits}:
+        rng = random.Random(f"leave-{config['seed']}-{account}")
+        joined = next(at for at, n in days if n > account)
+        leaves = rng.random() < config["leave"]
+        last[account] = joined + timedelta(rng.randint(*LEAVE_AFTER) - 1) if leaves else None
+    out, seen = [], set()
+    for visit in visits:
+        end = last[visit["account"]]
+        if end and (day > end or day == end and visit["account"] in seen):
+            continue
+        seen.add(visit["account"])
+        out.append(visit)
+    return out
+
+
+def addon(config: dict):
+    """이 컴퓨터에만 두는 추가 동작(addon.py의 주소). prepare()와 Visitor가 있다. 적지 않으면 쓰지 않는다."""
+    path = config.get("addon")
+    if not path:
+        return None
+    if "addon" not in sys.modules:
+        sys.path.append(str(Path(path).expanduser().parent))
+    return importlib.import_module("addon")
+
+
+def followed(root: Path, day: date) -> list[tuple[str, str]]:
+    """어제까지 이 실행기가 팔로우했고 아직 취소하지 않은 (회원, 상대)."""
+    now: dict[tuple[str, str], bool] = {}
+    for path in sorted((root / "state").glob("20??-??-??")):
+        if path.name < day.isoformat():
+            for row in rows(path, "said.csv"):
+                if row[1] in ("follow", "unfollow"):
+                    now[row[0].split("-")[1], row[3]] = row[1] == "follow"
+    return [pair for pair, on in now.items() if on]
+
+
+def add_unfollows(
+    visits: list[dict], pairs: list[tuple[str, str]], conf: dict, day: date, seed: int
+) -> None:
+    """전에 맺은 팔로우 중 하루에 rate만큼을 오늘 방문에서 취소한다. 앞의 keep명은 취소하지 않는다."""
+    mine: dict[str, list[dict]] = defaultdict(list)
+    for visit in visits:
+        if conf.get("keep", 0) <= visit["account"] < COMPANY_ACCOUNT:
+            mine[visit["id"].split("-")[1]].append(visit)
+    for who, handle in pairs:
+        rng = random.Random(f"unfollow-{seed}-{day}-{who}-{handle}")
+        if who in mine and rng.random() < conf["rate"]:
+            rng.choice(mine[who]).setdefault("unfollow", []).append(handle)
+
+
 def day_plan(config: dict, day: date) -> list[dict]:
     """days의 숫자는 그날까지 가입한 누적 인원이다. 전날보다 늘어난 만큼이 오늘 가입한다."""
     people = config["days"].get(day.isoformat())
@@ -526,6 +613,10 @@ def day_plan(config: dict, day: date) -> list[dict]:
         add_night(visits, day, config["night"], config["seed"])
     if config.get("peaks"):
         add_peaks(visits, day, config["peaks"], config["seed"])
+    if config.get("leave"):
+        visits = without_leavers(visits, config, day)
+    if config.get("groups"):  # 밤 방문을 뽑은 뒤에 바꿔야 다른 회원의 계획이 그대로다
+        visits = groups.apply(visits, personas[:people], config["groups"], day, holidays, config)
     if config.get("trends"):
         trends.mix(visits, trends.load(), config["seed"], words.BOOK.has)
     if config.get("memory"):
@@ -533,12 +624,16 @@ def day_plan(config: dict, day: date) -> list[dict]:
             visit["who"] = personas[visit["account"]]["persona_id"]
     if config.get("ads"):
         add_ads(visits, personas, plan_day.load("ad_traits.csv"))
+    if more := addon(config):
+        more.prepare(visits, personas, config, day)
     if firms := config.get("companies"):
         firms = {"advertisers.json": firms} if isinstance(firms, str) else firms
         count = 0
         for file, first in firms.items():
             first = date.fromisoformat(first)
             count = add_companies(visits, day, first, config["seed"], file, count)
+    if config.get("reports"):
+        cases.add(visits, day, config["reports"], config["seed"], PHRASES)
     if config.get("badges"):
         for visit in visits:
             visit["badges"] = True
@@ -582,10 +677,15 @@ def dry_run(config: dict, day: date, root: Path) -> Path:
         folder = root / "state" / f"dry-{day}-{int(time.time())}"
     log = Log(folder)
     memory.MEMORY = memory.Memory(folder / "memory", PHRASES) if config.get("memory") else None
+    cases.POSTED = cases.Posted(folder / "cases.json") if config.get("reports") else None
+    visitor = getattr(addon(config), "Visitor", Visitor)
+    if config.get("groups"):
+        for row in groups.rows(plan_day.load("personas_v2.csv"), config["groups"], day):
+            log.row("groups.csv", *row)
     for visit in day_plan(config, day):
         clock = VirtualClock(visit["start"])
         client = FakeClient(clock, log, random.Random(f"fake-{visit['id']}"), visit)
-        Visitor(visit, client, clock, log).run()
+        visitor(visit, client, clock, log).run()
         log.visit(visit, visit["start"], clock.now().timestamp(), "done")
     return folder
 
@@ -647,11 +747,16 @@ def run(
     day = datetime.now(plan_day.KST).date()
     words.BOOK = words.Book(PHRASES, root / "state/used-phrases.txt")
     memory.MEMORY = memory.Memory(root / "state/memory", PHRASES) if config.get("memory") else None
-    if config.get("trends") and config["days"].get(day.isoformat()):
+    cases.POSTED = cases.Posted(root / "state/cases.json") if config.get("reports") else None
+    # 트렌드는 하루에도 바뀌므로 미리 섞지 않고 방문을 시작할 때 그때의 것을 섞는다.
+    follow = bool(config.get("trends") and config["days"].get(day.isoformat()))
+    if follow:
         trends.refresh()
-    visits = day_plan(config, day) if visits is None else visits
+    visits = day_plan(config | {"trends": False}, day) if visits is None else visits
     if not visits:
         return "오늘은 실행하는 날이 아님"
+    if config.get("unfollow"):
+        add_unfollows(visits, followed(root, day), config["unfollow"], day, config["seed"])
     folder = root / "state" / day.isoformat()
     log, guard, clock = Log(folder), Guard(config, stopper), RealClock(stopper)
     claimed = folder / "claimed.txt"
@@ -661,12 +766,20 @@ def run(
     until = end_time(config) if "until" in config else float("inf")
     joined = plan_day.load("personas_v2.csv")[: config["days"].get(day.isoformat()) or 0]
     ready = cast(PHRASES, joined) if conf else {}
+    grouped = groups.people(config["groups"]) if groups.started(config.get("groups"), day) else {}
+    others = [visit for visit in visits if visit["account"] not in grouped]
     talks = (
-        plan_talks(visits, conf, rooms.known, config["seed"], day, until, ready, time.time())
+        plan_talks(others, conf, rooms.known, config["seed"], day, until, ready, time.time())
         if conf
         else []
     )
     talks = [talk for talk in talks if talk["id"] not in done]
+    if grouped:
+        # 전부터 있던 방에 묶음의 회원이 있으면 그 방은 쉰다.
+        talks = [t for t in talks if not any(p["account"] in grouped for p in t["people"])]
+        if not (folder / "groups.csv").exists():
+            for row in groups.rows(joined, config["groups"], day):
+                log.row("groups.csv", *row)
     if not waiting and not talks:
         return ""  # 다 마친 뒤에도 cron은 매분 부른다
     can = abilities(config)
@@ -693,10 +806,12 @@ def run(
     manager = TalkManager(talks, rooms, client_of, config, log, clock, stopper, done)
     active: dict[int, threading.Thread] = {}
 
+    visitor = getattr(addon(config), "Visitor", Visitor)
+
     def work(visit: dict) -> None:
         begin, result = time.time(), "error"
         try:
-            Visitor(visit, clients[visit["account"]], clock, log).run()
+            visitor(visit, clients[visit["account"]], clock, log).run()
             result = "done"
         except Stopped:
             result = "stopped"
@@ -705,7 +820,7 @@ def run(
         finally:
             log.visit(visit, begin, time.time(), result)
 
-    ended = False
+    ended, hot, looked = False, trends.load() if follow else [], time.time()
     while (waiting or active or manager.busy) and not stopper.check():
         if visits_end is not None and time.time() >= visits_end:
             ended = True
@@ -713,9 +828,12 @@ def run(
             break
         (root / "heartbeat").write_text(str(int(time.time())), encoding="utf-8")
         active = {account: thread for account, thread in active.items() if thread.is_alive()}
+        begun = 0
         for visit in list(waiting):
             now = time.time()
             if visit["start"] > now or len(active) >= config["max_visits"]:
+                break
+            if begun >= config.get("starts_per_second", STARTS_A_SECOND):
                 break
             if visit["account"] in active and visit["start"] > now - LATE:
                 continue  # 같은 사람의 앞 방문이 끝나기를 기다린다
@@ -725,10 +843,16 @@ def run(
                 log.visit(visit, now, now, "missed")
                 continue
             account = visit["account"]
+            if account < COMPANY_ACCOUNT:
+                trends.mix([visit], hot, config["seed"], words.BOOK.has)
             client_of(account, visit["member"])
             active[account] = threading.Thread(target=work, args=(visit,), daemon=True)
             active[account].start()
+            begun += 1
         manager.tick()
+        if follow and time.time() - looked > TREND_SECONDS:
+            hot, looked = trends.load(), time.time()
+            threading.Thread(target=trends.refresh, daemon=True).start()
         stopper.event.wait(1)
     for thread in [*active.values(), *manager.running.values()]:
         thread.join(TIMEOUT + 5)
@@ -995,10 +1119,13 @@ def report(folder: Path) -> str:
     said = Counter(row[1] for row in rows(folder, "said.csv"))
     if said:
         names = {"write": "글", "comment": "댓글", "reply": "답글", "follow": "팔로우"}
+        if said["unfollow"]:
+            names["unfollow"] = "팔로우 취소"
         if said["promote"]:
             names["promote"] = "광고 신청"
         lines.append(", ".join(f"{name} {said[key]:,}개" for key, name in names.items()))
     lines += ad_summary(rows(folder, "ads.csv"))
+    lines += groups.summary(rows(folder, "groups.csv"), visits, rows(folder, "said.csv"))
     lines += talk_summary(
         rows(folder, "talks.csv"), rows(folder, "talk_errors.csv"), rows(folder, "talk_extras.csv")
     )
