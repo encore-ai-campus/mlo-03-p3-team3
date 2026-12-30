@@ -1,11 +1,51 @@
 # TMI · 클린 SNS와 운영 대시보드
 
-TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수부터 조치와 이의제기까지 추적할 수 있는 SNS입니다. 분석 담당자는 회원 활동, 콘텐츠, 검색어, 재방문 통계를 확인합니다.
+TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 신고 접수부터 조치와 이의제기까지 추적하고, 분석 담당자는 회원 활동·콘텐츠·검색·재방문 통계를 확인합니다. 광고주는 캠페인을 만들고 성과를 조회합니다.
 
-[서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) · [로컬 실행](infra/local/README.md) · [ERD](docs/design/erd.md)
+[빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 > [v0.31.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.31.0) 기준 · 2026-12-30
 > 피드에서 같은 광고를 마지막 집계 후 30분 안에 다시 받아도 하루 노출 횟수가 늘지 않습니다. 광고주와 제목이 모두 일치하면 해당 상품의 시연 화면이 열리고, 그 외 URL 광고는 가상 광고 모음으로 연결됩니다. 검색 결과에도 광고를 표시할 수 있습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+
+## 로컬에서 실행하기
+
+Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상이 필요합니다. 로컬 환경에서는 SNS·관리자·광고주 앱과 MariaDB를 함께 실행합니다.
+
+1. 저장소 루트에서 `infra/local`로 이동하세요. `.env`가 이미 있으면 기존 파일을 유지하세요.
+
+   ```bash
+   cd infra/local
+   cp -n .env.example .env
+   ```
+
+   PowerShell에서는 다음 명령을 사용하세요.
+
+   ```powershell
+   Set-Location infra/local
+   if (!(Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+2. 처음 만든 `.env`에서 `DB_PASSWORD`와 `DB_ROOT_PASSWORD`에 서로 다른 임의의 영문·숫자 조합을 설정하세요. 기존 데이터 볼륨을 사용하는 경우 기존 설정을 유지하세요.
+3. 컨테이너를 시작하고 상태를 확인하세요. 빈 DB 볼륨에서 처음 시작할 때 설치 SQL이 자동으로 실행됩니다. 기존 DB에 신규 설치 SQL을 다시 실행하지 마세요.
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+
+| 앱 | 기본 주소 | FastAPI 문서 | 처음 확인할 화면 |
+| --- | --- | --- | --- |
+| [SNS](services/sns/README.md) | [localhost:15173](http://localhost:15173/) | [localhost:18000/docs](http://localhost:18000/docs) | SNS 화면 |
+| [관리자](services/admin/README.md) | [localhost:15174](http://localhost:15174/) | [localhost:18001/docs](http://localhost:18001/docs) | 관리자 로그인 |
+| [광고주](services/advertiser/README.md) | [localhost:15175](http://localhost:15175/) | [localhost:18002/docs](http://localhost:18002/docs) | 광고주 로그인 |
+
+[앱 상태](http://localhost:15173/api/health)에서 `status` 값이 `ok`이고 서버 이름이 표시되는지 확인하세요. 이어서 [피드](http://localhost:15173/api/feed)를 여세요. 게시물이 없어도 두 요청 모두 HTTP 200을 반환해야 합니다.
+
+관리자 기능을 살펴보려면 [로컬 시연용 관리자 계정](docs/admin-prototype.md#로컬-시연-데이터)을 준비하세요. 이 도구는 가상 회원과 게시물도 생성하므로 공유·운영 환경에서는 실행하지 마세요. 광고주로 로그인하려면 광고주 정보에 연결된 SNS 계정이 필요합니다.
+
+기본 Compose 구성에는 Kafka와 Spark가 포함되지 않으므로 집계가 필요한 통계는 비어 있을 수 있습니다.
+
+종료하려면 `infra/local`에서 `docker compose down`을 실행하세요. DB 볼륨은 유지됩니다. 포트 설정과 로그 확인 방법은 [로컬 환경 가이드](infra/local/README.md)를 참고하세요.
 
 ## 주요 기능
 
@@ -17,54 +57,43 @@ TMI는 사용자가 글과 메시지를 주고받고, 운영자가 신고 접수
 | 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](services/sns/backend/tmi_sns/modules/chat) · [알림](services/sns/backend/tmi_sns/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](services/admin/frontend/src/views/admin) |
 | 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](services/admin/backend/tmi_admin/modules/analytics) |
+| 광고 | 캠페인 작성·수정, 심사 요청, 성과 보고서와 과금 내역 조회 | [광고주 API](services/advertiser/backend/tmi_advertiser/modules/ads) |
 
-관리자 화면은 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`가 역할별 메뉴를 반환하며, 각 API도 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)
+운영자는 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`는 역할에 따라 접근할 수 있는 메뉴를 반환하며, 각 API도 요청자의 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)을 참고하세요.
+
+<a id="2-1-전체-아키텍처"></a>
 
 ## 서비스 구조
 
+SNS·관리자·광고주는 각각 Vue 화면과 FastAPI 백엔드를 갖습니다. 각 화면은 같은 출처의 `/api`를 호출합니다. [배포 스크립트](infra/jenkins/README.md)는 세 앱의 화면을 함께 전환하고, 백엔드도 세 앱을 묶어 전환합니다. [프로젝트 구조](docs/project-structure.md)에서 앱별 코드 위치를 확인할 수 있습니다.
+
 ![TMI 서비스 구조](docs/design/TMI-architecture-v10.png)
 
-2026-12-28 기준으로 Hadoop 마스터 3대와 워커 3대는 켜져 있고, [Spark 작업](data-pipelines/transforms/README.md)은 개발을 마치고 [켜기 전](infra/spark/README.md)입니다. 켜기 전까지 관리자 화면의 일부 통계는 비어 있습니다. MinIO와 Debezium은 아직 서비스와 연결하지 않았습니다. [전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-v0200)
+*2026년 12월 28일에 등록한 구성도입니다. [12월 17일 초기 설계](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/cf2387e72f3f5276403d6307b3ee2f827e26287d/README.md#2-1-전체-아키텍처)와 이후 변경 사항을 반영한 [서비스 요청과 데이터 흐름](docs/TMI-service-architecture.md)을 비교할 수 있습니다.*
 
-SNS·관리자·광고주는 `services/` 아래의 독립 Vue·FastAPI 프로젝트입니다. 각 호스트에서 Vue 화면과 같은 출처의 `/api`를 사용합니다. 서비스별 실행 방법과 호스트 전환은 [프로젝트 구조](docs/project-structure.md)와 [배포 경로](infra/jenkins/README.md)를 참고하세요.
-
-사진은 FastAPI가 WebP로 바꿉니다. 기본 로컬 저장소에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 게시물 검색의 기본값은 MariaDB이고 `SEARCH_BACKEND=elasticsearch`로 바꿀 수 있습니다. 운영은 Elasticsearch를 씁니다. [Elasticsearch 색인과 전환 방법](infra/elasticsearch/README.md)
+- **사진**을 업로드하면 FastAPI가 WebP로 변환합니다. 서버의 로컬 저장 모드에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 개발용 Compose에서는 FastAPI가 로컬 파일을 제공합니다.
+- **게시물 검색**은 기본적으로 MariaDB를 사용합니다. [운영 검색 구성](infra/elasticsearch/README.md)에서는 `SEARCH_BACKEND=elasticsearch`와 `ELASTICSEARCH_POST_INDEX=tmi-posts`를 함께 설정해 읽기 별칭으로 v2 색인을 조회합니다.
+- **검색 통계**는 FastAPI가 Kafka로 보낸 행동 이벤트를 [Spark](data-pipelines/transforms/README.md)가 집계합니다. [Gateway 설치와 실행 이력 확인](infra/spark/README.md)에서 검색 배치 6종과 타이머 7개의 관계를 확인할 수 있습니다.
 
 ### 게시물 한 건이 저장되는 과정
 
 1. `POST /api/posts` 요청이 오면 [라우터](services/sns/backend/tmi_sns/modules/posts/router.py)가 로그인한 작성자와 입력을 확인합니다.
 2. [게시물 서비스](services/sns/backend/tmi_sns/modules/posts/service.py)가 게시물 ID를 발급받고 본문과 입력 태그를 정리해 연결합니다.
 3. [공통 이벤트 기록 함수](services/sns/backend/tmi_sns/common/outbox.py)가 `post.created`를 `event_outbox`에 추가합니다. 게시물·태그·이벤트를 한 트랜잭션에서 커밋해 일부만 저장되는 상황을 방지합니다.
-4. 관리자 통계는 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 25개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 32개 테이블을 만듭니다. [설치·검증 안내](database/schema/README.md)에서 제약 조건과 기존 DB의 업그레이드 절차를 확인할 수 있습니다.
+저장 후에는 두 경로에서 결과를 확인할 수 있습니다.
 
-## 로컬에서 실행하기
+- **검색 결과** · 운영 구성에서는 [Debezium](infra/debezium/README.md)이 게시물 변경을 Kafka로 발행합니다. [Logstash](infra/logstash/README.md)는 이 변경을 Elasticsearch 색인에 반영합니다.
+- **관리자 통계** · 관리자 앱은 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-Docker Desktop 또는 Docker Engine과 Compose 2.23.1 이상이 필요합니다. 저장소 루트에서 시작합니다.
+[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 25개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 35개 테이블을 만듭니다. 설계는 [ERD](docs/design/erd.md)를, 제약 조건과 기존 DB의 업그레이드 절차는 [설치·검증 안내](database/schema/README.md)를 참고하세요.
 
-```bash
-cd infra/local
-cp -n .env.example .env
-```
+<details>
+<summary>2026년 12월 28일 전환 전 기록</summary>
 
-PowerShell에서는 `if (!(Test-Path .env)) { Copy-Item .env.example .env }`를 사용합니다. 처음 만든 `.env`에 `DB_PASSWORD`와 `DB_ROOT_PASSWORD`를 서로 다른 임의의 영문·숫자 조합으로 설정합니다. 기존 설정과 데이터 볼륨은 유지합니다.
+Hadoop 마스터 3대와 워커 3대가 실행 중이었습니다. Spark 작업은 개발을 마치고 가동을 앞둔 상태였으며 관리자 통계 일부는 비어 있었습니다. MinIO와 Debezium은 서비스에 연결하기 전이었습니다. [당시 전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-v0200)과 [이후의 발행 경로 전환 기록](docs/handoff/debezium-outbox-cutover.md)을 참고하세요.
 
-```bash
-docker compose up -d --build
-docker compose ps
-```
-
-| 확인할 곳 | 기본 주소 | 기대 결과 |
-| --- | --- | --- |
-| SNS | [localhost:15173](http://localhost:15173/) | Vue 화면 표시 |
-| 관리자 | [localhost:15174](http://localhost:15174/) | 관리자 로그인 |
-| 광고주 | [localhost:15175](http://localhost:15175/) | 광고주 로그인 |
-| API 명세 | [localhost:18000/docs](http://localhost:18000/docs) | FastAPI 대화형 문서 |
-| 앱 응답 | [GET /api/health](http://localhost:15173/api/health) | `200`과 서버 이름 |
-| DB 연동 | [GET /api/feed](http://localhost:15173/api/feed) | 데이터가 없어도 `200` |
-
-설치 SQL은 빈 DB 볼륨의 최초 기동 시 실행됩니다. 기존 DB에 신규 설치 SQL을 재실행하지 마세요. 종료할 때는 `infra/local`에서 `docker compose down`을 사용하면 데이터 볼륨이 유지됩니다. [환경 설정과 문제 해결](infra/local/README.md)
+</details>
 
 ## 연결 상태 확인
 
@@ -79,7 +108,7 @@ docker compose ps
 
 ## 문제와 해결
 
-문제, 원인, 해결, 시험 결과를 위키에 한 쪽씩 정리합니다.
+위키에서는 각 문제의 원인과 해결 과정, 시험 결과를 확인할 수 있습니다.
 
 - [검색이 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EA%B2%80%EC%83%89-%EC%84%B1%EB%8A%A5-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD)
 - [상세 페이지가 느린 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%B1%EB%8A%A5-%EA%B0%9C%EC%84%A0)
@@ -89,11 +118,15 @@ docker compose ps
 - [도배를 사람이 찾아야 하는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8F%84%EB%B0%B0-%EC%9E%90%EB%8F%99-%ED%83%90%EC%A7%80)
 - [서버 한 대가 멈추는 문제](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%9C%EB%B2%84-%EC%A4%91%EB%8B%A8-%EB%8C%80%EB%B9%84)
 
-자세한 측정값: [검색](docs/design/search-performance-requirements.md) · [데이터 파이프라인](docs/design/pipeline-test-results.md)
+### 검색 성능
+
+[2026년 12월 22일 측정 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/a16f6cc4c0a9de14528f163b3f61709335594f10/README.md#검색-성능)에서 MariaDB 검색의 개선 전후 응답 시간을 비교할 수 있습니다. 측정 조건과 후속 결과는 [검색 성능 요구사항](docs/design/search-performance-requirements.md)과 [검색 엔진 비교](docs/design/search-es-mariadb-comparison.md)를 참고하세요.
+
+이벤트 수집과 집계 성능은 [데이터 파이프라인 시험 기록](docs/design/pipeline-test-results.md)에 정리했습니다.
 
 ## 테스트와 배포
 
-[개발 도구와 의존성](docs/development-guide.md)을 설치한 뒤 저장소 루트에서 `python scripts/verify.py`로 전체를 검사합니다. 문서·저장소 규칙만 확인할 때는 `python scripts/verify.py repo`를 실행합니다.
+[개발 도구와 의존성](docs/development-guide.md)을 설치한 뒤 저장소 루트에서 `python scripts/verify.py`를 실행하세요. `python scripts/verify.py repo`는 팀 공용 스킬과 저장소 스크립트의 단위 테스트를 실행합니다. 문서의 링크와 표시 형식은 [문서 작성 가이드](docs/style-guide.md)에 따라 별도로 확인하세요.
 
 - **PR 검사** · 작업 브랜치에서 `develop`으로 PR을 열면 [GitHub Actions](.github/workflows/ci.yml)가 Ruff, pytest, ESLint, Vitest, 프론트엔드 빌드와 저장소 검사를 실행합니다.
 - **릴리스** · `develop → main` 배포 PR에서 [배포 대상·슬롯·버전 라벨](.github/workflows/deploy-labels.yml)을 검사합니다. 병합 후 [Release 워크플로](.github/workflows/release.yml)가 버전 태그와 릴리스를 만듭니다.
@@ -103,10 +136,4 @@ docker compose ps
 
 **tmi** · 노진산 · 목원주 · 이하영 · 오정민 · 진세은
 
-| 주제 | 문서 |
-| --- | --- |
-| 기획과 결정 | [TMI 기획서 v0.6](docs/planning/tmi-service-spec.md) · [추가 요구사항](docs/planning/job-market-requirements.md) · [기획 검토와 CI 선택](docs/planning/tmi-spec-review.md) · [회의록](meetings) |
-| 개발 구조 | [폴더 구조](docs/project-structure.md) · [서비스 분담](docs/team/service-roles.md) · [백엔드 기능 분할](docs/design/sns-backend-features.md) |
-| API 설계 | [공통 규칙](docs/design/api-spec.md) · [사용자](docs/design/api-spec-user.md) · [관리자](docs/design/api-spec-admin.md) · [게시물 라우터](services/sns/backend/tmi_sns/modules/posts/router.py) |
-| 데이터 | [Kafka 이벤트 명세](docs/design/kafka-event-spec.md) · [행동 이벤트](docs/design/behavior-events.md) · [Spark 작업](data-pipelines/transforms/README.md) · [Spark 실행 환경](infra/spark/README.md) · [재처리 안내](data-pipelines/workflows/README.md) |
-| 협업 | [개발 가이드](docs/development-guide.md) · [팀 규칙](docs/team/guideline.md) · [작업 지침](AGENTS.md) · [팀 공용 스킬](docs/team-skills.md) |
+[전체 문서](docs/README.md)에서 [기준 기획서](docs/planning/tmi-service-spec.md), [팀의 기능 분담](docs/team/service-roles.md), [아키텍처 결정 기록](docs/adr/README.md), [회의록](meetings)을 찾을 수 있습니다. 변경을 제안하려면 [기여 가이드](CONTRIBUTING.md)를 참고하세요.
