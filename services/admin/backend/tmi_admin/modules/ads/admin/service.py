@@ -44,7 +44,7 @@ from tmi_admin.modules.ads.models import (
     Advertiser,
 )
 from tmi_admin.modules.media import storage
-from tmi_admin.modules.moderation.models import DetectionPolicy
+from tmi_admin.modules.moderation.models import DetectionPolicy, Report
 from tmi_admin.modules.posts.models import Hashtag, MediaAsset, Post
 from tmi_admin.modules.posts.tags import normalize_tag
 from tmi_admin.modules.search.models import SearchKeyword
@@ -140,7 +140,7 @@ def delivery_status(db: Session, row: AdCampaign) -> str:
 
 
 def campaign_data(db: Session, row: AdCampaign) -> dict:
-    served, spend, _ = _spent(db, row.id)
+    served, spend, today = _spent(db, row.id)
     return {
         "id": row.id,
         "advertiser_id": row.advertiser_id,
@@ -162,6 +162,7 @@ def campaign_data(db: Session, row: AdCampaign) -> dict:
         "suspend_reason": row.suspend_reason,
         "served": served,
         "spend": spend,
+        "today_spend": today,
         "created_at": timestamp(row.created_at),
         "updated_at": timestamp(row.updated_at),
     }
@@ -443,8 +444,33 @@ def get_campaign(db: Session, campaign_id: int) -> dict:
         select(AdCreative).where(AdCreative.ad_group_id.in_(creatives)).order_by(AdCreative.id)
     ):
         creatives[creative.ad_group_id].append(_review_item(db, creative))
-    return _owned(db, row) | {
-        "groups": [group_data(db, g) | {"creatives": creatives[g.id]} for g in groups]
+    data = _owned(db, row)
+    balance = _balance(db, row.advertiser_id)
+    reasons = []
+    if data["delivery_status"] in ("ACTIVE", "EXHAUSTED"):
+        minimum = row.bid_amount if row.bid_type == "cpc" else 1
+        if row.daily_budget - data["today_spend"] < minimum:
+            reasons.append("하루 예산 부족")
+        if row.total_budget - data["spend"] < minimum:
+            reasons.append("총예산 부족")
+        if row.bid_type == "cpc" and balance < minimum:
+            reasons.append("광고주 잔액 부족")
+        active = [g for g in groups if g.status == "active"]
+        if not active:
+            reasons.append("활성 그룹 없음")
+        elif not any(
+            c["enabled"] and c["review_status"] == "approved"
+            for g in active
+            for c in creatives[g.id]
+        ):
+            reasons.append("송출 가능한 승인 소재 없음")
+        hour = (utcnow() + KST).hour
+        if not reasons and data["today_spend"] * 24 >= row.daily_budget * (hour + 1):
+            reasons.append("시간대별 예산 배분 대기")
+    return data | {
+        "delivery_reasons": reasons,
+        "low_balance": row.bid_type == "cpc" and balance < 2 * row.bid_amount,
+        "groups": [group_data(db, g) | {"creatives": creatives[g.id]} for g in groups],
     }
 
 
@@ -688,6 +714,29 @@ def _review_item(db: Session, row: AdCreative) -> dict:
         # 끝나는 날은 23:59에 닫혀서 하루를 올림한다.
         "days": max(1, -((campaign.starts_at - campaign.ends_at) // timedelta(days=1))),
         "use_interest": group.use_interest,
+    }
+
+
+def related_reports(db: Session, creative_id: int) -> dict:
+    row = db.get(AdCreative, creative_id)
+    if row is None:
+        raise not_found()
+    owner = _advertiser_user_id(db, db.get(AdGroup, row.ad_group_id))
+
+    def count(kind, target):
+        return db.scalar(
+            select(func.count())
+            .select_from(Report)
+            .where(
+                Report.target_type == kind, Report.target_id == target, Report.active_marker == 1
+            )
+        )
+
+    return {
+        "account": count("user", owner),
+        "post": count("post", row.landing_post_id)
+        if row.landing_type == "post" and row.landing_post_id
+        else None,
     }
 
 

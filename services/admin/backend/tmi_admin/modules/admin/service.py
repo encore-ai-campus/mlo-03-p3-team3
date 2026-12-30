@@ -131,7 +131,7 @@ def audit_data(row):
         "actor_id": row.actor_id,
         "action": row.action,
         "target_type": row.target_type,
-        "target_id": row.target_id,
+        "target_id": str(row.target_id) if row.action == "creator.review" else row.target_id,
         "before_state": row.before_state,
         "after_state": row.after_state,
         "reason": row.reason,

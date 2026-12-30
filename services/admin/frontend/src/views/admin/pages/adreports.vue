@@ -3,12 +3,15 @@ import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 import { computed, inject, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
+import AdInsights from '../../../components/admin/AdInsights.vue'
 import { reportRange } from '../ads'
 import { when } from '../format'
 defineOptions({ name: 'ConsoleAdReports' })
 const role = inject('consoleRole', null)
 const days = ref(7)
 const level = ref('campaign')
+const units = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }
+const revision = ref(0)
 const query = computed(() => new URLSearchParams({ ...reportRange(days.value), level: level.value }))
 const { data, error, busy, reload } = useResource(() => 'admin/ads/reports?' + query.value)
 const number = value => value == null ? '—' : value.toLocaleString('ko-KR')
@@ -18,6 +21,9 @@ const columns = [
   ['유효 노출률', row => percent(row.viewable_pct)], ['도달', row => number(row.reach)],
   ['빈도', row => number(row.frequency)], ['클릭', row => number(row.clicks)],
   ['CTR', row => percent(row.ctr_pct)], ['무효 클릭', row => number(row.invalid_clicks)],
+  ['이전 CTR', row => percent(row.previous?.ctr_pct)], ['이전 클릭', row => number(row.previous?.clicks)],
+  ['계산 CPC(원)', row => number(row.cpc)], ['계산 CPM(원)', row => number(row.cpm)],
+  ['노출 시간 중앙값(ms)', row => number(row.dwell_p50_ms)],
 ]
 const missing = computed(() => data.value?.freshness.missing_days ?? [])
 </script>
@@ -25,17 +31,22 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
   <section class="stack">
     <div class="tools">
       <div class="segment" role="group" aria-label="조회 기간"><button v-for="n in [7, 30]" :key="n" :aria-pressed="days === n" @click="days = n">어제까지 {{ n }}일</button></div>
-      <select v-model="level" aria-label="집계 단위"><option value="campaign">캠페인별</option><option value="creative">소재별</option></select>
-      <button class="with-icon" @click="reload"><ConsoleIcon name="refresh" />새로고침</button>
-      <a v-if="role === 'admin'" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />CSV</a>
+      <select v-model="level" aria-label="집계 단위"><option v-for="(title, key) in units" :key="key" :value="key">{{ title }}별</option></select>
+      <button class="with-icon" @click="reload(); revision++"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
+    <AdInsights :days="days" :level="level" :unit="units[level]" :revision="revision" />
+    <div class="line">
+      <h2>기존 성과 리포트 · 회원 구분 없음</h2>
+      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />기존 리포트 CSV</a>
+    </div>
+    <small>비용은 단가로 계산한 값입니다. 실제 가상 거래는 광고비 메뉴에서 확인하세요.</small>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <template v-if="data">
       <p v-if="missing.length" class="panel warn">{{ days }}일 중 {{ missing.length }}일이 아직 집계되지 않아 실제보다 적게 보일 수 있습니다.</p>
       <article class="panel stack">
         <p v-if="!data.rows.length" class="muted">이 기간에 집계된 광고 성과가 없습니다.</p>
         <div v-else class="scroll" tabindex="0" role="region" aria-label="광고 성과 표"><table>
-          <thead><tr><th>{{ level === 'campaign' ? '캠페인' : '소재' }}</th><th v-for="[title] in columns" :key="title" class="number">{{ title }}</th></tr></thead>
+          <thead><tr><th>{{ units[level] }}</th><th v-for="[title] in columns" :key="title" class="number">{{ title }}</th></tr></thead>
           <tbody><tr v-for="row in data.rows" :key="row.id">
             <td>{{ row.name }}</td><td v-for="[title, show] in columns" :key="title" class="number">{{ show(row) }}</td>
           </tr></tbody>

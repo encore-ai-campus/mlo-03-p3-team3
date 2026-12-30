@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../../api/admin/session'
+import { resetReviewKeys } from '../../api/admin/creators'
 import AdminLayout from '../../layouts/AdminLayout.vue'
 import LoginView from './LoginView.vue'
 
@@ -10,6 +11,8 @@ const ready = ref(false)
 const needsLogin = ref(false)
 
 function expired() {
+  // 세션이 끝나면 심사 재시도 키를 버린다. 다음 사람이 같은 탭에서 이전 키를 쓰지 않게 한다.
+  resetReviewKeys()
   session.value = null
   needsLogin.value = true
 }
@@ -18,7 +21,10 @@ async function load() {
   error.value = ''
   ready.value = false
   try {
-    session.value = await api('admin/access')
+    const next = await api('admin/access')
+    // 새로 로그인했거나 세션을 다시 확인하면 이전 세션의 키를 남기지 않는다.
+    resetReviewKeys()
+    session.value = next
     needsLogin.value = false
   } catch (err) {
     if (err.status === 401) expired()

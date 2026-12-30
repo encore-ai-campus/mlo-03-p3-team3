@@ -6,7 +6,7 @@ export function useReport(route, { refreshOnSameQuery = false } = {}) {
   const refresh = route === 'dashboard' || route === 'keywords' || refreshOnSameQuery
   return useResource(
     () => params.value ? 'admin/'+route+'?'+params.value : '',
-    refresh ? refreshVersion : undefined,
+    refresh ? refreshVersion : undefined, undefined,
     periodKey,
   )
 }

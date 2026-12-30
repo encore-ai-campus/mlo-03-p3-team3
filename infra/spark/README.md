@@ -79,7 +79,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 | 항상 켜 두는 작업 | 정해진 시각의 배치 |
 | --- | --- |
-| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분, [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) 새벽 5시 40분, [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) 새벽 6시, [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) 새벽 6시 30분 |
+| [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md), [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md), [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) 새벽 4시 30분, [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) 매시 10분, [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) 새벽 4시 50분, [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) 새벽 5시 20분, [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) 새벽 5시 40분, [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) 새벽 6시, [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) 새벽 6시 10분, [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) 새벽 6시 30분 |
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -95,7 +95,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 1. `gateway`가 클러스터에 붙어 있어야 합니다. `/etc/hadoop`, `/opt/hadoop`, `/opt/spark`와 작업 크기를 적은 `/opt/spark/conf/yarn.conf`를 씁니다. 지금은 관리자 384MB, 실행기 768MB입니다. `post_surge`는 코드에서 실행기를 1,152MB로 늘립니다.
 2. **YARN의 `yarn.scheduler.capacity.maximum-am-resource-percent`를 0.5로 올립니다.** 기본값 0.1이면 항상 켜 둔 작업 하나로 관리자 몫이 다 차서 두 번째 작업과 배치가 시작하지 못하고 계속 기다립니다.
 3. `gateway`에서 `sudo bash prepare_vm.sh gateway`를 실행합니다. Kafka 연결 파일과 Python 패키지를 더하고, 작업을 보낼 때마다 올리지 않도록 Spark 파일을 HDFS에 한 번 둡니다.
-4. `/etc/tmi-spark/spark.env`를 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한은 작업마다 안내에 있습니다.
+4. `/etc/tmi-spark/spark.env`를 채우고, DB 계정에 `gateway`의 주소를 허용합니다. 필요한 권한과 값(`member_retention`의 `RETENTION_START` 등)은 작업마다 안내에 있습니다.
 5. [배포](#배포)와 같은 방법으로 설치합니다. 배치는 항상 켜 두는 작업이 Kafka와 DB에 닿은 것을 확인한 뒤에 예약됩니다.
 
 읽은 위치와 세던 값은 HDFS의 `/user/tmi-spark/checkpoints`에 있습니다. 배치는 한 번에 하나만 돌고, 겹치면 앞의 것이 끝날 때까지 기다립니다.
@@ -121,6 +121,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | `lake_daily` | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
 | `usage_daily` | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
 | `ad_mart` | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
+| `member_retention` | 매일 06:10 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
 
 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 

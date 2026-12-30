@@ -5,7 +5,7 @@ import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
 import {display} from "../numbers"
 import {ref} from 'vue'
-import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
+import ActivityChart from '../../../components/admin/ActivityChart.vue'
 import ContentInterest from '../../../components/admin/ContentInterest.vue'
 import ContentSurge from '../../../components/admin/ContentSurge.vue'
 const {data,busy,error,reload}=useReport("content", { refreshOnSameQuery: true })
@@ -19,10 +19,10 @@ import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
   <section v-if="data" class="stack">
     <MetricCards :items="[{name:'새 게시글',...data.posts},{name:'댓글 작성',...data.comments},
       {name:'유지된 좋아요',...data.likes},{name:'유지된 팔로우',...data.follows}]" />
-    <SeriesPanel :title="comments?'댓글 작성 추이':'게시글 작성 추이'" :rows="comments?data.responses:data.series">
+    <ActivityChart :title="comments?'댓글 작성 추이':'게시글 작성 추이'" :rows="comments?data.responses:data.series">
       <div class="segment" role="group" aria-label="작성 종류"><button :aria-pressed="!comments" @click="comments=false">게시글</button>
         <button :aria-pressed="comments" @click="comments=true">댓글</button></div>
-    </SeriesPanel>
+    </ActivityChart>
     <article class="panel stack">
       <h2>유형별 게시글과 반응</h2>
       <p v-if="!data.types.length" class="muted">유형별 분석이 아직 집계되지 않았습니다.</p>

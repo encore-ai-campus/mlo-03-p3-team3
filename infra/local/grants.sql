@@ -3,6 +3,7 @@ GRANT SELECT, INSERT ON tmi.* TO 'sns_user'@'%';
 GRANT SELECT, INSERT ON `tmi\_ads`.* TO 'sns_user'@'%';
 GRANT SELECT ON `tmi\_admin`.* TO 'sns_user'@'%';
 GRANT INSERT ON tmi_admin.admin_audit_logs TO 'sns_user'@'%';
+GRANT INSERT ON tmi_admin.creator_reviews TO 'sns_user'@'%';
 
 -- 통계 표는 읽기만, 감사 로그와 광고비 원장은 추가만 허용한다.
 DELIMITER //

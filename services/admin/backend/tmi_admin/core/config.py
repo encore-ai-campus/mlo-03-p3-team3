@@ -34,6 +34,7 @@ def _list(name: str) -> list[str]:
 @dataclass
 class Settings:
     database_url: str | None = None
+    ad_mart_root: str | None = None
     session_cookie_name: str = "tmi_session"
     session_ttl_days: int = 14
     cookie_secure: bool = True
@@ -44,11 +45,14 @@ class Settings:
     media_url_prefix: str = "/media/"
     post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
     media_serve_local: bool = False
+    creator_growth_enabled: bool = False
+    creator_min_active_weeks: int = 6
 
 
 def load_settings() -> Settings:
     settings = Settings(
         database_url=getenv("DATABASE_URL") or None,
+        ad_mart_root=getenv("AD_MART_ROOT") or None,
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         session_cookie_name=getenv("SESSION_COOKIE_NAME", "tmi_session"),
         cookie_secure=_bool("COOKIE_SECURE", True),
@@ -58,9 +62,13 @@ def load_settings() -> Settings:
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
         post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
         media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
+        creator_growth_enabled=_bool("CREATOR_GROWTH_ENABLED", False),
+        creator_min_active_weeks=_int("CREATOR_MIN_ACTIVE_WEEKS", 6),
     )
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if not 0 <= settings.creator_min_active_weeks <= 8:
+        raise RuntimeError("CREATOR_MIN_ACTIVE_WEEKS는 0~8이어야 합니다.")
     if not settings.media_url_prefix.endswith("/"):
         settings.media_url_prefix += "/"
     if settings.storage_backend == "s3":

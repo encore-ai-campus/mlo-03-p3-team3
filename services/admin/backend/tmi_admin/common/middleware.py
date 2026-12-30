@@ -16,6 +16,11 @@ logger = logging.getLogger("app.access")
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,36}$")
 _STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
+CREATOR_API = "/api/admin/creators"
+
+
+def creator_request(path: str) -> bool:
+    return path == CREATOR_API or path.startswith(f"{CREATOR_API}/")
 
 
 def origin_allowed(origin: str, host: str | None) -> bool:
@@ -33,6 +38,11 @@ def register_middleware(app: FastAPI) -> None:
         request_id = incoming if _SAFE_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
         try:
+            path = request.url.path
+            creator_api = creator_request(path)
+            if creator_api:
+                path = CREATOR_API
+            request.state.access_log_path = path
             origin = request.headers.get("origin")
             if (
                 request.method in _STATE_CHANGING
@@ -43,10 +53,12 @@ def register_middleware(app: FastAPI) -> None:
             else:
                 response = await call_next(request)
             response.headers["X-Request-ID"] = request_id
+            if creator_api:
+                response.headers["Cache-Control"] = "no-store"
             logger.info(
                 "%s %s %s request_id=%s",
                 request.method,
-                request.url.path,
+                path,
                 response.status_code,
                 request_id,
             )

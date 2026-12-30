@@ -11,7 +11,7 @@ const selected = ref('')
 const states = { final:'확정', provisional:'잠정', partial:'일부 미집계', error:'조회 실패', missing:'미집계' }
 const status = { rising:'급상승', steady:'일반', insufficient:'비교 자료 부족', new:'신규' }
 const { data, error, busy, reload } = useResource(() => searchQuery.value
-  ? 'admin/trends/keywords?' + searchQuery.value + '&source=' + source.value + '&sort=' + sort.value + '&limit=10' : '', refreshVersion, () => source.value + sort.value + periodKey())
+  ? 'admin/trends/keywords?' + searchQuery.value + '&source=' + source.value + '&sort=' + sort.value + '&limit=10' : '', refreshVersion, undefined, () => source.value + sort.value + periodKey())
 const info = computed(() => data.value?.freshness)
 const slots = computed(() => [...(data.value?.series || [])].reverse())
 const terms = computed(() => [...new Set(slots.value.flatMap(s => s.items.map(i => i.term)))])

@@ -1,10 +1,10 @@
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
-import SeriesPanel from '../../src/components/admin/SeriesPanel.vue'
+import ActivityChart from '../../src/components/admin/ActivityChart.vue'
 import { ago, axisLabel, axisMax } from '../../src/views/admin/numbers'
 
-const draw = rows => renderToString(createSSRApp(SeriesPanel, { title: '가입 추이', unit: '명', rows }))
+const draw = rows => renderToString(createSSRApp(ActivityChart, { title: '가입 추이', unit: '명', rows }))
 
 describe('실시간 표시와 막대그래프', () => {
   it('지난 시간을 초, 분, 시간으로 바꾼다', () => {

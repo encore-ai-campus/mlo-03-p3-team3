@@ -6,7 +6,7 @@ import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
 import {computed,ref,defineAsyncComponent} from 'vue'
 import {label,when} from '../format'
-import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
+import ActivityChart from '../../../components/admin/ActivityChart.vue'
 const ContentGaps = defineAsyncComponent(() => import('../../../components/admin/ContentGaps.vue'))
 const showGaps = ref(false)
 const {data,busy,error,reload}=useReport("dashboard")
@@ -41,10 +41,10 @@ const cards=computed(()=>{
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <section v-if="data" class="stack">
     <MetricCards :items="cards" />
-    <SeriesPanel v-if="data.series" :title="activities[activity][0]" :unit="activities[activity][1]" :rows="data[activity]"
+    <ActivityChart v-if="data.series" :title="activities[activity][0]" :unit="activities[activity][1]" :rows="data[activity]"
       :empty="'이 기간에 새 '+activities[activity][0]+' 기록이 없습니다'">
       <div class="segment" role="group" aria-label="활동 종류"><button v-for="([name],key) in activities" :key="key" :aria-pressed="activity===key" @click="activity=key">{{ name }}</button></div>
-    </SeriesPanel>
+    </ActivityChart>
       <article v-if="data.recent" class="panel stack">
         <h2>안전 현황</h2>
         <div v-if="Object.keys(data.severity).length" class="tools"><span v-for="(n,key) in data.severity" :key="key" class="tag warn">{{ severity[key]||key }} {{ n }}</span></div>

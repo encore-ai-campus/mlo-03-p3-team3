@@ -17,7 +17,7 @@ const searchPeriod = computed(() => {
 const downloads = {statistics:[['joins','가입']],traffic:[['traffic','활동']],content:[['posts','게시글'],['comments','댓글']],
   retention:[['retention','재방문']],search:[['search','검색 순위']]}
 const periods = [[1,'1시간'],[24,'24시간'],[168,'7일'],[720,'30일'],[0,'직접 지정']]
-const {data,error} = useResource(()=>'admin/freshness?t='+f.now,undefined,()=>'freshness')
+const {data,error} = useResource(()=>'admin/freshness?t='+f.now,undefined,undefined,()=>'freshness')
 // 글·댓글·가입 수는 원본을 바로 세므로 집계 작업과 상관없이 늘 최신이다.
 const direct = computed(()=>['overview','statistics','content'].includes(props.page))
 // 화면의 값이 집계된 시각. 집계 작업의 결과는 서버가 알려 준 지난 시간에서 거꾸로 계산해 내 컴퓨터 시계가 달라도 맞는다.

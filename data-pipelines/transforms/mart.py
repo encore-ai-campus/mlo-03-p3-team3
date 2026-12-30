@@ -24,6 +24,16 @@ ACTS = {
     "comments": ("comment_changes", "event_type = 'comment.created'", "author_id"),
 }
 ON_POST = ("exposures", "views", "videos", "likes", "bookmarks", "comments")
+# 받은 반응: 종류 → (clean의 표, 조건, 한 회원, 받은 회원). 받은 회원이 None이면 글의 작성자다.
+# 조건은 ACTS와 같다. 끈 것(removed)과 처음 옮긴 것(captured)은 세지 않는다.
+RECEIVED_ACTS = {
+    "like": ACTS["likes"][:3] + (None,),
+    "bookmark": ACTS["bookmarks"][:3] + (None,),
+    "comment": ACTS["comments"][:3] + (None,),
+    "follow": ACTS["follows"][:3] + ("target_user_id",),
+}
+PAIRED = ("like", "bookmark")  # 껐다 켜기를 반복해도 묶는 기간 안의 (회원, 글) 한 쌍은 한 번
+GRAINS = {"day": "dt", "week": "date_trunc('week', dt)"}  # 주는 월요일부터(한국 시간 dt)
 FUNNEL = {  # 화면의 단계 순서. 앞 단계를 모두 한 회원만 다음 단계에 센다.
     "funnel_signup": "true",
     "funnel_view": "exposures + views > 0",
@@ -61,6 +71,67 @@ def acts(lake: Lake, days: list[date]):
             .where(f"NOT {fake()}")
         )
     return reduce(lambda left, right: left.unionByName(right), parts)
+
+
+def received_rows(lake: Lake, days: list[date], posts):
+    """받은 반응 하나에 한 행: kind, user_id(받은 회원), actor_id, post_id, occurred_at, dt, is_self
+
+    - posts는 (post_id, author_id)가 있는 표. 보통 clean.posts다. 여기에 없는 글의 반응은 빠진다.
+      광고 글처럼 세지 않을 글은 넘기기 전에 거른다.
+    - 시험 회원은 acts()와 같게 뺀다. 가상 회원은 거르지 않는다.
+    - 자기 글·자기 자신에게 한 것도 is_self로 표시해 준다. 세는 것은 received()다.
+    """
+    parts = []
+    for kind, (table, condition, actor, target) in RECEIVED_ACTS.items():
+        found = lake.read(f"{CLEAN}/{table}", days).where(condition)
+        session = "session_id" if "session_id" in found.columns else "CAST(NULL AS STRING)"
+        found = found.where(f"NOT {fake(session, actor)}")
+        if target:
+            receiver, post = target, "CAST(NULL AS BIGINT)"
+        else:
+            # 댓글의 author_id는 댓글 쓴 회원이라 글의 작성자는 이름을 바꿔 붙인다.
+            owner = posts.selectExpr("post_id", "author_id AS post_author_id")
+            found = found.join(owner, "post_id")
+            receiver, post = "post_author_id", "post_id"
+        parts.append(
+            found.selectExpr(
+                f"'{kind}' AS kind",
+                f"{receiver} AS user_id",
+                f"{actor} AS actor_id",
+                f"{post} AS post_id",
+                "occurred_at",
+                "dt",
+                f"{receiver} <=> {actor} AS is_self",
+            )
+        )
+    return reduce(lambda left, right: left.unionByName(right), parts)
+
+
+def received(lake: Lake, days: list[date], posts, grain: str = "day", rows=None):
+    """받은 좋아요·북마크·댓글·새 팔로워 수. (dt, user_id) 한 행에 received_*_count 네 열.
+
+    요청서 5(fact_member_day)와 6(fact_creator_week)이 함께 쓰는 하나의 계산이다(표 규칙 T7).
+    - days: 읽을 날. grain의 기간을 빠짐없이 넘긴다(주라면 월~일 7일).
+    - posts: received_rows()와 같음. 보통 clean.posts의 한 날 사본.
+    - grain: "day"면 dt가 그날, "week"면 dt가 그 주 월요일. 좋아요·북마크는 이 기간 안의
+      (회원, 글) 쌍마다 한 번 센다. 댓글과 새 팔로워는 이벤트마다 센다.
+    - rows: received_rows()를 이미 만들었다면 넘긴다(품질 기록에 쓴 것을 다시 읽지 않음).
+    - 자기 글에 한 좋아요·북마크·댓글은 세지 않는다. 반응이 없는 회원은 행이 없다.
+    """
+    from pyspark.sql import functions as F
+
+    found = (rows if rows is not None else received_rows(lake, days, posts)).where("NOT is_self")
+    found = found.withColumn("dt", F.expr(GRAINS[grain]).cast("date"))
+    pairs = found.where(F.col("kind").isin(*PAIRED)).dropDuplicates(
+        ["dt", "kind", "actor_id", "post_id"]
+    )
+    once = pairs.unionByName(found.where(~F.col("kind").isin(*PAIRED)))
+    return once.groupBy("dt", "user_id").agg(
+        *(
+            F.count(F.when(F.col("kind") == kind, 1)).alias(f"received_{kind}_count")
+            for kind in RECEIVED_ACTS
+        )
+    )
 
 
 def counts(names) -> list:

@@ -4,7 +4,7 @@ import {useResource} from '../../api/admin/resource'
 import {when} from '../../views/admin/format'
 import {display} from '../../views/admin/numbers'
 import RequestStatus from './RequestStatus.vue'
-const {data,busy,error,reload}=useResource(()=>'admin/content/surge',refreshVersion,()=>'surge')
+const {data,busy,error,reload}=useResource(()=>'admin/content/surge',refreshVersion,undefined,()=>'surge')
 const times=row=>(row.interested/row.usual).toFixed(1)+'배'
 </script>
 <template>

@@ -7,7 +7,7 @@ import AdReview from '../../../components/admin/AdReview.vue'
 import CampaignPanel from '../../../components/admin/CampaignPanel.vue'
 import MetricCards from '../../../components/admin/MetricCards.vue'
 import ListPager from '../../../components/admin/ListPager.vue'
-import SeriesPanel from '../../../components/admin/SeriesPanel.vue'
+import ActivityChart from '../../../components/admin/ActivityChart.vue'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import { CAMPAIGN } from '../ads'
 import { when } from '../format'
@@ -34,6 +34,11 @@ const cards = computed(() => {
   ]
 })
 const rows = computed(() => now.data.value.daily.map(day => ({ label: day.date, value: day.served })))
+function waitingSince(value) {
+  if (!value) return ''
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60000))
+  return minutes < 60 ? minutes + '분 대기' : Math.floor(minutes / 60) + '시간 대기'
+}
 const others = computed(() => Object.entries(now.data.value.campaigns).filter(([key]) => key !== 'ACTIVE'))
 
 async function open(row) {
@@ -68,7 +73,7 @@ async function done(message) {
     <RequestStatus :busy="now.busy.value" :error="now.error.value" @retry="now.reload" />
     <template v-if="now.data.value">
       <MetricCards :items="cards" />
-      <SeriesPanel title="날짜별 내보낸 횟수" unit="회" :rows="rows"><small>오늘 포함, 한국 시간</small></SeriesPanel>
+      <ActivityChart title="날짜별 내보낸 횟수" unit="회" :rows="rows"><small>오늘 포함, 한국 시간</small></ActivityChart>
       <p v-if="others.length" class="tools"><small v-for="[key, n] in others" :key="key">{{ CAMPAIGN[key] }} {{ n }}개</small></p>
     </template>
     <div class="line"><h2>심사 대기</h2>
@@ -81,7 +86,7 @@ async function done(message) {
         <ul v-else>
           <li v-for="row in queue.data.value.items" :key="row.type + row.id">
             <span class="tag">{{ TYPES[row.type] }}</span>
-            <div><b>{{ row.name }}</b><small>{{ row.advertiser_name }}, {{ when(row.submitted_at) }} 요청</small></div>
+            <div><b>{{ row.name }}</b><small>{{ row.advertiser_name }}, {{ when(row.submitted_at) }} 요청 · {{ waitingSince(row.submitted_at) }}</small></div>
             <button :aria-label="`${TYPES[row.type]} ${row.name} 심사`" @click="open(row)">심사</button>
           </li>
         </ul>

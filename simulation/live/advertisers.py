@@ -2,7 +2,7 @@
 
     python3 advertisers.py ads     # 광고주 등록과 충전이 끝난 뒤. 광고를 만들어 심사에 낸다
     python3 advertisers.py images  # ad-images의 사진을 붙여 다시 심사에 낸다. 사진마다 소재 하나
-    python3 advertisers.py links   # 있던 소재의 연결 주소를 LINKS로 바꿔 다시 심사에 낸다
+    python3 advertisers.py links   # 있던 소재의 연결 주소를 회사 분야 검색 결과로 바꿔 다시 심사에 낸다
     python3 advertisers.py check   # 계정, 잔액, 심사 상태를 본다. 바꾸는 것은 없다
 
 뒤에 파일 이름을 붙이면(예: check advertisers.next10.json) 그 회사들만 한다. 계정이 없으면 처음에 가입한다.
@@ -18,6 +18,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 import live
 
@@ -27,8 +28,6 @@ FOLDER = ROOT / "state/advertisers"
 SITE = "ads.mytmi.kro.kr"
 IMAGES = ROOT / "ad-images"  # <회원 아이디>_1.jpg, _2.jpg ... 한 장에 5MB까지
 TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
-# 광고를 누르면 여는 곳. 가상 회사라 홈페이지가 없어 소재마다 돌아가며 쓴다.
-LINKS = ("https://www.google.com/", "https://www.naver.com/", "https://www.coupang.com/")
 DAYS, TOTAL, DAILY = 7, 100_000, 20_000  # 광고 기간, 가상 원
 
 
@@ -44,8 +43,7 @@ def packed(file: Path) -> tuple[str, bytes]:
 
 
 class Company:
-    def __init__(self, row: dict, config: dict, password: str, turn: int = 0) -> None:
-        self.turn = turn  # 회사마다 첫 주소를 다르게 한다
+    def __init__(self, row: dict, config: dict, password: str) -> None:
         self.row, self.path = row, FOLDER / f"{row['handle']}.json"
         self.done = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
         who = {
@@ -95,16 +93,17 @@ class Company:
         self.submit()
         return f"캠페인 {self.done['campaign']}, 소재 {self.done['creative']}, 심사 신청함"
 
-    def link(self, number: int) -> str:
-        return LINKS[(self.turn + number) % len(LINKS)]
+    def link(self) -> str:
+        query = urlencode({"query": self.row["field"]})
+        return f"https://search.naver.com/search.naver?{query}"
 
-    def creative(self, number: int = 0, **more) -> int:
+    def creative(self, **more) -> int:
         ad = self.row["ad"]
         body = {
             "name": ad["headline"],
             "headline": ad["headline"],
             "body": ad["body"],
-            "landing_url": self.link(number),
+            "landing_url": self.link(),
         }
         path = f"/api/advertiser/ad-groups/{self.done['group']}/creatives"
         return self.call(self.ads, "POST", path, body | more)["creative_id"]
@@ -130,7 +129,7 @@ class Company:
             self.save(submitted=None)
             if used:
                 name = f"{self.row['ad']['headline']} {file.stem.rsplit('_', 1)[1]}"
-                used[file.name] = self.creative(len(used), name=name, media_id=media)
+                used[file.name] = self.creative(name=name, media_id=media)
             else:
                 path = f"/api/advertiser/ad-creatives/{self.done['creative']}"
                 self.call(self.ads, "PATCH", path, {"media_id": media})
@@ -145,8 +144,8 @@ class Company:
         """있던 소재의 주소를 바꾼다. 캠페인은 멈추지 않고, 바꾼 소재만 승인될 때까지 빠진다."""
         mine = sorted(self.done.get("images", {}).values()) or [self.done["creative"]]
         linked = dict(self.done.get("links", {}))
-        for number, creative in enumerate(mine):
-            url = self.link(number)
+        url = self.link()
+        for creative in mine:
             if linked.get(str(creative)) == url:
                 continue
             self.save(submitted=None)
@@ -181,8 +180,8 @@ def main() -> None:
     }[sys.argv[1]]
     file = HERE / (sys.argv[2] if len(sys.argv) > 2 else "advertisers.json")
     rows = json.loads(file.read_text(encoding="utf-8"))
-    for turn, row in enumerate(rows):
-        done = step(Company(row, config, password, turn))
+    for row in rows:
+        done = step(Company(row, config, password))
         print(f"{row['name']} @{row['handle']}: {done}", flush=True)
 
 

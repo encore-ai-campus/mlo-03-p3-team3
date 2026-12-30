@@ -103,7 +103,9 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
           <ServedChart v-if="recent" :daily="data.daily" />
           <p v-else class="sub">{{ data.served ? '최근 30일에는 내보낸 기록이 없어요.' : '아직 내보낸 기록이 없어요.' }}</p>
           <dl class="numbers"><div v-for="[label, value] in numbers" :key="label"><dt>{{ label }}</dt><dd class="num">{{ value }}</dd></div></dl>
-          <p v-if="!data.results" class="sub">본 횟수와 클릭은 집계가 끝나면 채워져요.</p>
+          <p v-if="data.aggregation === 'unavailable'" class="alert">노출과 클릭을 조회하지 못했어요.</p>
+          <p v-else-if="!data.results" class="sub">본 횟수와 클릭은 집계가 끝나면 채워져요.</p>
+          <p v-else class="sub">실제 회원과 가상 회원을 구분하지 않은 집계입니다.</p>
         </div>
         <div>
           <h2>기간과 예산</h2>
