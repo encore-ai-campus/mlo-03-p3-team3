@@ -13,7 +13,7 @@
 
 ## 켜기
 
-담당자 승인 뒤에 합니다. 아직 예약 목록(`infra/jenkins/install_spark.sh`의 `batches`)에 넣지 않았습니다.
+매일 06:30(한국 시간)에 [tmi-spark-batch@creator_weekly.timer](../../infra/systemd/tmi-spark-batch@creator_weekly.timer)가 실행합니다(담당자 승인, 2026-12-30). `feed_daily`(06:20) 뒤, `feed_ranking`(월요일 06:40) 앞이고, 배치는 한 번에 하나만 돌아 앞의 것이 늦으면 기다립니다. 지금은 DB만 읽지만 주간 표를 더하면 `lake_daily`(05:20)와 `db_daily`(05:50) 뒤여야 합니다.
 
 1. Spark 작업의 DB 계정에 읽기 권한을 더합니다. 사유 문장은 열 단위로 막습니다. 실행 기록(`pipeline_runs`) 권한은 다른 Spark 작업과 같습니다.
 
@@ -21,7 +21,7 @@
    GRANT SELECT (id, action_type, target_type, target_id, created_at) ON tmi_admin.moderation_actions TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. 예약 목록에 넣고 [배포](../../infra/spark/README.md#배포)합니다. 시각은 `lake_daily`(05:20), `db_daily`(05:50) 뒤를 제안합니다.
+2. [배포](../../infra/spark/README.md#배포)하면 `install_spark.sh`의 `batches`에 있어 06:30에 예약됩니다. 권한이 없으면 이 작업만 실패하고 다른 작업에는 영향이 없습니다.
 
 ## 시험
 
