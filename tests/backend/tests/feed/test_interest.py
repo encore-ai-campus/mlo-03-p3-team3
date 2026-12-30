@@ -46,6 +46,7 @@ def like(engine, tmp_path, monkeypatch):
     with engine.begin() as db:
         db.execute(text(f"CREATE TABLE tmi_admin.user_interest_scores ({', '.join(columns)})"))
     monkeypatch.setattr(settings, "feed_interest_percent", 50)
+    monkeypatch.setattr(interest, "RARE", 1.01)  # 글이 몇 개뿐이라 흔한 태그로 보이지 않게 한다.
 
     def add(user: int, kind: str, number: int, score: float, interested: int = 5) -> None:
         with engine.begin() as db:
@@ -64,7 +65,8 @@ def like(engine, tmp_path, monkeypatch):
 def weights(engine, handle: str, posts: dict) -> dict:
     with Session(engine) as db:
         viewer = db.scalar(select(User).where(User.handle == handle))
-        return interest.multipliers(db, interest.load(db, viewer), posts)
+        taste = interest.load(db, viewer)
+        return interest.multipliers(taste, posts, interest.tags_of(db, taste, posts))
 
 
 def test_the_strongest_interest_of_the_author_and_tags_is_used(auth_client, engine, like):
@@ -127,6 +129,43 @@ def test_old_popular_posts_of_my_tags_fill_the_popular_slots(
     assert page["items"][-1]["id"] == old[0]
 
 
+def test_common_tags_count_less(auth_client, engine, like, monkeypatch):
+    posts = add_posts(engine, "tester1", 100)
+    monkeypatch.setattr(interest, "RARE", 50)
+    me = member(engine, "tester1")
+    daily, coffee = tag(engine, "일상", *posts[:50]), tag(engine, "커피", *posts[50:52])
+    boring = tag(engine, "싫은것", *posts[52:])
+    for number, score in ((daily, 0.6), (coffee, 0.6), (boring, -0.6)):
+        like(me, "tag", number, score)
+    with Session(engine) as db:
+        tags = interest.load(db, db.get(User, me)).tags
+    assert tags[coffee] == pytest.approx(0.6)
+    assert tags[daily] == pytest.approx(0.6 * 0.177, abs=0.001)
+    assert tags[boring] == -0.6  # 관심 없는 태그는 그대로 내린다.
+
+
+def test_new_posts_without_reactions_in_my_tags_get_places(auth_client, other_client, engine, like):
+    """발굴 자리의 절반은 내 관심 태그의 새 글이다. 무작위로는 거의 나오지 않는다."""
+    mine = add_posts(engine, "tester1", 12, days_old=3)
+    add_posts(engine, "tester1", 400, days_old=3)
+    me = member(engine, "tester2")
+    for n in range(4):
+        like(me, "tag", tag(engine, f"태그{n}", *mine[n * 3 : n * 3 + 3]), 0.5)
+    first = [item["id"] for item in read(other_client)["items"]]
+    assert len(set(first) & set(mine)) >= 3
+
+
+def test_a_busy_tag_leaves_room_for_the_others(auth_client, engine, like):
+    quiet = add_posts(engine, "tester1", 3)
+    busy = add_posts(engine, "tester1", 200)
+    me = member(engine, "tester1")
+    for name, posts in (("조용한", quiet), ("많은", busy)):
+        like(me, "tag", tag(engine, name, *posts), 0.5)
+    with Session(engine) as db:
+        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+    assert {c.id for c in found} == {*quiet, *busy[-recommend.TASTE_NEW_PER_TAG :]}
+
+
 def test_the_ratio_is_recorded_only_when_it_is_used(
     auth_client, other_client, engine, like, monkeypatch
 ):
@@ -144,7 +183,7 @@ def test_turned_off_or_a_guest_reads_nothing(auth_client, client, engine, like, 
     posts = add_posts(engine, "tester1", 2)
     monkeypatch.setattr(interest, "_rows", lambda *_: pytest.fail("읽지 않아야 한다"))
     with Session(engine) as db:
-        assert interest.multipliers(db, interest.load(db, None), {posts[0]: 1}) == {}
+        assert interest.load(db, None) == ({}, {}, set())
     monkeypatch.setattr(settings, "feed_interest_percent", 0)
     assert weights(engine, "tester1", {posts[0]: 1}) == {}
 
@@ -188,7 +227,7 @@ def test_my_tags_are_mine_and_in_order(auth_client, other_client, engine, like):
     like(me, "tag", tag(engine, "한번", post), 0.9, interested=1)
     like(me, "author", 1, 0.9)
 
-    assert names(other_client) == ["태그5", "태그4", "태그3", "태그2", "태그1"]
+    assert names(other_client) == ["태그5", "태그4", "태그3", "태그2", "태그1", "태그0"]
     assert names(auth_client) == []
 
 

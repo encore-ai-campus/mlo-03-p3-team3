@@ -95,3 +95,10 @@ it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한
   expect(link.href).toBe('/TMI-ad-preview.html?demo-ad=ongyeol_knit')
   expect(link.demo).toBe(true)
 })
+
+it('추천 글에는 가장 관심 있는 태그 하나만 보여 준다', () => {
+  const interests = [{ name: '커피' }, { name: '산책' }]
+  expect(list.interestOf({ tags: ['산책', '커피'] }, interests)).toBe('커피')
+  expect(list.interestOf({ tags: ['서울'] }, interests)).toBe('')
+  expect(list.interestOf({}, interests)).toBe('')
+})
