@@ -1,5 +1,6 @@
-"""하루 트렌드 (transforms/trend_daily.py). Spark 없이 점수 계산과 저장만 본다."""
+"""하루 트렌드 (transforms/trend_daily.py). 일별 점수와 저장, 시간별 집계와의 일관성을 본다."""
 
+import json
 import re
 import sys
 from datetime import date, timedelta
@@ -139,3 +140,76 @@ def test_a_day_is_replaced_and_look_alike_words_do_not_stop_it(db):
 def test_the_days_compared_do_not_depend_on_when_it_runs(hour):
     now = trend.bounds(DAY)[1].replace(tzinfo=None) + timedelta(hours=hour, minutes=50)
     assert all(trend.readable(day, now) for day in [DAY, *PAST])
+
+
+@pytest.fixture(scope="module")
+def spark():
+    pytest.importorskip("pyspark")
+    from ad_mart import session
+
+    app = session("daily-trend-test")
+    try:
+        yield app
+    finally:
+        app.stop()
+
+
+def test_day_matches_hourly_search_population_and_kst_boundary(spark):
+    def event(key, minute, scope="posts", user=1):
+        return (
+            trend.ACTIVITY,
+            json.dumps(
+                {
+                    "event_id": f"e{key}",
+                    "event_type": "search.completed",
+                    "schema_version": 1,
+                    "occurred_at": (trend.bounds(DAY)[0] + timedelta(minutes=minute)).isoformat(),
+                    "payload": {
+                        "search_id": f"s{key}",
+                        "keyword_id": 71,
+                        "scope": scope,
+                        "user_id": user,
+                    },
+                }
+            ),
+        )
+
+    records = [
+        event(1, -1),
+        event(2, 0),
+        event(2, 0),
+        event(3, 0, "tags"),
+        event(4, 60, "all"),
+        event(5, 61, "users"),
+        event(6, 61, user=9_000_000_000),
+        event(7, 62, user=None),
+        event(8, 1439, user=2),
+        event(9, 1440),
+    ]
+    frame = spark.createDataFrame(records, "topic STRING, value STRING")
+    assert trend.per_day(trend.searches_of(frame, DAY, DAY)) == {DAY: {71: (3, 2)}}
+
+
+def test_day_keeps_one_tag_per_public_post(spark):
+    def event(key, version=1, status="active"):
+        return (
+            trend.POSTS,
+            json.dumps(
+                {
+                    "payload": {
+                        "post_id": key,
+                        "author_id": 10,
+                        "version": version,
+                        "status": status,
+                        "created_at": trend.bounds(DAY)[0].isoformat(),
+                        "tags": ["여행", "여행", "공원"],
+                    }
+                }
+            ),
+        )
+
+    records = [event(1), event(2), event(3), event(3, 2, "hidden")]
+    frame = spark.createDataFrame(records, "topic STRING, value STRING")
+    posts = trend.posts_of(frame, DAY, DAY).collect()
+    assert len(posts) == 2
+    assert all(sorted(p.tags) == ["공원", "여행"] for p in posts)

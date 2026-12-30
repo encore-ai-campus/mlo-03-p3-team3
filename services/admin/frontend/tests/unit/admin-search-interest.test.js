@@ -1,9 +1,9 @@
-import {createSSRApp, ref} from 'vue'
+import {createSSRApp, effectScope, nextTick, ref} from 'vue'
 import {renderToString} from 'vue/server-renderer'
 import {expect, it, vi} from 'vitest'
 import {useReport} from '../../src/api/admin/reports'
 import {useResource} from '../../src/api/admin/resource'
-import {searchQuery} from '../../src/api/admin/filters'
+import {refreshVersion, searchQuery} from '../../src/api/admin/filters'
 import Search from '../../src/views/admin/pages/search.vue'
 import SearchInterest from '../../src/components/admin/SearchInterest.vue'
 
@@ -46,4 +46,26 @@ it('신규 순위 표 설치 뒤 첫 집계 전에도 기존 검색량과 품질
   expect(html).toContain('가동 전')
   expect(html).toContain('검색 품질 · 축구')
   expect(html).not.toContain('검색 관심도')
+})
+
+it('같은 기간을 갱신하면 선택한 검색어 순서를 유지하고 관심도도 확정값으로 교체한다', async () => {
+  useResource.mockReturnValue(response(null))
+  await renderToString(createSSRApp(SearchInterest,{items:rows,modelValue:[2,1]}))
+  const [path, tick, , keep] = useResource.mock.calls.at(-1)
+  const {useResource: load} = await vi.importActual('../../src/api/admin/resource')
+  const fetcher = vi.fn().mockResolvedValueOnce({state:'provisional'}).mockResolvedValueOnce({state:'final'})
+  const scope = effectScope()
+  try {
+    const report = scope.run(() => load(path,tick,fetcher,keep))
+    await nextTick()
+    expect(report.data.value.state).toBe('provisional')
+    refreshVersion.value++
+    await nextTick()
+    await nextTick()
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([path(),path()])
+    expect(path()).toContain('&keyword_id=2&keyword_id=1')
+    expect(report.data.value.state).toBe('final')
+  } finally {
+    scope.stop()
+  }
 })
