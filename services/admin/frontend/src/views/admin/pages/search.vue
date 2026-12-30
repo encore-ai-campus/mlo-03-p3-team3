@@ -7,6 +7,8 @@ import MetricCards from "../../../components/admin/MetricCards.vue"
 import {display} from "../numbers"
 import {computed,ref} from 'vue'
 const {data,busy,error,reload}=useReport("keywords")
+import {searchQuery} from "../../../api/admin/filters"
+import {searchExport} from "../../../api/admin/searchExport"
 const tab=ref('인기')
 const chosen=ref('')
 const items=computed(()=>{
@@ -48,7 +50,13 @@ const detail = computed(() => {
     <article class="panel stack">
       <div class="line"><h2>검색어 순위</h2><div class="tools">
         <button v-for="t in ['인기','급상승','신규']" :key="t" :aria-pressed="tab===t"
-          :class="{primary:tab===t}" @click="tab=t">{{ t }}</button></div></div>
+          :class="{primary:tab===t}" @click="tab=t">{{ t }}</button></div>
+        <div v-if="searchQuery" class="tools">
+          <span class="muted">{{ tab }} · 검색어 제외</span>
+          <a v-for="format in ['csv','xlsx']" :key="format" download
+            :href="searchExport(searchQuery,tab,format)">{{ format==='csv' ? '품질 CSV' : 'Excel' }} ↓</a>
+        </div>
+      </div>
       <p v-if="!items.length" class="muted">{{ data.available?'표시 조건을 충족한 키워드가 없습니다.':'아직 집계된 공개 검색어가 없습니다.' }}</p>
       <div v-else class="scroll"><table>
         <thead><tr><th>검색어</th><th v-for="[title] in columns" :key="title" class="number">{{ title }}</th><th>품질 집계</th></tr></thead>

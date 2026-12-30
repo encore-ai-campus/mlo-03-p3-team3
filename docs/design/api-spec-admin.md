@@ -16,6 +16,12 @@
 | GET | /api/admin/stats/{metric}/export | 분석가·관리자 | P1 | CSV(C07) |
 | GET | /api/admin/freshness | 운영자·분석가·관리자 | P0 | 집계 최신성(C06·O05) |
 
+### GET /api/admin/stats/search/export
+
+분석가와 관리자는 검색 화면의 기간·비교 조건과 함께 `format=csv|xlsx`, `ranking=popular|rising|new`를 선택합니다. 둘 다 생략하면 기존 5열 CSV입니다. 내보낼 때 승인 여부, 시간별 고유 검색자 5명, 상위 100개를 다시 확인하고 선택한 탭 순서대로 순위를 매깁니다. 검색어와 회원 정보는 포함하지 않습니다.
+
+숫자는 기간 합계이며 비율은 백분율입니다. 조회 구간은 한국 시간 시작 이상, 종료 미만입니다. 미집계·조회 오류 시 클릭 값은 비어 있고 무결과율은 순위 기준입니다. 집계가 있어도 분모 없는 비율은 빈칸입니다. 파일의 품질 집계 열과 함께 확인합니다.
+
 ### GET /api/admin/stats/{metric}
 
 | 쿼리 | 예 | 규칙 |
