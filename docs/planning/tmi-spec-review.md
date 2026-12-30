@@ -1,5 +1,7 @@
 # TMI 기획서 v0.3 검토와 개발 도구 결정
 
+이 문서는 v0.3에서 v0.4로 변경할 때 검토한 대안과 도구 선택 근거를 보존합니다. 현재 기획 범위는 [TMI 기획서 v0.6](tmi-service-spec.md), 검사 방법은 [공통 개발 규칙](../development-guide.md#검사와-ci), 배포 범위는 [Jenkins 배포 가이드](../../infra/jenkins/README.md)를 확인하세요.
+
 검토일 2026-12-18 · 대상 [TMI 서비스 기획서](tmi-service-spec.md) v0.3 → v0.4 · 기준 브랜치 `develop`(main의 12/18 회의록 반영 후)
 
 ## 1. v0.3 검토 결과

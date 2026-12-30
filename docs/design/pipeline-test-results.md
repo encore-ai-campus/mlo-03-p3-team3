@@ -1,9 +1,13 @@
 # 데이터 파이프라인 시험 결과
 
+> **2026년 12월 28일에 정리한 시험 기록**입니다. 1~3장은 임시 환경에서 만든 표본을 별도 계산 결과와 대조했습니다. 4장의 약 6초는 실제 클러스터에서 활성 마스터의 서비스를 중지했을 때 다른 마스터가 인계하기까지 걸린 시간입니다. 전원 장애와 복구 시간 보장 범위는 시험에 포함하지 않았습니다.
+>
+> 실행 조건은 [Spark 작업 목록](../../data-pipelines/transforms/README.md)에서, 현재 작업의 실행 여부는 [Spark 환경 안내](../../infra/spark/README.md)에 따라 해당 날짜의 이력에서 확인하세요.
+
 Spark 작업과 HDFS 이중화를 시험한 기록입니다. 요약은 위키의 [관리자 통계](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8D%B0%EC%9D%B4%ED%84%B0-%ED%8C%8C%EC%9D%B4%ED%94%84%EB%9D%BC%EC%9D%B8), [도배 자동 탐지](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EB%8F%84%EB%B0%B0-%EC%9E%90%EB%8F%99-%ED%83%90%EC%A7%80), [서버 중단 대비](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki/%EC%84%9C%EB%B2%84-%EC%A4%91%EB%8B%A8-%EB%8C%80%EB%B9%84)에 있습니다.
 
 - 정리: 2026-12-28
-- **1~3장은 운영이 아닌 임시 환경에서 만든 데이터로 쟀습니다.** 운영 Kafka와 DB에서는 아직 실행하지 않았습니다.
+- **1~3장은 운영이 아닌 임시 환경에서 만든 데이터로 쟀습니다.** 기록 당시 운영 Kafka와 DB에서는 실행하지 않았습니다.
 - 답은 Spark를 쓰지 않는 별도 계산으로 미리 구해 비교했습니다.
 
 ## 1. 집계가 맞는지

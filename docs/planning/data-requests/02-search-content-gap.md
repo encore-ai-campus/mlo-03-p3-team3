@@ -4,6 +4,14 @@
 
 > **회원이 자주 찾는 글을 실제로 읽을 수 있게 해 주세요.** 관련 글이 적으면 운영자가 글감을 제안합니다. 글이 충분하면 검색 담당자가 결과에서 빠진 글이 있는지, 순위가 낮아 찾기 어려운지 확인합니다.
 
+**[구현 흐름과 확인 방법](../../../data-pipelines/README.md#2-검색-품질과-콘텐츠-수요)**
+
+[검색 이벤트](../../design/behavior-events.md)에서 시작해 [정제와 품질 검사](../../../data-pipelines/transforms/LAKE_DAILY.md), [검색별 `mart.fact_search`](../../../data-pipelines/transforms/SEARCH_DAILY.md), [시간·검색어별 품질](../../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md) 순서로 확인하세요.
+
+- **관리자 화면**에서 [순위](../../design/search-ranking.md)를 해석할 때는 [소수 보호](../../design/search-comparison-privacy.md), [집계 시각](../../design/search-freshness.md), [내보내기 상태](../../design/search-export-status.md)를 함께 확인하세요.
+- **서비스 노출**은 [재검색어 후보](../../../data-pipelines/transforms/SEARCH_REFORMULATIONS_DAILY.md)와 [수요·공급 집계](../../../data-pipelines/transforms/keyword_gap_daily.py)를 거쳐 각각 [검색어 교정](../../design/search-corrections.md)과 [승인된 글감](../../design/approved-writing-topics.md)에 정한 조건을 따릅니다.
+- **인수 기준**은 아래 v3.3 요청 범위를 따릅니다. [예약과 재처리](../../../data-pipelines/transforms/README.md#검색-배치-예약)는 코드의 실행 조건을 설명합니다. [4차 ML 평가와 운영](#9-4차-ml에서-비교할-검색-방식과-평가-기준)은 후속 계획입니다.
+
 ## 데이터가 서비스에 반영되는 과정
 
 같은 검색 기록을 두 가지 속도로 처리합니다. Spark 스트리밍은 지금 검색이 얼마나 들어오는지 보여 줍니다. 일 배치는 늦게 들어온 클릭과 반응을 모아 검색 품질을 평가합니다. 아래는 3차에서 완성할 흐름입니다.

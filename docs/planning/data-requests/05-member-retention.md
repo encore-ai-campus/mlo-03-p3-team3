@@ -4,6 +4,10 @@
 >
 > **이번 개발은 AI-ready 데이터까지입니다.** 모델 학습, 배포, 운영(MLOps)은 [추후 단계](#9-추후-단계-mlops)에서 합니다.
 
+**[구현 흐름과 확인 방법](../../../data-pipelines/README.md#5-회원-유지)**
+
+[활동 회원 수와 재방문율](../../../data-pipelines/transforms/MEMBERS_DAILY.md)에서 모수와 날짜를 확인하세요. [회원 일별 팩트와 이탈 자료](../../../data-pipelines/transforms/MEMBER_RETENTION.md)는 [가상 회원 명단](../../../data-pipelines/transforms/VIRTUAL_MEMBERS.md)의 준비 상태에 따라 회원 구분이 달라집니다.
+
 | 요청 부서 | 받는 부서 | 팩트 테이블 | AI가 쓸 데이터 |
 | --- | --- | --- | --- |
 | 성장마케팅팀 | 데이터팀 | `fact_member_day` 회원 한 명의 하루가 한 행 | 이탈 예측 학습 자료 |
