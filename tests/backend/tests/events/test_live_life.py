@@ -18,7 +18,7 @@ PLAN = CONFIG | {
     "night": {"0": 40, "23": 60},
     "until": "2027-01-05T01:00:00+09:00",
 }
-LIFE = {"first": 700, "size": 200}
+LIFE = {"people": [[700, 899]]}
 
 
 @pytest.fixture(scope="module")
@@ -95,10 +95,10 @@ def test_people_who_join_that_day_always_come():
 def test_wrong_ranges_are_refused():
     groups = {"from": "2027-01-01", "first": 600, "sizes": {"regular": 20}}
     with pytest.raises(SystemExit):
-        live.day_plan(PLAN | {"life": {"first": 800, "size": 200}}, MONDAY)
+        live.day_plan(PLAN | {"life": {"people": [[800, 999]]}}, MONDAY)
     with pytest.raises(SystemExit):
-        live.day_plan(PLAN | {"life": {"first": 610, "size": 20}, "groups": groups}, MONDAY)
-    live.day_plan(PLAN | {"life": {"first": 620, "size": 20}, "groups": groups}, MONDAY)
+        live.day_plan(PLAN | {"life": {"people": [[0, 599], [610, 629]]}, "groups": groups}, MONDAY)
+    live.day_plan(PLAN | {"life": {"people": [[0, 599], [620, 639]]}, "groups": groups}, MONDAY)
 
 
 # ---- 화면처럼 쉬기 ----

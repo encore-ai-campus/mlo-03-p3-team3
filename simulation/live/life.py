@@ -1,15 +1,16 @@
 """사람마다 다른 하루. 언제 들어와 얼마나 머무는지, 무엇을 좋아하는지, 오늘은 바쁜지를 정한다.
 
-    "life": {"first": 700, "size": 200}
+    "life": {"people": [[700, 899]]}
 
-first번 회원부터 size명의 방문만 다시 짠다. 나머지 회원의 계획은 켜기 전과 같다.
+적은 번호의 회원만 방문을 다시 짠다(양 끝 포함). 나머지 회원의 계획은 켜기 전과 같다.
 한 방문은 '집중해서 보기 + 쉬기'의 묶음(stints)이고, 쉬는 동안에는 화면처럼 확인만 한다.
-회원 표에 있는 값(직업, 활동창, 보조 관심사, 게시하는 요일, 반응 대상)을 먼저 쓴다.
+회원 표에 있는 값(직업, 활동창, 보조 관심사, 게시하는 요일, 하루 좋아요 수, 반응 대상)을 먼저 쓴다.
 아래 비율과 시간은 모두 실제 데이터가 쌓이기 전의 가정값이다.
 """
 
 from __future__ import annotations
 
+import math
 import random
 from collections import defaultdict
 from datetime import date, datetime
@@ -31,7 +32,8 @@ STUDENT_LONG = 2  # 학생은 몇 시간 머무는 사람이 이만큼 더 많�
 FOCUS = {"evening": (6, 18), "long": (5, 20), "open": (1, 4)}
 REST = {"evening": (1, 6), "long": (2, 15), "open": (8, 25)}
 RARE_DAY = 0.35  # 가끔 오는 사람이 하루에 들어올 확률
-ABSENT = (0.05, 0.25)  # 나머지 사람이 하루를 거를 확률. 사람마다 다르다
+ABSENT = (0.5, 1.5)  # 결석할 확률은 사람마다 표의 값의 이만큼이다. 평균은 표와 같다
+LIKES = 8.6  # 회원 표의 하루 좋아요 수의 평균. 이보다 많이 누르는 사람은 더, 적게 누르는 사람은 덜 누른다
 # 그날의 형편: (확률, 이용 시간 배수, 반응 배수)
 MOODS = {"busy": (0.2, 0.5, 0.85), "usual": (0.6, 1.0, 1.0), "free": (0.2, 1.4, 1.1)}
 CHECK_BACK = 0.5  # 글을 올린 뒤 반응을 보러 잠깐 다시 오는 비율
@@ -68,8 +70,8 @@ LAST = (
 )  # 자정을 넘기면 다음 날 계획이 늦게 시작한다. 밤을 새우는 사람은 0시대에 다시 온다
 
 
-def people(conf: dict) -> range:
-    return range(conf["first"], conf["first"] + conf["size"])
+def people(conf: dict) -> list[int]:
+    return sorted({n for first, last in conf["people"] for n in range(first, last + 1)})
 
 
 def person(p: dict, seed: int) -> dict:
@@ -87,18 +89,20 @@ def person(p: dict, seed: int) -> dict:
     return {
         "style": rng.choices(list(STYLES), share)[0],
         "day": [hour + shift for hour in RHYTHMS[RHYTHM_OF.get(p.get("직업"), "office")]],
-        "absent": rng.uniform(*ABSENT),
+        "absent": float(p.get("결석_확률") or 0) * rng.uniform(*ABSENT),
+        "jitter": float(p.get("시각_흔들기_분") or 0) * rng.uniform(*ABSENT),
         "loves": (loves := loves + others[: max(0, 2 + more - len(loves))]),
         "pull": dict(zip(loves, LOVES, strict=False))
         | dict.fromkeys(others[3 : 3 + rng.randint(1, 2)], HATES),
         "speed": rules.lognormal(rng, 0.25) * (1 + (age - 30) * 0.005),
-        "like": rules.lognormal(rng, 0.45),
+        "like": rules.lognormal(rng, 0.45)
+        * math.sqrt(float(p.get("하루_좋아요수") or LIKES) / LIKES),
         "detail": rules.lognormal(rng, 0.3),
         "search": rules.lognormal(rng, 0.4),
     }
 
 
-def friends(account: int, personas: list[dict], among: range, seed: int) -> list[str]:
+def friends(account: int, personas: list[dict], among: list[int], seed: int) -> list[str]:
     """회원 표의 반응 대상대로 고른다. 같은 주 관심사 50%, 같은 보조 관심사 25%, 아무나 25%."""
     rng, me = random.Random(f"friends-{seed}-{account}"), personas[account]
     pool = [personas[n] for n in among if n != account]
@@ -117,7 +121,8 @@ def blocks(p: dict, me: dict, rest: bool) -> dict[str, list[tuple[float, float, 
     """깨어 있는 때를 (시작, 끝, 비중)으로 나눈다. 단위는 분이다."""
     wake, begin, end, sleep = (hour * 60 for hour in me["day"])
     window = p["쉬는날_창"] if rest and p["쉬는날_창"] else p["활동창"]
-    window = (*plan_day.window(window), 2)
+    low, high = plan_day.window(window)
+    window = (low - me["jitter"], high + me["jitter"], 2)
     late = [(0, sleep - 24 * 60, 0.5)] if sleep > 24 * 60 + 15 else []
     night = min(sleep, LAST)
     if rest:
@@ -303,14 +308,15 @@ def apply(
 ) -> list[dict]:
     """정한 회원의 방문만 다시 짠다. personas는 오늘까지 가입하는 회원이다."""
     who = people(conf)
-    if not who or who.stop > len(personas):
-        raise SystemExit(f"life는 회원이 {who.stop}명 이상일 때 쓸 수 있습니다.")
+    if not who or who[-1] >= len(personas):
+        raise SystemExit(f"life의 people은 0번부터 {len(personas) - 1}번까지입니다.")
     if groups := config.get("groups"):
         first = groups["first"]
-        if who.start < first + sum(groups["sizes"].values()) and first < who.stop:
+        if set(who) & set(range(first, first + sum(groups["sizes"].values()))):
             raise SystemExit("life와 groups의 회원이 겹칩니다.")
     joining = {visit["account"] for visit in visits if visit["join"]}
-    out = [visit for visit in visits if visit["account"] not in who]
+    chosen = set(who)
+    out = [visit for visit in visits if visit["account"] not in chosen]
     for account in who:
         mine = one_day(
             account, personas[account], day, holidays, config["seed"],
