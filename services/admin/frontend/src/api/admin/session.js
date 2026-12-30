@@ -24,6 +24,7 @@ export async function api(path, { method = 'GET', body, key, signal } = {}) {
     const fallback = response.status === 422 ? '입력 내용을 확인해 주세요.' : '요청을 처리하지 못했습니다.'
     const error = new Error(typeof data?.detail === 'string' ? data.detail : fallback)
     error.status = response.status
+    error.code = data?.code
     if (response.status === 401 && path.startsWith('admin/')) {
       window.dispatchEvent(new Event('admin-expired'))
     }

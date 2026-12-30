@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(Date.parse('2026-12-29T17:40:00+09:00'))
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({items: []})))
-  Object.assign(filters, { start: '2026-12-27', end: '2026-12-28', compare: 'previous', auto: true })
+  Object.assign(filters, { start: '2026-12-27', end: '2026-12-28' })
   selectPeriod(1)
   scope = effectScope()
   report = scope.run(() => useReport('keywords'))
@@ -63,13 +63,12 @@ it('같은 기간의 잠정값도 새로고침하면 확정된 클릭 수와 비
   }
 })
 
-it('직접 지정한 한국 날짜와 비교 기준을 유지해 재조회하고 잘못된 기간은 요청하지 않는다', async () => {
+it('직접 지정한 한국 날짜를 유지해 재조회하고 잘못된 기간은 요청하지 않는다', async () => {
   selectPeriod(0)
-  filters.compare = 'day_ago'
   await flush()
   const url = requests()[1]
   expect(Object.fromEntries(new URL(url, 'http://localhost').searchParams)).toEqual({
-    from: '2026-12-26T15:00:00.000Z', to: '2026-12-28T15:00:00.000Z', compare: 'day_ago', granularity: 'day',
+    from: '2026-12-26T15:00:00.000Z', to: '2026-12-28T15:00:00.000Z', compare: 'previous', granularity: 'day',
   })
   refresh()
   await flush()

@@ -30,7 +30,7 @@ describe('운영 개요 갱신', () => {
         ? Response.json({ posts: { value: requests('dashboard').length * 10 } })
         : Response.json({})))
     Object.assign(filters, {
-      hours: 0, start: '2026-12-18', end: '2026-12-20', compare: 'week_ago', unit: 'day', now, auto: true,
+      hours: 0, start: '2026-12-18', end: '2026-12-20', now,
     })
     scope = effectScope()
     dashboard = scope.run(() => useReport('dashboard'))
@@ -48,7 +48,7 @@ describe('운영 개요 갱신', () => {
     const [initial] = dashboardUrls()
     expect(Object.fromEntries(new URL(initial, 'http://localhost').searchParams)).toEqual({
       from: '2026-12-17T15:00:00.000Z', to: '2026-12-20T15:00:00.000Z',
-      compare: 'week_ago', granularity: 'day',
+      compare: 'previous', granularity: 'day',
     })
     expect(dashboard.data.value.posts.value).toBe(10)
 
@@ -59,7 +59,7 @@ describe('운영 개요 갱신', () => {
     expect(dashboard.data.value.posts.value).toBe(20)
   })
 
-  it('보이는 탭에서 자동 갱신을 켠 경우에만 60초마다 직접 지정 기간을 다시 조회한다', async () => {
+  it('보이는 탭에서만 60초마다 직접 지정 기간을 다시 조회한다', async () => {
     const tab = { hidden: false }
     vi.stubGlobal('document', tab)
     await renderToString(createSSRApp(ConsoleBar, { title: '운영 개요', stats: true, page: 'overview' }))
@@ -71,11 +71,6 @@ describe('운영 개요 갱신', () => {
     expect(dashboardUrls()).toEqual([initial, initial])
     expect(dashboard.data.value.posts.value).toBe(20)
 
-    filters.auto = false
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(dashboardUrls()).toHaveLength(2)
-
-    filters.auto = true
     tab.hidden = true
     await vi.advanceTimersByTimeAsync(60_000)
     expect(dashboardUrls()).toHaveLength(2)

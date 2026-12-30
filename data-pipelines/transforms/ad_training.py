@@ -1,8 +1,9 @@
-"""광고 클릭을 예측하는 모델이 배울 자료를 만든다(요청서 4, AI-ready). 학습은 하지 않는다.
+"""광고 반응을 예측하는 모델이 배울 자료를 만든다(요청서 4, AI-ready). 학습은 하지 않는다.
 
   bash run_batch.sh ad_training --date 2026-12-27 --days 28
 
-- 유효 노출 한 번이 한 행이고, 유효하게 눌렀으면 정답이 1이다. 무효 클릭은 0으로 두지 않고 뺀다.
+- 화면에 나온 광고 한 번이 한 행이고, 정답은 네 가지다(LABELS). 무효 클릭은 0으로 두지 않고 뺀다.
+- 유효 노출이 아니면 label_viewable만 있고 나머지는 NULL이다. 안 본 것은 싫어한 것이 아니다.
 - 특징은 광고를 내보낸 시각(as_of_at)까지 알던 값만 쓴다.
 - 폴더는 /ai/ad_click_training/v=<만든 날짜>다. 다 만든 버전은 고치지 않는다.
 """
@@ -12,7 +13,7 @@ import os
 from argparse import ArgumentParser
 from datetime import date, timedelta
 
-from ad_mart import CATALOG, EVENTS, FACT, session
+from ad_mart import CATALOG, EVENTS, FACT, REACTED, session, widened
 from daily import KST, recorded, show, utcnow, yesterday
 from lake import AI, Lake
 from lake_daily import days_between
@@ -40,8 +41,21 @@ PERSONAL_SQL = ", ".join(
     f"CASE WHEN s.is_personalized THEN {rule} END AS {name}" for name, rule in PERSONAL.items()
 )
 
+# 정답. 좋은 반응은 유효 클릭, 좋아요, 저장, 댓글 가운데 하나라도 한 것이다.
+LABELS = {
+    "label": ("유효 클릭이면 1", "CASE WHEN s.is_viewable THEN int(s.is_valid_click) END"),
+    "label_engaged": (
+        "유효 클릭, 좋아요, 저장, 댓글 가운데 하나라도 하면 1",
+        "CASE WHEN s.is_viewable AND s.is_liked IS NOT NULL THEN "
+        "int(s.is_valid_click OR s.is_liked OR s.is_bookmarked OR s.is_commented) END",
+    ),
+    "label_hidden": ("숨겼으면 1", "CASE WHEN s.is_viewable THEN int(s.is_hidden) END"),
+    "label_viewable": ("유효 노출이면 1", "int(s.is_viewable)"),
+}
+LABELS_SQL = ", ".join(f"{rule} AS {name}" for name, (_, rule) in LABELS.items())
+
 # 왜 빠졌는지 한 가지만 센다. 비어 있으면 자료에 넣는다.
-REASON = """CASE WHEN is_recovered THEN 'served_event_lost' WHEN NOT is_viewable THEN 'not_viewable'
+REASON = """CASE WHEN is_recovered THEN 'served_event_lost' WHEN NOT is_exposed THEN 'not_exposed'
  WHEN is_clicked AND NOT is_valid_click THEN 'invalid_click' END"""
 SAMPLES_SQL = f"""
 WITH rows AS (
@@ -71,7 +85,7 @@ WITH rows AS (
              abs(unix_timestamp(c.snapshot_at) - unix_timestamp(s.served_at))) AS turn
     FROM rows s JOIN catalogs c ON c.creative_id = s.creative_id) WHERE turn = 1
 )
-SELECT s.impression_id AS sample_id, s.served_at AS as_of_at, int(s.is_valid_click) AS label,
+SELECT s.impression_id AS sample_id, s.served_at AS as_of_at, {LABELS_SQL},
        s.placement AS f_placement, s.slot_index AS f_slot_index,
        s.feed_position AS f_feed_position,
        hour({KST_TIME}) AS f_hour, weekday({KST_TIME}) AS f_weekday,
@@ -106,6 +120,8 @@ def usable(lake: Lake, days: list[date]) -> list[date]:
 
 def make(spark, lake: Lake, days: list[date], version: date) -> dict:
     """자료를 저장하고 설명(_card.json)의 내용을 돌려준다."""
+    from pyspark.sql.functions import expr
+
     folder = f"{lake.root}/{AI}/{NAME}/v={version}"
     path = lake.hadoop.Path(f"{folder}/_card.json")
     if lake.fs.exists(path):
@@ -115,7 +131,8 @@ def make(spark, lake: Lake, days: list[date], version: date) -> dict:
         raise SystemExit("쓸 수 있는 날이 없습니다. ad_mart를 먼저 실행하세요.")
     first, last = chosen[0], chosen[-1]
     around = days_between(first - timedelta(days=BEFORE_DAYS), last)
-    lake.read(FACT, around).cache().createOrReplaceTempView("fact")
+    # 반응을 붙이기 전에 만든 날은 클릭만 알므로 label_engaged를 통째로 비운다.
+    widened(lake, FACT, around, REACTED).cache().createOrReplaceTempView("fact")
     lake.read(
         CATALOG, days_between(first - timedelta(days=BEFORE_DAYS), yesterday())
     ).cache().createOrReplaceTempView("catalogs")
@@ -127,15 +144,15 @@ def make(spark, lake: Lake, days: list[date], version: date) -> dict:
     made.drop(*helper).coalesce(1).write.mode("overwrite").parquet(folder)
 
     saved = spark.read.parquet(folder)
-    total = saved.selectExpr(
-        "count(*) AS n", "count(DISTINCT sample_id) AS keys", "coalesce(sum(label), 0) AS ones"
-    ).first()
+    counts = [f"count({name}) AS n_{name}" for name in LABELS]
+    counts += [f"coalesce(sum({name}), 0) AS ones_{name}" for name in LABELS]
+    total = saved.selectExpr("count(*) AS n", "count(DISTINCT sample_id) AS keys", *counts).first()
     if total.n != total["keys"]:
         raise SystemExit("같은 노출이 두 번 들어가 설명을 쓰지 않았습니다. 이 버전은 쓰지 마세요.")
     dropped = spark.sql(
         f"SELECT {REASON} AS reason, count(*) AS n FROM fact WHERE dt IN ({listed}) GROUP BY 1"
     ).collect()
-    parts = saved.groupBy("split").agg({"*": "count", "label": "sum"}).collect()
+    parts = saved.groupBy("split").agg(*map(expr, ["count(*) AS n", *counts])).collect()
     who = saved.groupBy("is_virtual").count().collect()
     names = {True: "virtual", False: "real", None: "unknown"}
     card = {
@@ -146,13 +163,20 @@ def make(spark, lake: Lake, days: list[date], version: date) -> dict:
         "to": str(last),
         "missing_days": [str(day) for day in days if day not in chosen],
         "rows": total.n,
-        "positives": total.ones,
-        "positive_rate": round(total.ones / total.n, 6) if total.n else None,
+        "labels": {
+            name: {
+                "meaning": meaning,
+                "rows": total[f"n_{name}"],
+                "positives": total[f"ones_{name}"],
+                "positive_rate": round(total[f"ones_{name}"] / max(1, total[f"n_{name}"]), 6),
+            }
+            for name, (meaning, _) in LABELS.items()
+        },
         "splits": {
             row.split: {
                 "days": [str(day) for day, name in splits.items() if name == row.split],
-                "rows": row["count(1)"],
-                "positives": row["sum(label)"],
+                "rows": row.n,
+                "positives": {name: row[f"ones_{name}"] for name in LABELS},
             }
             for row in parts
         },
@@ -160,7 +184,6 @@ def make(spark, lake: Lake, days: list[date], version: date) -> dict:
         "excluded": {row.reason: row.n for row in dropped if row.reason},
         "place_and_time_only": made.where("NOT coalesce(is_personalized, false)").count(),
         "catalog_saved_later": made.where("is_catalog_later").count(),
-        "label": "유효 클릭이면 1",
         "features": [name for name in saved.columns if name.startswith("f_")],
         "sources": [FACT, CATALOG],
     }
@@ -187,7 +210,8 @@ def main() -> None:
         days = days_between(args.date - timedelta(days=args.days - 1), args.date)
         card = make(spark, Lake(spark, os.environ["LAKE_DIR"]), days, (utcnow() + KST).date())
         run["rows"] = card["rows"]
-        show(args.date, {"행": card["rows"], "클릭": card["positives"]})
+        ones = {name: found["positives"] for name, found in card["labels"].items()}
+        show(args.date, {"행": card["rows"]} | ones)
         spark.stop()
 
 

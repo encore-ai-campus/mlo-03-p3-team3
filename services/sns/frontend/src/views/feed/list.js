@@ -15,10 +15,18 @@ export function placeAds(list, page) {
 }
 
 // 외부 주소 광고의 유형별 버튼 글자. 광고주 사이트의 campaign.js와 같아야 한다.
-const LINK_LABELS = { shop: '구매하러 가기', recruit: '지원하기', event: '신청하기' }
 
-export function adLink({ type, handle, post_id, url, link_type }) {
-  if (type === 'url') return { href: url, label: LINK_LABELS[link_type] ?? '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
+const DEMO_HANDLES = new Set([
+  'ongyeol_knit', 'harukan_note', 'morang_roastery', 'slowstep_run', 'durebak_soft',
+  'golmok_film', 'banjeol_trip', 'beonjim_hwabang', 'sesutgal_pet', 'hanppyeom_banchan',
+  'byeotjari_plant', 'neoguri_night', 'seorap_hankan', 'osolgil_data', 'slow_sangyeong',
+])
+
+export function adLink({ type, handle, post_id }) {
+  if (type === 'url') {
+    const demoHandle = DEMO_HANDLES.has(handle) ? handle : 'all'
+    return { href: '/TMI-ad-preview.html?demo-ad=' + encodeURIComponent(demoHandle), label: '시연용 가상 광고', demo: true }
+  }
   return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
 }
 

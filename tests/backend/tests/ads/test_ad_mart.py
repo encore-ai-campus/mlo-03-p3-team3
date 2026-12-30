@@ -267,6 +267,7 @@ class World:
     def __init__(self, spark, root: Path) -> None:
         self.spark, self.lake = spark, lake.Lake(spark, root.as_uri())
         self.ads, self.follows, self.likes, self.count = [], [], [], 0
+        self.comments, self.cards, self.opened = [], [], []
 
     def ad(self, kind: str, when: datetime, impression, user, session=None, creative=1, **more):
         self.count += 1
@@ -300,8 +301,19 @@ class World:
     def follow(self, when: datetime, user: int, target: int = 900) -> None:
         self.follows.append((f"f{len(self.follows)}", when, "follow", True, user, target))
 
-    def like(self, when: datetime, user: int, post: int = 701) -> None:
-        self.likes.append((f"l{len(self.likes)}", when, "like", True, user, post))
+    def like(self, when, user, post=701, kind="like", on=True, came=None) -> None:
+        """came은 화면이 함께 보낸 글 노출 번호. 광고 카드에서 누르면 없다."""
+        self.likes.append((f"l{len(self.likes)}", when, kind, on, user, post, came))
+
+    def comment(self, when, user, post=701, came=None, kind="created") -> None:
+        row = (f"c{len(self.comments)}", when, f"comment.{kind}", user, post, came)
+        self.comments.append(row)
+
+    def card(self, when: datetime, user: int, impression: str, surface="home_latest") -> None:
+        self.cards.append((when, user, REAL, impression, surface))
+
+    def open(self, when: datetime, user: int, impression: str, came: str | None) -> None:
+        self.opened.append((when, user, REAL, impression, came))
 
     def save(self, days, skip=(), without=()) -> None:
         """표마다 한 번에 만들어 하루씩 나눠 쓴다."""
@@ -317,25 +329,33 @@ class World:
             "event_id STRING, occurred_at TIMESTAMP, {} STRING, is_added BOOLEAN, "
             "user_id BIGINT, {} BIGINT"
         )
+        screen = "occurred_at TIMESTAMP, user_id BIGINT, session_id STRING, impression_id STRING, "
         frames = {
             "ad_events": ads.withColumn("max_visible_ratio", ratio).drop(*without),
             "relations": self.spark.createDataFrame(
                 self.follows, act.format("relation_type", "target_user_id")
             ),
             "reactions": self.spark.createDataFrame(
-                self.likes, act.format("reaction_type", "post_id")
+                self.likes, act.format("reaction_type", "post_id") + ", impression_id STRING"
+            ),
+            "comment_changes": self.spark.createDataFrame(
+                self.comments,
+                "event_id STRING, occurred_at TIMESTAMP, event_type STRING, author_id BIGINT, "
+                "post_id BIGINT, impression_id STRING",
+            ),
+            "post_exposures": self.spark.createDataFrame(self.cards, screen + "surface STRING"),
+            "post_views": self.spark.createDataFrame(
+                self.opened, screen + "from_impression_id STRING"
             ),
         }
+        for name, added in mart.USED.items():
+            frames[name] = frames[name].drop(*(added if without else ()))
         for name, frame in frames.items():
             frame = frame.cache()
             for day in set(days) - set(skip):
                 today = lake_daily.kst_day("occurred_at") == F.lit(day)
                 self.lake.write(frame.where(today), f"clean/{name}", day)
             frame.unpersist()
-        empty = self.spark.sql("SELECT 1L AS user_id, '' AS session_id WHERE false")
-        for name in ("post_exposures", "post_views"):
-            for day in set(days) - set(skip):
-                self.lake.write(empty, f"clean/{name}", day)
 
     def fact(self, day: date) -> dict[str, dict]:
         rows = self.lake.read(mart.FACT, [day]).drop("served_at", "exposed_at", "clicked_at")
@@ -453,6 +473,95 @@ def test_the_whole_story(world, spark, db):
     assert {tuple(run) for run in runs} == {
         (name, "pass") for name in ("DQ-U05", "DQ-S05", "DQ-S06", "DQ-S09")
     }
+
+
+def test_reactions_belong_to_the_ad_they_came_from(world, spark, db):
+    """광고 카드와 광고에서 연 글에서 한 반응만, 가장 가까운 앞의 광고 하나에 붙인다."""
+    minute = timedelta(minutes=1)
+    for user in range(1, 12):
+        world.seen(at(DAY), f"a{user}", user)
+    # 광고 카드의 좋아요와 저장. 저장을 취소해도 한 것은 한 것이다.
+    world.like(at(DAY) + minute, 1)
+    world.like(at(DAY) + minute, 1, kind="bookmark")
+    world.like(at(DAY) + 2 * minute, 1, kind="bookmark", on=False)
+    # 광고를 눌러 연 글 화면에서 쓴 댓글. 고친 것은 새 댓글이 아니다.
+    world.card(at(DAY) + minute, 2, "view-2", surface="post_detail")
+    world.open(at(DAY) + minute, 2, "view-2", None)
+    world.comment(at(DAY) + 2 * minute, 2, came="view-2")
+    world.comment(at(DAY) + 2 * minute, 3, kind="updated")
+    # 같은 글을 피드에서 보고 한 좋아요, 피드에서 연 글 화면의 댓글
+    world.card(at(DAY) + minute, 4, "card-4")
+    world.like(at(DAY) + 2 * minute, 4, came="card-4")
+    world.card(at(DAY) + minute, 5, "view-5", surface="post_detail")
+    world.open(at(DAY) + minute, 5, "view-5", "card-5")
+    world.comment(at(DAY) + 2 * minute, 5, came="view-5")
+    # 30분이 되기 전과 된 뒤, 광고보다 앞, 다른 글, 좋아요를 끄기만 한 것
+    world.like(at(DAY) + 30 * minute - timedelta(seconds=1), 6)
+    world.like(at(DAY) + 30 * minute, 7)
+    world.like(at(DAY) - minute, 8)
+    world.like(at(DAY) + minute, 9, post=702)
+    world.like(at(DAY) + minute, 10, on=False)
+    # 두 번 보면 뒤의 것에. 아직 화면에 나오지 않은 광고에는 붙이지 않는다.
+    world.seen(at(DAY) + 5 * minute, "again", 11)
+    world.ad("served", at(DAY) + 6 * minute, "waiting", 11)
+    world.like(at(DAY) + 7 * minute, 11)
+    world.save(days_to(DAY, 9))
+    list(mart.run_day(spark, world.lake, db, DAY))
+    fact = world.fact(DAY)
+
+    def those(column):
+        return {name for name, row in fact.items() if row[column]}
+
+    assert those("is_liked") == {"a1", "a6", "again"}
+    assert those("is_bookmarked") == {"a1"} and those("is_commented") == {"a2"}
+    assert len(fact) == 13 and not any(
+        None in (r["is_liked"], r["is_commented"]) for r in fact.values()
+    )
+
+
+def test_labels_beyond_the_click(world, spark, db):
+    """보지 않은 광고와, 반응을 붙이기 전에 만든 날은 모르는 것으로 둔다."""
+    books, days = Books(db), days_to(DAY, 3)
+    for day in days:
+        for user, name in enumerate(("click", "like", "none", "hide", "short"), 1):
+            short = {"max_continuous_ms": 300} if name == "short" else {}
+            world.seen(at(day), f"{name}-{day}", user, **short)
+        world.ad("clicked", at(day, 12.1), f"click-{day}", 1)
+        books.charge(at(day, 12.1), f"click-{day}")
+        world.like(at(day, 12.1), 2)
+        world.ad("hidden", at(day, 12.1), None, 4)
+    world.save(days_to(DAY, 9))
+    list(mart.run_day(spark, world.lake, db, DAY))
+    before = world.lake.read(mart.FACT, [days[0]]).drop("dt", *mart.REACTED).localCheckpoint()
+    world.lake.write(before, mart.FACT, days[0])
+
+    card = training.make(spark, world.lake, days, DAY)
+    folder = f"{world.lake.root}/ai/ad_click_training/v={DAY}"
+    rows = {row.sample_id: row for row in spark.read.parquet(folder).collect()}
+
+    def labels(name, day):
+        return tuple(rows[f"{name}-{day}"][label] for label in training.LABELS)
+
+    assert labels("click", days[1]) == (1, 1, 0, 1) and labels("like", days[1]) == (0, 1, 0, 1)
+    assert labels("none", days[1]) == (0, 0, 0, 1) and labels("hide", days[1]) == (0, 0, 1, 1)
+    assert labels("short", days[1]) == (None, None, None, 0)
+    assert labels("click", days[0]) == (1, None, 0, 1) and labels("none", days[0])[1] is None
+    counts = {name: (row["rows"], row["positives"]) for name, row in card["labels"].items()}
+    assert counts == {
+        "label": (12, 3),
+        "label_engaged": (8, 4),
+        "label_hidden": (12, 3),
+        "label_viewable": (15, 12),
+    }
+    assert card["labels"]["label_engaged"]["positive_rate"] == 0.5 and card["rows"] == 15
+    assert card["splits"]["test"]["positives"] == {
+        "label": 1,
+        "label_engaged": 2,
+        "label_hidden": 1,
+        "label_viewable": 4,
+    }
+    # 정답은 특징에 섞이지 않는다.
+    assert not {name for name in card["features"] if "label" in name}
 
 
 def test_same_numbers_as_the_report(world, spark, db):
@@ -583,8 +692,11 @@ def test_training_rows_know_only_the_past(world, spark, db):
 
     used = days[:-1]  # 마지막 날은 자정을 넘긴 클릭을 아직 모른다.
     assert card["missing_days"] == [str(DAY)] and card["rows"] == len(rows) == 5 * len(used)
-    assert card["excluded"] == {"not_viewable": 5, "invalid_click": 5}
-    assert card["positives"] == 2 * len(used) and card["members"] == {"real": 20, "virtual": 5}
+    assert card["excluded"] == {"not_exposed": 5, "invalid_click": 5}
+    assert card["labels"]["label"]["positives"] == 2 * len(used) and card["members"] == {
+        "real": 20,
+        "virtual": 5,
+    }
     assert {name for name in rows if name.startswith("y-")} == set()
     first, second = rows[f"one-{used[1]}"], rows[f"two-{used[1]}"]
     assert (first.f_user_day_nth, second.f_user_day_nth) == (1, 2)

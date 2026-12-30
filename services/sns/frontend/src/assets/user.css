@@ -72,6 +72,8 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
   /* 평소에는 아이콘만 보이고 마우스를 올리면 글자까지 펼쳐진다. 본문을 밀지 않도록 폭 대신 clip-path로 드러낸다. */
   .sidebar { --hidden: 172px; width: 244px; border-right: 0; clip-path: inset(0 var(--hidden) 0 0); transition: clip-path .2s var(--ease-out); }
   .sidebar::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 1px; background: var(--line); transform: translateX(calc(-1 * var(--hidden))); transition: transform .2s var(--ease-out); }
+  /* 로고는 맨 위, 설정은 맨 아래에 두고 나머지 메뉴는 화면 세로 가운데에 모은다. 위아래가 같은 높이(68px)라야 정확히 가운데다. */
+  .sidebar .logo { margin: 12px 0 auto; }
   .sidebar a > span:not(.avatar) { white-space: nowrap; }
   .sidebar a:not(.logo) > span:not(.avatar) { opacity: 0; transition: opacity .15s ease; }
   /* 키보드로 메뉴에 들어왔을 때도 펼친다. 알림 패널이 열려 있으면 패널과 겹치므로 접어 둔다. */

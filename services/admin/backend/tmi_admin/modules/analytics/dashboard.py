@@ -14,7 +14,13 @@ def report(db, w, role):
     data = {}
     if role in ANALYTICS:
         counts = totals(db, w, {"joined": User, "posts": Post, "comments": Comment})
-        data.update(users=base["metrics"]["users"], **counts, series=series(db, w, Post.created_at))
+        data.update(
+            users=base["metrics"]["users"],
+            **counts,
+            series=series(db, w, Post.created_at),
+            responses=series(db, w, Comment.created_at),
+            signups=series(db, w, User.created_at),
+        )
         rows = analytics(
             db,
             """SELECT SUM(searches) AS volume FROM tmi_admin.search_hourly

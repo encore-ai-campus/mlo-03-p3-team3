@@ -65,7 +65,7 @@ flowchart TD
 | 겹치는 것 | 지금 | 합칠 방법 |
 | --- | --- | --- |
 | 글의 하루 사본 | 요청서 1은 `clean.posts`, 6은 `clean.post_authors`를 만들 계획. 5는 DB에서 바로 읽음 | `raw.db_posts` → `clean.posts` 하나. 6과 5는 여기의 `author_id`를 씀 |
-| 회원의 하루 사본 | 요청서 5의 코드가 `raw.members_db`, `clean.members_db`로 만듦 | 이름만 `raw.db_users`, `clean.users`로 바꿈. 운영에 켜기 전에 바꾸면 옮길 데이터가 없음 |
+| 회원의 하루 사본 | 옛 경로는 `raw.members_db`, `clean.members_db` | 요청서 5가 `raw.db_users`, `clean.users`를 씀. 기존 경로에서 사본이 발견되면 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#회원-사본-전환)에 따라 이력을 복사하고, 전환 확인 후 옛 등록을 별도 PR에서 지움 |
 | 첨부 파일의 사본 | 요청서 4가 `raw.db_ad_media`로 광고 것만 복사. 1은 전체를 복사할 계획 | `raw.db_media_assets`가 매일 쌓이면 4가 그것을 읽음 |
 | 가상 회원 구분 | 요청서 4는 `session_id`로 짐작하고, 5는 회원 명단을 받음 | `clean.users`의 `is_virtual` 하나. 명단은 [`clean.virtual_members`](../../data-pipelines/transforms/VIRTUAL_MEMBERS.md) |
 | 받은 좋아요, 댓글, 팔로워 | 요청서 5의 `fact_member_day`와 6의 `fact_creator_week`가 따로 계산 | `mart.py`의 `received()` 하나를 함께 씀(요청서 6이 만듦, 5는 옮길 예정). 자기 글에 한 반응은 둘 다 뺌. [옮기는 방법](../../data-pipelines/transforms/CREATOR_WEEKLY.md#받은-반응-공용-함수-martreceived) |
@@ -90,6 +90,6 @@ flowchart TD
 ## 5. 정할 것
 
 - [ ] [3장](#3-지금-겹치는-것)의 합칠 방법을 요청서 1, 5, 6의 담당이 확인
-- [x] 자기 글에 한 반응을 뺄지 → 둘 다 뺌(#430 합의). 요청서 5의 완료 기준은 "자기 반응을 뺀 합계"로 고침(요청서 5 담당)
+- [x] 두 팩트 모두 자기 반응을 먼저 빼고 셈(#430 합의). 요청서 5의 [GRW-D2](../planning/data-requests/05-member-retention.md#4-데이터-요구사항)에 반영
 - [ ] 가상 회원 명단(`clean.virtual_members`)을 매일 몇 시에 만들지. 회원 일별 배치보다 먼저여야 함
 - [ ] `ai.churn_training`의 열을 [공통 열](gold-dictionary.md#4-ai-ready-표)에 맞추기. 지금 코드에는 `sample_id`, `as_of_at`, `split`이 없고 특징 이름이 `f_`로 시작하지 않음

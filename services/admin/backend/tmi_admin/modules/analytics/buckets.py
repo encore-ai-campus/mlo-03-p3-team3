@@ -1,7 +1,9 @@
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
+from tmi_admin.db.base import utcnow
 from tmi_admin.modules.analytics.service import KST
 
 
@@ -17,33 +19,37 @@ def totals(db, w, models):
     return result
 
 
+# 막대 하나의 분 수
+STEPS = {"minute": 1, "hour": 60, "day": 1440}
+
+
 def series(db, w, col):
-    hourly = w.unit == "hour"
-    step = timedelta(hours=1) if hourly else timedelta(days=1)
+    minutes = STEPS[w.unit]
+    step = timedelta(minutes=minutes)
+    label = {"hour": "%Y-%m-%d %H", "day": "%Y-%m-%d"}.get(w.unit, "%Y-%m-%d %H:%M")
+    if db.get_bind().dialect.name == "sqlite":
+        key = func.strftime(label, col, "+9 hours")
+    else:
+        key = func.date_format(func.addtime(col, "09:00:00"), label.replace("%M", "%i"))
 
     def load(start, end):
-        grouped = {}
-        if db.get_bind().dialect.name == "sqlite":
-            key = func.strftime("%Y-%m-%d %H" if hourly else "%Y-%m-%d", col, "+9 hours")
-        else:
-            key = func.date_format(
-                func.addtime(col, "09:00:00"), "%Y-%m-%d %H" if hourly else "%Y-%m-%d"
-            )
+        first = (start + KST).replace(second=0, microsecond=0)
+        first -= timedelta(minutes=(first.hour * 60 + first.minute) % minutes)
+        found = Counter()
         stmt = select(key, func.count()).where(col >= start, col < end).group_by(key)
-        grouped.update(db.execute(stmt).all())
-        t = (start + KST).replace(microsecond=0, second=0, minute=0)
-        if not hourly:
-            t = t.replace(hour=0)
-        values = []
-        while t < end + KST:
-            label = t.strftime("%Y-%m-%d %H" if hourly else "%Y-%m-%d")
-            values.append((label, grouped.get(label, 0)))
-            t += step
-        return values
+        for name, count in db.execute(stmt):
+            found[(datetime.strptime(name, label) - first) // step] += count
+        # 올림 나눗셈: 조회 끝이 걸친 마지막 막대까지 포함한다.
+        return [(first + n * step, found[n]) for n in range(-((first - end - KST) // step))]
 
-    current = load(w.start, w.end)
+    now = utcnow() + KST
     previous = load(w.previous_start, w.previous_end)
     return [
-        {"label": label, "value": count, "previous": previous[i][1] if i < len(previous) else None}
-        for i, (label, count) in enumerate(current)
+        {
+            "label": at.strftime(label),
+            "value": count,
+            "previous": previous[i][1] if i < len(previous) else None,
+            "provisional": at <= now < at + step,
+        }
+        for i, (at, count) in enumerate(load(w.start, w.end))
     ]

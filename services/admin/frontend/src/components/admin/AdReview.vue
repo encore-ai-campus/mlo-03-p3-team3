@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { api } from '../../api/admin/session'
 import { decisions, REVIEW } from '../../views/admin/ads'
 import { label, tone, when } from '../../views/admin/format'
@@ -8,6 +8,31 @@ import ReviewForm from './ReviewForm.vue'
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['done'])
 const steps = computed(() => decisions(props.item.review_status))
+const role = inject('consoleRole', null)
+const history = ref(null)
+const message = ref('')
+const open = ref(false)
+watch(() => props.item.id, () => {
+  open.value = false
+  history.value = null
+  message.value = ''
+})
+async function showHistory(event) {
+  open.value = event.target.open
+  if (!open.value) return
+  const id = props.item.id
+  history.value = null
+  message.value = '확인 중…'
+  try {
+    const [audit, counts] = await Promise.all([
+      api('admin/audit?target_type=ad_creative&target_id=' + id + '&limit=5'),
+      api('admin/ad-creatives/' + id + '/related-reports'),
+    ])
+    if (id === props.item.id) history.value = { items: audit.items, counts }
+  } catch {
+    if (id === props.item.id) message.value = '조회 실패 · 닫았다가 다시 열어 주세요.'
+  }
+}
 const LINKS = { site: '사이트·프로젝트', shop: '쇼핑', recruit: '채용', event: '이벤트·예약' }
 const RULES = { M02: '금칙어', M03: '링크' }
 
@@ -31,6 +56,16 @@ const review = (decision, reason) => api(`admin/ad-creatives/${props.item.id}/re
     <div v-if="!item.enabled"><dt>켜짐</dt><dd>광고주가 꺼 두었습니다.</dd></div>
     <div v-if="item.review_note"><dt>심사 의견</dt><dd>{{ item.review_note }}</dd></div>
   </dl>
+  <details v-if="['admin', 'operator'].includes(role)" :open="open" @toggle="showHistory">
+    <summary>관련 신고와 최근 변경 이력</summary>
+    <template v-if="history">
+      <p>미처리 신고 · 광고주 계정 {{ history.counts.account }}건 <span v-if="history.counts.post != null">· 연결 게시글 {{ history.counts.post }}건</span></p>
+      <small>소재에 직접 접수된 신고로 볼 수 없습니다.</small>
+      <p v-if="!history.items.length">변경 이력이 없습니다.</p>
+      <p v-for="entry in history.items" :key="entry.id">{{ when(entry.created_at) }} · {{ entry.actor || '—' }} · {{ label(entry.action) }} · {{ entry.reason || '사유 없음' }}</p>
+    </template>
+    <p v-else>{{ message }}</p>
+  </details>
   <p v-if="item.post_status && item.post_status !== 'active'" class="notice">연결된 게시글이 {{ label(item.post_status) }} 상태입니다.</p>
   <p v-if="item.detected.length" class="notice">탐지 규칙에 걸린 문구가 있습니다: {{ item.detected.map(rule => RULES[rule.rule_code] ?? rule.rule_code).join(', ') }}</p>
   <ReviewForm v-if="steps.length" :steps="steps" :run="review" @done="name => emit('done', `'${item.headline}' 소재를 ${name}했습니다.`)" />

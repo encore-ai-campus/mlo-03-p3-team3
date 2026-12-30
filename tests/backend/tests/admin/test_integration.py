@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from tests.helpers import PASSWORD
+from tmi_admin.core.config import settings as admin_settings
 from tmi_admin.tools.seed_admin import EMAIL, seed
 
 
@@ -13,7 +14,10 @@ def verify_workflow(client, sns_client, password):
     login = client.post("/api/auth/login", json={"email": EMAIL, "password": password})
     assert login.status_code == 200 and login.json()["role"] == "admin"
     sections = client.get("/api/admin/access").json()["sections"]
-    assert set(sections) == {"overview", "users", "posts", "reports", "audit", "statistics"}
+    expected = {"overview", "users", "posts", "reports", "audit", "statistics"}
+    if admin_settings.creator_growth_enabled:
+        expected.add("creators")
+    assert set(sections) == expected
     assert len(client.get("/api/admin/stats/posts?days=7").json()["series"]) == 7
     metrics = client.get("/api/admin/overview").json()["metrics"]
     assert metrics["pending"] > 0

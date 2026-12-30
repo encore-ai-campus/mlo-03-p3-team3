@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Query
-from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy import ColumnElement, and_, func, or_
 
 from tmi_admin.core.errors import AppError
 
@@ -15,6 +15,8 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 50
 
 Limit = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
+# 쪽 번호로 읽는 목록. 보내지 않으면 커서로 이어 읽는다.
+PageNumber = Annotated[int | None, Query(alias="page", ge=1, le=100_000)]
 
 
 def invalid_cursor() -> AppError:
@@ -88,3 +90,21 @@ def split_page(rows: list, limit: int, key) -> tuple[list, str | None]:
         return rows, None
     page = rows[:limit]
     return page, encode_cursor(*key(page[-1]))
+
+
+def read_page(db, stmt, created_col, id_col, limit: int, cursor: str | None, number: int | None):
+    """최신 순 한 쪽의 행과 함께 내려줄 위치 정보. 쪽 번호가 있으면 전체 개수도 센다."""
+    ordered = stmt.order_by(created_col.desc(), id_col.desc()).limit(limit + 1)
+    extra = {}
+    if number is not None:
+        ordered = ordered.offset((number - 1) * limit)
+        extra["total"] = db.scalar(
+            stmt.with_only_columns(func.count(id_col), maintain_column_froms=True)
+        )
+    elif (condition := older_than(created_col, id_col, cursor)) is not None:
+        ordered = ordered.where(condition)
+    rows = db.execute(ordered).all()
+    items, token = split_page(
+        rows, limit, lambda row: (getattr(row[0], created_col.key), row[0].id)
+    )
+    return items, {"next_cursor": token, **extra}

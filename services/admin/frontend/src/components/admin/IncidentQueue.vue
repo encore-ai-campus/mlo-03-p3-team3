@@ -1,18 +1,23 @@
 <script setup>
-import {inject,ref,watch} from 'vue'
+import {inject,ref,unref,watch} from 'vue'
 import {useResource} from '../../api/admin/resource'
 import {label,when} from '../../views/admin/format'
+import {pageCount} from '../../views/admin/numbers'
+import ConsoleIcon from './ConsoleIcon.vue'
+import ListPager from './ListPager.vue'
 import ReportDetail from './ReportDetail.vue'
 import RequestStatus from './RequestStatus.vue'
 const props=defineProps({source:String})
-const status=ref(''),severity=ref(''),assignee=ref(''),item=ref(null),cursor=ref('')
+const status=ref(''),severity=ref(''),assignee=ref(''),item=ref(null),page=ref(1),SIZE=10
 const notify=inject('notify',()=>{})
-watch([status,severity,assignee],()=>{cursor.value=''; item.value=null})
+watch([status,severity,assignee],()=>{page.value=1; item.value=null})
+watch(page,()=>{item.value=null})
 const {data,error,busy,reload}=useResource(()=>{
-  const params=new URLSearchParams({source:props.source})
-  for(const [key,value] of Object.entries({status,severity,assignee,cursor}))if(value.value)params.set(key,value.value)
+  const params=new URLSearchParams({source:props.source,limit:SIZE,page:page.value})
+  for(const [key,value] of Object.entries({status,severity,assignee}))if(value.value)params.set(key,value.value)
   return 'admin/incidents?'+params
 })
+watch(()=>unref(data),value=>{if(value?.total && !value.items.length)page.value=pageCount(value.total,SIZE)})
 function changed(message){notify(message);item.value=null;reload()}
 </script>
 <template>
@@ -27,7 +32,7 @@ function changed(message){notify(message);item.value=null;reload()}
       <select v-model="assignee" aria-label="담당자"><option value="">담당 전체</option>
         <option value="me">내 담당</option><option value="none">미배정</option>
       </select>
-      <button @click="changed('')">새로고침</button>
+      <button class="with-icon" @click="changed('')"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <div class="split">
@@ -38,8 +43,7 @@ function changed(message){notify(message);item.value=null;reload()}
           <span class="tag warn">{{ label(row.severity) }}</span><b>{{ row.rule }} #{{ row.id }}</b>
           <span>{{ label(row.status) }}</span><small>{{ when(row.created_at) }}</small>
         </button>
-        <div v-if="cursor || data.next_cursor" class="tools"><button v-if="cursor" @click="cursor='';item=null">처음</button>
-          <button v-if="data.next_cursor" @click="cursor=data.next_cursor;item=null">다음</button></div>
+        <ListPager v-if="data.total" v-model="page" :total="data.total" :size="SIZE" />
       </article>
       <article class="panel stack">
         <h2>사건 상세</h2>

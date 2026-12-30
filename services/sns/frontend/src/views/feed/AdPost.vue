@@ -109,7 +109,7 @@ watch(menu, (now, before) => {
   <article ref="card" :aria-label="landing.handle + '의 광고'">
     <div class="row author">
       <a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" /><b>{{ landing.handle }}</b></a>
-      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ ad.label }}</button>
+      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ link.demo ? '시연용 가상 광고' : ad.label }}</button>
       <button class="more" aria-label="광고 옵션" aria-haspopup="dialog" @click="open('광고 옵션')">•••</button>
     </div>
     <div class="visual">

@@ -144,25 +144,31 @@ load()
             <UserIcon name="chevron" class="chevron" />
           </button>
           <div v-if="opened === action.action_id" :id="'action-' + action.action_id" class="detail">
-            <div class="why">
-              <a v-if="action.target_type === 'post'" class="preview" :href="'#/post/' + action.target_id">
-                <span v-if="previews[action.target_id]" class="thumb"><PostMedia :post="previews[action.target_id]" thumbnail /></span>
-                <span class="grow"><b v-if="previews[action.target_id]">{{ previews[action.target_id].title }}</b><span class="meta">게시물 보기</span></span>
-              </a>
-              <dl>
-                <div><dt>사유</dt><dd>{{ action.reason }}</dd></div>
-                <div v-if="action.expires_at"><dt>정지 기간</dt><dd>{{ formatDate(action.expires_at) }}까지</dd></div>
-              </dl>
-            </div>
+            <dl>
+              <div v-if="action.target_type === 'post'">
+                <dt>게시물</dt>
+                <dd>
+                  <a class="preview" :href="'#/post/' + action.target_id">
+                    <span v-if="previews[action.target_id]" class="thumb"><PostMedia :post="previews[action.target_id]" thumbnail /></span>
+                    <span class="grow"><span v-if="previews[action.target_id]" class="title">{{ previews[action.target_id].title }}</span><span class="meta">게시물 보기</span></span>
+                  </a>
+                </dd>
+              </div>
+              <div><dt>사유</dt><dd class="reason">{{ action.reason }}</dd></div>
+              <div v-if="action.expires_at"><dt>정지 기간</dt><dd>{{ formatDate(action.expires_at) }}까지</dd></div>
+            </dl>
 
-            <ol v-if="action.appeal_status" class="steps" aria-label="처리 과정">
-              <li v-for="step in actionSteps(action, appeals[action.action_id])" :key="step.label" :class="{ done: step.done }">
-                <b>{{ step.label }}</b>
-                <time v-if="step.at" class="meta" :datetime="step.at">{{ formatDate(step.at) }}</time>
-                <p v-if="step.text">{{ step.text }}</p>
-                <p v-if="step.note" class="note">{{ step.note }}</p>
-              </li>
-            </ol>
+            <section v-if="action.appeal_status">
+              <h3>처리 과정</h3>
+              <ol class="steps">
+                <li v-for="step in actionSteps(action, appeals[action.action_id])" :key="step.label" :class="{ done: step.done }">
+                  <b>{{ step.label }}</b>
+                  <time v-if="step.at" class="meta" :datetime="step.at">{{ formatDate(step.at) }}</time>
+                  <p v-if="step.text">{{ step.text }}</p>
+                  <p v-if="step.note" class="note">{{ step.note }}</p>
+                </li>
+              </ol>
+            </section>
             <form v-else-if="appealing === action.action_id" @submit.prevent="submitAppeal(action)">
               <label for="appeal-reason">조치가 잘못됐다고 생각하는 이유</label>
               <textarea id="appeal-reason" v-model="reason" maxlength="1000" rows="4" required aria-describedby="appeal-help"></textarea>
@@ -228,28 +234,31 @@ h2 { font-size: 15px; }
 .head b { font-size: 15px; }
 .chevron { flex: none; width: 20px; height: 20px; color: var(--muted); transition: transform .2s var(--ease-out); }
 [aria-expanded=true] > .chevron { transform: rotate(180deg); }
-/* 넓으면 왼쪽에 이유, 오른쪽에 처리 과정을 나란히 둔다. */
-.detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 40px; align-items: start; padding: 4px 24px 24px 72px; }
+/* 넓으면 왼쪽에 조치 내용, 오른쪽에 처리 과정을 나란히 둔다. 작은 제목과 내용은 제목 글자와 같은 선에서 시작한다. */
+.detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px 40px; align-items: start; margin: 0 16px 0 72px; padding: 20px 0 28px; border-top: 1px solid #efefef; }
 .detail > form { grid-column: 1 / -1; }
-.why { display: grid; gap: 16px; min-width: 0; }
-.preview { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: #f7f7f7; }
-.preview b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thumb { flex: none; width: 48px; height: 48px; overflow: hidden; border-radius: 8px; }
-.thumb :deep(.media) { width: 48px; height: 48px; aspect-ratio: 1; min-height: 0; padding: 4px; }
-.thumb :deep(strong) { font-size: 9px; line-height: 1.3; }
-dl { display: grid; gap: 14px; margin: 0; }
-dt { color: var(--muted); font-size: 12px; }
-dd { margin: 0; font-size: 15px; white-space: pre-wrap; }
+dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; margin: 0; }
+dt, h3 { margin-bottom: 8px; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 20px; }
+dd { margin: 0; font-size: 15px; line-height: 24px; }
+.reason { white-space: pre-wrap; word-break: keep-all; text-wrap: pretty; }
+.preview { display: flex; align-items: center; gap: 14px; }
+.preview .title { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.preview .meta { display: block; line-height: 20px; }
+.thumb { flex: none; width: 56px; height: 56px; overflow: hidden; border-radius: 8px; }
+.thumb :deep(.media) { width: 56px; height: 56px; min-height: 0; }
+/* 글만 있는 게시물은 글자가 중간에서 잘리지 않게 두 줄까지만 보여 준다. */
+.thumb :deep(strong) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0; margin: 0 7px; font-size: 10px; line-height: 14px; word-break: break-all; }
 
 /* 받은 날 → 이의제기 → 결과. 아직 끝나지 않은 단계는 파란 고리로 표시한다. */
-.steps li { position: relative; padding: 0 0 20px 28px; }
+.steps li { position: relative; padding: 0 0 24px 28px; }
 .steps li:last-child { padding-bottom: 0; }
-.steps li::before { content: ''; position: absolute; left: 0; top: 4px; box-sizing: border-box; width: 14px; height: 14px; border: 4px solid var(--blue); border-radius: 50%; background: white; }
+.steps li::before { content: ''; position: absolute; left: 0; top: 5px; box-sizing: border-box; width: 14px; height: 14px; border: 4px solid var(--blue); border-radius: 50%; background: white; }
 .steps li.done::before { border-color: #000; background: #000; }
-.steps li:not(:last-child)::after { content: ''; position: absolute; left: 6px; top: 22px; bottom: 0; width: 2px; background: var(--line); }
-.steps b { display: block; }
-.steps p { color: #555; word-break: keep-all; text-wrap: pretty; }
-.steps .note { margin-top: 8px; padding: 10px 14px; border-radius: 12px; background: #f7f7f7; color: #000; white-space: pre-wrap; }
+.steps li:not(:last-child)::after { content: ''; position: absolute; left: 6px; top: 24px; bottom: 0; width: 2px; background: var(--line); }
+.steps b { display: block; font-size: 15px; font-weight: 500; line-height: 24px; }
+.steps .meta { display: block; line-height: 20px; }
+.steps p { color: #555; font-size: 13px; line-height: 20px; word-break: keep-all; text-wrap: pretty; }
+.steps .note { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: #f7f7f7; color: #000; white-space: pre-wrap; }
 
 form { display: grid; gap: 8px; }
 form label { font-weight: 700; }
@@ -271,6 +280,6 @@ form textarea { border-radius: 12px; }
 .summary p { color: #444; word-break: keep-all; text-wrap: pretty; }
 .line { width: 60%; height: 12px; margin: 6px 0; }
 .short { width: 32%; }
-@media (max-width: 720px) { .detail { padding: 4px 16px 20px; } .appeal { justify-self: stretch; min-height: 44px; } }
+@media (max-width: 720px) { .detail { margin: 0 16px; padding: 16px 0 20px; } .appeal { justify-self: stretch; min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 </style>

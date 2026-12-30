@@ -14,7 +14,7 @@ from tmi_admin.core.config import settings as admin_settings
 from tmi_sns.core.config import settings
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.ads import serving
-from tmi_sns.modules.ads.models import AdCampaign, AdDailyDelivery
+from tmi_sns.modules.ads.models import AdCampaign, AdClick, AdDailyDelivery
 
 BASE = "/api/admin"
 
@@ -457,3 +457,45 @@ def test_account_conflicts_leave_nothing_behind(manager, brand, engine):
     assert len(ok(manager.get(f"{BASE}/advertisers"))["items"]) == 1
     for wrong in ({"email": "x"}, {"handle": "한글"}, {"name": " "}, {"name": "가" * 31}):
         assert manager.post(path, json=ACCOUNT | wrong).status_code == 422
+
+
+def test_campaign_list_pages_and_results(manager, operator, advertiser, campaign, group, engine):
+    creative = add_creative(manager, group)["id"]
+    body = campaign_body(advertiser, name="봄 할인")
+    second = ok(manager.post(f"{BASE}/ad-campaigns", json=body), 201)["id"]
+    with Session(engine) as db:
+        db.add(
+            AdDailyDelivery(
+                campaign_id=campaign, delivery_date=utcnow().date(), hour=1, served=200, spend=300
+            )
+        )
+        db.add_all(
+            AdClick(
+                impression_id=f"click-{n}",
+                campaign_id=campaign,
+                creative_id=creative,
+                charged=0,
+                clicked_at=utcnow(),
+            )
+            for n in range(3)
+        )
+        db.commit()
+
+    first = ok(operator.get(f"{BASE}/ad-campaigns?limit=1&page=1"))
+    last = ok(operator.get(f"{BASE}/ad-campaigns?limit=1&page=2"))
+    assert [row["id"] for row in first["items"] + last["items"]] == [second, campaign]
+    assert (first["total"], last["total"]) == (2, 2)
+    assert (last["items"][0]["served"], last["items"][0]["clicks"]) == (200, 3)
+    assert first["items"][0]["clicks"] == 0
+    # 요약은 이 쪽만이 아니라 조건에 맞는 모든 캠페인의 합계다.
+    assert first["summary"] == {
+        "campaigns": 2,
+        "served": 200,
+        "clicks": 3,
+        "spend": 300,
+        "total_budget": 200_000,
+    }
+    empty = ok(operator.get(f"{BASE}/ad-campaigns?page=1&review_status=rejected"))
+    assert (empty["total"], empty["summary"]["campaigns"], empty["summary"]["served"]) == (0, 0, 0)
+    assert "total" not in ok(operator.get(f"{BASE}/ad-campaigns"))
+    assert operator.get(f"{BASE}/ad-campaigns?page=0").status_code == 422

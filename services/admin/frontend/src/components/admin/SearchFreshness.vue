@@ -1,10 +1,10 @@
 <script setup>
 import { useResource } from '../../api/admin/resource'
-import { refreshVersion, searchQuery } from '../../api/admin/filters'
+import { periodKey, refreshVersion, searchQuery } from '../../api/admin/filters'
 import { when } from '../../views/admin/format'
 
 const { data, error, busy, reload } = useResource(
-  () => searchQuery.value ? 'admin/freshness/search?' + searchQuery.value : '', refreshVersion,
+  () => searchQuery.value ? 'admin/freshness/search?' + searchQuery.value : '', refreshVersion, undefined, periodKey,
 )
 const labels = { volume: '검색량', quality: '검색 품질', trend: '검색 트렌드' }
 const states = { partial: '일부 집계', final: '확정', provisional: '잠정', missing: '미집계 또는 작업 정보 없음',

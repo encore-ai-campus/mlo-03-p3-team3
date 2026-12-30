@@ -238,7 +238,7 @@ def report(db, window, source, sort, limit):
     return {
         "items": items[:limit],
         "series": series,
-        "granularity": window.unit,
+        "granularity": "day" if step == DAY else "hour",
         "freshness": {
             "state": state,
             "as_of": stamp(as_of),

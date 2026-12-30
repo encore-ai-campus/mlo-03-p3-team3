@@ -15,6 +15,7 @@ from tmi_advertiser.common.deps import Db
 from tmi_advertiser.common.schemas import UtcTimestamp
 from tmi_advertiser.core.errors import AppError
 from tmi_advertiser.db.base import utcnow
+from tmi_advertiser.modules.ads import insights
 from tmi_advertiser.modules.ads.access import (
     CurrentAdvertiser,
     blocked,
@@ -79,6 +80,7 @@ class CampaignDetail(CampaignSummary):
     submitted_at: UtcTimestamp | None
     reviewed_at: UtcTimestamp | None
     daily: list[DailyServed]
+    aggregation: Literal["available", "missing", "unavailable"]
     results: Results | None
 
 
@@ -100,6 +102,7 @@ class ReportRow(BaseModel):
 
 class Report(BaseModel):
     group_by: Unit
+    aggregation: Literal["available", "missing", "unavailable"]
     timezone: Literal["Asia/Seoul"] = "Asia/Seoul"
     as_of: UtcTimestamp
     items: list[ReportRow]
@@ -116,6 +119,7 @@ class Dashboard(BaseModel):
     balance: int
     # 송출 상태별 캠페인 수
     campaigns: dict[str, int]
+    aggregation: Literal["available", "missing", "unavailable"]
     results: Results | None
 
 
@@ -204,7 +208,7 @@ class Scope(BaseModel):
 
 def _results(
     db: Session, scope: Scope, first: date, last: date, unit: str = "total"
-) -> dict[int | date, tuple[int, Results]]:
+) -> dict[int | date, tuple[int, Results]] | None:
     """묶음별 (내보낸 횟수, 성과). 본 사람은 겹치지 않게 센다.
     표나 권한이 아직 없어도 나머지 화면은 보여야 한다."""
     if db.get_bind().dialect.name == "sqlite":
@@ -248,7 +252,7 @@ def _results(
     except SQLAlchemyError:
         db.rollback()
         logger.warning("광고 성과 집계를 읽지 못했습니다.", exc_info=True)
-        return {}
+        return None
     people = dict(tuple(row) for row in reach)
     return {
         k: (
@@ -264,9 +268,12 @@ def _results(
     }
 
 
-def _total(db: Session, scope: Scope, first: date, last: date) -> Results | None:
+def _summary(db: Session, scope: Scope, first: date, last: date) -> dict:
     found = _results(db, scope, first, last)
-    return next(iter(found.values()))[1] if found else None
+    return {
+        "aggregation": "unavailable" if found is None else "available" if found else "missing",
+        "results": next(iter(found.values()))[1] if found else None,
+    }
 
 
 def _served(
@@ -371,7 +378,7 @@ def campaign(campaign_id: int, advertiser: CurrentAdvertiser, db: Db) -> Campaig
         submitted_at=row.submitted_at,
         reviewed_at=row.reviewed_at,
         daily=_fill(served, first, 30),
-        results=_total(db, scope, first, last),
+        **_summary(db, scope, first, last),
     )
 
 
@@ -395,6 +402,15 @@ def _labels(db: Session, unit: Unit, ids: list[int]) -> dict[int, tuple[str, str
     }
 
 
+@router.get("/reports/insights")
+def read_insights(
+    advertiser: CurrentAdvertiser, first: Annotated[date, Query(alias="from")], to: date
+) -> dict:
+    if not timedelta(0) < to - first <= timedelta(days=92):
+        raise AppError(422, "INVALID_PERIOD", "조회 기간을 92일 이내로 골라 주세요.")
+    return insights.read(advertiser.id, first, to - timedelta(days=1))
+
+
 @router.get("/reports", response_model=Report)
 def reports(
     advertiser: CurrentAdvertiser,
@@ -416,6 +432,8 @@ def reports(
         advertiser=advertiser.id, campaign=campaign_id, group=group_id, creative=creative_id
     )
     found = _results(db, scope, first, last, group_by)
+    aggregation = "unavailable" if found is None else "available" if found else "missing"
+    found = found or {}
     spend = _spend(db, scope, first, last, group_by)
     if group_by in ("day", "campaign") and group_id is None and creative_id is None:
         served = _served(db, advertiser.id, first, last, group_by, campaign_id)
@@ -457,7 +475,13 @@ def reports(
             )
         )
     return Report(
-        group_by=group_by, as_of=utcnow(), items=items, page=page, size=size, total=len(order)
+        group_by=group_by,
+        aggregation=aggregation,
+        as_of=utcnow(),
+        items=items,
+        page=page,
+        size=size,
+        total=len(order),
     )
 
 
@@ -478,5 +502,5 @@ def dashboard(
         spend=spent(db, advertiser.id, AdTransaction.created_at >= kst_start(first)),
         balance=balance_of(db, advertiser.id),
         campaigns=Counter(item.delivery_status for item in present(db, advertiser, list(rows))),
-        results=_total(db, Scope(advertiser=advertiser.id), first, last),
+        **_summary(db, Scope(advertiser=advertiser.id), first, last),
     )

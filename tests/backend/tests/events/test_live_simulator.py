@@ -42,6 +42,8 @@ CONFIG = {
     "seed": 1,
     "max_visits": 5,
     "max_requests_per_second": 500,
+    "logins_per_second": 500,
+    "starts_per_second": 500,
     "stop_fail_ratio": 0.05,
     "stop_p95_ms": 60_000,
 }
@@ -211,7 +213,8 @@ def test_server_accepts_everything(world, engine, sent, monkeypatch):
     # 가입은 사람마다 한 번, 좋아요는 기록과 DB가 같다.
     names = Counter(row[1] for row in live.rows(folder, "requests.csv"))
     assert names["signup"] == 3 and not names["login"] and names["search"] >= 18
-    liked = sum(row[1] == "like" for row in live.rows(folder, "touches.csv"))
+    touches = Counter(row[1] for row in live.rows(folder, "touches.csv"))
+    liked = touches["like"] - touches["unlike"]
     with Session(engine) as db:
         assert db.scalar(select(func.sum(Post.like_count))) == liked > 0
         assert db.scalar(select(func.count(Post.id))) == 25  # 글을 쓰지 않는다

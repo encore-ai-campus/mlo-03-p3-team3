@@ -1,7 +1,8 @@
 """광고주가 직접 광고를 만들고 심사를 받아 클릭 비용을 내는 전체 흐름 (P0, #221)."""
 
+import csv
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -612,6 +613,71 @@ def test_credit_is_given_once_per_key(boss, operator, advertiser, engine):  # no
     assert credit(boss, 999).status_code == 404
 
 
+EXPORT = f"{BASE}/ads/billing/transactions/export"
+
+
+def ledger_csv(api, **params):
+    response = api.get(EXPORT, params=params)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["cache-control"] == "no-store"
+    assert 'filename="tmi-ad-billing.csv"' in response.headers["content-disposition"]
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    assert response.content.count(b"\xef\xbb\xbf") == 1
+    return list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+
+
+def test_ledger_csv_access_and_empty_list(manager, operator):  # noqa: F811
+    assert operator.get(EXPORT).status_code == 403
+    assert ledger_csv(manager) == []
+    assert manager.get(EXPORT, params={"type": "OTHER"}).status_code == 422
+
+
+def test_ledger_csv_streams_without_private_fields(boss, advertiser, engine):  # noqa: F811
+    with Session(engine) as db:
+        db.add_all(
+            AdTransaction(
+                advertiser_id=advertiser,
+                type="virtual_credit",
+                amount=1,
+                balance_after=i,
+                reason="=private_note",
+                idempotency_key=f"internal-key-{i}",
+            )
+            for i in range(1, 502)
+        )
+        db.commit()
+    rows = ledger_csv(boss)
+    assert [int(row["거래 후 잔액(가상 원)"]) for row in rows] == list(range(501, 0, -1))
+    assert "private_note" not in str(rows) and "internal-key" not in str(rows)
+
+
+def test_ledger_csv_all_pages_and_kst_boundaries(boss, advertiser, engine):  # noqa: F811
+    for _ in range(21):
+        ok(credit(boss, advertiser, 100), 201)
+    with Session(engine) as db:
+        entries = db.scalars(select(AdTransaction).order_by(AdTransaction.id)).all()
+        for entry in entries:
+            entry.created_at = datetime(2026, 12, 28, 15)
+        entries[0].created_at -= timedelta(seconds=1)
+        entries[-1].created_at += timedelta(days=1)
+        db.commit()
+    listing = ok(boss.get(f"{BASE}/ads/billing/transactions"))
+    rows = ledger_csv(boss, advertiser_id=advertiser, type="VIRTUAL_CREDIT")
+    assert len(rows) == listing["total"] == 21
+    assert len(listing["items"]) == 20
+    assert all(row["금액(가상 원)"] == "100" for row in rows)
+    assert ledger_csv(boss, advertiser_id=advertiser + 1) == []
+    period = {"from": "2026-12-29", "to": "2026-12-30"}
+    selected = ledger_csv(boss, **period)
+    assert selected == rows[1:-1]
+    assert selected[0]["거래 시각(KST)"] == "2026-12-29 00:00:00"
+    assert [int(r["거래 번호"]) for r in selected] == [
+        r["transaction_id"]
+        for r in ok(boss.get(f"{BASE}/ads/billing/transactions", params=period))["items"]
+    ]
+
+
 def test_charge_is_reversed_once(site, boss, auth_client, live, advertiser, engine):  # noqa: F811
     click(auth_client, shown(auth_client)[0]["impression_token"])
     rows = ok(boss.get(f"{BASE}/ads/billing/transactions?type=CLICK_CHARGE"))["items"]
@@ -624,6 +690,12 @@ def test_charge_is_reversed_once(site, boss, auth_client, live, advertiser, engi
     path = f"{BASE}/ads/billing/adjustments"
     done = ok(boss.post(path, json=body, headers={"Idempotency-Key": "r1"}), 201)
     assert (done["amount"], done["balance_after"]) == (100, 10_000)
+    (charge,) = ledger_csv(boss, campaign_id=live[0], type="CLICK_CHARGE")
+    (reversal,) = ledger_csv(boss, type="CLICK_REVERSAL")
+    assert charge["취소 여부"] == "예" and charge["금액(가상 원)"] == "-100"
+    assert reversal["원거래 번호"] == charge["거래 번호"]
+    assert reversal["금액(가상 원)"] == "100"
+    assert ledger_csv(boss, campaign_id=live[0] + 1) == []
     assert ok(boss.post(path, json=body, headers={"Idempotency-Key": "r1"}), 201) == done
     again = boss.post(path, json=body, headers={"Idempotency-Key": "r2"})
     assert (again.status_code, again.json()["code"]) == (409, "ALREADY_REVERSED")

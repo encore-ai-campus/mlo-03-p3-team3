@@ -3,7 +3,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from tmi_admin.core.errors import forbidden
-from tmi_admin.core.pagination import older_than, split_page
+from tmi_admin.core.pagination import read_page
 from tmi_admin.db.base import utcnow
 from tmi_admin.modules.admin.actions.service import audit
 from tmi_admin.modules.admin.service import timestamp
@@ -18,7 +18,7 @@ from tmi_admin.modules.moderation.models import (
 from tmi_admin.modules.posts.models import Comment, Post
 
 
-def queue(db, user, source, status, severity, assignee, cursor, limit):
+def queue(db, user, source, status, severity, assignee, cursor, limit, number=None):
     stmt = select(Incident, DetectionPolicy).outerjoin(
         DetectionPolicy, DetectionPolicy.id == Incident.policy_id
     )
@@ -31,13 +31,7 @@ def queue(db, user, source, status, severity, assignee, cursor, limit):
             stmt = stmt.where(field == value)
     if assignee:
         stmt = stmt.where(Incident.assignee_id == (user.id if assignee == "me" else None))
-    condition = older_than(Incident.detected_at, Incident.id, cursor)
-    if condition is not None:
-        stmt = stmt.where(condition)
-    rows = db.execute(
-        stmt.order_by(Incident.detected_at.desc(), Incident.id.desc()).limit(limit + 1)
-    ).all()
-    items, token = split_page(rows, limit, lambda r: (r[0].detected_at, r[0].id))
+    items, place = read_page(db, stmt, Incident.detected_at, Incident.id, limit, cursor, number)
     return {
         "items": [
             {
@@ -58,7 +52,7 @@ def queue(db, user, source, status, severity, assignee, cursor, limit):
             }
             for i, p in items
         ],
-        "next_cursor": token,
+        **place,
     }
 
 
