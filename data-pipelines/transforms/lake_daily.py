@@ -10,6 +10,7 @@
 import os
 from argparse import ArgumentParser
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from functools import reduce
 from typing import NamedTuple
@@ -34,14 +35,20 @@ from members_daily import readable
 from post_surge import kafka_options
 from quality import missing_in_db
 from sqlalchemy import bindparam, create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 JOB = "lake_daily"
 GROUP = "tmi-spark-lake"
 LAST_MINUTES = timedelta(minutes=10)
 LATE_DAYS = 7  # 이보다 늦게 온 이벤트는 넣지 않는다. 발행기가 멈췄던 동안의 기록은 며칠 늦게 온다.
 ALL = [CLEAN + "/" + name for name in ("events", *TABLES, "excluded_rows", "value_issues")]
-KEYS = {"events": "event_id", "searches": "search_id", "post_change_tags": "event_id, tag_name"}
+KEYS = {
+    "events": "event_id",
+    "searches": "search_id",
+    "post_change_tags": "event_id, tag_name",
+    "feed_served": "event_id, post_id",
+    "search_results": "event_id, rank",
+}
 
 
 class Check(NamedTuple):
@@ -54,7 +61,9 @@ class Check(NamedTuple):
 
 # 번호는 품질 규칙 초안(docs/data)을 따른다. 저장하며 빠진 행을 찾는 DQ-C04와
 # 갑자기 늘거나 준 날을 찾는 DQ-C05를 더했다. DQ-C05부터는 quality.py에서 잰다.
-# 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가 잰다.
+# 1분 집계가 빠뜨린 기록을 찾는 DQ-S08은 usage_daily.py가, U05·S05·S06·S09는 ad_mart.py가,
+# U06·U07·C06·C07·R06·S10·S11·S12는 feed_daily.py가, T06은 feed_ranking.py가 잰다.
+# U08·C08·S13은 search_daily.py가 검색 표를 쓰기 전에 잰다.
 CHECKS = {
     "DQ-U01": Check("clean.events", "unique", 0.01, "warning", "views,sessions"),
     "DQ-U02": Check("clean.events", "unique", 0, "warning", "views,sessions"),
@@ -79,6 +88,10 @@ CHECKS = {
     "DQ-R03": Check("clean.ad_events", "reference", 0, "warning", "ads"),
     "DQ-R04": Check("clean", "reference", 0, "warning", "sessions,retention"),
     "DQ-R05": Check("clean.searches", "reference", 0, "warning", "searches"),
+    "DQ-R07": Check("search_quality_hourly", "reference", 0, "critical", "searches"),
+    "DQ-U09": Check("search_quality_hourly", "unique", 0, "critical", "searches"),
+    "DQ-C09": Check("search_quality_hourly", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S14": Check("search_quality_hourly", "consistency", 0, "critical", "searches"),
     "DQ-S04": Check("clean.post_changes", "consistency", 0, "warning", "posts_created"),
     "DQ-S07": Check("clean.ad_events", "consistency", 0.01, "warning", "ads"),
     "DQ-S08": Check("activity_hourly", "consistency", 0.01, "warning", "views,searches"),
@@ -86,6 +99,18 @@ CHECKS = {
     "DQ-S05": Check("tmi_ads.ad_transactions", "consistency", 0, "critical", "ads"),
     "DQ-S06": Check("tmi_ads.ad_clicks", "consistency", 0, "warning", "ads"),
     "DQ-S09": Check("mart.fact_ad_impression", "consistency", 0, "critical", "ads"),
+    "DQ-U06": Check("mart.fact_feed_impression", "unique", 0, "critical", "feed"),
+    "DQ-U07": Check("mart.dim_post", "unique", 0, "critical", "feed"),
+    "DQ-C06": Check("mart.fact_feed_impression", "row_count_diff", 0, "critical", "feed"),
+    "DQ-C07": Check("mart.fact_feed_impression", "reference", 0.01, "warning", "feed"),
+    "DQ-R06": Check("mart.fact_feed_impression", "reference", 0, "warning", "feed"),
+    "DQ-S10": Check("mart.fact_feed_impression", "consistency", 0, "critical", "feed"),
+    "DQ-S11": Check("mart.user_interest_daily", "consistency", 0, "warning", "feed"),
+    "DQ-S12": Check("mart.fact_feed_impression", "not_null", 0.01, "warning", "feed"),
+    "DQ-U08": Check("mart.fact_search", "unique", 0, "critical", "searches"),
+    "DQ-C08": Check("mart.fact_search", "row_count_diff", 0, "critical", "searches"),
+    "DQ-S13": Check("mart.fact_search", "consistency", 0.01, "warning", "searches"),
+    "DQ-T06": Check("ai.feed_ranking", "freshness", 0, "critical", "feed"),
     "DQ-T02": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T03": Check("clean.events", "freshness", 0, "warning", "views,sessions"),
     "DQ-T04": Check("tmi.posts", "freshness", 0, "warning", "posts_created,comments"),
@@ -105,8 +130,10 @@ def passed(check_id: str, observed: float) -> bool:
     return observed <= check.threshold
 
 
-def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) -> list[str]:
-    """규칙과 날짜마다 한 행만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
+def save_checks(
+    engine: Engine | Connection, day: date, observed: dict[str, float | None]
+) -> list[str]:
+    """검색 관련 검사는 이력을 보존하고 나머지는 최신 결과만 남긴다. 실패한 중요 검사의 번호를 돌려준다."""
     now = utcnow()
     rules = [{"id": name, **CHECKS[name]._asdict()} for name in observed]
     runs = [
@@ -120,7 +147,8 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
         }
         for name, value in observed.items()
     ]
-    with engine.begin() as db:
+    replace = [name for name in observed if "searches" not in CHECKS[name].affects.split(",")]
+    with engine.begin() if isinstance(engine, Engine) else nullcontext(engine) as db:
         db.execute(
             text(
                 "REPLACE INTO tmi_admin.dq_checks "
@@ -133,7 +161,7 @@ def save_checks(engine: Engine, day: date, observed: dict[str, float | None]) ->
             text(
                 "DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = :day AND check_id IN :ids"
             ).bindparams(bindparam("ids", expanding=True)),
-            {"day": day, "ids": list(observed)},
+            {"day": day, "ids": replace},
         )
         db.execute(
             text(
@@ -269,6 +297,17 @@ def judged(raw, newest: date):
     )
 
 
+def first_search_pages(rows):
+    """같은 조건·시작 순위에서 같은 목록을 재요청한 경우 처음 반환한 쪽만 펼친다."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
+
+    page = Window.partitionBy(
+        "p.search_id", "p.scope", "p.sort", "p.rank_basis", "p.first_position", "p.post_ids"
+    ).orderBy("occurred_at", "event_id")
+    return rows.withColumn("page_n", F.row_number().over(page)).where("page_n = 1")
+
+
 def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
     """일어난 날마다 clean의 표를, 받은 날마다 제외한 행을 새로 쓴다."""
     from pyspark.sql import functions as F
@@ -277,8 +316,10 @@ def refine(lake: Lake, rows, days: list[date], raw_days: list[date]) -> None:
         good = rows.where(F.col("rule_id").isNull() & (F.col("dt") == F.lit(day)))
         lake.write(good.selectExpr(*EVENTS), f"{CLEAN}/events", day)
         for name, (kinds, columns) in TABLES.items():
-            table = good.where(F.col("event_type").isin(*kinds)).selectExpr(*columns)
-            lake.write(table, f"{CLEAN}/{name}", day)
+            source = good.where(F.col("event_type").isin(*kinds))
+            if name == "search_results":
+                source = first_search_pages(source)
+            lake.write(source.selectExpr(*columns), f"{CLEAN}/{name}", day)
     for day in raw_days:
         out = rows.where(F.col("rule_id").isNotNull() & (F.col("raw_dt") == F.lit(day)))
         kept = F.when(F.col("rule_id").startswith("DQ-U"), F.col("event_id"))

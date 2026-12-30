@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, provide, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { bindResults, searchHeaders, trackResult } from '../../tracking/search'
 import { session, search } from '../../stores/session'
@@ -8,14 +8,18 @@ import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
 import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, placeAds, recall, rememberFeed } from './list'
+import RequerySuggestions from '../search/RequerySuggestions.vue'
+import { confirmedEmpty } from '../search/requery'
 import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import PostCard from '../../components/common/PostCard.vue'
 import AdCard from './AdCard.vue'
+import HiddenNotice from './HiddenNotice.vue'
 import PostSkeleton from '../../components/common/PostSkeleton.vue'
 import PostMedia from '../../components/common/PostMedia.vue'
 import SearchBar from '../search/SearchBar.vue'
+import SearchCorrection from '../search/SearchCorrection.vue'
 
 const props = defineProps({ page: { type: String, required: true }, param: { type: String, default: '' } })
 const emit = defineEmits(['logout', 'post-deleted'])
@@ -49,6 +53,9 @@ async function load(more = false) {
       ? await posts.byTag(props.param.slice(1), next)
       : await posts.feed(props.page === 'explore' ? 'recommended' : TABS[tab.value], next, props.page === 'home')
     if (mine !== ticket) return
+    // 추천 목록의 번호를 글마다 달아 둔다. 노출을 보낼 때 추천한 이유와 잇는 값이다.
+    const { feed_request_id } = page
+    if (feed_request_id) page.items = page.items.map(item => ({ ...item, feed_request_id }))
     const slots = placeAds(more ? list.value : [], page)
     ads.value = more ? [...ads.value, ...slots] : slots
     list.value = more ? appendNew(list.value, page.items) : page.items
@@ -200,6 +207,8 @@ const foundTags = computed(() => sections.value?.tags || (scope.value === '해�
 const foundPosts = computed(() => isTag ? list.value
   : sections.value?.posts || (scope.value === '게시글' ? result.value?.items || [] : []))
 const suggestedTags = computed(() => result.value?.suggestions?.tags || [])
+const requeries = ref([])
+provide('searchReformulations', requeries)
 
 // 게시물 상세는 모달이라 Esc로 닫고, 열기 전 화면으로 돌아간다.
 function closePost() {
@@ -246,6 +255,7 @@ function removedHere(id, blocked) {
     <SearchBar :value="param" @repeat="repeatSearch" />
     <h1>{{ param }}</h1>
     <p v-if="isTag ? list.length : result" class="muted">검색 결과 {{ resultCount }}건</p>
+    <SearchCorrection v-if="!isTag && !loading && !error && noResult" :phrase="param" />
     <div v-if="!isTag" class="tabs">
       <button v-for="(_, label) in SCOPES" :key="label" :aria-pressed="scope === label" :disabled="loading && !result && !searchContext" @click="switchScope(label)">{{ label }}</button>
     </div>
@@ -280,6 +290,8 @@ function removedHere(id, blocked) {
     <div v-if="!loading && !error && noResult" class="empty stack">
       <h2>‘{{ param }}’ 검색 결과가 없어요</h2>
       <p>검색어의 철자를 확인하거나 비슷한 태그로 검색해 보세요.</p>
+      <RequerySuggestions v-if="!isTag && confirmedEmpty(result, SCOPES[scope])"
+        :phrase="param" @candidates="requeries = $event" />
       <div v-if="suggestedTags.length" class="suggest"><b>비슷한 공개 태그</b>
         <button v-for="tag in suggestedTags.slice(0, 3)" :key="tag" class="secondary" @click="search('#' + tag)">#{{ tag }}</button>
       </div>
@@ -307,7 +319,8 @@ function removedHere(id, blocked) {
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </div>
       <template v-for="(item, i) in list" :key="item.id">
-        <PostCard :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" />
+        <HiddenNotice v-if="item.unwanted" title="이 게시물을 숨겼어요" note="추천에 다시 나오지 않아요." :restore="() => posts.hide(item.id, false)" @undo="item.unwanted = false" />
+        <PostCard v-else :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" @unwanted="item.unwanted = true" />
         <AdCard v-for="ad in ads.filter(slot => slot.after === item.id)" :key="ad.impression_token" v-model:hidden="ad.hidden" :ad="ad" :surface="'home_' + TABS[tab]" :position="i + 2" />
       </template>
       <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>

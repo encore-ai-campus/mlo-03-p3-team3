@@ -39,7 +39,7 @@
 | 번호 | 요구사항 | 완료 기준 | 순위 |
 | --- | --- | --- | --- |
 | GRW-D1 | 탈퇴하지 않은 회원 모두를 활동이 없는 날에도 하루 한 행으로 만든다 | 행 수가 그날의 유효 회원 수와 같음 | P0 |
-| GRW-D2 | 받은 좋아요, 댓글, 새 팔로워를 붙인다 | 하루 합계가 `reactions`, `comment_changes`와 같음 | P0 |
+| GRW-D2 | 받은 좋아요, 북마크, 댓글, 새 팔로워를 붙인다 | 그날 글 작성자를 붙이고 시험 회원·자기 반응을 뺀 뒤, 켠 좋아요·북마크의 고유 (회원, 글) 쌍과 새 댓글·팔로우의 이벤트 수를 유효 회원별로 대조 | P0 |
 | GRW-D3 | 신규, 일반, 헤비, 휴면과 식어 가는 회원을 나눈다 | 한 회원이 하루에 한 묶음에만 들어감 | P0 |
 | GRW-D4 | 실험별 결과와 95% 신뢰구간을 매일 낸다 | 배정 비율이 계획과 다르면 경고(SRM) | P1 |
 | GRW-D5 | 이탈 예측 학습 자료를 만든다 | [6장](#6-저장-위치와-ai가-쓸-데이터)의 조건을 모두 지킴 | P1 |
@@ -69,8 +69,8 @@ flowchart LR
 
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
-| Bronze | HDFS `/raw` | 회원 표의 하루 사본(번호, 역할, 상태, 가입일만), 새 이벤트 2종 | 활동 이벤트 |
-| Silver | HDFS `/clean` | `notification_events`, `experiment_exposures`, `members_db` | 기존 표 15개 |
+| Bronze | HDFS `/raw` | `db_users`(번호, 역할, 상태, 가입 시각, 정지 만료 시각), 새 이벤트 2종 | 활동 이벤트 |
+| Silver | HDFS `/clean` | `notification_events`, `experiment_exposures`, `users` | `posts`, 반응·댓글·관계 등 기존 표 |
 | Gold | HDFS `/mart` | `fact_member_day`, `experiment_daily` | `user_daily`, `session` |
 | AI-ready | HDFS `/ai` | `churn_training`: 회원의 28일과 그 뒤 14일의 결과 | 없음 |
 | 모델(추후) | MinIO `tmi-models/churn/` | 추후 학습한 모델을 버전별로 저장 | 없음 |

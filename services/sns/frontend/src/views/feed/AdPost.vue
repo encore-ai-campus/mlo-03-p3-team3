@@ -15,7 +15,7 @@ const props = defineProps({
 const emit = defineEmits(['hidden'])
 const creative = computed(() => props.ad.creative)
 const landing = computed(() => creative.value.landing)
-const link = computed(() => adLink(landing.value))
+const link = computed(() => adLink(landing.value, creative.value.headline))
 const image = computed(() => ({ title: creative.value.headline, images: creative.value.image_url ? [creative.value.image_url] : [] }))
 
 // 좋아요·댓글·저장을 하는 글. 서버가 준비하지 못했으면 없다.
@@ -109,7 +109,7 @@ watch(menu, (now, before) => {
   <article ref="card" :aria-label="landing.handle + '의 광고'">
     <div class="row author">
       <a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" /><b>{{ landing.handle }}</b></a>
-      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ ad.label }}</button>
+      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ link.demo ? '시연용 가상 광고' : ad.label }}</button>
       <button class="more" aria-label="광고 옵션" aria-haspopup="dialog" @click="open('광고 옵션')">•••</button>
     </div>
     <div class="visual">

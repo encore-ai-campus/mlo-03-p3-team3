@@ -8,6 +8,7 @@
   "aggregate_id": 50605,
   "payload": {
     "user_id": 16302,
-    "post_id": 50605
+    "post_id": 50605,
+    "impression_id": "7d0f9a34-52c1-4b8e-9a6d-3c2e1f0b8a77"
   }
 }

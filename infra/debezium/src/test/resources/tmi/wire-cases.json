@@ -700,5 +700,93 @@
    },
    "value": "{\"event_id\":\"2ea37803-d581-4fce-b70c-ed02696f2161\",\"event_type\":\"search.result_clicked\",\"schema_version\":1,\"occurred_at\":\"2026-12-23T02:05:12.123Z\",\"received_at\":\"2026-12-23T02:05:21.040Z\",\"session_id\":\"a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"device\":\"mobile\",\"aggregate_type\":\"search_result\",\"aggregate_id\":50605,\"payload\":{\"search_id\":\"0f3b7f7c-31b7-4a43-9c5e-6f2f4d1c8a90\",\"scope\":\"posts\",\"sort\":\"popular\",\"object_type\":\"post\",\"object_id\":50605,\"rank\":3,\"user_id\":16301}}"
   }
+ },
+ {
+  "name": "feed.served",
+  "row": {
+   "id": "64177",
+   "event_id": "00000000-0000-4000-8000-000000000033",
+   "event_type": "feed.served",
+   "schema_version": 1,
+   "aggregate_type": "feed",
+   "aggregate_id": "5",
+   "payload": "{\"activity_event\":{\"event_id\":\"00000000-0000-4000-8000-000000000033\",\"event_type\":\"feed.served\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"feed\",\"aggregate_id\":5,\"payload\":{\"user_id\":5,\"feed_request_id\":\"4f1c2d3e-0000-4000-8000-000000000002\",\"ranker_version\":\"slots-1/dwell-0\",\"first_position\":1,\"post_ids\":[41,42],\"candidate_sources\":[\"popular\",\"discovery\"]}}}",
+   "occurred_at_ms": 1798517100123
+  },
+  "expected": {
+   "topic": "tmi.activity.recorded.v1",
+   "key": "5",
+   "headers": {
+    "event_type": "feed.served",
+    "schema_version": "1"
+   },
+   "value": "{\"event_id\":\"00000000-0000-4000-8000-000000000033\",\"event_type\":\"feed.served\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"feed\",\"aggregate_id\":5,\"payload\":{\"user_id\":5,\"feed_request_id\":\"4f1c2d3e-0000-4000-8000-000000000002\",\"ranker_version\":\"slots-1/dwell-0\",\"first_position\":1,\"post_ids\":[41,42],\"candidate_sources\":[\"popular\",\"discovery\"]}}"
+  }
+ },
+ {
+  "name": "post.not_interested",
+  "row": {
+   "id": "64178",
+   "event_id": "00000000-0000-4000-8000-000000000034",
+   "event_type": "post.not_interested",
+   "schema_version": 1,
+   "aggregate_type": "post",
+   "aggregate_id": "41",
+   "payload": "{\"activity_event\":{\"event_id\":\"00000000-0000-4000-8000-000000000034\",\"event_type\":\"post.not_interested\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"post\",\"aggregate_id\":41,\"payload\":{\"user_id\":5,\"post_id\":41,\"impression_id\":\"4f1c2d3e-0000-4000-8000-000000000003\"}}}",
+   "occurred_at_ms": 1798517100123
+  },
+  "expected": {
+   "topic": "tmi.activity.recorded.v1",
+   "key": "5",
+   "headers": {
+    "event_type": "post.not_interested",
+    "schema_version": "1"
+   },
+   "value": "{\"event_id\":\"00000000-0000-4000-8000-000000000034\",\"event_type\":\"post.not_interested\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"post\",\"aggregate_id\":41,\"payload\":{\"user_id\":5,\"post_id\":41,\"impression_id\":\"4f1c2d3e-0000-4000-8000-000000000003\"}}"
+  }
+ },
+ {
+  "name": "post.interest_restored",
+  "row": {
+   "id": "64179",
+   "event_id": "00000000-0000-4000-8000-000000000035",
+   "event_type": "post.interest_restored",
+   "schema_version": 1,
+   "aggregate_type": "post",
+   "aggregate_id": "41",
+   "payload": "{\"activity_event\":{\"event_id\":\"00000000-0000-4000-8000-000000000035\",\"event_type\":\"post.interest_restored\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"post\",\"aggregate_id\":41,\"payload\":{\"user_id\":5,\"post_id\":41}}}",
+   "occurred_at_ms": 1798517100123
+  },
+  "expected": {
+   "topic": "tmi.activity.recorded.v1",
+   "key": "5",
+   "headers": {
+    "event_type": "post.interest_restored",
+    "schema_version": "1"
+   },
+   "value": "{\"event_id\":\"00000000-0000-4000-8000-000000000035\",\"event_type\":\"post.interest_restored\",\"schema_version\":1,\"occurred_at\":\"2026-12-29T01:00:00.000Z\",\"received_at\":\"2026-12-29T01:00:00.000Z\",\"aggregate_type\":\"post\",\"aggregate_id\":41,\"payload\":{\"user_id\":5,\"post_id\":41}}"
+  }
+ },
+ {
+  "name": "search.served",
+  "row": {
+   "id": "64180",
+   "event_id": "5f80a785-d94b-4223-bc87-688f3db4f1c6",
+   "event_type": "search.served",
+   "schema_version": 1,
+   "aggregate_type": "search",
+   "aggregate_id": "0",
+   "payload": "{\"activity_event\":{\"event_id\":\"5f80a785-d94b-4223-bc87-688f3db4f1c6\",\"event_type\":\"search.served\",\"schema_version\":1,\"occurred_at\":\"2026-12-23T02:05:11.123Z\",\"received_at\":\"2026-12-23T02:05:11.123Z\",\"aggregate_type\":\"search\",\"aggregate_id\":0,\"payload\":{\"user_id\":null,\"search_id\":\"0f3b7f7c-31b7-4a43-9c5e-6f2f4d1c8a90\",\"scope\":\"posts\",\"sort\":\"popular\",\"rank_basis\":\"search\",\"first_position\":3,\"post_ids\":[50605,50602]}}}",
+   "occurred_at_ms": 1798517100123
+  },
+  "expected": {
+   "topic": "tmi.activity.recorded.v1",
+   "key": null,
+   "headers": {
+    "event_type": "search.served",
+    "schema_version": "1"
+   },
+   "value": "{\"event_id\":\"5f80a785-d94b-4223-bc87-688f3db4f1c6\",\"event_type\":\"search.served\",\"schema_version\":1,\"occurred_at\":\"2026-12-23T02:05:11.123Z\",\"received_at\":\"2026-12-23T02:05:11.123Z\",\"aggregate_type\":\"search\",\"aggregate_id\":0,\"payload\":{\"user_id\":null,\"search_id\":\"0f3b7f7c-31b7-4a43-9c5e-6f2f4d1c8a90\",\"scope\":\"posts\",\"sort\":\"popular\",\"rank_basis\":\"search\",\"first_position\":3,\"post_ids\":[50605,50602]}}"
+  }
  }
 ]

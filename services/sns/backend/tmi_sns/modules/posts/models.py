@@ -111,6 +111,16 @@ class Bookmark(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
+class HiddenPost(Base):
+    """관심 없음을 누른 글 (026_hidden_posts.sql). 그 회원의 추천에서만 뺀다."""
+
+    __tablename__ = "hidden_posts"
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
 class Hashtag(Base):
     """해시태그 사전 (ERD §4). name은 정규화한 소문자."""
 

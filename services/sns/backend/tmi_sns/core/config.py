@@ -41,6 +41,7 @@ class Settings:
     elasticsearch_api_key: str = field(default="", repr=False)
     elasticsearch_ca_cert: str | None = None
     elasticsearch_timeout_seconds: int = 2
+    search_corrections_version: str = "v2"
     session_cookie_name: str = "tmi_session"
     session_ttl_days: int = 14
     # 로컬 http 개발에서만 0으로 끈다. 운영은 HTTPS라 기본값 1을 유지한다.
@@ -109,6 +110,7 @@ def load_settings() -> Settings:
         elasticsearch_api_key=getenv("ELASTICSEARCH_API_KEY") or "",
         elasticsearch_ca_cert=getenv("ELASTICSEARCH_CA_CERT") or None,
         elasticsearch_timeout_seconds=_int("ELASTICSEARCH_TIMEOUT_SECONDS", 2),
+        search_corrections_version=getenv("SEARCH_CORRECTIONS_VERSION", "v2"),
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         session_cookie_name=getenv("SESSION_COOKIE_NAME", "tmi_session"),
         cookie_secure=_bool("COOKIE_SECURE", True),

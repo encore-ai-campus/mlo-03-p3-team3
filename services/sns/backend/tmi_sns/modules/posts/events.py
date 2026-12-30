@@ -4,6 +4,8 @@
 대상 행을 잠근 뒤에 호출해야 이벤트 번호 순서가 실제로 바뀐 순서와 같다.
 """
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -47,9 +49,24 @@ class CommentPayload(Payload):
     updated_at: UtcTimestamp
 
 
+class CommentCreatedPayload(CommentPayload):
+    """impression_id는 댓글을 쓴 글이 그때 보이던 노출. 화면이 보낸 값이라 확인하고 쓴다."""
+
+    impression_id: UUID | None = None
+
+
 class BookmarkPayload(Payload):
     user_id: int
     post_id: int
+
+
+class BookmarkAddedPayload(BookmarkPayload):
+    impression_id: UUID | None = None
+
+
+def seen(impression_id: UUID | None) -> dict[str, str]:
+    """번호가 없으면 빈 값도 넣지 않는다. 형식이 바뀌기 전의 컨슈머가 격리한다."""
+    return {"impression_id": str(impression_id)} if impression_id else {}
 
 
 def record_post(db: Session, event_type: str, post: Post, tags: list[str] | None = None) -> None:
@@ -72,7 +89,9 @@ def record_post(db: Session, event_type: str, post: Post, tags: list[str] | None
     write_event(db, event_type, "post", post.id, payload.model_dump(), SCHEMA_VERSION)
 
 
-def record_comment(db: Session, event_type: str, comment: Comment) -> None:
+def record_comment(
+    db: Session, event_type: str, comment: Comment, impression_id: UUID | None = None
+) -> None:
     db.flush()
     payload = CommentPayload(
         comment_id=comment.id,
@@ -85,9 +104,12 @@ def record_comment(db: Session, event_type: str, comment: Comment) -> None:
         created_at=comment.created_at,
         updated_at=comment.updated_at,
     )
-    write_event(db, event_type, "comment", comment.id, payload.model_dump(), SCHEMA_VERSION)
+    body = payload.model_dump() | seen(impression_id)
+    write_event(db, event_type, "comment", comment.id, body, SCHEMA_VERSION)
 
 
-def record_bookmark(db: Session, event_type: str, user_id: int, post_id: int) -> None:
+def record_bookmark(
+    db: Session, event_type: str, user_id: int, post_id: int, impression_id: UUID | None = None
+) -> None:
     payload = BookmarkPayload(user_id=user_id, post_id=post_id)
-    write_event(db, event_type, "post", post_id, payload.model_dump())
+    write_event(db, event_type, "post", post_id, payload.model_dump() | seen(impression_id))

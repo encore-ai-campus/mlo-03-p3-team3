@@ -3,8 +3,10 @@
 값은 각 모듈이 이벤트를 남기는 곳에서 바로 만든다. 실제 이벤트가 여기와 다르면 테스트가 실패한다.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
+
+from pydantic import Field, PositiveInt
 
 from tmi_sns.modules.posts.events import Payload
 
@@ -12,6 +14,10 @@ from tmi_sns.modules.posts.events import Payload
 class LikePayload(Payload):
     user_id: int
     post_id: int
+
+
+class LikeAddedPayload(LikePayload):
+    impression_id: UUID | None = None
 
 
 class FollowPayload(Payload):
@@ -66,6 +72,18 @@ class SearchRefinedPayload(SearchPayload):
     sort: Literal["latest", "popular"]
 
 
+class SearchServedPayload(Payload):
+    """검색 응답 한 쪽. 회원 번호 대신 검색 번호와 결과 안의 순위로 클릭을 연결한다."""
+
+    user_id: None
+    search_id: UUID
+    scope: Literal["all", "posts", "users", "tags"]
+    sort: Literal["latest", "popular"]
+    rank_basis: Literal["search", "page"]
+    first_position: PositiveInt
+    post_ids: list[Annotated[int, Field(gt=0, lt=2**63)]] = Field(max_length=50)
+
+
 class AdServedPayload(Payload):
     user_id: int | None
     impression_id: UUID
@@ -78,6 +96,28 @@ class AdServedPayload(Payload):
     is_personalized: bool | None = None  # 내보낼 때 맞춤형 광고를 켜 두었는지
 
 
+class FeedServedPayload(Payload):
+    """추천 피드 한 쪽. 두 목록은 길이와 순서가 같다."""
+
+    user_id: int | None
+    feed_request_id: UUID
+    ranker_version: str
+    first_position: int
+    post_ids: list[int]
+    candidate_sources: list[Literal["popular", "following", "discovery"]]
+
+
 class AdHiddenPayload(Payload):
     user_id: int
     creative_id: int
+
+
+class InterestRestoredPayload(Payload):
+    user_id: int
+    post_id: int
+
+
+class NotInterestedPayload(InterestRestoredPayload):
+    """impression_id는 누를 때 보이던 노출. 화면이 보낸 값이라 확인하고 쓴다."""
+
+    impression_id: UUID | None = None

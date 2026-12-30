@@ -21,6 +21,10 @@ export const auth = {
   withdraw: () => api('me', { method: 'DELETE' }),
 }
 
+const reaction = (on, impression_id) => on
+  ? { method: 'PUT', ...impression_id && { body: { impression_id } } }
+  : { method: 'DELETE' }
+
 export const posts = {
   // 광고를 받는 순간 노출로 세므로, 광고를 그리는 화면만 ads를 켠다.
   feed: (tab, cursor, ads) => api('feed' + query({ tab, cursor, ads: ads || undefined })),
@@ -29,14 +33,19 @@ export const posts = {
   create: body => api('posts', { method: 'POST', body }),
   update: (id, body) => api('posts/' + id, { method: 'PATCH', body }),
   remove: id => api('posts/' + id, { method: 'DELETE' }),
-  like: (id, on) => api(`posts/${id}/like`, { method: on ? 'PUT' : 'DELETE' }),
-  bookmark: (id, on) => api(`posts/${id}/bookmark`, { method: on ? 'PUT' : 'DELETE' }),
+  // impression_id는 반응한 글이 지금 보이는 노출의 번호다. 재지 않는 화면에는 없다.
+  like: (id, on, impression_id) => api(`posts/${id}/like`, reaction(on, impression_id)),
+  bookmark: (id, on, impression_id) => api(`posts/${id}/bookmark`, reaction(on, impression_id)),
+  // 관심 없음. 내 추천에서만 빠진다.
+  hide: (id, on, impression_id) => api(`posts/${id}/hide`, reaction(on, impression_id)),
   bookmarks: cursor => api('me/bookmarks' + query({ cursor })),
   byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
   byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
   comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
   // replyTo는 '답글 달기'를 누른 댓글이나 답글의 id. 서버가 원댓글 아래에 붙인다.
-  comment: (id, content, replyTo) => api(`posts/${id}/comments`, { method: 'POST', body: replyTo ? { content, reply_to_id: replyTo } : { content } }),
+  comment: (id, content, replyTo, impression_id) => api(`posts/${id}/comments`, {
+    method: 'POST', body: { content, ...replyTo && { reply_to_id: replyTo }, ...impression_id && { impression_id } },
+  }),
   replies: (id, cursor) => api(`comments/${id}/replies` + query({ cursor })),
   editComment: (id, content) => api('comments/' + id, { method: 'PATCH', body: { content } }),
   removeComment: id => api('comments/' + id, { method: 'DELETE' }),
@@ -67,6 +76,9 @@ export async function collectPages(load, pages = 5) {
 
 export const discovery = {
   search: (q, scope = 'all', cursor, sort, headers) => api('search' + query({ q, scope, cursor, sort }), { headers }),
+  autocomplete: (q, signal) => api('search/autocomplete', {
+    headers: { 'X-Search-Prefix': encodeURIComponent(q) }, signal,
+  }),
   // @ 자동 완성과 채팅 상대 찾기는 통합 검색 횟수와 분리한다.
   suggestPeople: async (q, limit = 6) => (await api('search' + query({ q, scope: 'users', suggest: true, limit }))).items,
   trendingTags: () => api('trends/tags'),

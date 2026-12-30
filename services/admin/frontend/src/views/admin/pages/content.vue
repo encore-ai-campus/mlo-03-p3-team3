@@ -12,6 +12,7 @@ const {data,busy,error,reload}=useReport("content")
 const comments=ref(true)
 const interest=ref('high')
 const types={text:'텍스트',image:'이미지',video:'영상'}
+import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
 </script>
 <template>
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -37,4 +38,5 @@ const types={text:'텍스트',image:'이미지',video:'영상'}
     <ContentSurge />
     <ContentInterest v-model="interest" />
   </section>
+  <KeywordTrends initial="content" />
 </template>

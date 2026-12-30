@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
@@ -14,7 +16,7 @@ from tmi_sns.modules.media import storage as media_storage
 from tmi_sns.modules.moderation.models import Action
 from tmi_sns.modules.notifications.mentions import notify_mentions
 from tmi_sns.modules.notifications.service import notify
-from tmi_sns.modules.posts.events import record_post
+from tmi_sns.modules.posts.events import record_post, seen
 from tmi_sns.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
 from tmi_sns.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from tmi_sns.modules.posts.tags import (
@@ -333,14 +335,15 @@ def _likeable_post(db: Session, post_id: int, user: User) -> Post:
     return post
 
 
-def like(db: Session, post_id: int, user: User) -> None:
+def like(db: Session, post_id: int, user: User, impression_id: UUID | None = None) -> None:
     post = _likeable_post(db, post_id, user)
     if db.get(PostLike, (post.id, user.id)) is not None:
         return
     db.add(PostLike(post_id=post.id, user_id=user.id))
     # 카운터는 DB에서 증감해서 동시 요청에도 값이 맞게 한다.
     db.execute(update(Post).where(Post.id == post.id).values(like_count=Post.like_count + 1))
-    write_event(db, "like.added", "post", post.id, {"post_id": post.id, "user_id": user.id})
+    payload = {"post_id": post.id, "user_id": user.id} | seen(impression_id)
+    write_event(db, "like.added", "post", post.id, payload)
     notify(
         db,
         recipient_id=post.author_id,

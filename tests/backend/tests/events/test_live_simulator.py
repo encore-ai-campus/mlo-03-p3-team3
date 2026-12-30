@@ -16,9 +16,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.helpers import PASSWORD, signed_up
+from tmi_sns.common import event_log
 from tmi_sns.main import app
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.events import service
+from tmi_sns.modules.events.models import EventOutbox
 from tmi_sns.modules.posts.models import Post
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "simulation/live"))
@@ -217,6 +219,54 @@ def test_server_accepts_everything(world, engine, sent, monkeypatch):
         assert {user.handle for user in made} == {"sim_0", "sim_1", "sim_2"}
 
 
+def test_recommended_exposures_join_what_the_server_served(world, sent, monkeypatch):
+    """추천 탭의 노출에만 번호가 있고, 그 번호로 서버의 기록에서 같은 글을 찾는다."""
+    served: dict[str, set[int]] = {}
+    checked = event_log.publish
+
+    def publish(message, key=None):
+        if message["event_type"] == "feed.served":
+            payload = message["payload"]
+            served.setdefault(payload["feed_request_id"], set()).update(payload["post_ids"])
+        return checked(message, key)
+
+    monkeypatch.setattr(event_log, "publish", publish)
+    tabs = ("recommended", "latest", "following")
+    result, _, _ = go(monkeypatch, world, [visit(n, n % 3, tab=tabs[n % 3]) for n in range(9)])
+
+    assert result == "오늘 계획을 마침"
+    seen = [m["payload"] for m in sent if m["event_type"] == "post.exposed"]
+    shown = [p for p in seen if p["surface"] == "home_recommended"]
+    assert shown and all(p["post_id"] in served[p["feed_request_id"]] for p in shown)
+    others = [p for p in seen if p["surface"] != "home_recommended"]
+    assert others and not any("feed_request_id" in p for p in others)
+
+
+def test_reactions_and_detail_views_join_an_earlier_impression(world, sent, engine, monkeypatch):
+    """상세 열람은 목록의 노출로, 좋아요와 저장은 같은 글의 노출로 이어진다."""
+    result, _, _ = go(monkeypatch, world, [visit(n, n % 3, views=30) for n in range(12)])
+
+    assert result == "오늘 계획을 마침"
+    seen = {
+        m["payload"]["impression_id"]: m["payload"]
+        for m in sent
+        if m["event_type"] == "post.exposed"
+    }
+    views = [m["payload"] for m in sent if m["event_type"] == "post.viewed"]
+    came = [p for p in views if "from_impression_id" in p]
+    assert came and all(
+        seen[p["from_impression_id"]]["post_id"] == p["post_id"]
+        and seen[p["from_impression_id"]]["surface"] != "post_detail"
+        for p in came
+    )
+    with Session(engine) as db:
+        added = select(EventOutbox).where(
+            EventOutbox.event_type.in_(["like.added", "bookmark.added"])
+        )
+        reactions = [event.payload for event in db.scalars(added)]
+    assert reactions and all(seen[p["impression_id"]]["post_id"] == p["post_id"] for p in reactions)
+
+
 def test_joining_survives_lost_notes_and_taken_handles(world, engine, new_client, monkeypatch):
     signed_up(new_client(), "sim_1")  # 다른 사람이 먼저 쓰고 있는 핸들
     _, folder, _ = go(monkeypatch, world, [visit(n, n) for n in range(2)])
@@ -301,9 +351,10 @@ def test_resumes_only_after_service_recovers(world, monkeypatch):
 
 def test_ends_at_the_set_time(world, monkeypatch):
     config, root = world
-    until = datetime.fromtimestamp(time.time() + 2, UTC).isoformat()
+    # 느린 CI에서도 방문이 시작된 뒤, 끝나기 전에 멈추도록 넉넉히 둔다.
+    until = datetime.fromtimestamp(time.time() + 10, UTC).isoformat()
     long = [visit(n, n, views=100_000, queries=[]) for n in range(2)]
-    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(20))
+    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(4_000))
     result, folder, stopper = go(monkeypatch, (config | {"until": until}, root), long)
     assert "종료 시각" in result and not stopper.file.exists()
     assert {row[4] for row in live.rows(folder, "visits.csv")} == {"stopped"}
@@ -312,9 +363,9 @@ def test_ends_at_the_set_time(world, monkeypatch):
 
 def test_stop_file_ends_running_visits(world, monkeypatch):
     config, root = world
-    threading.Timer(1.5, lambda: live.Stopper(root).stop("시험")).start()
+    threading.Timer(6, lambda: live.Stopper(root).stop("시험")).start()
     long = [visit(n, n, views=100_000, queries=[]) for n in range(3)]
-    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(20))
+    monkeypatch.setattr(scenario.Visitor, "wait", lambda self, ms: self.clock.sleep(4_000))
     began = time.monotonic()
     result, folder, _ = go(monkeypatch, world, long)
     assert result == "멈춤" and time.monotonic() - began < 15

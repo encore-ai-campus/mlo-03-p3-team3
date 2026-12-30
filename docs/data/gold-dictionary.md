@@ -8,7 +8,8 @@
 | [`mart.post_daily`](#martpost_daily) | 활동이 있던 글 하나의 하루 | `dt`, `post_id` | 있음 |
 | [`mart.session`](#martsession) | 이용 한 번 | `user_id` 또는 `session_id`, `started_at` | 있음 |
 | [`mart.fact_feed_impression`](#martfact_feed_impression) | 글이 화면에 한 번 보인 것 | `impression_id` | 만들 것 |
-| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 만들 것 |
+| [`mart.user_interest_daily`](#martuser_interest_daily) | 회원 한 명이 태그나 글쓴이 하나에 28일 동안 보인 관심 | `dt`, `user_id`, `interest_type`, `interest_id` | 코드 있음, 배포 전 |
+| [`mart.fact_search`](#martfact_search) | 첫 페이지를 받은 검색 한 번 | `search_id` | 코드 있음, 배포 전 |
 | [`mart.fact_safety_case`](#martfact_safety_case) | 안전 사건 한 건 | `incident_id` | 만들 것 |
 | [`mart.fact_ad_impression`](#martfact_ad_impression) | 서버가 광고를 한 번 내보낸 것 | `impression_id` | 코드 있음, 배포 전 |
 | [`mart.ad_daily`](#martad_daily) | 소재 하나의 하루 | `dt`, `creative_id`, `is_virtual` | 코드 있음, 배포 전 |
@@ -88,9 +89,22 @@
 | `is_interested`, `is_skipped` | BOOLEAN | 5초 이상 봤는지, 0.5초보다 짧은지 |
 | `is_detail_opened`, `is_liked`, `is_bookmarked`, `is_commented`, `is_author_followed`, `is_not_interested` | BOOLEAN | 노출 뒤 30분 안에 한 행동 |
 
+### `mart.user_interest_daily`
+
+[요청서 1](../planning/data-requests/01-feed-personalization.md) · 원천 `mart.fact_feed_impression`, `clean.post_hashtags` · `dt`까지 최근 28일의 피드 노출. 겹치지 않아야 할 열은 `dt`, `user_id`, `interest_type`, `interest_id`입니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `interest_type` | STRING | `tag` 태그, `author` 글쓴이 |
+| `interest_id` | BIGINT | 태그 번호 또는 글쓴이의 회원 번호 |
+| `impression_count` | BIGINT | 피드에서 본 수 |
+| `interested_count` | BIGINT | 그중 5초 이상 봤거나 반응한 수. 관심 없음을 누른 것은 뺌 |
+| `skipped_count` | BIGINT | 그중 0.5초보다 짧게 본 수 |
+| `last_exposed_at` | TIMESTAMP | 마지막으로 본 시각(UTC) |
+
 ### `mart.fact_search`
 
-[요청서 2](../planning/data-requests/02-search-content-gap.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · [search_daily 실행 및 관찰 구간](../../data-pipelines/transforms/SEARCH_DAILY.md) · 원천 `clean.searches`, `search_refinements`, `search_clicks`, `post_exposures`, `reactions`, `comment_changes` · 탭 변경과 클릭은 한 검색에 여러 번이므로 **검색별로 먼저 묶은 뒤** 붙임
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
@@ -98,17 +112,39 @@
 | `keyword_id` | BIGINT | 검색어 번호. 원문은 넣지 않음 |
 | `searched_at` | TIMESTAMP | 검색한 시각(UTC) |
 | `search_scope` | STRING | 처음 찾은 범위 |
-| `refinement_count` | INT | 탭이나 정렬을 바꾼 수 |
+| `refinement_count` | INT | 검색 후 30분 안에 탭이나 정렬을 바꾼 수 |
 | `result_count`, `latency_ms` | INT | 결과 수, 걸린 시간 |
 | `is_zero_result` | BOOLEAN | 결과가 없었는지 |
 | `click_count`, `first_click_rank` | BIGINT, INT | 10분 안에 누른 수, 처음 누른 결과의 순위. 전체 탭에서는 종류마다 1부터 셈 |
 | `first_click_object_type` | STRING | 처음 누른 것의 종류(`post`, `user`, `tag`) |
 | `first_click_object_id` | BIGINT | 처음 누른 것의 번호 |
 | `first_click_ms` | BIGINT | 검색부터 첫 클릭까지 걸린 시간 |
-| `clicked_visible_ms` | BIGINT | 누른 글을 본 시간. 글을 누르지 않았으면 NULL |
+| `clicked_visible_ms` | BIGINT | 누른 글의 같은 탭 상세 노출 시간 합계. 연결한 노출이 없으면 NULL |
 | `is_reacted` | BOOLEAN | 클릭 뒤 30분 안에 그 글에 반응했는지 |
 | `requery_keyword_id` | BIGINT | 5분 안에 바꿔 찾은 검색어 |
-| `is_abandoned`, `is_final` | BOOLEAN | 아무것도 누르지 않고 끝났는지, 관찰이 끝났는지 |
+| `is_abandoned`, `is_final` | BOOLEAN | 10분 동안 유효 클릭이 없었는지, 40분 관찰 구간의 자료가 있는지 |
+
+### `mart.keyword_gap_daily`
+
+[요청서 2](../planning/data-requests/02-search-content-gap.md) · `keyword_gap_daily`가 한국 시간 날짜(`dt`)와 검색어 번호별로 한 행을 씁니다. 검색어 원문·회원·작성자 번호는 저장하지 않습니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `keyword_id` | BIGINT | 사전에서 승인했고 연락처·주소 의심 패턴에 걸리지 않은 검색어 |
+| `search_count` | BIGINT | `trend_keywords_hourly`의 한국 시간 자정 칸에 담긴 확정 검색 수. 같은 회원·검색어는 분당 한 번 |
+| `growth_rate` | DECIMAL(24,10) | 일별 검색 트렌드의 전일 대비 증가율. (오늘 − 어제) / 어제. 전일 같은 검색어의 확정치가 10건 이상, 고유 회원 5명 이상인 경우만 계산하며 기존 증가율이 NULL이면 유지 |
+| `zero_rate` | DECIMAL(11,10) | `mart.fact_search`의 같은 날 회원 검색 중 결과가 0건인 비율. 첫 페이지 기준으로 세며 0.25는 25% |
+| `content_state` | STRING | `available` 집계 가능, `empty` 공개 글 없음, `protected` 작성자 5명 미만, `missing` 글·태그 원천 누락 |
+| `post_count` | BIGINT | 같은 날 작성한 공개 글 중 태그가 검색어와 같은 글 수. 한 글은 한 번만 집계. 보호·누락이면 NULL |
+| `search_to_post_ratio` | DECIMAL(24,10) | 검색 수 / 공개 글 수. 글이 0건이거나 확인할 수 없으면 NULL |
+| `score` | DECIMAL(24,10) | 순위용 검색 수 / max(공개 글 수, 1). 보호·누락이면 NULL로 두고 목록 마지막에 표시 |
+
+- 트렌드와 검색별 결과 모두에서 검색한 회원이 5명 이상이어야 합니다. 검색 수·증가율은 인기 순위의 중복 제거 기준을 따릅니다. 무결과율은 사용자가 실제 받은 검색별 결과를 기준으로 계산합니다.
+- 태그 트렌드는 작성자가 적어도 행이 빠집니다. `clean.posts`와 `clean.post_hashtags`가 둘 다 완료된 경우에만 공개 글이 없다고 판단합니다. 글은 `active`이며 삭제 시각이 없어야 합니다.
+- 점수 내림차순, 동점은 검색 수 내림차순, 검색어 번호 오름차순입니다. `trend_topics`의 점수는 NULL이 불가능해 보호·누락일 때만 0으로 대신하고 상태는 `keywords` JSON에 별도로 둡니다.
+- `trend_daily`·`search_daily`·`db_daily` 뒤에 `run_batch.sh`의 단일 실행 잠금으로 계산합니다. 기본은 어제이며 `--date YYYY-MM-DD`로 하루를 다시 쓸 수 있습니다. 지연 자료나 원천 수정 시 같은 날짜를 재처리합니다. 검색별 원천이 없으면 기존 결과를 유지하고 실패합니다.
+- 해당 한국 날짜의 `search_daily`와 `trend_daily` 최신 실행이 모두 성공해야 합니다. 검색별 행 수와 실행 기록이 다르거나, 트렌드의 저장 여부가 실행 기록과 다르면 기존 Gold와 심사 목록을 보존하고 실패합니다. 선행 작업이 정상이고 공개 조건을 만족하는 후보가 없으면 0개로 갱신합니다. 글·태그 사본의 누락은 계속 `missing`으로 표시합니다.
+- 재처리 때 해당 날짜·원천·검색어의 주제 번호와 심사 이력을 유지합니다. 빠진 후보는 비활성화하고 검색어와 수치를 지웁니다. 조회와 심사 시에도 사전의 현재 승인을 확인합니다.
 
 ### `mart.fact_safety_case`
 
@@ -180,20 +216,21 @@
 
 ### `mart.fact_member_day`
 
-[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.members_db`, 활동과 반응 표, `notification_events` · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 세므로 `user`가 아니라 `member`
+[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.users`, `clean.posts`, 활동과 반응 표, `notification_events` · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 셈
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
 | `joined_date` | DATE | 가입한 날(한국 시간) |
 | `exposure_count`, `view_count`, `search_count`, `session_count` | BIGINT | 본 글, 연 상세, 검색, 이용 수 |
 | `like_count`, `comment_count`, `post_count`, `follow_count` | BIGINT | 한 좋아요, 댓글, 글, 팔로우 수 |
-| `received_like_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 댓글, 새 팔로워 수. 자기 글에 한 것은 뺌. `fact_creator_week`와 같은 함수로 셈 |
+| `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 자기 반응을 뺀 뒤 좋아요·북마크는 (회원, 글) 쌍마다 한 번, 댓글·팔로우는 이벤트마다 셈. 반응이 없는 회원은 0. 옛 팩트의 북마크 열은 재집계 전까지 없음 |
 | `sent_notification_count`, `opened_notification_count` | BIGINT | 보낸 알림, 연 알림 수 |
 | `days_since_joined`, `days_since_active` | INT | 가입한 지, 마지막 활동한 지 지난 날 |
 | `active_day_count_7d`, `active_day_count_28d` | INT | 최근 7일과 28일에 활동한 날 수 |
 | `activity_change_ratio` | DECIMAL(7,4) | 최근 7일 활동일 ÷ 그 전 21일의 주 평균. 분모가 0이면 NULL |
 | `segment` | STRING | 신규, 일반, 헤비, 휴면, 식어 가는 회원 가운데 하나 |
 | `is_active` | BOOLEAN | 그날 활동했는지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지(`clean.users`). 참고용이며 거르지 않음. 그날 명단이 늦으면 NULL |
 
 ### `mart.fact_creator_week`
 
@@ -262,7 +299,7 @@ erDiagram
 | `user_id` | BIGINT | 회원 번호. 겹치지 않음 |
 | `user_status` | STRING | `active` 정상, `suspended` 정지, `withdrawn` 탈퇴 |
 | `joined_date` | DATE | 가입한 날(한국 시간) |
-| `is_virtual` | BOOLEAN | 가상 회원인지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지. 그날 명단이 늦으면 NULL |
 
 ### `mart.dim_post`
 
@@ -300,6 +337,21 @@ erDiagram
 | `f_…` | 표마다 다름 | 특징. 이름을 `f_`로 시작해 정답이나 번호와 섞이지 않게 함 |
 | `split` | STRING | `train` 학습, `valid` 조정, `test` 평가 |
 | `v` | STRING | 자료의 버전. 만든 날짜. 파티션 |
+
+### `ai.feed_ranking`의 특징
+
+추천 피드의 노출 한 번이 한 행입니다. 관심은 전날까지, 글의 값은 보이기 전에 뜬 가장 새 사본에서 가져옵니다.
+
+| 열 | 타입 | 뜻 |
+| --- | --- | --- |
+| `f_matched_tag_count` | INT | 글의 태그 중 회원이 관심을 보인 적 있는 태그 수 |
+| `f_tag_impression_count`, `f_tag_interested_count` | BIGINT | 글의 태그들을 본 수와 관심을 보인 수의 합 |
+| `f_author_impression_count`, `f_author_interested_count` | BIGINT | 이 글쓴이의 글을 본 수와 관심을 보인 수 |
+| `f_post_age_hours` | DOUBLE | 글이 올라온 뒤 지난 시간 |
+| `f_like_count`, `f_comment_count` | INT | 사본을 뜬 시점의 좋아요와 댓글 수 |
+| `f_title_length`, `f_content_length` | INT | 제목과 본문의 글자 수 |
+| `f_content_type`, `f_candidate_source` | STRING | 글의 종류, 뽑힌 이유 |
+| `f_feed_position` | INT | 본 자리 |
 
 ### `ai.ad_click_training`의 특징
 

@@ -1,0 +1,126 @@
+"""글, 태그, 첨부, 좋아요, 북마크, 팔로우의 하루 사본을 MariaDB에서 뜨는 Spark 배치다(요청서 1).
+
+- raw/db_*: DB에서 읽은 그대로. 제목과 본문은 저장하지 않고 글자 수만 센다.
+- clean/*: 데이터 사전의 이름으로 바꾼 것. 광고 글과 글에 붙지 않은 첨부도 있다.
+- 폴더의 날짜는 마감한 날(어제)이고, 실제로 읽은 시각은 captured_at이다.
+- 지난 값은 되살릴 수 없다. 그래서 날짜를 받지 않고, 다 뜬 사본은 바꾸지 않는다.
+"""
+
+import os
+from argparse import ArgumentParser
+from datetime import date
+
+from ad_mart import session, typed, utc
+from daily import recorded, show, utcnow, yesterday
+from lake import CLEAN, RAW_ROOT, Lake
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
+
+JOB = "db_daily"
+
+# 이름 → (열과 타입, 조회). MariaDB의 LENGTH는 바이트라 CHAR_LENGTH로 센다.
+COPIES = {
+    "db_posts": (
+        "id BIGINT, author_id BIGINT, status STRING, version INT, like_count INT, "
+        "comment_count INT, title_length INT, content_length INT, created_at TIMESTAMP, "
+        "updated_at TIMESTAMP, deleted_at TIMESTAMP",
+        "SELECT id, author_id, status, version, like_count, comment_count, "
+        "CHAR_LENGTH(title) AS title_length, CHAR_LENGTH(content) AS content_length, "
+        "created_at, updated_at, deleted_at FROM tmi.posts",
+    ),
+    "db_post_hashtags": (
+        "post_id BIGINT, hashtag_id BIGINT, name STRING, position INT",
+        "SELECT p.post_id, p.hashtag_id, h.name, p.position "
+        "FROM tmi.post_hashtags p JOIN tmi.hashtags h ON h.id = p.hashtag_id",
+    ),
+    "db_media_assets": (
+        "id BIGINT, post_id BIGINT, kind STRING, storage_key STRING, duration_ms INT, "
+        "status STRING, sort_order INT",
+        "SELECT id, post_id, kind, storage_key, duration_ms, status, sort_order "
+        "FROM tmi.media_assets",
+    ),
+    "db_post_likes": (
+        "user_id BIGINT, post_id BIGINT, created_at TIMESTAMP",
+        "SELECT user_id, post_id, created_at FROM tmi.post_likes",
+    ),
+    "db_bookmarks": (
+        "user_id BIGINT, post_id BIGINT, created_at TIMESTAMP",
+        "SELECT user_id, post_id, created_at FROM tmi.bookmarks",
+    ),
+    "db_follows": (
+        "follower_id BIGINT, followee_id BIGINT, created_at TIMESTAMP",
+        "SELECT follower_id, followee_id, created_at FROM tmi.follows",
+    ),
+}
+POSTS = f"{CLEAN}/posts"
+HASHTAGS = f"{CLEAN}/post_hashtags"
+MEDIA = f"{CLEAN}/post_media"
+LIKES = f"{CLEAN}/post_likes"
+BOOKMARKS = f"{CLEAN}/bookmarks"
+FOLLOWS = f"{CLEAN}/follows"
+# clean의 표 → (사본, 열)
+TABLES = {
+    POSTS: (
+        "db_posts",
+        "id AS post_id, author_id, status AS post_status, version AS content_version, "
+        "like_count, comment_count, title_length, content_length, "
+        "created_at AS post_created_at, updated_at AS post_updated_at, "
+        "deleted_at AS post_deleted_at, captured_at",
+    ),
+    HASHTAGS: ("db_post_hashtags", "post_id, hashtag_id, name AS tag_name, position, captured_at"),
+    MEDIA: (
+        "db_media_assets",
+        "id AS media_id, post_id, kind AS media_kind, status AS media_status, sort_order, "
+        "duration_ms, storage_key, captured_at",
+    ),
+    LIKES: ("db_post_likes", "user_id, post_id, created_at, captured_at"),
+    BOOKMARKS: ("db_bookmarks", "user_id, post_id, created_at, captured_at"),
+    FOLLOWS: ("db_follows", "follower_id, followee_id, created_at, captured_at"),
+}
+
+
+def copy(spark, lake: Lake, engine: Engine, day: date) -> None:
+    """여섯 표를 한 트랜잭션에서 읽는다. 그래야 글과 그 글의 태그, 좋아요가 같은 시점이다."""
+    from pyspark.sql import functions as F
+
+    if all(lake.has(f"{RAW_ROOT}/{name}", day) for name in COPIES):
+        return
+    captured = F.lit(utc(utcnow()))
+    with engine.connect() as db:
+        for name, (schema, query) in COPIES.items():
+            rows = typed(db, schema, query)
+            if name == "db_posts" and not rows:
+                # 다 뜬 사본은 바꾸지 않으므로 빈 사본을 남기면 그날을 되돌릴 수 없다.
+                raise SystemExit("글이 하나도 없습니다. 사본을 만들지 않았습니다.")
+            frame = spark.createDataFrame(rows, schema).withColumn("captured_at", captured)
+            lake.write(frame, f"{RAW_ROOT}/{name}", day)
+
+
+def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
+    copy(spark, lake, engine, day)
+    made = {}
+    for table, (source, columns) in TABLES.items():
+        if not lake.has(table, day):
+            frame = lake.read(f"{RAW_ROOT}/{source}", [day])
+            lake.write(frame.selectExpr(*columns.split(", ")), table, day)
+        made[table] = lake.read(table, [day]).count()
+    for table in [*(f"{RAW_ROOT}/{name}" for name in COPIES), *TABLES]:
+        if old := lake.prune(table, day):
+            print(f"{table}: 보존 기간이 지난 {len(old)}일을 지웠습니다.")
+    return made
+
+
+def main() -> None:
+    ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
+    day = yesterday()
+    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
+    with recorded(engine, JOB, day) as run:
+        spark = session(f"tmi-db-daily {day}")
+        made = run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
+        run["rows"] = sum(made.values())
+        show(day, made)
+        spark.stop()
+
+
+if __name__ == "__main__":
+    main()

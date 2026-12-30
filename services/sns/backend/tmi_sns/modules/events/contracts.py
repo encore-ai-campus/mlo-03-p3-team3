@@ -20,16 +20,23 @@ from tmi_sns.modules.events.payloads import (
     AdServedPayload,
     AppealPayload,
     BlockPayload,
+    FeedServedPayload,
     FollowPayload,
+    InterestRestoredPayload,
+    LikeAddedPayload,
     LikePayload,
+    NotInterestedPayload,
     ReportPayload,
     SearchPayload,
     SearchRefinedPayload,
+    SearchServedPayload,
 )
 from tmi_sns.modules.events.schemas import EVENT_TYPES, Strict, contract
 from tmi_sns.modules.posts.events import (
     SCHEMA_VERSION,
+    BookmarkAddedPayload,
     BookmarkPayload,
+    CommentCreatedPayload,
     CommentPayload,
     PostPayload,
 )
@@ -37,17 +44,22 @@ from tmi_sns.modules.posts.events import (
 # Outbox에 남기는 이벤트: (이름, 버전, 대상, 내용)
 OUTBOX_EVENTS = (
     *(
-        (f"{target}.{action}", SCHEMA_VERSION, target, payload)
-        for target, payload in (("post", PostPayload), ("comment", CommentPayload))
+        (f"{target}.{action}", SCHEMA_VERSION, target, made if action == "created" else payload)
+        for target, made, payload in (
+            ("post", PostPayload, PostPayload),
+            ("comment", CommentCreatedPayload, CommentPayload),
+        )
         # captured는 이미 있는 것을 처음 옮길 때 쓴다(#247).
         for action in ("created", "updated", "hidden", "restored", "deleted", "captured")
     ),
-    *((f"bookmark.{action}", 1, "post", BookmarkPayload) for action in ("added", "removed")),
+    ("bookmark.added", 1, "post", BookmarkAddedPayload),
+    ("bookmark.removed", 1, "post", BookmarkPayload),
     *(
         (f"message.{action}", 1, "message", MessagePayload)
         for action in ("created", "updated", "deleted", "captured")
     ),
-    *((f"like.{action}", 1, "post", LikePayload) for action in ("added", "removed")),
+    ("like.added", 1, "post", LikeAddedPayload),
+    ("like.removed", 1, "post", LikePayload),
     *((f"follow.{action}", 1, "user", FollowPayload) for action in ("created", "removed")),
     *((f"block.{action}", 1, "user", BlockPayload) for action in ("created", "removed")),
     *((f"account.{action}", 1, "user", AccountPayload) for action in ("created", "withdrawn")),
@@ -60,8 +72,12 @@ OUTBOX_EVENTS = (
 LOGGED_EVENTS = (
     ("search.completed", 1, "search_keyword", SearchPayload),
     ("search.refined", 1, "search_keyword", SearchRefinedPayload),
+    ("search.served", 1, "search", SearchServedPayload),
     ("ad.served", 1, "ad_creative", AdServedPayload),
     ("ad.hidden", 1, "ad_creative", AdHiddenPayload),
+    ("feed.served", 1, "feed", FeedServedPayload),
+    ("post.not_interested", 1, "post", NotInterestedPayload),
+    ("post.interest_restored", 1, "post", InterestRestoredPayload),
 )
 
 

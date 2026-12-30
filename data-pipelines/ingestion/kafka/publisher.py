@@ -68,11 +68,15 @@ CDC_ACTIVITY_TYPES = (
     "ad.hidden",
     "ad.served",
     "ad.viewed",
+    "feed.served",
     "post.exposed",
+    "post.interest_restored",
+    "post.not_interested",
     "post.viewed",
     "search.completed",
     "search.refined",
     "search.result_clicked",
+    "search.served",
     "video.watched",
 )
 CDC_BUSINESS_TYPES = (

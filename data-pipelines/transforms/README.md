@@ -6,15 +6,19 @@
 
 | 작업 | 결과 | 실행 |
 | --- | --- | --- |
+| [검색 품질](SEARCH_QUALITY_HOURLY.md) | 검색을 시작한 시간과 검색어별 무결과·클릭·반응 | Spark, 검색별 Gold 완료 후 수동 실행 |
 | [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
 | [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
 | [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
 | [유형별 게시글과 반응](CONTENT_HOURLY.md) | 글, 댓글, 좋아요, 열람 | Spark, 매시 10분 |
 | [이용자와 재방문율](MEMBERS_DAILY.md) | DAU·WAU·MAU, D1·D7·D30 | Spark, 04:30 |
+| [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) | 회원 사본, 받은 반응, 회원 묶음 | Spark, 매일 06:10 |
 | [태그와 검색어 트렌드](TREND_DAILY.md) | 많이 늘어난 단어, 함께 쓰인 태그 | Spark, 04:50 |
 | [데이터 레이크](LAKE_DAILY.md) | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | Spark, 05:20 |
+| [작성자 주간 성장](CREATOR_WEEKLY.md) | 지금은 제재 기록의 하루 사본만 | Spark, 06:30 |
 | [광고 노출 표와 학습 자료](AD_MART.md) | 노출, 클릭, 금액, 전환, 피로도. 가상 회원은 구분해 둠 | Spark, 06:00 |
 | [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) | 어제의 시간별 이용을 다시 센 값 | Spark, 05:40 |
+| [검색 행동](SEARCH_DAILY.md) | 검색 한 번당 조건 변경, 클릭, 체류, 반응, 재검색 | Spark, 수동 실행 |
 | [가상 회원 명단](VIRTUAL_MEMBERS.md) | 가입한 가상 회원의 번호 | Spark, 아직 예약하지 않음 |
 | [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
 | [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |

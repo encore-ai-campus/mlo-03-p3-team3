@@ -66,6 +66,13 @@ def allowed(term: str) -> bool:
     return not PRIVATE.search(term)
 
 
+def growth_rate(docs: int, old: int | None, old_people: int | None) -> float | None:
+    """오늘 건수와 증가율로 소수 회원의 전날 건수를 역산할 수 없게 한다."""
+    if old is None or old < MIN_BEFORE or old_people is None or old_people < MIN_PEOPLE:
+        return None
+    return round((docs - old) / old, 10)
+
+
 def scores(
     source: str, day: date, counts: dict[date, dict[str, Count]], past: list[date]
 ) -> list[dict]:
@@ -75,7 +82,7 @@ def scores(
     for term, (docs, people) in counts.get(day, {}).items():
         if people < MIN_PEOPLE or not allowed(term):
             continue
-        old = before.get(term, (0, 0))[0]
+        old, old_people = before.get(term, (0, 0))
         seen = sum(term in counts.get(other, {}) for other in past)
         rows.append(
             {
@@ -84,7 +91,7 @@ def scores(
                 "term": term,
                 "doc_count": docs,
                 "unique_authors": people,
-                "growth_rate": round((docs - old) / old, 10) if old >= MIN_BEFORE else None,
+                "growth_rate": growth_rate(docs, old, old_people),
                 "tfidf_score": round(docs * (log((1 + len(past)) / (1 + seen)) + 1), 10),
                 "is_provisional": False,
             }

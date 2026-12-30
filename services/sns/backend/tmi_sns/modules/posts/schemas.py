@@ -1,6 +1,14 @@
-from typing import Annotated
+from typing import Annotated, Any
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, with_config
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    with_config,
+)
 from typing_extensions import TypedDict
 
 from tmi_sns.common.schemas import UserSummary, UtcTimestamp
@@ -20,6 +28,17 @@ BackgroundColor = Annotated[
 CommentContent = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
 ]
+
+
+def _uuid_or_none(value: Any) -> UUID | None:
+    try:
+        return UUID(value)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+# 반응한 글이 그때 화면에 보이던 노출의 번호. 기록에만 쓰므로 틀려도 반응은 받는다.
+ImpressionId = Annotated[UUID | None, BeforeValidator(_uuid_or_none)]
 
 
 class PostCreate(BaseModel):
@@ -100,6 +119,11 @@ class CommentCreate(BaseModel):
     content: CommentContent
     # 답글이면 "답글 달기"를 누른 댓글이나 답글의 id
     reply_to_id: Annotated[int, Field(gt=0)] | None = None
+    impression_id: ImpressionId = None
+
+
+class Reaction(BaseModel):
+    impression_id: ImpressionId = None
 
 
 class CommentUpdate(BaseModel):

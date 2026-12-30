@@ -247,3 +247,38 @@ def test_event_is_cancelled_when_change_fails(auth_client, operator, post, engin
     with pytest.raises(RuntimeError):
         act(operator, "hide", "post", post["id"])
     assert [e.event_type for e in logged(engine, "post.")] == ["post.created"]
+
+
+# ---- 반응한 글의 노출 번호 ----
+
+
+def test_reactions_carry_the_impression_the_screen_showed(auth_client, post, engine):
+    url, seen = f"/api/posts/{post['id']}", str(uuid4())
+    assert auth_client.put(f"{url}/like", json={"impression_id": seen}).status_code == 204
+    assert auth_client.put(f"{url}/bookmark", json={"impression_id": seen}).status_code == 204
+    comment_on(auth_client, post["id"], impression_id=seen)
+
+    for name in ("like.added", "bookmark.added", "comment.created"):
+        [event] = logged(engine, name)
+        assert event.payload["impression_id"] == seen, name
+
+
+@pytest.mark.parametrize("body", [None, {}, {"impression_id": None}, {"impression_id": "틀린 값"}])
+def test_reactions_work_without_a_usable_impression(auth_client, post, engine, body):
+    """기록에만 쓰는 번호라 없거나 틀려도 반응은 받고, 빈 값은 이벤트에 넣지 않는다."""
+    url = f"/api/posts/{post['id']}"
+    assert auth_client.put(f"{url}/like", json=body).status_code == 204
+    assert auth_client.put(f"{url}/bookmark", json=body).status_code == 204
+    comment_on(auth_client, post["id"], **(body or {}))
+
+    for name in ("like.added", "bookmark.added", "comment.created"):
+        [event] = logged(engine, name)
+        assert "impression_id" not in event.payload, name
+
+
+def test_taking_back_a_reaction_has_no_impression(auth_client, post, engine):
+    url, seen = f"/api/posts/{post['id']}", {"impression_id": str(uuid4())}
+    for what in ("like", "bookmark"):
+        auth_client.put(f"{url}/{what}", json=seen)
+        assert auth_client.delete(f"{url}/{what}").status_code == 204
+        assert "impression_id" not in logged(engine, f"{what}.removed")[0].payload

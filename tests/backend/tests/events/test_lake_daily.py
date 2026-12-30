@@ -74,6 +74,7 @@ def test_every_event_in_the_contracts_is_known():
             name
             for name, value in contract["payload"]["properties"].items()
             if name in contract["payload"]["required"]
+            and value.get("type") != "null"
             and {"type": "null"} not in value.get("anyOf", [])
         }
         assert set(lake.KNOWN[key]) == filled, key
@@ -105,6 +106,8 @@ def test_only_first_results_count_as_searches():
     # 같은 검색에서 탭을 바꾸고 여러 결과를 열어도 searches에는 한 건만 넣는다.
     assert lake.TABLES["searches"][0] == ("search.completed",)
     assert job.KEYS["searches"] == "search_id"
+    assert lake.TABLES["search_results"][0] == ("search.served",)
+    assert job.KEYS["search_results"] == "event_id, rank"
     for name, kind in (
         ("search_refinements", "search.refined"),
         ("search_clicks", "search.result_clicked"),
@@ -153,7 +156,7 @@ def test_checks_fit_the_installed_columns():
         assert len(check.rule) <= 20 and check.severity in ("warning", "critical"), name
 
 
-def test_one_result_a_day_and_only_critical_ones_stop_the_marts(db):
+def test_search_history_is_kept_and_only_critical_checks_stop_the_marts(db):
     values = dict.fromkeys(job.CHECKS, 0) | {"DQ-C03": 5, "DQ-C01": 2, "DQ-C04": 1}
     assert job.save_checks(db, DAY, values) == ["DQ-C04"]
     assert job.save_checks(db, DAY - timedelta(days=1), values | {"DQ-C04": 0}) == []
@@ -166,7 +169,8 @@ def test_one_result_a_day_and_only_critical_ones_stop_the_marts(db):
             ),
             {"day": DAY},
         ).all()
-        assert dict(tuple(run) for run in runs) == {"pass": len(values) - 1, "fail": 1}
+        history = sum("searches" in check.affects.split(",") for check in job.CHECKS.values())
+        assert dict(tuple(run) for run in runs) == {"pass": len(values) - 1 + history, "fail": 1}
         rules = text("SELECT COUNT(*) FROM tmi_admin.dq_checks")
         assert connection.scalar(rules) == len(job.CHECKS)
 
@@ -205,7 +209,8 @@ def test_every_rule_that_is_measured_is_described():
 def test_rules_look_only_at_columns_of_the_clean_tables():
     def known(table):
         columns_ = lake.EVENTS if table == "events" else lake.TABLES[table][1]
-        return {re.split(r"\.| AS ", column)[-1] for column in columns_}
+        last = (re.split(r"\.| AS ", column)[-1] for column in columns_)
+        return {name for names in last for name in names.strip("()").split(", ")}
 
     for rule, table, column, condition in quality.MARKS:
         used = set(re.findall(r"[a-z_]{4,}", re.sub(r"'[^']*'", "", condition)))
@@ -219,7 +224,11 @@ def test_rules_look_only_at_columns_of_the_clean_tables():
 
 def test_known_codes_are_the_ones_in_the_contracts():
     """화면이나 서버가 새 값을 보내기 시작하면 여기서 먼저 안다."""
-    names = {"scope": "search_scope", "type": "action_type"}
+    names = {
+        "scope": "search_scope",
+        "type": "action_type",
+        "candidate_sources": "candidate_source",
+    }
     allowed: dict[str, set[str]] = {}
     for table in quality.CODES.values():
         for column, values in table.items():
@@ -232,10 +241,12 @@ def test_known_codes_are_the_ones_in_the_contracts():
                 for option in [value, *value.get("anyOf", [])]:
                     if "$ref" in option:
                         option = contract["$defs"][option["$ref"].split("/")[-1]]
-                    sent.setdefault(names.get(name, name), set()).update(option.get("enum", ()))
+                    codes = option.get("items", option).get("enum", ())
+                    sent.setdefault(names.get(name, name), set()).update(codes)
     for column, values in sent.items():
         if values and column in allowed:
             assert values <= allowed[column], column
+    assert sent["candidate_source"] == allowed["candidate_source"]
     assert sent["surface"] == allowed["surface"] and sent["exit_reason"] == allowed["exit_reason"]
 
 

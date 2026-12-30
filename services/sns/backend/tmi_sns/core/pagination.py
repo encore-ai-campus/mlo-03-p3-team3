@@ -4,7 +4,7 @@ import base64
 import binascii
 import json
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Query
 from sqlalchemy import ColumnElement, and_, or_
@@ -43,10 +43,10 @@ def decode_cursor(cursor: str) -> tuple[datetime, int]:
 MAX_CURSOR_IDS = 200
 
 
-def encode_ids(ids: list[int]) -> str | None:
+def encode_ids(ids: list[int], extra: dict[str, Any] | None = None) -> str | None:
     if not ids:
         return None
-    raw = json.dumps({"ids": ids}, separators=(",", ":"))
+    raw = json.dumps({"ids": ids} | (extra or {}), separators=(",", ":"))
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
@@ -64,6 +64,11 @@ def decode_ids(cursor: str) -> list[int]:
     ):
         raise invalid_cursor()
     return ids
+
+
+def decode_extra(cursor: str) -> dict[str, Any]:
+    """decode_ids()를 통과한 커서에서 ids 밖의 값. 이것도 클라이언트가 바꿀 수 있다."""
+    return json.loads(base64.urlsafe_b64decode((cursor + "=" * (-len(cursor) % 4)).encode()))
 
 
 def older_than(created_col, id_col, cursor: str | None) -> ColumnElement[bool] | None:

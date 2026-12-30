@@ -8,6 +8,8 @@ import PostMedia from '../../components/common/PostMedia.vue'
 import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
+import WritingTopics from './WritingTopics.vue'
+import { composeTags, withTopic, stillApproved } from './writingTopics'
 import { MAX_IMAGES, pickImages } from './images'
 
 const props = defineProps({ edit: Boolean, param: { type: String, default: '' } })
@@ -17,10 +19,9 @@ const title = ref('')
 const content = ref('')
 const contentField = ref(null)
 const labels = ref(props.edit ? '' : props.param)
-const tags = computed(() => [...new Set([
-  ...labels.value.split(/[\s,#]+/),
-  ...(content.value.match(/#[\p{L}\p{N}_]+/gu) || []).map(tag => tag.slice(1)),
-].filter(Boolean).map(tag => tag.toLowerCase()))])
+const topic = ref(null)
+const typedTags = computed(() => composeTags(labels.value, content.value, original.value?.tags))
+const tags = computed(() => withTopic(typedTags.value, topic.value))
 const error = ref('')
 const warning = ref(false)
 const busy = ref(false)
@@ -86,6 +87,7 @@ async function uploadAll() {
 }
 
 async function publish(confirmed = false) {
+  if (busy.value) return
   error.value = ''
   if (!title.value.trim() || !content.value.trim()) {
     error.value = '제목과 본문을 입력해 주세요. 공백만으로는 올릴 수 없어요.'
@@ -99,10 +101,13 @@ async function publish(confirmed = false) {
     warning.value = true
     return
   }
-  const body = { title: title.value.trim(), content: content.value.trim(), tags: tags.value }
+  const chosen = topic.value
+  const before = typedTags.value
+  const body = { title: title.value.trim(), content: content.value.trim(), tags: before }
   if (showColors.value) body.background_color = backgroundColor.value
   busy.value = true
   try {
+    if (chosen && await stillApproved(chosen)) body.tags = withTopic(before, chosen)
     if (photos.value.length) {
       try {
         body.media_ids = await uploadAll()
@@ -202,6 +207,7 @@ async function publish(confirmed = false) {
             <button class="primary" @click="warning = false">표현 고치기</button>
             <button @click="publish(true)">그대로 올리기</button>
           </div>
+          <WritingTopics v-if="!edit" v-model="topic" :tags="typedTags" :busy="busy" />
           <label>태그 {{ tags.length }}/5<input v-model="labels" placeholder="#야간버스 #심야교통"></label>
           <p v-if="error" role="alert">{{ error }}</p>
           <div><b>공개 범위</b><p>전체 공개. 모든 글이 공개돼요.</p></div>

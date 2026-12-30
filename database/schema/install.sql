@@ -1,4 +1,4 @@
--- MariaDB 10.11.14 / ERD v0.2 및 마이그레이션 012~025 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
+-- MariaDB 10.11.14 / ERD v0.2, 마이그레이션 012~027 및 브랜치별 검색 집계 반영. 빈 대상 전용. mariadb 배치 모드로 실행 (--force 금지).
 -- 기존 설치와 병행 실행하지 않는다. DDL은 자동 커밋되므로 실패 시 README 참고.
 SET NAMES utf8mb4;
 SET SESSION time_zone = '+00:00';
@@ -201,6 +201,14 @@ CREATE TABLE `bookmarks` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`user_id`, `post_id`),
     KEY `idx_bookmarks_1` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `hidden_posts` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`, `post_id`),
+    KEY `idx_hidden_posts_post_id` (`post_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `search_keywords` (
@@ -717,6 +725,36 @@ CREATE TABLE `search_hourly` (
     PRIMARY KEY (`bucket_start`, `keyword_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `search_rank_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL COMMENT 'UTC 정각',
+    `keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.search_keywords.id, 0은 처리 표지',
+    `searches` BIGINT UNSIGNED NOT NULL COMMENT '분 단위 중복 제거 검색 수',
+    `unique_searchers` BIGINT UNSIGNED NOT NULL COMMENT '시간별 고유 검색자',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 기준 시각',
+    `is_provisional` BOOLEAN NOT NULL COMMENT '잠정 1, 확정 0',
+    PRIMARY KEY (`bucket_start`, `keyword_id`),
+    CONSTRAINT `ck_search_rank_counts` CHECK ((keyword_id = 0 AND unique_searchers = 0 AND searches = 0) OR (keyword_id > 0 AND unique_searchers >= 1 AND unique_searchers <= searches)),
+    CONSTRAINT `ck_search_rank_provisional` CHECK (is_provisional IN (0, 1)),
+    CONSTRAINT `ck_search_rank_hour` CHECK (MINUTE(bucket_start) = 0 AND SECOND(bucket_start) = 0 AND MICROSECOND(bucket_start) = 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `search_quality_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL COMMENT '검색을 시작한 시간의 UTC 정각',
+    `keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.search_keywords.id',
+    `searches` BIGINT UNSIGNED NOT NULL COMMENT '정상 검색 수',
+    `zero_results` BIGINT UNSIGNED NOT NULL COMMENT '최초 결과가 0건인 검색 수',
+    `clicks` BIGINT UNSIGNED NOT NULL COMMENT '10분 내 유효 클릭 횟수',
+    `clicked_searches` BIGINT UNSIGNED NOT NULL COMMENT '최초 결과가 있고 클릭한 검색 수',
+    `reacted_searches` BIGINT UNSIGNED NOT NULL COMMENT '클릭한 검색 중 30분 내 같은 글에 반응한 검색 수',
+    `is_provisional` BOOLEAN NOT NULL COMMENT '관찰 중인 검색이 있으면 1',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 시각',
+    PRIMARY KEY (`bucket_start`, `keyword_id`),
+    CONSTRAINT `ck_search_quality_key` CHECK (keyword_id > 0 AND searches > 0),
+    CONSTRAINT `ck_search_quality_results` CHECK (zero_results + clicked_searches <= searches),
+    CONSTRAINT `ck_search_quality_clicks` CHECK (reacted_searches <= clicked_searches AND clicked_searches <= clicks),
+    CONSTRAINT `ck_search_quality_provisional` CHECK (is_provisional IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `content_hourly` (
     `bucket_start` DATETIME(3) NOT NULL,
     `content_type` VARCHAR(20) NOT NULL COMMENT 'text/image/video',
@@ -795,6 +833,19 @@ CREATE TABLE `aggregation_freshness` (
     PRIMARY KEY (`pipeline`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `content_tag_hourly` (
+    `bucket_start` DATETIME(3) NOT NULL COMMENT 'UTC 정각',
+    `tag_id` BIGINT UNSIGNED NOT NULL COMMENT '논리 참조 tmi.hashtags.id, 0은 처리 표지',
+    `posts` BIGINT UNSIGNED NOT NULL COMMENT '고유 게시글 수',
+    `unique_authors` BIGINT UNSIGNED NOT NULL COMMENT '시간별 고유 작성자',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 기준 시각',
+    `is_provisional` BOOLEAN NOT NULL COMMENT '잠정 1, 확정 0',
+    PRIMARY KEY (`bucket_start`, `tag_id`),
+    CONSTRAINT `ck_content_tag_counts` CHECK ((tag_id = 0 AND unique_authors = 0 AND posts = 0) OR (tag_id > 0 AND unique_authors >= 5 AND unique_authors <= posts)),
+    CONSTRAINT `ck_content_tag_provisional` CHECK (is_provisional IN (0, 1)),
+    CONSTRAINT `ck_content_tag_hour` CHECK (MINUTE(bucket_start) = 0 AND SECOND(bucket_start) = 0 AND MICROSECOND(bucket_start) = 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `trend_keywords_hourly` (
     `bucket_start` DATETIME(3) NOT NULL,
     `source` VARCHAR(20) NOT NULL COMMENT 'content/search',
@@ -821,6 +872,18 @@ CREATE TABLE `trend_topics` (
     `reviewed_at` DATETIME(3) NULL,
     `computed_at` DATETIME(3) NOT NULL,
     PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `search_reformulations_daily` (
+    `day` DATE NOT NULL COMMENT '검색 시작일 KST',
+    `keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '최초 검색어 tmi.search_keywords.id',
+    `requery_keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '다음 검색어 tmi.search_keywords.id',
+    `unique_searchers` INT NOT NULL COMMENT '방향별 고유 검색자 5명 이상',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 시각',
+    PRIMARY KEY (`day`, `keyword_id`, `requery_keyword_id`),
+    CONSTRAINT `ck_search_reformulations_distinct` CHECK (keyword_id <> requery_keyword_id),
+    CONSTRAINT `ck_search_reformulations_ids` CHECK (keyword_id > 0 AND requery_keyword_id > 0),
+    CONSTRAINT `ck_search_reformulations_minimum` CHECK (unique_searchers >= 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `trend_cooccurrence_daily` (
@@ -971,6 +1034,10 @@ ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `hidden_posts`
+    ADD CONSTRAINT `fk_hidden_posts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `hidden_posts`
+    ADD CONSTRAINT `fk_hidden_posts_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
 ALTER TABLE `search_keywords`
     ADD CONSTRAINT `fk_search_keywords_reviewed_by` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`);
 ALTER TABLE `notifications`
@@ -1091,6 +1158,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi.post_hashtags', 'db', 'content', 'identifiable', 'ERD v0.2 · post_hashtags'),
     ('tmi.media_assets', 'db', 'content', 'identifiable', 'ERD v0.2 · media_assets'),
     ('tmi.bookmarks', 'db', 'content', 'identifiable', 'ERD v0.2 · bookmarks'),
+    ('tmi.hidden_posts', 'db', 'content', 'identifiable', '관심 없음을 누른 글'),
     ('tmi.search_keywords', 'db', 'discovery', 'identifiable', 'ERD v0.2 · search_keywords'),
     ('tmi.notifications', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notifications'),
     ('tmi.notification_settings', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notification_settings'),
@@ -1107,6 +1175,8 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi.event_outbox', 'db', 'insight', 'identifiable', 'ERD v0.2 · event_outbox'),
     ('tmi_admin.activity_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · activity_hourly'),
     ('tmi_admin.search_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · search_hourly'),
+    ('tmi_admin.search_rank_hourly', 'analytics', 'insight', 'identifiable', '시간별 분 단위 중복 제거 검색 순위'),
+    ('tmi_admin.search_quality_hourly', 'analytics', 'insight', 'identifiable', '검색 시작 시간과 검색어별 품질 집계'),
     ('tmi_admin.content_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · content_hourly'),
     ('tmi_admin.post_dwell_daily', 'analytics', 'insight', 'identifiable', '게시물별 하루 체류 시간'),
     ('tmi_admin.post_surge_5m', 'analytics', 'insight', 'identifiable', '최근 5분 관심 급증 게시물'),
@@ -1126,8 +1196,10 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi_admin.experiment_variants', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_variants'),
     ('tmi_admin.experiment_metrics', 'db', 'insight', 'identifiable', 'ERD v0.2 · experiment_metrics'),
     ('tmi_admin.metric_definitions', 'db', 'insight', 'identifiable', 'ERD v0.2 · metric_definitions'),
+    ('tmi_admin.content_tag_hourly', 'analytics', 'insight', 'identifiable', '시간별 공개 태그 게시글과 고유 작성자'),
     ('tmi_admin.trend_keywords_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_keywords_hourly'),
     ('tmi_admin.trend_topics', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_topics'),
+    ('tmi_admin.search_reformulations_daily', 'analytics', 'insight', 'identifiable', '한국 날짜별 5분 내 재검색 방향과 고유 검색자'),
     ('tmi_admin.trend_cooccurrence_daily', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_cooccurrence_daily'),
     ('tmi_admin.ad_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · ad_hourly'),
     ('tmi_admin.ad_exposure_daily', 'analytics', 'insight', 'identifiable', '광고 소재별 하루 노출과 보인 시간'),
