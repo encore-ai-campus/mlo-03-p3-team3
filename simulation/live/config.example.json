@@ -54,5 +54,9 @@
     "advertisers.next10.json": "2026-12-30"
   },
   "badges": true,
+  "unfollow": {
+    "rate": 0.02,
+    "keep": 600
+  },
   "off": []
 }

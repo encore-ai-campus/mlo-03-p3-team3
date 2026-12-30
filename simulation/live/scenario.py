@@ -31,6 +31,7 @@ MIN_VIEWS = 5  # 방문 한 번에 보는 최소 글 수
 OPEN_RESULT = 0.6  # 검색 결과에서 글을 여는 비율
 RETRY_SEARCH = 0.3  # 결과가 없을 때 다른 말로 다시 찾는 비율
 REFINE = 0.15  # 검색한 뒤 탭이나 정렬을 바꾸는 비율. 가정값
+NEXT_PAGE = 0.2  # 게시글 탭에서 두 번째 쪽까지 보는 비율. 가정값
 REWRITE = 0.3  # 결과를 열지 않았을 때 검색어를 바꿔 다시 찾는 비율. 가정값
 DISLIKE = 0.02  # 넘긴 추천 글에 관심 없음을 누르는 비율. 가정값
 LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
@@ -218,6 +219,7 @@ class Visitor:
             None  # 다음에 새 글과 알림을 확인할 때. None이면 하지 않는다
         )
         self.newest: int | None = None  # 피드 맨 위의 글
+        self.quiet = visit.get("quiet", ())  # 이 회원들의 글에는 좋아요와 댓글을 달지 않는다
         self.can = visit.get("can", ())  # 서비스에 있는 기능(features.py)
 
     # ---- 시간과 전송 ----
@@ -312,6 +314,8 @@ class Visitor:
             self.report(wanted)
         if self.visit.get("trade"):
             self.promote()
+        for handle in self.visit.get("unfollow", ()):
+            self.unfollow(handle)
         # 검색은 피드를 보는 사이사이에 한다.
         turns = sorted(self.rng.randrange(1, views + 1) for _ in searches)
         cursor, items, position, slots = None, [], 0, {}
@@ -672,11 +676,16 @@ class Visitor:
         """댓글이 몰리는 글은 모두에게 같고, 오래된 글에는 잘 달리지 않는다."""
         if not self.social or self.comments >= rules.ASSUMED["comments_a_visit"]:
             return False
+        if self.is_quiet(post):
+            return False
         pull = rules.lognormal(random.Random(f"talk-{post['id']}"), rules.MEASURED["post_spread"])
         hours = (self.clock.now() - when(post["created_at"])).total_seconds() / 3600
         age = max(rules.freshness(max(0, hours)), rules.ASSUMED["old_post"])
         chance = self.social["comments"] / max(1, self.visit["views"]) * 3
         return self.rng.random() < min(0.6, chance * pull * age * self.warmth(post))
+
+    def is_quiet(self, post: dict) -> bool:
+        return bool(self.quiet) and (post.get("author") or {}).get("handle") in self.quiet
 
     def warmth(self, post: dict) -> float:
         """전에 주고받은 사이일수록 더 반응한다."""
@@ -785,6 +794,12 @@ class Visitor:
                 memory.MEMORY.met(self.who, handle)
         return status == 204
 
+    def unfollow(self, handle: str) -> None:
+        self.wait(self.rng.randrange(2_000, 8_000))
+        status, _ = self.client.call("unfollow", "DELETE", f"/api/users/{handle}/follow")
+        if status == 204:
+            self.log.row("said.csv", self.visit["id"], "unfollow", "", handle)
+
     def results(self, query: str, scope: str, before: dict | None = None, **params) -> dict | None:
         """검색 결과 한 쪽. before가 있으면 그 결과에서 탭이나 정렬을 바꾼 것이다."""
         path = "/api/search?" + urlencode({"q": query, "scope": scope} | params)
@@ -805,14 +820,24 @@ class Visitor:
         body = self.results(query, scope)
         if body is None:
             return False
+        params = {}
         if "search_click" in self.can and rng.random() < REFINE:
             self.wait(rng.randrange(1_000, 5_000))
             changed, params = ("posts", {}) if scope != "posts" else (scope, {"sort": "popular"})
             if newer := self.results(query, changed, body, **params):
                 body, scope = newer, changed
+            else:
+                params = {}
         found = body["sections"]["posts"] if scope == "all" else body["items"]
         found = found if scope != "tags" else []
         self.wait(rng.randrange(1_000, 5_000))  # 결과를 훑는 시간
+        if scope == "posts" and body.get("next_cursor") and rng.random() < NEXT_PAGE:
+            # 같은 검색의 다음 쪽. 순위는 서버가 앞 쪽에 이어서 매긴다.
+            more = self.results(query, scope, body, **params, cursor=body["next_cursor"])
+            if more and more["items"]:
+                body, found = more, more["items"]
+                self.log.row("search_pages.csv", self.visit["id"], len(found))
+                self.wait(rng.randrange(1_000, 5_000))
         opened = 0
         if found and rng.random() < OPEN_RESULT:
             place = min(len(found) - 1, int(rng.expovariate(0.6)))  # 위쪽 결과를 더 누른다
@@ -834,6 +859,8 @@ class Visitor:
         """좋아요나 저장. 이미 되어 있으면 건드리지 않아, 기록만 보고 되돌릴 수 있다."""
         mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
         if post.get(mark) or (what, post["id"]) in self.touched:
+            return False
+        if what == "like" and self.is_quiet(post):
             return False
         self.touched.add((what, post["id"]))
         body = {"impression_id": impression} if impression else None
