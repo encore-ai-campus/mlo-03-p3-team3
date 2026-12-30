@@ -32,6 +32,13 @@ const param = computed(() => {
 const alerting = computed(() => page.value === 'alerts')
 // 알림 메뉴를 다시 누르면 패널을 닫는다.
 const menuLink = id => id === 'alerts' && alerting.value ? '#/home' : '#/' + id
+// 메뉴를 누르면 마우스가 위에 있어도 접어 페이지를 가리지 않는다. 마우스가 나갔다 오거나 키보드로 옮겨 가면 다시 펼친다.
+const picked = ref(false)
+function pick(event) {
+  picked.value = true
+  // 마우스로 눌렀으면(detail > 0) 포커스를 풀어, 남은 포커스 때문에 다시 펼쳐지지 않게 한다.
+  if (event.detail) event.currentTarget.blur()
+}
 
 // 안전 센터는 설정으로 합쳤다. 저장해 둔 예전 주소는 설정의 내 조치로 보낸다.
 function openSettingsForSafety() {
@@ -96,11 +103,11 @@ function showPostDeleted() {
   </div>
   <LoadFailed v-if="session.offline" class="offline" @retry="loadSession" />
   <AuthView v-else-if="session.ready && !session.user" :key="route" :registering="page === 'signup'" @authenticated="enter" @registered="registered" />
-  <div v-else-if="session.user" class="shell" :class="{ alerting, messaging: page === 'messages', setting: page === 'settings' }">
-    <nav aria-label="주 메뉴" class="sidebar">
+  <div v-else-if="session.user" class="shell" :class="{ alerting, picked, messaging: page === 'messages', setting: page === 'settings' }">
+    <nav aria-label="주 메뉴" class="sidebar" @mouseenter="picked = false" @mouseleave="picked = false" @focusin="picked = false">
       <!-- #이 없는 주소라 브라우저가 페이지 전체를 새로 불러온다. 새로고침 없이 가는 길은 홈 메뉴다. -->
       <a class="logo" href="/" aria-label="tmi 홈 새로고침"><span>tmi<i>.</i></span></a>
-      <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null">
+      <a v-for="(label, id) in nav" :key="id" :href="menuLink(id)" :aria-label="label" :title="alerting ? label : null" :class="id" :aria-current="id === page ? 'page' : null" @click="pick">
         <UserAvatar v-if="id === 'profile'" :handle="session.user.handle" :name="session.user.nickname" :src="session.user.avatar_url || ''" />
         <i v-else class="icon">
           <UserIcon :name="id" />
