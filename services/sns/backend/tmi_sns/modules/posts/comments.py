@@ -138,7 +138,10 @@ def list_comments(
 ) -> CommentPage:
     """원댓글만 오래된 순으로 준다. 답글은 reply_count로 알리고 list_replies로 읽는다."""
     post = visible_post(db, post_id, viewer)
-    stmt = select(Comment).where(Comment.post_id == post.id, Comment.parent_id.is_(None))
+    # parent_id IS NULL로 쓰면 MariaDB가 parent_id 인덱스를 골라 전체 원댓글을 오래된 것부터 훑는다.
+    stmt = select(Comment).where(
+        Comment.post_id == post.id, func.coalesce(Comment.parent_id, 0) == 0
+    )
     return _page(db, stmt, viewer, limit, cursor)
 
 
