@@ -8,6 +8,7 @@ from ad_mart import session, typed, utc
 from daily import bounds, insert, recorded, show, utcnow, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import LATE_DAYS, days_between
+from silver import require
 from sqlalchemy import create_engine, text
 
 JOB = "safety_daily"
@@ -214,12 +215,15 @@ def preserve_counts(current, previous, day):
 
 
 def run_day(spark, lake, engine, day: date):
+    # 지난 사건 상태는 다시 뜰 수 없어 먼저 저장한다.
+    incidents, reports, appeals = snapshot(spark, lake, engine, day)
+    require(lake, engine, day)
     days = [
         d
         for d in days_between(day - timedelta(days=KEEP_DAYS[CLEAN] - 1), day)
         if lake.has(EXPOSURES, d)
     ]
-    if not days or days[-1] != day or len(days) != (day - days[0]).days + 1:
+    if not days or len(days) != (day - days[0]).days + 1:
         raise SystemExit("글 노출 실버가 누락됐습니다. lake_daily부터 확인하세요.")
     events = lake.read(EXPOSURES, days, merge=True)
     clock = (
@@ -230,7 +234,6 @@ def run_day(spark, lake, engine, day: date):
     exposures = events.selectExpr(
         "post_id", "event_id", "user_id", f"{clock} AS seen_at"
     )
-    incidents, reports, appeals = snapshot(spark, lake, engine, day)
     cases = silver(incidents, reports, appeals)
     count = incidents.count()
     if not count:
