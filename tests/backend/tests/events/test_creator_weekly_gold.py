@@ -3,7 +3,7 @@
 import json
 import os
 import shutil
-from datetime import timedelta
+from datetime import timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from time import perf_counter
@@ -44,7 +44,7 @@ MEMBERS = (
 @pytest.fixture(autouse=True)
 def fixture_clock(monkeypatch):
     monkeypatch.setattr(job, "yesterday", lambda: FACT_SUNDAY)
-    tick = at(FACT_SUNDAY, 30)
+    tick = at(FACT_SUNDAY, 30).replace(tzinfo=None)  # daily.utcnow()처럼 naive UTC
 
     def next_tick():
         nonlocal tick
@@ -120,12 +120,21 @@ def test_daily_proof_rejects_a_run_started_before_the_receive_window_closed(
     quality_db, monkeypatch
 ):
     with monkeypatch.context() as patch:
-        patch.setattr(daily, "utcnow", lambda: at(SUNDAY, 22))
+        patch.setattr(daily, "utcnow", lambda: at(SUNDAY, 22).replace(tzinfo=None))
         confirm_day(quality_db, SUNDAY)
     with pytest.raises(ValueError, match="마감 증빙"):
         job.daily_proof(quality_db, [SUNDAY], SUNDAY)
     confirm_day(quality_db, SUNDAY)
     assert job.daily_proof(quality_db, [SUNDAY], SUNDAY)["receive_day"] == SUNDAY.isoformat()
+
+
+def test_run_times_compare_as_naive_utc_with_or_without_an_offset():
+    """마감 증빙은 DB가 naive UTC를 주든 시간대가 붙은 값을 주든 같은 시각으로 비교한다."""
+    close = at(SUNDAY, 24)
+    naive = close.replace(tzinfo=None)
+    assert job.naive_utc(naive) == job.naive_utc(close) == naive
+    assert job.naive_utc(str(close)) == naive
+    assert job.naive_utc(close.astimezone(timezone(timedelta(hours=9)))) == naive
 
 
 def seed_inputs(spark, store, tmp_path):
@@ -563,19 +572,19 @@ def test_follower_sample_reads_the_same_sunday_and_excludes_the_cutoff(spark, st
             text(
                 "REPLACE INTO tmi.follows (follower_id, followee_id, created_at) VALUES (2, 1, :at)"
             ),
-            {"at": rows[0][2]},
+            {"at": rows[0][2].replace(tzinfo=None)},
         )
         current = text(
             "SELECT COUNT(*) FROM tmi.follows WHERE followee_id = 1 AND created_at < :end"
         )
-        cut = {"end": at(SUNDAY, 24)}
+        cut = {"end": at(SUNDAY, 24).replace(tzinfo=None)}  # DB는 naive UTC
         assert db.scalar(current, cut) == 1
         # 현재 DB 행이 주말 이후 재팔로우로 바뀌면 같은 시각 조건도 과거 관계를 복구할 수 없다.
         db.execute(
             text(
                 "UPDATE tmi.follows SET created_at = :at WHERE follower_id = 2 AND followee_id = 1"
             ),
-            {"at": rows[2][2]},
+            {"at": rows[2][2].replace(tzinfo=None)},
         )
         assert db.scalar(current, cut) == 0
     assert job.follower_gap(store, expected, SUNDAY) == 0

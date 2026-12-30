@@ -9,7 +9,7 @@
 
 import os
 from argparse import ArgumentParser
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from ad_mart import session, typed
@@ -612,6 +612,12 @@ def follower_gap(lake: Lake, frame, sunday: date) -> int:
     return sum(row.follower_count != counts.get(row.author_id, 0) for row in sample)
 
 
+def naive_utc(value) -> datetime:
+    """DB의 실행 시각을 naive UTC로 맞춘다. 드라이버나 SQLite가 시간대를 붙여 돌려줄 수 있다."""
+    found = datetime.fromisoformat(str(value))
+    return found.astimezone(UTC).replace(tzinfo=None) if found.tzinfo else found
+
+
 def daily_proof(engine: Engine, days: list[date], receive_day: date) -> dict:
     """마지막 수신일의 최근 실행과 해당 주의 중요 검사 결과를 함께 확인한다."""
     required = sorted({*days, receive_day})
@@ -625,8 +631,7 @@ def daily_proof(engine: Engine, days: list[date], receive_day: date) -> dict:
     if not run or run["status"] != "success" or not run["ended_at"]:
         raise ValueError(f"{receive_day}의 최신 lake_daily 수신 실행이 성공하지 않았습니다.")
     latest = {(str(row["partition_dt"]), row["check_id"]): row for row in results}
-    started = datetime.fromisoformat(str(run["started_at"]))
-    ended = datetime.fromisoformat(str(run["ended_at"]))
+    started, ended = (naive_utc(run[name]) for name in ("started_at", "ended_at"))
     if started < bounds(receive_day)[1].replace(tzinfo=None) or ended < started:
         raise ValueError(f"{receive_day} lake_daily 실행 시각이 마감 증빙과 맞지 않습니다.")
     checks = {}
