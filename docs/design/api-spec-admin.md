@@ -74,7 +74,7 @@
 | GET | /api/admin/appeals · PATCH /api/admin/appeals/{id} | 운영자·관리자 | P0 | 이의제기 처리 |
 | GET | /api/admin/users · /api/admin/users/{handle} | 운영자·관리자 | P0 | 회원 검색·제재 내역(A01) |
 | PATCH | /api/admin/users/{handle}/role | 관리자 | P0 | 역할 변경(A02) |
-| GET · POST | /api/admin/policies | 조회 운영자·관리자, 생성 관리자 | P0(조회), P1(UI) | 탐지 정책(A03) |
+| GET · POST | /api/admin/policies | 관리자 | P0(조회), P1(UI) | 탐지 정책(A03) |
 | GET | /api/admin/audit | 관리자(운영자는 본인 기록) | P0 | 감사 로그(A05) |
 | GET | /api/admin/search-keywords · PATCH …/{id} | 운영자·관리자 | P0 | 검색어 노출 심사(기획서 §4.6) |
 
@@ -89,6 +89,12 @@
 ```
 
 상태는 대기(`pending`), 승인(`approved`), 반려(`rejected`), 제외(`excluded`)입니다. 최초 심사 전 시각은 `null`이고 이후에는 UTC 밀리초 시각입니다. 사유는 앞뒤 공백을 제외하고 1~500자입니다. 가린 검색어의 승인과 연락처가 포함된 사유는 422, 중복 처리나 오래된 상태로 제출하면 409를 반환합니다. 검색어는 승인 후에도 순위 공개 인원 기준을 충족해야 합니다. 변경은 감사 기록에서 `action=keyword.review`로 조회합니다. 운영자는 본인의 처리 이력만 봅니다.
+
+### 반복 검색 정책과 검토 대기열
+
+관리자는 `POST /api/admin/policies`에 `rule_code=N04`, `target=user`와 버전·구간·횟수·심각도·활성 여부·변경 사유를 지정합니다. `window_seconds`는 10의 배수로 10~86,400초, `threshold`는 2~100,000회입니다. 탐지 표현은 받지 않습니다. 새 버전의 `active`가 참일 때만 [Spark 반복 활동 탐지](../../data-pipelines/transforms/ABUSE_WATCH.md#n04-반복-검색)에서 처리합니다. `POST /api/admin/detection/scans`의 수동 검사 수에는 N04를 포함하지 않습니다.
+
+운영자와 관리자는 `GET /api/admin/incidents?source=anomaly_rule`의 `rule=N04` 항목에서 `version`, `window_seconds`, `observed`, `threshold`를 확인합니다. 정책이 없는 건은 `window_seconds`가 null입니다. 검색어와 검색 번호는 제공하지 않습니다.
 
 ### GET /api/admin/incidents
 

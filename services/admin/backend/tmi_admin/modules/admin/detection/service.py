@@ -47,6 +47,7 @@ def queue(db, user, source, status, severity, assignee, cursor, limit, number=No
                 "version": p.version if p else None,
                 "observed": i.observed_value,
                 "threshold": i.threshold_value,
+                "window_seconds": p.window_seconds if p else None,
                 "count": i.hit_count,
                 "created_at": timestamp(i.detected_at),
             }
@@ -100,7 +101,12 @@ def scan(db, user):
     created = 0
     policies = db.scalars(
         select(DetectionPolicy)
-        .where(DetectionPolicy.is_active.is_(True), DetectionPolicy.window_seconds > 0)
+        .where(
+            DetectionPolicy.is_active.is_(True),
+            DetectionPolicy.window_seconds > 0,
+            # 검색 완료 기록은 DB 수동 검사에 없으므로 Spark에서만 센다.
+            DetectionPolicy.rule_code != "N04",
+        )
         .order_by(DetectionPolicy.id)
         .with_for_update()
     ).all()

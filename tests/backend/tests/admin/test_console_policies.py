@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from tests.helpers import set_user
 
 URL = "/api/admin/policies"
@@ -46,3 +48,65 @@ def test_assign_role_and_revoke(staff_client, staff_other, engine):
         staff_client.get("/api/admin/audit?action=role").json()["items"][0]["after_state"]
         == "operator"
     )
+
+
+def test_search_policy_requires_admin_and_is_only_run_by_the_stream(
+    admin_client, staff_client, engine
+):
+    policy = dict(RULE, rule_code="N04", target="user", terms=[], active=False)
+    assert admin_client.get(URL).status_code == 401
+    assert staff_client.post(URL, json=policy).status_code == 403
+    set_user(engine, "tester1", role="admin")
+    for bad in [
+        dict(target="post"),
+        dict(terms=["검색"]),
+        dict(window_seconds=15),
+        dict(threshold=1),
+    ]:
+        assert staff_client.post(URL, json=policy | bad).status_code == 422
+    assert staff_client.post(URL, json=policy).status_code == 201
+    assert staff_client.post(URL, json=policy).status_code == 409
+    active = dict(policy, base_version=1, active=True, window_seconds=120, threshold=60)
+    assert staff_client.post(URL, json=active).status_code == 201
+    rows = staff_client.get(URL).json()["items"]
+    assert [(row["rule_code"], row["version"], row["active"]) for row in rows] == [
+        ("N04", 2, True),
+        ("N04", 1, False),
+    ]
+    assert staff_client.post("/api/admin/detection/scans").json() == {"created": 0, "policies": 0}
+    assert staff_client.get("/api/admin/incidents?source=anomaly_rule").json()["items"] == []
+
+
+def test_search_queue_only_shows_counts_and_policy_window(staff_client, engine):
+    from sqlalchemy.orm import Session
+
+    from tmi_admin.modules.moderation.models import Incident
+
+    set_user(engine, "tester1", role="admin")
+    policy = dict(RULE, rule_code="N04", target="user", terms=[], threshold=30)
+    created = staff_client.post(URL, json=policy).json()
+    with Session(engine) as db:
+        db.add(
+            Incident(
+                policy_id=created["id"],
+                source="anomaly_rule",
+                target_type="user",
+                target_id=1,
+                severity="high",
+                observed_value=31,
+                threshold_value=30,
+                hit_count=31,
+                evidence={"reason": "count", "internal": "비공개"},
+            )
+        )
+        db.commit()
+    set_user(engine, "tester1", role="operator")
+    response = staff_client.get("/api/admin/incidents?source=anomaly_rule")
+    (item,) = response.json()["items"]
+    assert (item["rule"], item["version"], item["window_seconds"]) == ("N04", 1, 60)
+    assert (item["status"], Decimal(item["observed"]), Decimal(item["threshold"])) == (
+        "open",
+        31,
+        30,
+    )
+    assert "비공개" not in response.text
