@@ -10,6 +10,7 @@
 - 행동 이벤트(조회·노출·동영상·검색·광고 노출/숨김/클릭)는 **FastAPI 직접 발행을 유지**한다. 두 슬롯 모두 `ACTIVITY_OUTBOX_ENABLED=0`을 바꾸지 않는다.
 - 밀린 행은 A안: 새 Python 발행기를 `OUTBOX_CDC_MIN_ID=64144`, `OUTBOX_CDC_ALL_MIN_ID=B`로 켜서 한 번 보내고, 커넥터에 `all.minimum.id=B`를 넣는다.
 - `published_at`과 보관 정리: 같은 설정의 Python 발행기를 계속 켜 두어 **확인·정리 전용**으로 쓴다. B 이후 행은 보내지 않는다.
+- (2026-12-30) MongoDB 적재는 Python 컨슈머를 유지하고 Kafka Sink로 바꾸지 않는다([ADR 0001](../adr/0001-keep-python-mongodb-consumers.md)).
 
 **운영 사전 점검(2026-12-29 06:53Z, 읽기 전용 확인 결과)**
 

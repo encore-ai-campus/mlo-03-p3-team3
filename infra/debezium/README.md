@@ -3,6 +3,8 @@
 MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환기 `tmi.OutboxWire`가 각 행을 기존 Python 발행기·FastAPI 직접 발행과 **같은 토픽, 키, 값 바이트**로 바꿉니다. MongoDB Python 컨슈머, Logstash, Spark는 기존 Kafka 계약을 그대로 사용합니다.
 
 > **운영 결정(2026-12-29)**: DB 상태 변경 이벤트(글·댓글·채팅·좋아요·북마크·팔로우·계정·차단·신고·관리 조치)는 Outbox와 Debezium으로 보냅니다. 양이 많은 행동 이벤트(조회·노출·동영상·검색·광고 노출/숨김/클릭)는 **FastAPI 직접 발행을 유지**하며 `ACTIVITY_OUTBOX_ENABLED=0`을 바꾸지 않습니다([부하 추정](#부하-추정)). 밀린 행은 A안, `published_at`·보관 정리는 확인 전용 Python 발행기로 처리합니다. 운영 절차는 [전환 런북](../../docs/handoff/debezium-outbox-cutover.md)을 따릅니다.
+>
+> **결정(2026-12-30)**: Kafka Connect는 Source(Debezium) 전용으로 두고 MongoDB 적재는 Python 컨슈머를 유지합니다([ADR 0001](../../docs/adr/0001-keep-python-mongodb-consumers.md)).
 
 발행 범위는 두 경계로 정합니다. 둘 다 Outbox `id`이며 경계보다 작은 행은 보내지 않습니다.
 

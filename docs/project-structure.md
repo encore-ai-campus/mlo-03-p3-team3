@@ -68,6 +68,7 @@ docs/
 ├── development-guide.md    # 설치·Git·PR·라벨·배포 공통 규칙
 ├── project-structure.md    # 이 문서
 ├── team-skills.md          # 팀 공용 스킬 사용 예시
+├── adr/                    # 아키텍처 결정 기록(README.md 색인, 0001: MongoDB 적재 Python 컨슈머 유지)
 ├── post-create.md          # 게시글 작성·수정·삭제 API 사용법
 ├── data/                   # 데이터 레이크의 메타데이터 규칙(metadata.md), 표가 겹치지 않게 하는 규칙(table-rules.md), Hive 버전과 설치 계획(hive.md), 골드·AI-ready 데이터 사전(gold-dictionary.md) 초안
 ├── design/                 # ERD(erd.md)·API 명세서(api-spec.md 공통, api-spec-user.md 사용자, api-spec-admin.md 관리자)·SNS 백엔드 기능 분할(sns-backend-features.md) 초안, 검색 성능·부하 테스트 계획(search-performance-plan.md), 추천 알고리즘 참고 기록(recommendation-reference.md), 작성자 주간 성장 파이프라인 설계와 Phase 1 측정 기록(creator-growth-pipeline.md, creator-growth-phase1-record.md)
