@@ -25,6 +25,12 @@ def db():
     with engine.begin() as db:
         for name in ("tmi", "tmi_admin"):
             db.execute(text(f"ATTACH DATABASE ':memory:' AS {name}"))
+        db.execute(
+            text(
+                "CREATE TABLE tmi_admin.pipeline_runs "
+                "(id INTEGER PRIMARY KEY, job, partition_dt, status, rows_written)"
+            )
+        )
         db.execute(text("CREATE TABLE tmi.search_keywords (id, normalized, review_status)"))
         db.execute(
             text(
@@ -62,6 +68,35 @@ def db():
             )
     yield engine
     engine.dispose()
+
+
+def record_run(db, name, count, status="success", day=DAY):
+    with db.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO tmi_admin.pipeline_runs (job,partition_dt,status,rows_written) "
+                "VALUES (:name,:day,:status,:count)"
+            ),
+            dict(name=name, day=day, status=status, count=count),
+        )
+
+
+def test_missing_or_unsuccessful_inputs_keep_previous_candidates(db):
+    record_run(db, "search_daily", 5)
+    record_run(db, "trend_daily", 1, day=DAY - timedelta(days=1))
+    for name in ("trend_daily", "search_daily"):
+        for state in ("failed", "running"):
+            record_run(db, name, 0, state)
+            with pytest.raises(SystemExit, match=name):
+                job.require_inputs(db, DAY)
+        record_run(db, name, 5)
+    assert job.require_inputs(db, DAY) == 5
+    with db.begin() as c:
+        c.execute(text("DELETE FROM tmi_admin.trend_keywords_hourly"))
+    with pytest.raises(SystemExit, match="trend_daily"):
+        job.require_inputs(db, DAY)
+    record_run(db, "trend_daily", 0)
+    assert job.require_inputs(db, DAY) == 5
 
 
 def test_replay_keeps_review_and_ignores_other_sources(db):
@@ -172,6 +207,10 @@ def test_thresholds_snapshots_and_gold_replay(spark, db, tmp_path, monkeypatch):
         job.FACT,
         DAY,
     )
+    record_run(db, "search_daily", len(searches))
+    with pytest.raises(SystemExit, match="trend_daily"):
+        job.build(lake, db, DAY)
+    record_run(db, "trend_daily", 7)
     missing = job.compute(lake, db, DAY).collect()
     assert {r.keyword_id for r in missing} == {1, 2, 3}
     assert all(
@@ -221,3 +260,25 @@ def test_thresholds_snapshots_and_gold_replay(spark, db, tmp_path, monkeypatch):
         assert items[1]["growth_rate"] == float(available.growth_rate)
         assert items[1]["zero_rate"] == float(available.zero_rate)
         assert items[1]["search_to_post_ratio"] == float(available.search_to_post_ratio)
+
+    # 실패한 최신 실행, 남은 이전 Gold 또는 누락된 트렌드가 기존 후보를 지우면 안 된다.
+    for name, n, status in (
+        ("trend_daily", 0, "failed"),
+        ("search_daily", 0, "failed"),
+        ("search_daily", 0, "success"),
+    ):
+        record_run(db, name, n, status)
+        with pytest.raises(SystemExit, match=name):
+            job.build(lake, db, DAY)
+        record_run(db, name, len(searches) if name == "search_daily" else 7)
+        assert lake.read(job.TABLE, [DAY]).count() == 3
+        with Session(db) as s:
+            assert service.list_topics(s, DAY, 100, metrics=True)["items"] == items
+
+    # 두 작업은 성공했지만 심사에서 모두 빠졌을 때만 정상 0개로 교체한다.
+    with db.begin() as c:
+        c.execute(text("UPDATE tmi.search_keywords SET review_status='excluded'"))
+    assert job.build(lake, db, DAY) == 0
+    assert lake.read(job.TABLE, [DAY]).isEmpty()
+    with Session(db) as s:
+        assert not service.list_topics(s, DAY, 100, metrics=True)["items"]
