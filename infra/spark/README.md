@@ -201,18 +201,19 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 ### 앞 작업 확인
 
-일반 배치는 앞 작업이 끝나야 생기는 HDFS의 `_SUCCESS`를 작업 안에서 확인합니다. 검색 예약처럼 `run_batch.sh`에서 이력까지 확인하는 검사는 아직 넣지 않았습니다. **`member_retention`과 `creator_weekly`는 나중에 되살릴 수 없는 DB 사본부터 뜨므로, 실행 전에 막으면 그날 사본을 잃습니다.**
+`clean`을 읽는 배치는 [silver.py](../../data-pipelines/transforms/silver.py)의 `require`로 그날의 `lake_daily`가 성공했고 중요 품질 검사(`DQ-U03`, `C03`, `C04`)를 통과했는지 확인합니다. 아니면 결과를 바꾸지 않고 실패로 끝납니다. **나중에 되살릴 수 없는 DB 사본은 확인하기 전에 뜹니다.** `run_batch.sh`에서 미리 막으면 그날 사본을 잃습니다.
 
-| 작업 | 지금 확인하는 것 | 이력 검사를 더할 때 |
-| --- | --- | --- |
-| `ad_mart` | `lake_daily`의 `clean/ad_events` | `lake_daily` 성공. 소재 사본을 뜬 뒤에 검사 |
-| `feed_daily` | `lake_daily`의 `clean/post_exposures`, `db_daily`의 글 사본 | `lake_daily`와 `db_daily` 성공. 시작할 때 검사 |
-| `feed_ranking` | 확정된 `feed_daily` 결과의 날 수 | 필요 없음. 빠진 날은 빼고 만듦 |
-| `safety_daily` | `lake_daily`의 `clean/post_exposures` | `lake_daily` 성공. 사건 사본을 뜬 뒤에 검사 |
-| `member_retention` | 글 사본, 회원의 활동일 | 회원 사본을 뜬 뒤에 검사 |
-| `creator_weekly` | 월요일에 `lake_daily`의 최신 성공 이력까지 확인 | 이미 있음 |
+| 작업 | 확인하는 것 |
+| --- | --- |
+| `members_daily`, `trend_daily`, `usage_daily` | `require` |
+| `ad_mart` | 첨부 사본, 소재 사본을 뜬 뒤 `require` |
+| `feed_daily` | `require`, `db_daily`의 글 사본 |
+| `safety_daily` | 사건 사본을 뜬 뒤 `require`, 노출 기록이 빠진 날이 없는지 |
+| `feed_ranking` | 확정된 `feed_daily` 결과의 날 수. 빠진 날은 빼고 만듭니다 |
+| `member_retention` | 글 사본, 회원의 활동일 |
+| `creator_weekly` | 월요일에 `lake_daily`의 최신 성공 이력과 한 주의 품질 검사 |
 
-남은 틈은 하나입니다. `lake_daily`가 중요 품질 검사에서 실패해도 `clean`은 이미 완성돼, 이를 읽는 작업이 그대로 돕니다. 막으려면 대상일의 최신 `pipeline_runs`가 `success`인지 보는 함수를 `daily.py`에 두고 위 위치에서 부릅니다. 예약 실행에만 적용하고 날짜를 지정한 복구는 막지 않습니다. 막힌 작업은 10분 간격으로 세 번까지만 다시 시도하므로, 그 뒤의 복구 절차와 함께 넣어야 합니다.
+막힌 작업은 10분 간격으로 세 번까지 시도합니다. 그 뒤에는 `lake_daily`를 고쳐 다시 돌리고 [그날을 다시 계산](../../data-pipelines/workflows/README.md#다시-계산하기)합니다. 날짜를 지정한 실행도 같은 조건을 봅니다.
 
 ### 동시 실행 시험 절차
 
