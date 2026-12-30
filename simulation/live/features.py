@@ -13,6 +13,10 @@ from collections.abc import Callable
 KNOWN: dict[str, Callable[[dict, dict], bool]] = {
     # 검색 결과를 누른 것과 탭·정렬을 바꾼 것
     "search_click": lambda paths, shapes: "SearchTracking" in shapes,
+    # 추천 글의 관심 없음
+    "not_interested": lambda paths, shapes: "/api/posts/{post_id}/hide" in paths,
+    # 노출이 시작된 시각. 관심 없음과 같은 날 더했다. 옛 서버는 모르는 값이 든 기록을 버린다
+    "started_at": lambda paths, shapes: "/api/posts/{post_id}/hide" in paths,
     # 채팅의 물음표 공감
     "question": lambda paths, shapes: "question" in str(shapes.get("ReactionSet")),
 }

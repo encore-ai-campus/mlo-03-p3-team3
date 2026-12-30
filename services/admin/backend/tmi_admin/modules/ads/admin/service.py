@@ -34,6 +34,7 @@ from tmi_admin.modules.ads.models import (
     WAITING_REVIEW,
     AdAccount,
     AdCampaign,
+    AdClick,
     AdCreative,
     AdDailyDelivery,
     AdGroup,
@@ -43,7 +44,7 @@ from tmi_admin.modules.ads.models import (
     Advertiser,
 )
 from tmi_admin.modules.media import storage
-from tmi_admin.modules.moderation.models import DetectionPolicy
+from tmi_admin.modules.moderation.models import DetectionPolicy, Report
 from tmi_admin.modules.posts.models import Hashtag, MediaAsset, Post
 from tmi_admin.modules.posts.tags import normalize_tag
 from tmi_admin.modules.search.models import SearchKeyword
@@ -139,7 +140,7 @@ def delivery_status(db: Session, row: AdCampaign) -> str:
 
 
 def campaign_data(db: Session, row: AdCampaign) -> dict:
-    served, spend, _ = _spent(db, row.id)
+    served, spend, today = _spent(db, row.id)
     return {
         "id": row.id,
         "advertiser_id": row.advertiser_id,
@@ -161,6 +162,7 @@ def campaign_data(db: Session, row: AdCampaign) -> dict:
         "suspend_reason": row.suspend_reason,
         "served": served,
         "spend": spend,
+        "today_spend": today,
         "created_at": timestamp(row.created_at),
         "updated_at": timestamp(row.updated_at),
     }
@@ -268,7 +270,12 @@ PRESENT = {
 
 
 def list_advertisers(
-    db: Session, limit: int, cursor: str | None, status: str | None, q: str | None = None
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    status: str | None,
+    q: str | None = None,
+    number: int | None = None,
 ) -> dict:
     stmt = select(Advertiser)
     if q:
@@ -280,7 +287,7 @@ def list_advertisers(
         )
     if status:
         stmt = stmt.where(Advertiser.status == status)
-    return page(db, stmt, Advertiser, limit, cursor, lambda row: advertiser_data(db, row))
+    return page(db, stmt, Advertiser, limit, cursor, lambda row: advertiser_data(db, row), number)
 
 
 def get_advertiser(db: Session, advertiser_id: int) -> dict:
@@ -375,6 +382,30 @@ def _owned(db: Session, row: AdCampaign) -> dict:
     return campaign_data(db, row) | {
         "advertiser_name": owner["name"],
         "advertiser_handle": owner["handle"],
+        "clicks": db.scalar(
+            select(func.count(AdClick.impression_id)).where(AdClick.campaign_id == row.id)
+        ),
+    }
+
+
+def _campaign_totals(db: Session, stmt) -> dict:
+    """조건에 맞는 모든 캠페인의 누적 결과."""
+    found = stmt.with_only_columns(AdCampaign.id)
+    served, spend = db.execute(
+        select(func.sum(AdDailyDelivery.served), func.sum(AdDailyDelivery.spend)).where(
+            AdDailyDelivery.campaign_id.in_(found)
+        )
+    ).one()
+    count, budget = db.execute(
+        stmt.with_only_columns(func.count(AdCampaign.id), func.sum(AdCampaign.total_budget))
+    ).one()
+    clicks = select(func.count(AdClick.impression_id)).where(AdClick.campaign_id.in_(found))
+    return {
+        "campaigns": count,
+        "served": int(served or 0),
+        "clicks": db.scalar(clicks),
+        "spend": int(spend or 0),
+        "total_budget": int(budget or 0),
     }
 
 
@@ -385,6 +416,7 @@ def list_campaigns(
     advertiser_id: int | None,
     status: str | None,
     review_status: str | None = None,
+    number: int | None = None,
 ) -> dict:
     stmt = select(AdCampaign)
     if review_status:
@@ -395,7 +427,8 @@ def list_campaigns(
         over = AdCampaign.status.in_(("active", "paused")) & (AdCampaign.ends_at <= utcnow())
         same = AdCampaign.status == status
         stmt = stmt.where(same | over if status == "ended" else same & ~over)
-    return page(db, stmt, AdCampaign, limit, cursor, lambda row: _owned(db, row))
+    result = page(db, stmt, AdCampaign, limit, cursor, lambda row: _owned(db, row), number)
+    return result | {"summary": _campaign_totals(db, stmt)} if number else result
 
 
 def get_campaign(db: Session, campaign_id: int) -> dict:
@@ -411,8 +444,33 @@ def get_campaign(db: Session, campaign_id: int) -> dict:
         select(AdCreative).where(AdCreative.ad_group_id.in_(creatives)).order_by(AdCreative.id)
     ):
         creatives[creative.ad_group_id].append(_review_item(db, creative))
-    return _owned(db, row) | {
-        "groups": [group_data(db, g) | {"creatives": creatives[g.id]} for g in groups]
+    data = _owned(db, row)
+    balance = _balance(db, row.advertiser_id)
+    reasons = []
+    if data["delivery_status"] in ("ACTIVE", "EXHAUSTED"):
+        minimum = row.bid_amount if row.bid_type == "cpc" else 1
+        if row.daily_budget - data["today_spend"] < minimum:
+            reasons.append("하루 예산 부족")
+        if row.total_budget - data["spend"] < minimum:
+            reasons.append("총예산 부족")
+        if row.bid_type == "cpc" and balance < minimum:
+            reasons.append("광고주 잔액 부족")
+        active = [g for g in groups if g.status == "active"]
+        if not active:
+            reasons.append("활성 그룹 없음")
+        elif not any(
+            c["enabled"] and c["review_status"] == "approved"
+            for g in active
+            for c in creatives[g.id]
+        ):
+            reasons.append("송출 가능한 승인 소재 없음")
+        hour = (utcnow() + KST).hour
+        if not reasons and data["today_spend"] * 24 >= row.daily_budget * (hour + 1):
+            reasons.append("시간대별 예산 배분 대기")
+    return data | {
+        "delivery_reasons": reasons,
+        "low_balance": row.bid_type == "cpc" and balance < 2 * row.bid_amount,
+        "groups": [group_data(db, g) | {"creatives": creatives[g.id]} for g in groups],
     }
 
 
@@ -659,6 +717,29 @@ def _review_item(db: Session, row: AdCreative) -> dict:
     }
 
 
+def related_reports(db: Session, creative_id: int) -> dict:
+    row = db.get(AdCreative, creative_id)
+    if row is None:
+        raise not_found()
+    owner = _advertiser_user_id(db, db.get(AdGroup, row.ad_group_id))
+
+    def count(kind, target):
+        return db.scalar(
+            select(func.count())
+            .select_from(Report)
+            .where(
+                Report.target_type == kind, Report.target_id == target, Report.active_marker == 1
+            )
+        )
+
+    return {
+        "account": count("user", owner),
+        "post": count("post", row.landing_post_id)
+        if row.landing_type == "post" and row.landing_post_id
+        else None,
+    }
+
+
 def get_creative(db: Session, creative_id: int) -> dict:
     row = db.get(AdCreative, creative_id)
     if row is None:
@@ -666,13 +747,19 @@ def get_creative(db: Session, creative_id: int) -> dict:
     return _review_item(db, row)
 
 
-def list_creatives(db: Session, limit: int, cursor: str | None, review_status: str | None) -> dict:
+def list_creatives(
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    review_status: str | None,
+    number: int | None = None,
+) -> dict:
     stmt = select(AdCreative)
     if review_status == "pending":
         stmt = stmt.where(WAITING_REVIEW)
     elif review_status:
         stmt = stmt.where(AdCreative.review_status == review_status)
-    return page(db, stmt, AdCreative, limit, cursor, lambda row: _review_item(db, row))
+    return page(db, stmt, AdCreative, limit, cursor, lambda row: _review_item(db, row), number)
 
 
 def review(db: Session, user: User, creative_id: int, payload: Review) -> dict:

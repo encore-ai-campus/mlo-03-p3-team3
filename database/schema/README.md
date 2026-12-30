@@ -38,7 +38,9 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 | `search_reformulations_daily` | +1 | +5 | +1 | 0 |
 | 세 표 모두 포함한 `tmi_admin` | 32 | 258 | 32 | 11 |
 
-세 표가 모두 있으면 전체 71개 표와 71개 자산이 일치해야 한다. 028~030은 팀 예약 전 임시 번호다. 병합 전에 중복 여부를 확인하고 적용 이력과 대조한다. 자세한 순서는 [DB 검토 기록](../../docs/design/search-storage-review.md)을 참고한다.
+030까지 적용하면 전체 71개 표와 71개 자산이 일치해야 한다. 자세한 순서는 [DB 검토 기록](../../docs/design/search-storage-review.md)을 참고한다.
+
+031 포함 신규 설치본은 `tmi_admin`에 표 35개, 컬럼 302개, PK가 있는 표 35개, FK 12개가 있다. 세 DB 전체는 표와 자산이 각 74개다. `verify.sql`의 계정 성장 지표 정의와 품질 규칙 수는 각각 4이며, 주별 게시 행 수 불일치 조회는 0행이어야 한다.
 
 `matches_production`이 1이면 운영 기준 버전과 일치한다. 스키마 조회에 표의 세 DB가 모두 `utf8mb4` / `utf8mb4_unicode_ci`로 표시되어야 한다. 마지막 세 조회는 각각 0행이어야 한다. 결과가 다르면 앱을 연결하기 전에 원인을 확인한다.
 
@@ -111,3 +113,10 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 2. 새 표와 자산 등록만 추가합니다. DDL은 자동 커밋되며 메타데이터 잠금 대기나 오류가 발생하면 중단합니다. 기존 동명 표가 있으면 자동으로 수정하지 않으므로 `SHOW CREATE TABLE tmi_admin.search_quality_hourly`를 설치본과 대조합니다. 자산 등록과 기존 검색량이 유지되는지도 확인합니다.
 3. 집계 계정에는 새 표의 SELECT·INSERT·DELETE, 관리자 앱에는 SELECT만 부여합니다. [검색 품질 집계](../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md)를 검색 Gold 성공 후 날짜별로 실행해 자료를 채우고 관리자 화면의 수치를 대조합니다. 기존 시간별 집계의 0을 클릭 수로 복사하지 않습니다.
 4. 호환성에 문제가 있으면 새 집계 실행을 중지하고 기존 조회 코드로 복귀합니다. 이전 앱과 두 이용 집계는 계속 기존 표만 사용합니다. 검색 품질의 새 표와 저장된 행은 보존합니다. 계정 변경과 운영 환경 적용은 별도 작업입니다.
+
+## 계정 성장 분석 제공 및 보상 후보 심사 (#515)
+
+1. 기존 DB는 030까지 적용했는지 확인하고 스키마, 자산·지표·품질 정의를 백업한 뒤 [031번 SQL](../migrations/031_create_creator_admin_tables.sql)을 한 번 적용한다. 세 표를 추가한 뒤 메타데이터를 등록한다. DDL은 암시적으로 커밋한다. 잠금 대기나 오류가 발생하면 중단하고 `SHOW CREATE TABLE`과 메타데이터를 대조한다.
+2. [격리 로컬 앱 권한](../../infra/local/grants.sql)은 새 표를 조회하고 심사와 감사에 INSERT할 수 있다. [별도 로컬 게시 계정](../../infra/local/creator-weekly-grants.sql)의 기본 DB는 `tmi_admin`이다. 운영 권한은 별도로 승인받는다.
+3. [Gold 게시 검증](../../docs/design/creator-growth-admin-serving.md#3-게시-재처리와-심사-연결) 후 `CREATOR_GROWTH_ENABLED=1`인 관리자 API 슬롯과 화면을 차례로 연다. 문제가 생기면 메뉴와 심사 쓰기를 설정으로 닫고 게시 작업을 중지한다. 추가한 표와 심사·감사 기록을 보존한다.
+4. 주 지표와 게시 상태는 주 종료 365일 후 주 단위로 삭제한다. 730일이 지난 심사 및 해당 감사는 승인된 작업에서 함께 정리한다. 앱과 게시 계정에 심사·감사 수정 또는 삭제 권한을 주지 않는다.

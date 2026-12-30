@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tmi_admin.core.errors import AppError, not_found
-from tmi_admin.core.pagination import older_than, split_page
+from tmi_admin.core.pagination import read_page
 from tmi_admin.db.base import utcnow
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.actions.service import audit, conflict
@@ -34,7 +34,14 @@ def describe(row: SearchKeyword) -> dict:
     }
 
 
-def keywords(db: Session, limit: int, cursor: str | None, q: str, status: ReviewStatus | None):
+def keywords(
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    q: str,
+    status: ReviewStatus | None,
+    number: int | None = None,
+):
     stmt = select(SearchKeyword)
     if status:
         stmt = stmt.where(SearchKeyword.review_status == status)
@@ -48,12 +55,8 @@ def keywords(db: Session, limit: int, cursor: str | None, q: str, status: Review
             SearchKeyword.normalized.contains(term, autoescape=True),
         )
     seen, key = SearchKeyword.first_seen_at, SearchKeyword.id
-    condition = older_than(seen, key, cursor)
-    if condition is not None:
-        stmt = stmt.where(condition)
-    rows = list(db.scalars(stmt.order_by(seen.desc(), key.desc()).limit(limit + 1)))
-    page, token = split_page(rows, limit, lambda row: (row.first_seen_at, row.id))
-    return {"items": [describe(row) for row in page], "next_cursor": token}
+    rows, place = read_page(db, stmt, seen, key, limit, cursor, number)
+    return {"items": [describe(row[0]) for row in rows], **place}
 
 
 def review(db: Session, actor: User, keyword_id: int, payload: KeywordReview) -> dict:

@@ -20,11 +20,11 @@ def summary(report):
     }
 
 
-def reports(db, limit, cursor, status):
+def reports(db, limit, cursor, status, number=None):
     stmt = select(Report)
     if status:
         stmt = stmt.where(Report.status == status)
-    return page(db, stmt, Report, limit, cursor, summary)
+    return page(db, stmt, Report, limit, cursor, summary, number)
 
 
 def detail(db, user, incident_id, reveal=False):

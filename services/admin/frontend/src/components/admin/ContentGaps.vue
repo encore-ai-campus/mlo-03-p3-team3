@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from './ConsoleIcon.vue'
 import { computed, inject, ref, watch } from 'vue'
 import { reviewTopic, useTopics } from '../../api/admin/gaps'
 import RequestStatus from './RequestStatus.vue'
@@ -46,7 +47,7 @@ async function save(row, status, reason) {
       <h2>검색 수요와 공개 글</h2>
       <div class="tools">
         <label>기준일 <input v-model="day" type="date" :max="yesterday" required></label>
-        <button :disabled="!day || busy" @click="reload">새로고침</button>
+        <button class="with-icon" :disabled="!day || busy" @click="reload"><ConsoleIcon name="refresh" />새로고침</button>
       </div>
     </div>
     <p class="muted">한국 시간 하루에 회원 5명 이상이 찾은 승인 검색어를 최대 100개까지 표시합니다.

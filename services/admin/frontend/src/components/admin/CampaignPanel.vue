@@ -21,6 +21,10 @@ const steps = computed(() => [
   ...(['admin', 'ad_manager'].includes(role?.value) && !row.value.suspended_at ? campaignSteps(row.value.status) : []),
 ])
 const review = (decision, reason) => api(path + '/review', { method: 'PATCH', body: { decision, reason } })
+const budgets = computed(() => [
+  ['오늘', row.value.today_spend, row.value.daily_budget],
+  ['전체', row.value.spend, row.value.total_budget],
+].filter(([, spent, limit]) => spent != null && limit > 0))
 const change = (step, reason) => api(`${path}/${step}`, { method: 'POST', body: { reason } })
 // 소재를 심사한 뒤 바로 캠페인을 심사할 수 있게 목록으로 돌아가지 않는다.
 async function refresh(message) {
@@ -41,11 +45,18 @@ async function refresh(message) {
       <div><dt>기간</dt><dd>{{ when(row.starts_at) }} ~ {{ when(row.ends_at) }}</dd></div>
       <div><dt>예산</dt><dd>하루 {{ won(row.daily_budget) }}, 전체 {{ won(row.total_budget) }}</dd></div>
       <div><dt>단가</dt><dd>{{ row.bid_type === 'cpc' ? '클릭 1회' : '1,000회 노출' }} {{ won(row.bid_amount) }}</dd></div>
-      <div><dt>성과</dt><dd>{{ row.served.toLocaleString('ko-KR') }}회 내보냄, {{ won(row.spend) }} 사용</dd></div>
+      <div><dt>성과</dt><dd>{{ row.served.toLocaleString('ko-KR') }}회 내보냄, 클릭 {{ (row.clicks ?? 0).toLocaleString('ko-KR') }}회, {{ won(row.spend) }} 사용</dd></div>
       <div v-if="row.submitted_at"><dt>심사 요청</dt><dd>{{ when(row.submitted_at) }}</dd></div>
       <div v-if="row.review_note"><dt>심사 의견</dt><dd>{{ row.review_note }}</dd></div>
       <div v-if="row.suspend_reason"><dt>중단 사유</dt><dd>{{ row.suspend_reason }}</dd></div>
     </dl>
+    <div v-for="[label, spent, limit] in budgets" :key="label" class="stack">
+      <label>{{ label }} 예산 사용률 {{ (spent * 100 / limit).toFixed(1) }}% · 남은 금액 {{ won(Math.max(0, limit - spent)) }}
+        <progress :value="spent" :max="limit" />
+      </label>
+    </div>
+    <p v-if="row.delivery_reasons?.length" class="warn">송출 제한 · {{ row.delivery_reasons.join(' · ') }}</p>
+    <p v-else-if="row.low_balance && row.delivery_status === 'ACTIVE'" class="warn">잔액이 클릭 두 번의 비용보다 적습니다.</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="row.review_status === 'PENDING' && row.delivery_status !== 'ENDED'">
       <h3>캠페인 심사</h3>

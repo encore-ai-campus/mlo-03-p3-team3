@@ -5,7 +5,7 @@ import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
 import {display} from "../numbers"
 import {when} from "../format"
-const {data,busy,error,reload}=useReport("retention")
+const {data,busy,error,reload}=useReport("retention", { refreshOnSameQuery: true })
 const days=[1,7,30]
 const steps=['가입','첫 열람','첫 팔로우 또는 글','첫 반응']
 </script>

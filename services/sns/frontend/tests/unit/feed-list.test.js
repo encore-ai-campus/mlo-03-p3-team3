@@ -74,12 +74,19 @@ it('광고를 서버가 정한 칸 바로 앞 글 뒤에 놓고, 그 글이 이�
   expect(list.placeAds([], { items: [{ id: 1 }] })).toEqual([])
 })
 
-it('광고를 누르면 게시물·프로필·외부 주소로 연결하고 외부 주소만 새 탭으로 연다', () => {
+it('게시물·프로필 광고는 내부로 연결하고 URL 광고는 시연 화면으로 보낸다', () => {
   expect(list.adLink({ type: 'post', handle: 'cafe', post_id: 7 })).toEqual({ href: '#/post/7', label: '게시물 보기' })
   expect(list.adLink({ type: 'profile', handle: 'cafe' })).toEqual({ href: '#/profile/cafe', label: '프로필 보기' })
   expect(list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a' })).toEqual({
-    href: 'https://cafe.example/a', label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer',
+    href: '/TMI-ad-preview.html?demo-ad=all', label: '시연용 가상 광고', demo: true,
   })
   const label = link_type => list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a', link_type }).label
-  expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(['자세히 보기', '구매하러 가기', '지원하기', '신청하기', '자세히 보기'])
+  expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(Array(5).fill('시연용 가상 광고'))
+})
+
+it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한다', () => {
+  const landing = { type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item' }
+  const link = list.adLink(landing)
+  expect(link.href).toBe('/TMI-ad-preview.html?demo-ad=ongyeol_knit')
+  expect(link.demo).toBe(true)
 })

@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query
 
 from tmi_admin.common.deps import Db
-from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
+from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit, PageNumber
 from tmi_admin.modules.admin.access import Operator
 from tmi_admin.modules.search import service
 from tmi_admin.modules.search.schemas import KeywordReview, ReviewStatus
@@ -17,10 +17,11 @@ def list_keywords(
     user: Operator,
     limit: Limit = DEFAULT_LIMIT,
     cursor: str | None = None,
+    page: PageNumber = None,
     q: Annotated[str, Query(max_length=80)] = "",
     status: ReviewStatus | None = None,
 ) -> dict:
-    return service.keywords(db, limit, cursor, q, status)
+    return service.keywords(db, limit, cursor, q, status, page)
 
 
 @router.patch("/{keyword_id}")

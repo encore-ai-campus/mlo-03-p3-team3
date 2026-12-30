@@ -4,7 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from tmi_admin.core.errors import not_found
-from tmi_admin.core.pagination import older_than, split_page
+from tmi_admin.core.pagination import read_page
 from tmi_admin.db.base import utcnow
 from tmi_admin.modules.accounts.models import Profile, User
 from tmi_admin.modules.admin.models import AuditLog
@@ -16,15 +16,9 @@ def timestamp(value):
     return value.isoformat(timespec="seconds") + "Z" if value else None
 
 
-def page(db: Session, stmt, model, limit, cursor, present):
-    condition = older_than(model.created_at, model.id, cursor)
-    if condition is not None:
-        stmt = stmt.where(condition)
-    rows = list(
-        db.scalars(stmt.order_by(model.created_at.desc(), model.id.desc()).limit(limit + 1))
-    )
-    items, token = split_page(rows, limit, lambda row: (row.created_at, row.id))
-    return {"items": [present(row) for row in items], "next_cursor": token}
+def page(db: Session, stmt, model, limit, cursor, present, number=None):
+    rows, place = read_page(db, stmt, model.created_at, model.id, limit, cursor, number)
+    return {"items": [present(row[0]) for row in rows], **place}
 
 
 def user_data(user: User):
@@ -43,7 +37,7 @@ def user_data(user: User):
     }
 
 
-def users(db, limit, cursor, q, status):
+def users(db, limit, cursor, q, status, number=None):
     stmt = select(User).join(Profile)
     if q:
         stmt = stmt.where(
@@ -62,7 +56,7 @@ def users(db, limit, cursor, q, status):
         )
     elif status:
         stmt = stmt.where(User.status == status)
-    return page(db, stmt, User, limit, cursor, user_data)
+    return page(db, stmt, User, limit, cursor, user_data, number)
 
 
 def user_detail(db, handle):
@@ -108,7 +102,7 @@ def post_data(post: Post):
     }
 
 
-def posts(db, limit, cursor, q, status):
+def posts(db, limit, cursor, q, status, number=None):
     # 광고용 글은 광고 관리에서 다룬다.
     stmt = select(Post).where(Post.status != "ad")
     if q:
@@ -121,7 +115,7 @@ def posts(db, limit, cursor, q, status):
         )
     if status:
         stmt = stmt.where(Post.status == status)
-    return page(db, stmt, Post, limit, cursor, post_data)
+    return page(db, stmt, Post, limit, cursor, post_data, number)
 
 
 def post_detail(db, post_id):
@@ -137,7 +131,7 @@ def audit_data(row):
         "actor_id": row.actor_id,
         "action": row.action,
         "target_type": row.target_type,
-        "target_id": row.target_id,
+        "target_id": str(row.target_id) if row.action == "creator.review" else row.target_id,
         "before_state": row.before_state,
         "after_state": row.after_state,
         "reason": row.reason,
@@ -146,7 +140,9 @@ def audit_data(row):
     }
 
 
-def audit_history(db, user, limit, cursor, actor, action, target_type, target_id, start, end):
+def audit_history(
+    db, user, limit, cursor, actor, action, target_type, target_id, start, end, number=None
+):
     stmt = select(AuditLog)
     if user.role != "admin":
         stmt = stmt.where(AuditLog.actor_id == user.id)
@@ -165,7 +161,7 @@ def audit_history(db, user, limit, cursor, actor, action, target_type, target_id
         stmt = stmt.where(AuditLog.created_at >= start.astimezone(UTC).replace(tzinfo=None))
     if end:
         stmt = stmt.where(AuditLog.created_at < end.astimezone(UTC).replace(tzinfo=None))
-    result = page(db, stmt, AuditLog, limit, cursor, audit_data)
+    result = page(db, stmt, AuditLog, limit, cursor, audit_data, number)
     ids = {row["actor_id"] for row in result["items"]}
     handles = dict(db.execute(select(User.id, User.handle).where(User.id.in_(ids))).all())
     for row in result["items"]:

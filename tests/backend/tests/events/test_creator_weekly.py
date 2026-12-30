@@ -6,7 +6,7 @@
 import json
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -102,24 +102,26 @@ def test_each_action_is_in_the_korean_day_it_was_taken(spark, store, db):
     act(db, 3, kst(DAY, 24))  # 월요일 00:00 KST는 다음 날
     act(db, 4, kst(DAY - timedelta(days=6), 12), kind="warn", target="comment")
 
-    assert job.run_day(spark, store, db, DAY) == {job.ACTIONS: 2}
+    assert job.copy_actions(spark, store, db, job.week_days(DAY - timedelta(days=6)))[DAY] == 2
     assert ids(store, DAY) == {1, 2}
     assert ids(store, DAY - timedelta(days=6)) == {4}
     for n in range(1, 6):  # 조치가 없는 날도 빈 사본이 있어 다 뜬 것을 안다
         assert store.has(job.ACTIONS, DAY - timedelta(days=n))
     row = store.read(job.ACTIONS, [DAY]).where("id = 2").first().asDict()
     assert (row["action_type"], row["target_type"], row["target_id"]) == ("suspend", "user", 5)
-    assert row["created_at"] == datetime(2026, 12, 27, 14, 59, 24)
+    # collect()는 실행 기기의 시간대로 naive 값을 돌려준다.
+    assert row["created_at"].astimezone(UTC) == datetime(2026, 12, 27, 14, 59, 24, tzinfo=UTC)
     assert not {"reason", "operator_id", "idempotency_key"} & set(row)
 
 
 def test_a_finished_day_never_changes_and_a_missed_day_is_filled(spark, store, db):
     act(db, 1, kst(DAY - timedelta(days=1), 9))
-    job.run_day(spark, store, db, DAY - timedelta(days=1))
+    assert job.run_day(spark, store, db, DAY - timedelta(days=1)) == {job.ACTIONS: 1}
+    assert not store.has(job.FACT, DAY - timedelta(days=6))
     act(db, 2, kst(DAY - timedelta(days=1), 10))  # 이미 뜬 날에 늦게 들어온 행
     act(db, 3, kst(DAY, 9))
 
-    assert job.run_day(spark, store, db, DAY) == {job.ACTIONS: 1}
+    assert job.copy_actions(spark, store, db, [DAY - timedelta(days=1), DAY])[DAY] == 1
     assert ids(store, DAY - timedelta(days=1)) == {1}
     assert ids(store, DAY) == {3}
 
@@ -151,8 +153,8 @@ FOLLOWS = "follower_id BIGINT, followee_id BIGINT, created_at TIMESTAMP"
 
 
 def at(day: date, hour: float = 12) -> datetime:
-    """한국 시간 그날 hour시의 UTC(초 단위 없는 naive)."""
-    return bounds(day)[0].replace(tzinfo=None) + timedelta(hours=hour)
+    """한국 시간 그날 hour시. 시간대가 없으면 Spark가 실행 기기의 시간대로 읽는다."""
+    return bounds(day)[0] + timedelta(hours=hour)
 
 
 class Week:
@@ -503,23 +505,17 @@ class TestReceived:
         self_rows = mart.received_rows(store, [wed], posts).where("kind = 'like' AND is_self")
         assert pairs - self_rows.count() == 0  # 틀린 식: 4쌍 − 자기 행 4 = 0
 
-    def test_against_member_retention_received_the_only_gap_is_self_and_repeats(self, spark, store):
-        """지금 member_retention.RECEIVED와 같은 날을 셈. 차이는 자기 반응과 다시 켠 좋아요뿐."""
+    def test_received_keeps_ads_and_counts_repeated_likes_once(self, spark, store):
+        """자기 반응과 같은 날 다시 켠 좋아요를 빼고 광고 글의 반응은 호출부에서 거른다."""
         import mart
-        import member_retention
 
         wed = MONDAY + timedelta(days=2)
         sample(spark, store)
         posts = store.read("clean/posts", [SUNDAY])
-        posts.select("post_id", "author_id").createOrReplaceTempView("authors")
-        for name in ("reactions", "comment_changes", "relations"):
-            store.read(f"clean/{name}", [wed]).createOrReplaceTempView(name)
-        old = {row.user_id: row.asDict() for row in spark.sql(member_retention.RECEIVED).collect()}
         new = {row.user_id: row.asDict() for row in mart.received(store, [wed], posts).collect()}
-        # 작성자 1: 옛 계산 좋아요 4(3이 100에 두 번, 자기 1, 광고 글 300), 새 계산 2
-        assert (old[1]["received_like_count"], new[1]["received_like_count"]) == (4, 2)
-        assert (old[1]["received_comment_count"], new[1]["received_comment_count"]) == (2, 1)
-        assert old[2]["received_like_count"] == new[2]["received_like_count"] == 1
+        assert new[1]["received_like_count"] == 2  # 일반 글 100과 광고 글 300
+        assert new[1]["received_comment_count"] == 1
+        assert new[2]["received_like_count"] == 1
         # 광고 글(300)의 좋아요는 이 함수도 셈. 거르는 것은 부르는 쪽(creator_weekly)이다.
         rows = mart.received_rows(store, [wed], posts)
         assert rows.where("kind = 'like' AND is_self").count() == 1

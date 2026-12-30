@@ -31,7 +31,7 @@ from tmi_sns.modules.ads.models import (
     AdHiddenCreative,
     Advertiser,
 )
-from tmi_sns.modules.posts.models import Comment, Post
+from tmi_sns.modules.posts.models import Bookmark, Comment, Post
 
 # 위의 test_live_simulator가 simulation/live를 경로에 넣는다.
 words = importlib.import_module("words")
@@ -82,13 +82,14 @@ def test_clicks_match_what_the_advertiser_is_charged(world, engine, make_ad, sen
 def test_hidden_ads_do_not_come_back(world, engine, make_ad, sent, monkeypatch):  # noqa: F811
     make_ad(cap=99)
     monkeypatch.setattr(scenario, "AD_SKIP", 0)
+    monkeypatch.setattr(scenario, "AD_HIDE_CAP", 1)
     ads = EAGER | {"숨기기": "1"}
-    # 비율의 상한이 0.5라 여러 번 온다. 한 번 숨긴 뒤에는 그 사람에게 나오지 않아야 한다.
+    # 첫 노출에서 반드시 숨기고, 이후 방문에서 같은 광고가 다시 나오지 않는지 본다.
     _, folder, _ = go(
         monkeypatch, world, [visit(n, 0, ads=ads, queries=[], views=8) for n in range(8)]
     )
     rows = [row[5] for row in live.rows(folder, "ads.csv")]
-    assert rows and "hidden" in rows[-1] and sum("hidden" in row for row in rows) == 1
+    assert len(rows) == 1 and "hidden" in rows[0]
     with Session(engine) as db:
         assert db.scalar(select(func.count()).select_from(AdHiddenCreative)) == 1
     left = [m for m in sent if m["event_type"] == "ad.exposed"][-1]
@@ -97,6 +98,7 @@ def test_hidden_ads_do_not_come_back(world, engine, make_ad, sent, monkeypatch):
 
 def test_reactions_go_to_the_ad_post(world, engine, make_ad, monkeypatch):  # noqa: F811
     make_ad(cap=99)
+    monkeypatch.setattr(scenario, "UNDO_TOUCH", 1)
     monkeypatch.setattr(scenario, "AD_SKIP", 0)
     book = words.Book()
     book.pools["ad_comment", None, True] = [
@@ -108,6 +110,7 @@ def test_reactions_go_to_the_ad_post(world, engine, make_ad, monkeypatch):  # no
     go(monkeypatch, world, [visit(n, n, ads=ads, social=social, queries=[]) for n in range(2)])
     with Session(engine) as db:
         post = db.scalar(select(Post).where(Post.status == "ad"))
+        assert len(db.scalars(select(Bookmark).where(Bookmark.post_id == post.id)).all()) == 2
         assert post.like_count == 2 and post.comment_count >= 2
         said = set(db.scalars(select(Comment.content).where(Comment.post_id == post.id)))
     assert said == {"주문은 어떻게 해?"}

@@ -255,8 +255,12 @@ def test_shipped_config_is_ready_but_does_nothing():
 
 def test_only_deployed_features_are_used(world, monkeypatch):  # noqa: F811
     config, _ = world
-    assert live.abilities(config) == ["search_click", "question"]
-    assert live.abilities(config | {"off": ["question"]}) == ["search_click"]
+    assert live.abilities(config) == ["search_click", "not_interested", "started_at", "question"]
+    assert live.abilities(config | {"off": ["question"]}) == [
+        "search_click",
+        "not_interested",
+        "started_at",
+    ]
     with pytest.raises(SystemExit):
         live.abilities(config | {"off": ["없는 기능"]})
     old = {"components": {"schemas": {"ReactionSet": {"enum": ["heart", "like"]}}}}
@@ -276,6 +280,8 @@ def searched(monkeypatch) -> list[tuple[str, dict]]:
     monkeypatch.setattr(search, "log_event", log_event)
     monkeypatch.setattr(scenario, "OPEN_RESULT", 1.0)
     monkeypatch.setattr(scenario, "REFINE", 1.0)
+    # 여기서는 첫 쪽의 검색·정렬 변경만 센다. 다음 쪽은 test_live_groups에서 따로 검증한다.
+    monkeypatch.setattr(scenario, "NEXT_PAGE", 0.0)
     return out
 
 

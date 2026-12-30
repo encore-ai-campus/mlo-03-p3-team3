@@ -19,7 +19,7 @@ describe('회원 통계 갱신', () => {
     vi.stubGlobal('fetch', fetchMock.mockReset().mockImplementation(async url =>
       url.startsWith('/api/admin/members?') ? Response.json({ total: requests().length * 10 }) : Response.json({})))
     Object.assign(filters, {
-      hours: 0, start: '2026-12-18', end: '2026-12-20', compare: 'week_ago', unit: 'day', now, auto: true,
+      hours: 0, start: '2026-12-18', end: '2026-12-20', now,
     })
     scope = effectScope()
   })
@@ -37,7 +37,7 @@ describe('회원 통계 갱신', () => {
     const [initial] = urls()
     expect(Object.fromEntries(new URL(initial, 'http://localhost').searchParams)).toEqual({
       from: '2026-12-17T15:00:00.000Z', to: '2026-12-20T15:00:00.000Z',
-      compare: 'week_ago', granularity: 'day',
+      compare: 'previous', granularity: 'day',
     })
     expect(members.data.value.total).toBe(10)
 
@@ -48,7 +48,7 @@ describe('회원 통계 갱신', () => {
     expect(members.data.value.total).toBe(20)
   })
 
-  it('자동 갱신을 켜고 보이는 탭에서만 60초마다 같은 조건으로 한 번 재조회한다', async () => {
+  it('보이는 탭에서만 60초마다 같은 조건으로 한 번 재조회한다', async () => {
     const members = scope.run(() => useReport('members', { refreshOnSameQuery: true }))
     const tab = { hidden: false }
     vi.stubGlobal('document', tab)
@@ -61,11 +61,6 @@ describe('회원 통계 갱신', () => {
     expect(urls()).toEqual([initial, initial])
     expect(members.data.value.total).toBe(20)
 
-    filters.auto = false
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(urls()).toHaveLength(2)
-
-    filters.auto = true
     tab.hidden = true
     await vi.advanceTimersByTimeAsync(60_000)
     expect(urls()).toHaveLength(2)
@@ -89,7 +84,7 @@ describe('회원 통계 갱신', () => {
     expect(urls()).toHaveLength(3)
     expect(Object.fromEntries(new URL(urls().at(-1), 'http://localhost').searchParams)).toEqual({
       from: '2026-12-21T01:01:00.000Z', to: '2026-12-22T01:01:00.000Z',
-      compare: 'week_ago', granularity: 'hour',
+      compare: 'previous', granularity: 'hour',
     })
     expect(members.data.value.total).toBe(30)
   })
