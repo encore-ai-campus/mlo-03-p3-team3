@@ -15,7 +15,7 @@
   "raw.db_bookmarks": {"row": "북마크 하나의 하루", "job": "db_daily", "status": "built", "key": ["dt", "user_id", "post_id"], "source": "tmi.bookmarks"},
   "raw.db_follows": {"row": "팔로우 한 쌍의 하루", "job": "db_daily", "status": "built", "key": ["dt", "follower_id", "followee_id"], "source": "tmi.follows"},
   "raw.db_moderation_incidents": {"row": "안전 사건 한 건의 하루", "job": null, "status": "planned", "source": "tmi_admin.moderation_incidents", "request": 3},
-  "raw.db_moderation_actions": {"row": "조치 한 건의 하루", "job": null, "status": "planned", "source": "tmi_admin.moderation_actions", "request": 3},
+  "raw.db_moderation_actions": {"row": "제재 조치 한 건. 조치한 날 폴더", "job": "creator_weekly", "status": "built", "key": ["id"], "source": "tmi_admin.moderation_actions", "request": 6},
   "raw.db_reports": {"row": "신고 한 건의 하루", "job": null, "status": "planned", "source": "tmi.reports", "request": 3},
   "raw.db_appeals": {"row": "이의제기 한 건의 하루", "job": null, "status": "planned", "source": "tmi.appeals", "request": 3},
   "clean.events": {"row": "중복을 뺀 이벤트 하나", "job": "lake_daily", "status": "built", "key": ["event_id"]},

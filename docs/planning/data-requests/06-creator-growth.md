@@ -94,7 +94,7 @@ flowchart LR
 
 | 단계 | 저장 위치 | 새로 만들 것 | 이미 있는 것 |
 | --- | --- | --- | --- |
-| Bronze | HDFS `/raw` | 없음 | 토픽 4개 저장. 요청서 1의 `raw.db_posts`, `db_follows`, 5의 `raw.db_users`, 3의 `raw.db_moderation_actions` |
+| Bronze | HDFS `/raw` | 없음 | 토픽 4개 저장. 요청서 1의 `raw.db_posts`, `db_follows`, 5의 `raw.db_users`, 이 요청서의 `raw.db_moderation_actions` |
 | Silver | HDFS `/clean` | 없음 | 요청서 1의 `clean.posts`, `follows`, 5의 `clean.users`, `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes`, `account_events`, `safety_events` |
 | Gold | HDFS `/mart` | `fact_creator_week` | `post_daily`, `user_daily` |
 | AI-ready | HDFS `/ai` | `creator_growth_training`: 작성자의 8주와 그 뒤 4주의 결과 | 없음 |
@@ -108,7 +108,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Bronze | `raw.db_posts`, `raw.db_follows` | 활용 | `db_daily`(요청서 1) | 같은 DB 표의 사본은 하나(T1) |
 | Bronze | `raw.db_users` | 활용 | `member_retention`(요청서 5) | |
-| Bronze | `raw.db_moderation_actions` | 활용 | 요청서 3(작업 미정) | 조치 이벤트에 대상 종류(`target_type`)가 없어 사본으로 앎 |
+| Bronze | `raw.db_moderation_actions` | 신규 | 이 요청서(`creator_weekly`, 2026-12-30 담당자 결정) | 조치 이벤트에 대상 종류(`target_type`)가 없어 사본으로 앎 |
 | Silver | `clean.posts`, `clean.follows` | 활용 | `db_daily` | `author_id`, `post_status`(광고 글 포함), 팔로우한 시각 |
 | Silver | `clean.users` | 활용 | `member_retention` | 운영자를 빼고, `is_virtual`은 참고용 |
 | Silver | `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes` | 활용 | `lake_daily` | |

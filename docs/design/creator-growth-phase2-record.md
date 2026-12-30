@@ -123,7 +123,7 @@ develop 5f32f7e의 **실제 `db_daily.run_day()`** 로 로컬 MariaDB 사본(아
 
 | 대상 | 결정 | 상태 |
 | --- | --- | --- |
-| `raw.db_moderation_actions` 사본 | 담당자 결정(2026-12-30): 요청서 3의 담당이 없어 이 작업이 만듦 | 별도 PR(초안). 운영 `tmi_spark` 계정의 SELECT 권한은 따로 승인 |
+| `raw.db_moderation_actions` 사본 | 담당자 결정(2026-12-30): 요청서 3의 담당이 없어 이 작업이 만듦 | `creator_weekly.py`로 만듦([CREATOR_WEEKLY.md](../../data-pipelines/transforms/CREATOR_WEEKLY.md)). 운영 `tmi_spark` 계정의 SELECT 권한은 따로 승인 |
 | 그 밖 | 없음 | `clean.posts`, `clean.follows`는 `built`, `clean.users`는 요청서 5 |
 
 ## 7. 정할 것과 Phase 3 시작 조건
