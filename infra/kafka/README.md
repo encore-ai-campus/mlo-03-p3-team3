@@ -2,6 +2,10 @@
 
 [#238](https://github.com/encore-ai-campus/mlo-03-p3-team3/issues/238)과 [Kafka 이벤트 명세 §4](../../docs/design/kafka-event-spec.md#4-토픽)를 기준으로 ZooKeeper 한 대와 Kafka 3.9 브로커 한 대를 사용합니다. 토픽 이름은 `tmi.<도메인>.<과거형 동작>.v<버전>` 형식으로 정합니다. 예를 들어 `tmi.posts.changed.v1`의 메시지에는 `post.created`, `post.updated`처럼 개별 동작을 `event_type`으로 기록합니다.
 
+[토픽 생성 스크립트](create-topics.sh)에서 파티션·보존 기간을, [ACL 스크립트](apply-acls.sh)에서 인증 주체별 토픽·그룹 권한을 확인하세요. 이벤트 발생 조건, 메시지 키와 필드, 버전 호환 규칙은 [Kafka 이벤트 명세](../../docs/design/kafka-event-spec.md)를 기준으로 합니다.
+
+아래 절차는 인증·인가를 사용하는 브로커를 전제로 합니다. 적용 전에 대상 리스너와 authorizer 설정을 확인하세요. [Outbox 전환 당시의 설정](../../docs/handoff/debezium-outbox-cutover.md#cutover-before)과 [인가를 다시 켤 때 필요한 권한](../../docs/handoff/debezium-outbox-cutover.md#12-나중-단계-sasl_ssl과-authorizer를-다시-켤-때의-acl)을 구분하세요.
+
 ## 브로커 준비
 
 - Kafka와 ZooKeeper에 각각 영속 데이터 경로를 사용합니다. 각 노드의 서비스 관리자에서 부팅 시 자동 실행을 켜고 Kafka보다 ZooKeeper가 먼저 연결을 받을 수 있게 구성합니다.
