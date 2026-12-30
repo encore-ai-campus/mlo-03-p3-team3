@@ -18,7 +18,7 @@
 
 ## 회원 번호를 따로 남기는 이유
 
-행동 원본은 Kafka에 7일, MongoDB에 30일만 있습니다. MAU는 30일 전 0시부터 필요한데, 다음 날 새벽에는 그 첫날이 이미 지워지기 시작했습니다. 그래서 그날 활동한 회원 번호만 `MEMBER_DAYS_DIR`에 하루에 한 폴더(`dt=2026-12-27`)씩 남기고 이것을 합쳐 셉니다. 무엇을 했는지는 남기지 않습니다. 오래된 폴더를 지우는 작업은 아직 없습니다.
+MAU는 30일치가 필요하므로 행동 기록을 매일 처음부터 다시 읽지 않게 그날 활동한 회원 번호만 `MEMBER_DAYS_DIR`에 하루에 한 폴더(`dt=2026-12-27`)씩 남기고 이것을 합쳐 셉니다. 무엇을 했는지는 남기지 않습니다. 오래된 폴더를 지우는 작업은 아직 없습니다.
 
 ## 켜기
 
@@ -30,6 +30,7 @@ VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 
    GRANT SELECT (id, role, created_at) ON tmi.users TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.activity_hourly TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, DELETE ON tmi_admin.retention_cohort TO 'tmi_spark'@'<VM IP>';
+   GRANT SELECT ON tmi_admin.dq_check_runs TO 'tmi_spark'@'<VM IP>';
    GRANT SELECT, INSERT, UPDATE ON tmi_admin.pipeline_runs TO 'tmi_spark'@'<VM IP>';
    ```
 
@@ -39,7 +40,7 @@ VM 준비와 접속 정보는 [Spark VM 안내](../../infra/spark/README.md)를 
 
 실행 기록은 `tmi_admin.pipeline_runs`에 `members_daily`로 남습니다. 여러 번 실행해도 결과가 같습니다. 날짜를 정해 실행하는 명령은 [Spark 안내](../workflows/README.md)에 있습니다.
 
-- **빠진 날은 6일 안에 채웁니다.** 그 안에는 Kafka에서 다시 뽑고, 그 뒤에는 남겨 둔 폴더로만 계산합니다. 폴더도 없으면 거절합니다.
+- **[clean](LAKE_DAILY.md)에서 뽑습니다.** 어제의 `lake_daily`가 실패했으면 계산하지 않고 실패로 남습니다. `clean`이 생기기 전의 날은 남겨 둔 폴더로만 계산합니다.
 - 빠진 날을 채웠으면 그 뒤의 날짜도 차례로 다시 실행해야 WAU와 MAU에 들어갑니다.
-- 발행기가 멈췄다가 [늦게 보낸 기록](../workflows/README.md#늦게-도착한-기록)이 있으면 그날과 그 뒤의 날을 저절로 다시 계산합니다.
+- `lake_daily`가 [다시 만든 날](../workflows/README.md#늦게-도착한-기록)이 있으면 그날과 그 뒤의 날을 저절로 다시 계산합니다.
 - 그날 기록이 하나도 없으면 실패로 보고, 저장된 결과와 폴더를 바꾸지 않습니다.

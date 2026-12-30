@@ -31,6 +31,7 @@ from daily import bounds, fake, recorded, show, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW, RAW_ROOT, Lake
 from lake_daily import CHECKS, LATE_DAYS, save_checks, status_of
 from mart import acts, received, received_rows
+from silver import CRITICAL as DAILY_CRITICAL
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -87,8 +88,6 @@ COUNTS = (
     "received_like_count received_bookmark_count received_comment_count received_follow_count "
     "sanction_count"
 ).split()
-# lake_daily 자체의 중요 검사. 같은 저장소를 사용하는 다른 배치의 실패는 이 주를 막지 않는다.
-DAILY_CRITICAL = ("DQ-U03", "DQ-C03", "DQ-C04")
 DAILY_CHECK_RESULTS = text(
     "SELECT runs.id, runs.partition_dt, runs.check_id, runs.status, runs.run_at "
     "FROM tmi_admin.dq_check_runs AS runs "

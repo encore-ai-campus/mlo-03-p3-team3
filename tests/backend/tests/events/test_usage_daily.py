@@ -75,7 +75,7 @@ def test_search_excludes_test_members_without_a_session_but_keeps_guests(spark):
     places = hourly.places_of(hourly.events_in(messages))
     searches = places.where("kind = 'search'").collect()
     assert {r.who for r in searches} == {None, str(FAKE_IDS - 1)}
-    totals = {r["kind"]: r for r in daily.count(messages, at.date())}
+    totals = {r["kind"]: r for r in daily.count(hourly.events_in(messages))}
     row = totals["search"]
     assert (row["total"], row["people"], row["empty"]) == (2, 1, 1)
     # 시험 회원 번호 검사는 검색 수에만 적용한다.
