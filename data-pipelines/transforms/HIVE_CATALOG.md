@@ -52,6 +52,10 @@ HIVE_TABLES=mart.ad_daily HIVE_LAKE_BASE=hdfs://tmi spark-submit hive_daily.py -
 - 같은 표의 준비된 날끼리 폴더 스키마를 먼저 견줍니다. 처음 등록할 때 앞날과 뒷날의 열이 맞지 않으면(맨 뒤에 더한 열 말고) 그 표는 아무 날도 등록하지 않습니다.
 - 표마다 따로 등록합니다. 한 표에서 실패하면 그 표의 남은 날은 건너뛰고 다른 표는 계속한 뒤, 끝에 실패로 끝납니다. 실패한 표는 위 표의 조건을 보고 고칩니다.
 - 그날 `_SUCCESS`가 없는 표는 `not_ready`로 적고 넘어갑니다. 날짜 폴더가 없는 차원 표도 같습니다.
+- 앞 작업이 늦어지면:
+  - 아직 도는 중이면 배치 잠금이 풀릴 때까지 기다립니다. 30분이 넘으면 실패로 끝내고 10분 뒤 다시 합니다(모두 세 번).
+  - 실패했거나 아직 시작하지 않아 폴더가 없으면 그 표만 `not_ready`로 넘어가고, 다음 날 그제 폴더로 등록합니다. 이틀 넘게 늦은 날은 `--date`로 직접 등록합니다.
+  - 바로 앞의 `keyword_gap_daily`(7시 52분)는 MariaDB에만 쓰므로, 실패해도 등록 결과는 같습니다.
 - `ANALYTICS_DATABASE_URL`이 있으면 `pipeline_runs`에 `hive_daily`로 남깁니다. 등록한 파티션 수가 `rows_written`입니다.
 - 열 이름이 바뀐 날을 사이에 둔 표(예: #518 전후의 `clean.follows`, `clean.post_hashtags`)는 열 비교에서 실패합니다. 처음 등록할 날을 바뀐 뒤로 잡고, 앞의 날은 규칙 6장대로 따로 다룹니다.
 
@@ -59,5 +63,5 @@ HIVE_TABLES=mart.ad_daily HIVE_LAKE_BASE=hdfs://tmi spark-submit hive_daily.py -
 
 1. `gateway`에서 몇 개 표로 문장만 출력해 봅니다(`HIVE_APPLY` 없이).
 2. 같은 표로 `HIVE_APPLY=1` 실행 후 `hive_catalog.py check`로 대조합니다.
-3. `/etc/tmi-spark/spark.env`에 위 변수를 넣습니다. [타이머](../../infra/systemd/tmi-spark-batch@hive_daily.timer)(매일 8시 10분, 하루 배치와 검색 예약이 끝난 뒤)와 [install_spark.sh](../../infra/jenkins/install_spark.sh)의 `batches`에 `hive_daily`가 있으므로 배포하면 설치됩니다. `HIVE_TABLES`가 없으면 작업은 실패로 끝나니, 변수를 먼저 넣고 배포합니다.
+3. `/etc/tmi-spark/spark.env`에 위 변수를 넣습니다. [타이머](../../infra/systemd/tmi-spark-batch@hive_daily.timer)(매일 8시 14분, 하루 배치와 검색 예약, 매시 10분 작업이 끝난 뒤)와 [install_spark.sh](../../infra/jenkins/install_spark.sh)의 `batches`에 `hive_daily`가 있어 배포하면 설치되지만, 설치기는 새 예약을 켜지 않습니다. 변수를 넣고 2번을 확인한 뒤 `sudo systemctl enable --now tmi-spark-batch@hive_daily.timer`로 켭니다. `HIVE_TABLES`가 없으면 작업은 실패로 끝납니다.
 4. 문제가 없으면 `HIVE_TABLES`에 표를 늘려 갑니다.

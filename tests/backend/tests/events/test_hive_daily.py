@@ -112,6 +112,28 @@ def test_register_all_keeps_going_after_one_table_fails():
     assert daily_reg.report(out) == 1
 
 
+def test_a_late_folder_is_registered_the_next_day():
+    """앞 배치가 늦어 폴더가 없으면 실패가 아니고, 다음 날 그제 폴더로 등록한다."""
+    folders, done = {D - timedelta(days=1)}, set()
+
+    def register(name, day):
+        steps = [] if day in done else ["ALTER TABLE x"]
+        done.add(day)
+        return steps
+
+    def run(day):
+        return daily_reg.register_all(
+            ["mart.a"], daily_reg.days_for(day), lambda n, d: d in folders, register, True
+        )
+
+    first = run(D)
+    assert [o.status for o in first] == ["registered", "not_ready"]
+    assert daily_reg.report(first) == 0
+    folders |= {D, D + timedelta(days=1)}
+    assert [o.status for o in run(D + timedelta(days=1))] == ["registered", "registered"]
+    assert D in done
+
+
 def test_register_all_without_apply_only_plans():
     out = daily_reg.register_all(
         ["clean.a"], [D], lambda n, d: True, lambda n, d: ["CREATE"], False

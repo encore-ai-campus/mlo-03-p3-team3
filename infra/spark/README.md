@@ -161,7 +161,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 ### 실행 간격
 
-[Hive 등록 도구](../../data-pipelines/transforms/HIVE_CATALOG.md#매일-자동-등록)는 패키지에 포함됩니다. `hive_daily`의 등록 대상과 적용 모드는 따로 설정합니다. 현재 설치기에는 이 작업의 타이머가 없습니다.
+[Hive 등록 도구](../../data-pipelines/transforms/HIVE_CATALOG.md#매일-자동-등록)는 패키지에 포함됩니다. `hive_daily`의 등록 대상과 적용 모드는 따로 설정합니다. 설치기는 타이머를 넣기만 하고 켜지 않습니다.
 
 처음 정한 간격의 근거와 [일반 타이머](../systemd)의 `OnCalendar`를 함께 정리했습니다. 일별·주별 시각은 한국 시간입니다. 초기 예상 소요 시간은 대부분 회당 30초 안팎입니다. 실제 소요 시간을 확인한 뒤 간격을 조정하세요.
 

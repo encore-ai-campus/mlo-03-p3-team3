@@ -1,11 +1,11 @@
-# 매일 한국 시간 아침 8시 10분에 어제와 그제의 레이크 표 폴더를 Hive Metastore에 등록한다.
-# 하루 배치와 검색 예약(마지막 7시 52분)이 끝난 뒤라 앞 작업을 기다리게 하지 않는다.
+# 매일 한국 시간 아침 8시 14분에 어제와 그제의 레이크 표 폴더를 Hive Metastore에 등록한다.
+# 하루 배치와 검색 예약(마지막 7시 52분), 매시 10분의 content_hourly 뒤다. 앞 작업이 늦으면 잠금을 기다린다.
 # 등록할 표는 spark.env의 HIVE_TABLES로 정한다.
 [Unit]
 Description=TMI Spark batch timer (hive_daily)
 
 [Timer]
-OnCalendar=*-*-* 08:10:00 Asia/Seoul
+OnCalendar=*-*-* 08:14:00 Asia/Seoul
 # 그 시각에 VM이 꺼져 있었으면 켜진 뒤 바로 실행한다.
 Persistent=true
 
