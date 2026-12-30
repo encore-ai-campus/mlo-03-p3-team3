@@ -216,20 +216,21 @@
 
 ### `mart.fact_member_day`
 
-[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.members_db`, 활동과 반응 표, `notification_events` · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 세므로 `user`가 아니라 `member`
+[요청서 5](../planning/data-requests/05-member-retention.md) · 원천 `clean.users`, `clean.posts`, 활동과 반응 표, `notification_events` · 검증한 뒤 `mart.user_daily`를 대신함. 운영자는 빼고 회원만 셈
 
 | 열 | 타입 | 뜻 |
 | --- | --- | --- |
 | `joined_date` | DATE | 가입한 날(한국 시간) |
 | `exposure_count`, `view_count`, `search_count`, `session_count` | BIGINT | 본 글, 연 상세, 검색, 이용 수 |
 | `like_count`, `comment_count`, `post_count`, `follow_count` | BIGINT | 한 좋아요, 댓글, 글, 팔로우 수 |
-| `received_like_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 댓글, 새 팔로워 수. 자기 글에 한 것은 뺌. `fact_creator_week`와 같은 함수로 셈 |
+| `received_like_count`, `received_bookmark_count`, `received_comment_count`, `received_follow_count` | BIGINT | 받은 좋아요, 북마크, 댓글, 새 팔로워 수. 자기 반응을 뺀 뒤 좋아요·북마크는 (회원, 글) 쌍마다 한 번, 댓글·팔로우는 이벤트마다 셈. 반응이 없는 회원은 0. 옛 팩트의 북마크 열은 재집계 전까지 없음 |
 | `sent_notification_count`, `opened_notification_count` | BIGINT | 보낸 알림, 연 알림 수 |
 | `days_since_joined`, `days_since_active` | INT | 가입한 지, 마지막 활동한 지 지난 날 |
 | `active_day_count_7d`, `active_day_count_28d` | INT | 최근 7일과 28일에 활동한 날 수 |
 | `activity_change_ratio` | DECIMAL(7,4) | 최근 7일 활동일 ÷ 그 전 21일의 주 평균. 분모가 0이면 NULL |
 | `segment` | STRING | 신규, 일반, 헤비, 휴면, 식어 가는 회원 가운데 하나 |
 | `is_active` | BOOLEAN | 그날 활동했는지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지(`clean.users`). 참고용이며 거르지 않음. 그날 명단이 늦으면 NULL |
 
 ### `mart.fact_creator_week`
 
@@ -300,7 +301,7 @@ erDiagram
 | `user_id` | BIGINT | 회원 번호. 겹치지 않음 |
 | `user_status` | STRING | `active` 정상, `suspended` 정지, `withdrawn` 탈퇴 |
 | `joined_date` | DATE | 가입한 날(한국 시간) |
-| `is_virtual` | BOOLEAN | 가상 회원인지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지. 그날 명단이 늦으면 NULL |
 
 ### `mart.dim_post`
 

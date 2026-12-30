@@ -2,12 +2,13 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi.responses import StreamingResponse
 
 from tmi_admin.common.deps import Db
 from tmi_admin.core.pagination import DEFAULT_LIMIT, Limit
 from tmi_admin.modules.accounts.models import User
 from tmi_admin.modules.admin.access import OPERATIONS, staff_only
-from tmi_admin.modules.ads.admin import billing, report, service
+from tmi_admin.modules.ads.admin import billing, health, mart, report, service
 from tmi_admin.modules.ads.admin.schemas import (
     Adjustment,
     AdvertiserAccount,
@@ -60,6 +61,21 @@ def dashboard(user: AdStaff, db: Db, days: Annotated[int, Query(ge=1, le=90)] = 
     return billing.dashboard(db, days)
 
 
+@router.get("/ads/reports/mart")
+def mart_report(
+    user: ReportReader,
+    window: Window,
+    level: report.Level = "campaign",
+    audience: mart.Audience = "real",
+) -> dict:
+    return mart.read(*report._days(window.start, window.end), level, audience)
+
+
+@router.get("/ads/health")
+def ad_health(user: ReportReader, db: Db, window: Window) -> dict:
+    return health.history(db, *report._days(window.start, window.end))
+
+
 @router.get("/ads/review-queue")
 def review_queue(
     user: AdStaff,
@@ -95,6 +111,24 @@ def billing_transactions(
     size: Size = 20,
 ) -> dict:
     return billing.transactions(db, first, to, type, advertiser_id, campaign_id, page, size)
+
+
+@router.get(
+    "/ads/billing/transactions/export",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+def export_billing_transactions(
+    user: AdManager,
+    db: Db,
+    first: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    type: billing.Kind | None = None,
+    advertiser_id: RowId = None,
+    campaign_id: RowId = None,
+) -> StreamingResponse:
+    """거래 내역 전체를 필터에 맞춰 CSV로 내려받는다."""
+    return billing.download(db, first, to, type, advertiser_id, campaign_id)
 
 
 @router.post("/ads/billing/adjustments", status_code=201)
@@ -248,6 +282,11 @@ def get_creative(creative_id: int, user: AdStaff, db: Db) -> dict:
 @router.patch("/ad-creatives/{creative_id}")
 def edit_creative(creative_id: int, payload: CreativeEdit, user: AdManager, db: Db) -> dict:
     return service.edit_creative(db, user, creative_id, payload)
+
+
+@router.get("/ad-creatives/{creative_id}/related-reports")
+def related_reports(creative_id: int, user: Reviewer, db: Db) -> dict:
+    return service.related_reports(db, creative_id)
 
 
 @router.patch("/ad-creatives/{creative_id}/review")

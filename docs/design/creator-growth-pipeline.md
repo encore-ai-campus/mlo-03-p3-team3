@@ -36,7 +36,7 @@ flowchart LR
 | 활동 묶기 | `acts()`가 활동마다 `(act, user_id, session_id, post_id, occurred_at, dt)` 한 행. 시험 회원(`fake()`) 제외 | `mart.py` |
 | 다시 만들기 | 늦은 기록이 있으면 일어난 날을 다시 만듦. 7일 넘게 늦으면 제외. 하루 통째로 덮어씀 | `lake_daily.py` `LATE_DAYS`, `targets()` |
 | DB 사본 | 하루 사본을 `/raw/db_*`에 쓰고, 이미 있으면 바꾸지 않음 | `ad_mart.py` `COPIES`, `copy()` |
-| 회원 사본 | `raw.db_users` → `clean.users`(회원만, 가입한 날, 상태, `is_virtual`). 옛 이름 `members_db`는 `retiring`. 지금 #430 코드는 글 작성자를 JDBC로 읽어 임시 뷰로만 씀 | `contracts/lake/tables.json`, PR #430 `member_retention.py` |
+| 회원 사본 | `raw.db_users` → `clean.users`(회원만, KST 가입일, 상태, `is_virtual`, `suspended_until`). 옛 이름 `members_db`는 `retiring` | [회원 일별 배치](../../data-pipelines/transforms/MEMBER_RETENTION.md) |
 | 글·팔로우 사본 | `raw.db_posts` → `clean.posts`(`author_id`, `post_status`, 광고 글 포함), `raw.db_follows` → `clean.follows`. `db_daily`가 매일 05:50 | `tables.json`(`planned`), 이슈 #429 |
 | 조치 사본 | `raw.db_moderation_actions`. 2026-12-30 담당자 결정으로 이 작업(`creator_weekly`)이 만듦 | `tables.json`, `CREATOR_WEEKLY.md` |
 | 작성자 표 | `mart.fact_creator_week`, `ai.creator_growth_training`이 `planned`(작업 `creator_weekly`) | `tables.json` |
@@ -101,7 +101,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Silver | `clean.posts` | 활용 | `db_daily`(#429) | `post_id`, `author_id`, `post_status`. 최신 `dt` 한 벌 |
 | Silver | `clean.follows` | 활용 | `db_daily`(#429) | 팔로우한 회원, 받은 회원, 팔로우한 시각(`created_at`) |
-| Silver | `clean.users` | 활용 | `member_retention`(#430) | `user_id`, `status`, `is_virtual` |
+| Silver | `clean.users` | 활용 | `member_retention`(#430 후속) | `user_id`, `status`, `joined_date`, `is_virtual`, `suspended_until`(NULL 허용) |
 | Bronze | `raw.db_moderation_actions` | 신규(담당자 결정) | `creator_weekly` | `id`, `action_type`, `target_type`, `target_id`, `created_at` |
 | Silver | `post_exposures`, `post_views`, `reactions`, `comment_changes`, `relations`, `post_changes` | 활용 | `lake_daily` | 기존 열 |
 | Gold | `mart.fact_creator_week` | 신규(`planned`) | `creator_weekly` | 4.1 |
@@ -109,7 +109,7 @@ flowchart LR
 
 **#429에 요청할 열:** 없음. `clean.posts`의 `author_id`, `post_status`(광고 글 포함)와 `clean.follows`의 팔로우한 시각이면 충분함. `is_ad`는 `post_status = 'ad'`로 알 수 있음. 다만 두 가지를 확인받아야 함: ① `clean.follows`에 팔로우한 시각(`created_at`)이 들어가는지, ② `db_daily`가 매일 사본을 남기는지(지난 월요일 사본으로 지난주 팔로워 수를 다시 셀 수 있어야 확정 주를 같은 값으로 다시 만들 수 있음).
 
-**요청서 3·5에 확인할 것:** `raw.db_moderation_actions`의 작업과 열(위 5개), `clean.users`에 운영자가 빠지는지. 정지 만료 시각(`suspended_until`)은 넣지 않고 사본 시각의 `status`로 봄(7장).
+**원천 확인:** `raw.db_moderation_actions`에 위 5개 열이 있는지, `clean.users`에 운영자가 빠지고 일요일 사본이 완료됐는지 확인한다.
 
 ### 4.1 Gold (`/mart/fact_creator_week`)
 
@@ -167,12 +167,12 @@ flowchart LR
 | --- | --- | --- |
 | 글 작성자 | 실행마다 `SELECT id, author_id FROM tmi.posts`를 임시 뷰로 | 둘 다 `clean.posts`를 읽음 |
 | 받은 반응 | `RECEIVED` SQL: 자기 반응 포함, 북마크 없음, 좋아요는 건수 | **받은 반응을 세는 함수 하나를 `mart.py`에 두고 둘 다 부름(T7).** 함수는 활동마다 (받은 회원, 종류, 날짜) 한 행을 주고, 묶는 단위(하루·회원, 한 주·작성자)만 각자 다름. 자기 반응은 **둘 다 뺌**(담당자 결정). 좋아요·북마크는 묶는 기간 안의 고유 (회원, 글) 쌍 |
-| 회원 | `raw/members_db` → `clean.users`로 이름 바꿈(표 목록) | `clean.users` 하나 |
+| 회원 | 옛 `raw.members_db`와 `clean.members_db` | `raw.db_users`와 `clean.users` |
 | 가상 회원 | `VIRTUAL_MEMBERS_PATH` 명단 | `clean.users.is_virtual` 하나. 이 작업은 거르지 않음 |
 | 새 팔로워 | `relations` target | 같음, 이름도 `received_follow_count` |
 
 - 하루 고유 쌍을 7일 더한 값과 한 주 고유 쌍은 다를 수 있음(같은 쌍이 다른 날 다시 켜면). 그래서 주 값은 `fact_member_day`를 더하지 않고 함수에서 바로 셈.
-- 요청서 5의 완료 기준 GRW-D2("하루 합계가 `reactions`, `comment_changes`와 같음")는 자기 반응을 빼면 맞지 않음. "빼기 전 합계가 같음"으로 바꿔야 함(요청서 5 담당 확인).
+- 요청서 5의 GRW-D2는 시험 회원과 자기 반응 행을 먼저 뺀 뒤 좋아요·북마크의 고유 (회원, 글) 쌍과 댓글·팔로우의 생성 이벤트를 팩트와 비교한다.
 - 공용 함수는 Phase 2에서 만들고 #430의 `RECEIVED`를 그것으로 바꿈. #430이 먼저 머지되면 그 뒤 PR로 바꿈.
 
 ## 9. Phase 2~8 계획
@@ -213,7 +213,7 @@ flowchart LR
 
 1. #429의 `clean.follows`는 `created_at`과 `captured_at`을 남기고 실행일 기준 KST 전날 사본을 쓴다. 운영 수집 이력과 사본 시각 오차는 [Phase 5 §1](creator-growth-admin-serving.md#1-근거와-상태)의 확인 범위를 따른다.
 2. ~~요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점~~ → 이 작업이 만듦(2026-12-30). 운영 GRANT 승인이 남음.
-3. 요청서 5: GRW-D2 완료 기준을 "자기 반응을 빼기 전 합계"로 바꾸는 것.
+3. 요청서 5: 일요일 `clean.users` 완료와 옛 사본 [전환 절차](../../data-pipelines/transforms/MEMBER_RETENTION.md#회원-사본-전환) 확인.
 4. 보상 후보의 운영 기본값. 잠정 검토값인 6/8주는 기존 로컬 표본에서 작성자 110명 중 90명에게 해당했다.
 5. Phase 4 Gold 연동과 원천 준비 상태 확인, 구현 시 번호 예약, 운영 스키마 적용 승인. [구현 전 확인 사항](creator-growth-admin-api.md#5-남은-결정과-검증-사례)을 확인한다.
 6. CRG-F1을 할지(이유별 분리가 필요할 때만).
