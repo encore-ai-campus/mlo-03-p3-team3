@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 AUTHOR, DAY, ME, NEXT, NOON = batch.AUTHOR, batch.DAY, batch.ME, batch.NEXT, batch.NOON
 like, message, seconds, shown = batch.like, batch.message, batch.seconds, batch.shown
-feed, spark = batch.feed, batch.spark  # 배치 시험의 준비를 그대로 쓴다.
+feed = batch.feed  # 배치 시험의 준비를 그대로 쓴다.
 TODAY = NOON + timedelta(days=1)
 TAGS = ((1, 10, "여행"), (1, 12, feed_daily.SOURCE_TAG), (2, 10, "여행"), (2, 11, "바다"))
 SQL = (ROOT / "database/migrations/033_add_user_interest_scores.sql").read_text("utf-8")
