@@ -505,6 +505,20 @@ def add_companies(
     return before + len(rows)
 
 
+def squeeze(visits: list[dict], day: date, begin: float, end: float) -> None:
+    """하루 계획을 begin시부터 end시 사이로 줄여 넣는다. 순서와 할 일은 그대로고 간격만 좁아진다.
+
+    짧은 시간에 모든 회원과 행동을 한 번씩 겪어 볼 때 쓴다. 같은 사람의 앞 방문이 안 끝났으면 run이 기다린다.
+    """
+    if not visits:
+        return
+    midnight = datetime(day.year, day.month, day.day, tzinfo=plan_day.KST).timestamp()
+    first, last = (pick(visit["start"] for visit in visits) for pick in (min, max))
+    for visit in visits:
+        done = (visit["start"] - first) / max(1, last - first)
+        visit["start"] = midnight + (begin + (end - begin) * done) * 3600
+
+
 def add_night(visits: list[dict], day: date, hours: dict[str, int], seed: int) -> None:
     """밤에 깨어 있는 사람. 계획표는 7시부터라 새벽이 빈다. {"0": 6}은 0시대에 여섯 번이라는 뜻이다.
 
@@ -637,6 +651,11 @@ def day_plan(config: dict, day: date) -> list[dict]:
     if config.get("badges"):
         for visit in visits:
             visit["badges"] = True
+    if config.get("interest"):
+        for visit in visits:
+            visit["taste"] = True
+    if hours := config.get("squeeze", {}).get(day.isoformat()):
+        squeeze(visits, day, *hours)
     return [visit for visit in visits if visit["start"] < end_time(config)]
 
 
@@ -1127,6 +1146,18 @@ def report(folder: Path) -> str:
         f"관심 없음 {touches['dislike']:,}개, 관심 없음 되돌리기 {touches['undislike']:,}개, "
         f"좋아요 취소 {touches['unlike']:,}개, 저장 취소 {touches['unbookmark']:,}개"
     )
+    if tastes := [[int(n) for n in row[1:]] for row in rows(folder, "tastes.csv")]:
+        seen, other, *acts = map(sum, zip(*tastes, strict=True))
+        rates = (
+            f"{name} {100 * mine / max(1, seen):.1f}% 대 {100 * rest / max(1, other):.1f}%"
+            for name, mine, rest in zip(
+                ("좋아요", "저장", "댓글"), acts[::2], acts[1::2], strict=True
+            )
+        )
+        lines.append(
+            f"자세히 본 피드 글 중 관심사 글 {100 * seen / max(1, seen + other):.1f}%. "
+            f"관심사 글 대 그 밖의 글: {', '.join(rates)}"
+        )
     said = Counter(row[1] for row in rows(folder, "said.csv"))
     if said:
         names = {"write": "글", "comment": "댓글", "reply": "답글", "follow": "팔로우"}
