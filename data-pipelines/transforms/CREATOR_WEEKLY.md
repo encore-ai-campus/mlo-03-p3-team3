@@ -23,7 +23,7 @@
 | `clean.follows` 그 주 일요일과 지난 일요일 사본 | 주말 팔로워 수, 잃은 팔로워 = 지난주 + 새 팔로워 − 이번 주. 지난 사본이 없으면 NULL |
 | `clean.post_changes` 7일 | 쓴 글(`post.created`), 숨긴 글(`post.hidden`, 고유 글) |
 | `raw.db_moderation_actions` 7일, `clean.comment_changes` 180일 | 경고·숨김·정지를 회원·글·댓글의 작성자에게 붙임 |
-| `clean.users` 일요일 사본(**꼭 있어야 함**) | 운영자 제외, `is_virtual`, `is_suspended`. 없으면 운영자를 거를 수 없어 그 주를 멈춤 |
+| `clean.users` 일요일 사본(**꼭 있어야 함**) | 운영자 제외, `is_virtual`(명단이 늦은 날 NULL), `is_suspended`(만료 시각 권한 전 NULL). 없으면 운영자를 거를 수 없어 그 주를 멈춤 |
 
 - 빼는 이유는 앞의 것부터 하나만 붙습니다: 작성자를 못 찾음 → 비회원 → 피드가 아닌 노출(`post_detail`) → 광고 글 → 운영자 → 자기 글. 품질 기록 `acts`와 `received`에 이유별 수가 있습니다.
 - 가상 회원은 거르지 않습니다. 시험 회원(`fake()`)은 `acts()`와 같게 처음부터 뺍니다.

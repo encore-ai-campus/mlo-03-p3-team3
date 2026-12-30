@@ -230,6 +230,7 @@
 | `activity_change_ratio` | DECIMAL(7,4) | 최근 7일 활동일 ÷ 그 전 21일의 주 평균. 분모가 0이면 NULL |
 | `segment` | STRING | 신규, 일반, 헤비, 휴면, 식어 가는 회원 가운데 하나 |
 | `is_active` | BOOLEAN | 그날 활동했는지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지(`clean.users`). 참고용이며 거르지 않음. 그날 명단이 늦으면 NULL |
 
 ### `mart.fact_creator_week`
 
@@ -298,7 +299,7 @@ erDiagram
 | `user_id` | BIGINT | 회원 번호. 겹치지 않음 |
 | `user_status` | STRING | `active` 정상, `suspended` 정지, `withdrawn` 탈퇴 |
 | `joined_date` | DATE | 가입한 날(한국 시간) |
-| `is_virtual` | BOOLEAN | 가상 회원인지 |
+| `is_virtual` | BOOLEAN | 가상 회원인지. 그날 명단이 늦으면 NULL |
 
 ### `mart.dim_post`
 

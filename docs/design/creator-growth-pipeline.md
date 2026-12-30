@@ -144,7 +144,7 @@ flowchart LR
 ## 7. 한계
 
 - 주말 팔로워 수는 월요일 05:50 `clean.follows` 사본에서 팔로우한 시각 < 주말인 행을 셈. 월요일 00:00~사본 시각 사이에 지운 팔로우는 남아 있는 것으로 보이지 않아 그만큼 적게 셈 [가정: 새벽이라 작음, DQ-CR04로 잼].
-- `is_suspended`는 `clean.users.status`와 `suspended_until`을 일요일 24:00 KST 기준으로 판정한다. 사본을 뜨기 전에 상태 자체가 바뀐 경우는 복원할 수 없다.
+- `is_suspended`는 월요일 06:10에 뜬 일요일 사본의 `status`와 `suspended_until`을 일요일 24:00 KST 기준으로 판정. 만료는 맞게 보지만 사본 전 월요일 새벽에 새로 걸리거나 풀린 정지는 다르게 보일 수 있음. 만료 시각 권한을 적용하기 전에는 정지 회원이 NULL.
 - `db_daily`를 켜기 전의 주는 `follower_count`, `lost_follower_count`를 NULL로 둠. 과거 상태는 되살릴 수 없음.
 - `history_week_count < 8`인 동안 꾸준함은 잠정. 첫 완전한 주의 일정은 9장.
 - 운영 데이터 규모는 이 문서에서 재지 않았음. 로컬 측정과 외삽은 [기록](creator-growth-phase1-record.md)에 구분해 둠.

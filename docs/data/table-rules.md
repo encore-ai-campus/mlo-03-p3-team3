@@ -90,6 +90,6 @@ flowchart TD
 ## 5. 정할 것
 
 - [ ] [3장](#3-지금-겹치는-것)의 합칠 방법을 요청서 1, 5, 6의 담당이 확인
-- [x] 자기 글에 한 반응을 뺄지 → 둘 다 뺌(#430 합의). 요청서 5의 완료 기준은 "자기 반응을 뺀 합계"로 고침(요청서 5 담당)
+- [x] 두 팩트 모두 자기 반응을 먼저 빼고 셈(#430 합의). 요청서 5의 [GRW-D2](../planning/data-requests/05-member-retention.md#4-데이터-요구사항)에 반영
 - [ ] 가상 회원 명단(`clean.virtual_members`)을 매일 몇 시에 만들지. 회원 일별 배치보다 먼저여야 함
 - [ ] `ai.churn_training`의 열을 [공통 열](gold-dictionary.md#4-ai-ready-표)에 맞추기. 지금 코드에는 `sample_id`, `as_of_at`, `split`이 없고 특징 이름이 `f_`로 시작하지 않음

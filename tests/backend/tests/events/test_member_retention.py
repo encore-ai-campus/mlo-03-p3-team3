@@ -128,9 +128,6 @@ def test_sunday_snapshot_is_ready_with_kst_join_date_and_nullable_suspension(sto
         store.write(store.spark.createDataFrame(ids, "user_id BIGINT"), job.VIRTUAL_MEMBERS, day)
 
     virtual(SATURDAY, [(1,)])
-    with pytest.raises(ValueError, match="clean/virtual_members 2026-12-27"):
-        job.snapshot(store, users_db, SUNDAY)
-    assert store.has("raw/db_users", SUNDAY) and not store.has("clean/users", SUNDAY)
     virtual(SUNDAY, [(2,), (2,)])
     job.snapshot(store, users_db, SUNDAY)
     assert store.has("clean/users", SUNDAY)
@@ -172,6 +169,52 @@ def test_sunday_snapshot_is_ready_with_kst_join_date_and_nullable_suspension(sto
     } == {1: True, 2: True, 3: False, 4: False, 5: False}
     # 완료된 사본에는 재실행 시점의 DB 상태나 명단을 덮지 않는다.
     job.snapshot(store, None, SUNDAY)
+
+
+def test_missing_virtual_list_leaves_is_virtual_null_without_failing(store, users_db):
+    job.snapshot(store, users_db, SUNDAY)
+    users = store.read("clean/users", [SUNDAY])
+    assert store.has("clean/users", SUNDAY) and dict(users.dtypes)["is_virtual"] == "boolean"
+    assert {row.user_id: row.is_virtual for row in users.collect()} == dict.fromkeys(
+        (1, 2, 3, 4, 5)
+    )
+
+
+def test_snapshot_without_expiry_grant_keeps_suspension_undetermined(store, users_db):
+    import creator_weekly
+
+    @event.listens_for(users_db, "do_execute")
+    def deny(_cursor, statement, _parameters, _context):
+        if "suspended_until" in statement:
+            raise sqlite3.OperationalError(job.COLUMN_DENIED, "SELECT command denied")
+
+    store.write(store.spark.createDataFrame([(2,)], "user_id BIGINT"), job.VIRTUAL_MEMBERS, SUNDAY)
+    job.snapshot(store, users_db, SUNDAY)
+    assert "suspended_until" not in store.read("raw/db_users", [SUNDAY]).columns
+    assert "suspended_until" not in store.read("clean/users", [SUNDAY]).columns
+    assert {
+        row.author_id: row.is_suspended for row in creator_weekly.members(store, SUNDAY).collect()
+    } == {1: None, 2: None, 3: None, 4: None, 5: False}
+
+
+def test_snapshot_raises_other_database_errors(store, users_db):
+    from sqlalchemy.exc import DBAPIError
+
+    @event.listens_for(users_db, "do_execute")
+    def fail(_cursor, _statement, _parameters, _context):
+        raise sqlite3.OperationalError(1146, "Table doesn't exist")
+
+    with pytest.raises(DBAPIError):
+        job.snapshot(store, users_db, SUNDAY)
+    assert not store.has("raw/db_users", SUNDAY)
+
+
+def test_member_retention_is_scheduled_between_daily_inputs_and_readers():
+    root = Path(__file__).resolve().parents[4]
+    install = (root / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
+    assert "member_retention" in install.split("batches=(")[1].split(")")[0].split()
+    timer = (root / "infra/systemd/tmi-spark-batch@member_retention.timer").read_text("utf-8")
+    assert "OnCalendar=*-*-* 06:10:00 Asia/Seoul" in timer
 
 
 def test_migrated_history_does_not_treat_missing_expiry_as_indefinite(store, monkeypatch, tmp_path):

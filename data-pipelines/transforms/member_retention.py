@@ -53,17 +53,47 @@ def window(day, size):
 
 
 def virtual_members(lake, day):
+    """그날의 가상 회원 명단. 없거나 늦으면 None이다(is_virtual은 참고 열이라 멈추지 않는다)."""
     path = os.environ.get("VIRTUAL_MEMBERS_PATH", lake.path(VIRTUAL_MEMBERS))
     if lake.hadoop.Path(path).equals(lake.hadoop.Path(lake.path(VIRTUAL_MEMBERS))):
-        if not lake.has(VIRTUAL_MEMBERS, day):
-            raise ValueError(f"{VIRTUAL_MEMBERS} {day} 완료 사본 누락")
-        return lake.read(VIRTUAL_MEMBERS, [day])
-    return lake.spark.read.parquet(path)
+        if lake.has(VIRTUAL_MEMBERS, day):
+            return lake.read(VIRTUAL_MEMBERS, [day])
+    elif lake.fs.exists(lake.hadoop.Path(path)):
+        return lake.spark.read.parquet(path)
+    print(f"{VIRTUAL_MEMBERS} {day} 명단이 없어 is_virtual을 NULL로 씁니다.")
+    return None
+
+
+# MariaDB의 열 권한 없음(ER_COLUMNACCESS_DENIED_ERROR)
+COLUMN_DENIED = 1143
+
+
+def fetch(engine, end):
+    """tmi.users를 한 번 읽는다. suspended_until 권한이 아직 없으면 그 열 없이 읽는다."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    def utc(value):
+        return value and value.replace(tzinfo=UTC)
+
+    def rows(columns):
+        query = text(f"SELECT {', '.join(columns)} FROM tmi.users WHERE created_at < :end")
+        with engine.connect() as db:
+            found = db.execute(query, {"end": end})
+            return columns, [(*row[:3], *map(utc, row[3:])) for row in found]
+
+    columns = ["id", "role", "status", "created_at"]
+    try:
+        return rows([*columns, "suspended_until"])
+    except DBAPIError as error:
+        if not error.orig.args or error.orig.args[0] != COLUMN_DENIED:
+            raise
+    print("suspended_until 권한이 없어 그 열 없이 사본을 만듭니다. is_suspended는 NULL입니다.")
+    return rows(columns)
 
 
 def snapshot(lake, engine, day, *, allow_live=True):
     from daily import bounds
-    from sqlalchemy import text
 
     if lake.has(MEMBERS, day):
         return
@@ -71,47 +101,32 @@ def snapshot(lake, engine, day, *, allow_live=True):
     if not lake.has(RAW_MEMBERS, day):
         if not allow_live:
             raise ValueError(f"{RAW_MEMBERS} {day} 이력 사본 누락")
-        query = text(
-            "SELECT id, role, status, created_at, suspended_until "
-            "FROM tmi.users WHERE created_at < :end"
-        )
-        with engine.connect() as db:
-            rows = [
-                (
-                    number,
-                    role,
-                    status,
-                    created.replace(tzinfo=UTC),
-                    until.replace(tzinfo=UTC) if until is not None else None,
-                )
-                for number, role, status, created, until in db.execute(
-                    query, {"end": bounds(day)[1].replace(tzinfo=None)}
-                )
-            ]
+        columns, rows = fetch(engine, bounds(day)[1].replace(tzinfo=None))
         if not rows:
             raise ValueError("회원 사본이 비었습니다")
+        types = {"id": "BIGINT", "role": "STRING", "status": "STRING"}
         raw = spark.createDataFrame(
-            rows, "id BIGINT, role STRING, status STRING, created_at TIMESTAMP, "
-            "suspended_until TIMESTAMP"
+            rows, ", ".join(f"{name} {types.get(name, 'TIMESTAMP')}" for name in columns)
         )
         lake.write(raw, RAW_MEMBERS, day)
     raw = lake.read(RAW_MEMBERS, [day])
     if "id" in raw.columns:
         raw = raw.withColumnRenamed("id", "user_id")
-    virtual = virtual_members(lake, day).select("user_id").distinct()
-    virtual = virtual.selectExpr("user_id", "true AS simulated_member")
-    # 옛 사본에서 이 열이 없으면 그대로 둔다. Gold는 NULL을 무기한 정지로 해석한다.
+    members = raw.where("role='member'")
+    if (virtual := virtual_members(lake, day)) is not None:
+        virtual = virtual.select("user_id").distinct()
+        members = members.join(virtual.selectExpr("user_id", "true AS listed"), "user_id", "left")
+        flag = "coalesce(listed,false) AS is_virtual"
+    else:
+        flag = "CAST(NULL AS BOOLEAN) AS is_virtual"
+    # 옛 사본이나 권한 전 사본에 이 열이 없으면 그대로 둔다. NULL은 무기한 정지라 채우지 않는다.
     suspension = ["suspended_until"] if "suspended_until" in raw.columns else []
-    members = (
-        raw.where("role='member'")
-        .join(virtual, "user_id", "left")
-        .selectExpr(
-            "user_id",
-            "status",
-            "to_date(from_utc_timestamp(created_at,'Asia/Seoul')) AS joined_date",
-            "coalesce(simulated_member,false) AS is_virtual",
-            *suspension,
-        )
+    members = members.selectExpr(
+        "user_id",
+        "status",
+        "to_date(from_utc_timestamp(created_at,'Asia/Seoul')) AS joined_date",
+        flag,
+        *suspension,
     )
     lake.write(members, MEMBERS, day)
 
@@ -264,6 +279,9 @@ def main():
         )
         if args.snapshot_only:
             return
+        # 배포 후 첫 실행이 만드는 날. 그 전의 회원 상태는 되살릴 수 없어 소급하지 않는다.
+        if not os.environ.get("RETENTION_START"):
+            raise SystemExit("회원 사본만 만들었습니다. spark.env에 RETENTION_START를 적으세요.")
         first = date.fromisoformat(os.environ["RETENTION_START"])
         if first > day:
             raise ValueError("시작일이 집계일보다 늦습니다")
