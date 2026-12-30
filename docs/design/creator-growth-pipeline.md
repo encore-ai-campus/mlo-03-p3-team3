@@ -135,69 +135,11 @@ flowchart LR
 | `DQ-CR04` | 작성자 번호 순으로 최대 20명의 주말 팔로워 수와 `tmi.follows` 조회의 불일치 인원 0 | warning |
 
 DB 표본에는 주말까지 생성된 팔로우를 센다. 조회 시점까지 삭제된 과거 관계는 현재 DB 표본에 남지 않으므로, 그 사이에 삭제가 있으면 경고가 생길 수 있다. `post_daily`로 교차 검증할 때는 상세 노출·비회원·사본에 없는 글에 대해 양쪽의 범위를 먼저 맞춘다.
-## 5. 관리자 표 초안 (`tmi_admin`, 적용 안 함)
 
-```mermaid
-erDiagram
-  creator_weekly {
-    date week_start PK "KST 월요일"
-    bigint author_id PK "tmi.users.id, FK 없음"
-    int post_count
-    int hidden_post_count
-    bigint received_exposure_count
-    bigint received_view_count
-    bigint viewer_count
-    int received_like_count
-    int received_bookmark_count
-    int received_comment_count
-    int received_follow_count
-    int lost_follower_count
-    int follower_count
-    decimal engagement_rate "7,4 NULL"
-    decimal engagement_change_ratio "7,4 NULL"
-    tinyint engagement_up_streak_weeks
-    tinyint active_week_count_8w
-    tinyint history_week_count
-    int sanction_count
-    boolean is_suspended
-    boolean is_virtual "참고용"
-    boolean is_final
-    datetime computed_at
-  }
-  creator_reviews {
-    bigint id PK
-    date week_start
-    bigint author_id
-    varchar decision "approved/held"
-    varchar note "500"
-    bigint reviewer_id FK "tmi.users.id"
-    varchar idempotency_key UK "36"
-    datetime created_at
-  }
-  creator_weekly ||--o{ creator_reviews : "week_start, author_id (논리)"
-```
+## 5. 관리자 제공 표와 API (Phase 5·6)
 
-| 표 | 성격 | 인덱스 | 쓰는 쪽 |
-| --- | --- | --- | --- |
-| `creator_weekly` | 통계 표. FK 없음(다른 집계 표와 같음) | PK(week_start, author_id), IDX(week_start, active_week_count_8w, engagement_change_ratio), IDX(author_id, week_start) | Spark만 씀, 앱은 읽기 |
-| `creator_reviews` | 운영자 표. 추가만, 마지막 행이 현재 결정 | UK(idempotency_key), IDX(week_start, author_id, created_at) | 관리자 앱이 씀(+ `admin_audit_logs`) |
-
-- **적재:** Gold 주 하나를 읽어 한 트랜잭션에서 `DELETE ... WHERE week_start = :w` → `INSERT`(`save_checks`의 방식). 다시 돌려도 같음. 확정 주가 들어오면 잠정 행을 대체. 365일 지난 주는 같은 작업이 지움.
-- 로컬 x50에서도 한 주 5,500행이라 드라이버로 모아 넣어도 됨.
-- `tmi_admin`은 화면이 읽을 결과만 둠(T9). ERD를 먼저 고치고 승인받음.
-- 함께 바꿀 것: `aggregation_freshness`에 `creator_weekly`, `dq_checks`에 `DQ-CR01~04`, `data_assets` 등록(CI 검사), `metric_definitions`에 반응률·꾸준함 정의, 로컬 `infra/local/grants.sql`의 운영자 표 목록에 `creator_reviews`.
-- 마이그레이션 번호는 develop의 마지막이 025이므로 다음 빈 번호. ERD, `database/schema`, ORM, 테스트를 같은 PR에서 맞춤(승인 뒤).
-
-**이 표가 쓰일 API와 화면 (Phase 6)**
-
-| API | 권한 | 용도 |
-| --- | --- | --- |
-| `GET /api/admin/creators?week=&sort=consistency\|engagement_change\|follower_net&min_active_weeks=&hide_sanctioned=&limit=&cursor=` | Staff | 주간 후보 목록. `is_final`, `metric_version`, `quality_warning` 함께 |
-| `GET /api/admin/creators/{author_id}?weeks=12` | Staff | 작성자의 주별 추이 |
-| `POST /api/admin/creators/{author_id}/reviews` (`Idempotency-Key`) | 운영자 | 승인·보류(CRG-F3). 자동 보상 없음 |
-| `GET /api/admin/creators/reviews?week=` | Staff | 그 주의 결정 목록 |
-
-화면: `services/admin/frontend/src/views/admin/pages/creators.vue`, `서비스 통계` 메뉴. 목록(정렬·필터, 숨긴 글·제재 표시), 작성자 추이, 승인·보류 버튼.
+- [Phase 5 제공 표](creator-growth-admin-serving.md)는 `tmi_admin.creator_weekly`, `creator_reviews`, `creator_weekly_publications`의 승인된 스키마와 주 단위 게시·복구·보존을 정의한다. 주 게시 상태는 검증된 빈 주와 미게시 주를 구분한다. [ERD §10.3](erd.md#103-계정-성장-분석-제공-표)을 함께 확인한다.
+- [Phase 6 API](creator-growth-admin-api.md)는 목록·상세·심사 쓰기·이력 조회의 요청/응답과 권한, 오류, 감사, 동시 요청·재시도 규칙을 정의한다. [Draft #508의 13개 항목](creator-growth-admin-api.md#4-draft-508-항목별-응답과-적응)과 [남은 결정 및 검증 사례](creator-growth-admin-api.md#5-남은-결정과-검증-사례)를 포함한다.
 
 ## 6. 기술 선택
 
@@ -240,7 +182,7 @@ erDiagram
 | 2. 공용 함수 | 받은 반응을 세는 함수(`mart.py`), #430의 `RECEIVED`를 이것으로 바꿈(자기 반응 제외) | #430 담당과 합의, 요청서 6 머지 | 같은 날 두 표의 받은 좋아요·댓글·팔로우 합이 같음, 자기 반응 0 | 없음 |
 | 3. 원천 확인 | 새 표 없음. `clean.posts`·`follows`(#429), `clean.users`(#430), `raw.db_moderation_actions`(요청서 3)가 쌓이는지 확인 | 각 담당의 작업 | 작성자 못 찾은 활동 비율, 사본 행 수 = DB 행 수 | **운영 DB GRANT**는 각 사본 담당이 받음(`tmi.posts.author_id`, `tmi.follows`, `tmi_admin.moderation_actions`) |
 | 4. Gold | `creator_weekly.py`(공용 함수 + 주 묶기 + 롤링), `DQ-CR01~04`, 표 목록을 `built`로, 시험(pytest, Spark 있을 때) | 2, 3 | 4.3의 검사, 같은 주 두 번 실행 시 결과 같음, 늦은 기록 넣고 다시 돌리기 | 없음 |
-| 5. 관리자 표 | 마이그레이션(5장), ERD·schema·ORM·`data_assets`, 적재 단계 | 4 | 격리 MariaDB에서 새 설치와 업그레이드 각각, 재적재 시 행 수 같음 | **DB 구조 변경**, 운영 적용 |
+| 5. 관리자 표 | 마이그레이션(5장), ERD·schema·ORM·`data_assets`, 적재 단계 | 4 | 격리 MariaDB에서 새 설치와 업그레이드 각각, 재적재 시 행 수 같음 | 설계 승인 완료, 운영 적용은 별도 소유자 승인 |
 | 6. API·화면 | 5장의 API 4개, `creators.vue`, 감사 로그 | 5 | API 시험, 권한 시험, 화면 단위 시험 | 없음(기능 PR) |
 | 7. CRG-F1 (선택) | 차단·탈퇴에서 `follow.removed` v2(`reason`) | 6 이후 필요할 때 | 컨슈머가 v1·v2 모두 받는지, lake `KNOWN`에 v2 | **이벤트 버전 변경**, 배포 순서(컨슈머 → 레이크 → 백엔드) |
 | 8. AI-ready | `creator_growth_training`, `_card.json` | 확정 12주 | 6장 조건, 기준 주 뒤 값이 특징에 없음 | 학습 자료 접근 권한 |
@@ -259,11 +201,19 @@ erDiagram
 - 요청서 5의 받은 반응도 자기 반응을 뺌. 공용 함수로 Phase 2에서 만듦.
 - 리뷰 반영: `clean.posts`, `clean.follows`, `clean.users`, `raw.db_moderation_actions`를 읽고 새 Bronze·Silver 표를 만들지 않음.
 
+### Phase 5·6 소유자 결정 (2026-12-30)
+
+- [설계 문서 PR #512](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/512)에서 주별 게시 상태 표와 주간 지표·심사 표의 스키마를 승인했다. 마이그레이션은 후속 구현 PR에서 작성하고, 031은 구현 시 재확인할 미예약 후보다. 운영 적용은 별도 소유자 승인을 받는다.
+- `admin`·`operator`·`analyst`는 조회할 수 있고, `admin`·`operator`는 확정 주를 심사할 수 있다. 작성자는 현재 핸들과 닉네임을 표시하고, 심사자 핸들과 메모는 설계대로 운영자·관리자에게만 제공한다.
+- 활동 주 기준은 요청 필터와 서버 기본값으로 설정할 수 있다. **최근 8주 중 6주는 잠정 검토값**이다. 운영 데이터의 활동 주 분포와 후보 규모를 확인한 뒤 운영 기본값을 결정한다.
+- 재집계로 근거 지표가 바뀌면 기존 승인·보류와 판단 스냅샷을 보존하고 화면에 근거 변경을 표시한다. 지표는 주 종료 후 365일, 심사와 대응 감사 이벤트는 심사 시각부터 730일 보존한다.
+- 같은 게시·심사 버전을 기준으로 제출한 동시 심사 중 한 건만 커밋한다. 필수 원천이나 중요 품질 검사가 미완료인 주는 기존 게시를 유지하고, 최초 게시 전이면 미게시로 남긴다.
+
 **남은 것**
 
-1. #429: `clean.follows`에 팔로우한 시각이 들어가는지, `db_daily` 사본을 날마다 남기는지(4장).
+1. #429의 `clean.follows`는 `created_at`과 `captured_at`을 남기고 실행일 기준 KST 전날 사본을 쓴다. 운영 수집 이력과 사본 시각 오차는 [Phase 5 §1](creator-growth-admin-serving.md#1-근거와-상태)의 확인 범위를 따른다.
 2. ~~요청서 3: `raw.db_moderation_actions`를 만들 작업과 시점~~ → 이 작업이 만듦(2026-12-30). 운영 GRANT 승인이 남음.
 3. 요청서 5: GRW-D2 완료 기준을 "자기 반응을 빼기 전 합계"로 바꾸는 것.
-4. 꾸준함 기준(8주 중 6주). 로컬 데이터에서는 작성자 110명 중 90명이 6주 이상이라 거의 거르지 못함.
-5. `creator_weekly`·`creator_reviews` 마이그레이션 승인, 후보 목록을 볼 역할.
+4. 보상 후보의 운영 기본값. 잠정 검토값인 6/8주는 기존 로컬 표본에서 작성자 110명 중 90명에게 해당했다.
+5. Phase 4 Gold 연동과 원천 준비 상태 확인, 구현 시 번호 예약, 운영 스키마 적용 승인. [구현 전 확인 사항](creator-growth-admin-api.md#5-남은-결정과-검증-사례)을 확인한다.
 6. CRG-F1을 할지(이유별 분리가 필요할 때만).
