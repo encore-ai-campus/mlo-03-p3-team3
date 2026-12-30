@@ -264,9 +264,7 @@ def recent(engine, spark, start, end):
     try:
         hours = coverage(messages, start, end)
         if not hours:
-            # 새벽에는 활동이 없는 시간이 흔하다. 실패로 끝내면 진짜 실패를 알아볼 수 없다.
-            print("활동 입력이 없어 기존 순위를 유지합니다.")
-            return 0
+            raise SystemExit("활동 입력이 없어 기존 순위를 유지합니다.")
         totals = aggregate(kafka_searches(messages), start, end)
         return save(engine, hours, totals, started, provisional=True)
     finally:

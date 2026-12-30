@@ -1,5 +1,6 @@
 """하루 트렌드 (transforms/trend_daily.py). 일별 점수와 저장, 시간별 집계와의 일관성을 본다."""
 
+import json
 from datetime import date, timedelta
 from math import log
 
@@ -108,44 +109,68 @@ def test_a_day_is_replaced_and_look_alike_words_do_not_stop_it(db):
     assert not rows(db, trend.PAIRS)
 
 
-def test_day_matches_hourly_search_population_and_kst_boundary(spark, store):
-    def search(key, minute, scope="posts", user=1):
-        return (f"s{key}", trend.bounds(DAY)[0] + timedelta(minutes=minute), user, 71, scope)
+@pytest.mark.parametrize("hour", [0, 5, 23])
+def test_the_days_compared_do_not_depend_on_when_it_runs(hour):
+    now = trend.bounds(DAY)[1].replace(tzinfo=None) + timedelta(hours=hour, minutes=50)
+    assert all(trend.readable(day, now) for day in [DAY, *PAST])
+
+
+def test_day_matches_hourly_search_population_and_kst_boundary(spark):
+    def event(key, minute, scope="posts", user=1):
+        return (
+            trend.ACTIVITY,
+            json.dumps(
+                {
+                    "event_id": f"e{key}",
+                    "event_type": "search.completed",
+                    "schema_version": 1,
+                    "occurred_at": (trend.bounds(DAY)[0] + timedelta(minutes=minute)).isoformat(),
+                    "payload": {
+                        "search_id": f"s{key}",
+                        "keyword_id": 71,
+                        "scope": scope,
+                        "user_id": user,
+                    },
+                }
+            ),
+        )
 
     records = [
-        search(1, -1),
-        search(2, 0),
-        search(2, 0),
-        search(3, 0, "tags"),
-        search(4, 60, "all"),
-        search(5, 61, "users"),
-        search(6, 61, user=9_000_000_000),
-        search(7, 62, user=None),
-        search(8, 1439, user=2),
-        search(9, 1440),
+        event(1, -1),
+        event(2, 0),
+        event(2, 0),
+        event(3, 0, "tags"),
+        event(4, 60, "all"),
+        event(5, 61, "users"),
+        event(6, 61, user=9_000_000_000),
+        event(7, 62, user=None),
+        event(8, 1439, user=2),
+        event(9, 1440),
     ]
-    schema = (
-        "search_id STRING, occurred_at TIMESTAMP, user_id BIGINT, keyword_id BIGINT, "
-        "search_scope STRING"
-    )
-    store.write(spark.createDataFrame(records, schema), "clean/searches", DAY)
-    assert trend.per_day(trend.searches_of(store, [DAY])) == {DAY: {71: (3, 2)}}
+    frame = spark.createDataFrame(records, "topic STRING, value STRING")
+    assert trend.per_day(trend.searches_of(frame, DAY, DAY)) == {DAY: {71: (3, 2)}}
 
 
-def test_day_keeps_one_tag_per_public_post(spark, store, monkeypatch):
-    monkeypatch.setattr(trend, "yesterday", lambda: DAY)
-    created = trend.bounds(DAY)[0]
-    changes = [("a", 1, 1, "active"), ("b", 2, 1, "active"), ("c", 3, 1, "active")]
-    changes += [("d", 3, 2, "hidden"), ("e", 4, 1, "active")]
-    frame = spark.createDataFrame(
-        [(*change, 10, created) for change in changes],
-        "event_id STRING, post_id BIGINT, content_version INT, post_status STRING, "
-        "author_id BIGINT, post_created_at TIMESTAMP",
-    )
-    store.write(frame, "clean/post_changes", DAY)
-    tags = [(event, tag) for event in "abc" for tag in ("여행", "공원")]
-    tags = spark.createDataFrame(tags, "event_id STRING, tag_name STRING")
-    store.write(tags, "clean/post_change_tags", DAY)
-    posts = trend.posts_of(store, DAY, DAY).collect()
-    # 태그가 없는 글도 함께 달린 정도(pmi)의 분모에는 들어간다.
-    assert sorted(sorted(post.tags) for post in posts) == [[], ["공원", "여행"], ["공원", "여행"]]
+def test_day_keeps_one_tag_per_public_post(spark):
+    def event(key, version=1, status="active"):
+        return (
+            trend.POSTS,
+            json.dumps(
+                {
+                    "payload": {
+                        "post_id": key,
+                        "author_id": 10,
+                        "version": version,
+                        "status": status,
+                        "created_at": trend.bounds(DAY)[0].isoformat(),
+                        "tags": ["여행", "여행", "공원"],
+                    }
+                }
+            ),
+        )
+
+    records = [event(1), event(2), event(3), event(3, 2, "hidden")]
+    frame = spark.createDataFrame(records, "topic STRING, value STRING")
+    posts = trend.posts_of(frame, DAY, DAY).collect()
+    assert len(posts) == 2
+    assert all(sorted(p.tags) == ["공원", "여행"] for p in posts)

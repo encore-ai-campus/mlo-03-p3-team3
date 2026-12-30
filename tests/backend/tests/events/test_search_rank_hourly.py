@@ -258,7 +258,3 @@ def test_slow_kafka_read_does_not_replace_newer_provisional_result(rank_engine, 
     monkeypatch.setattr(job, "aggregate", aggregate_during_newer_run)
     job.recent(rank_engine, spark, AT, AT + HOUR)
     assert [row[1:] for row in stored(rank_engine)] == [(0, 0, 0, 1), (71, 15, 7, 1)]
-    # 활동이 없는 시간은 실패가 아니고 저장한 값도 그대로다.
-    monkeypatch.setattr(job, "coverage", lambda *args: [])
-    assert job.recent(rank_engine, spark, AT, AT + HOUR) == 0
-    assert [row[1:] for row in stored(rank_engine)] == [(0, 0, 0, 1), (71, 15, 7, 1)]

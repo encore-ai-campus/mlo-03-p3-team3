@@ -1,6 +1,6 @@
 """시간별 이용의 확정값. 하루에 한 번, 어제 것을 처음부터 다시 세는 Spark 배치다.
 
-- usage_hourly.py가 1분마다 쓴 잠정값을 지우고, clean에서 같은 기준으로 다시 센 값을 넣는다.
+- usage_hourly.py가 1분마다 쓴 잠정값을 지우고, 같은 기준으로 다시 센 값을 넣는다.
 - 1분 집계는 늦게 온 기록을 빼고 사람 수를 어림한다. 여기서는 모두 넣고 정확히 센다.
 - 두 값이 1%보다 다르면 품질 검사 DQ-S08에 남긴다. 1분 집계가 기록을 빠뜨렸다는 뜻이다.
 - 하루 회원 수(dau)는 members_daily.py가 확정한다. 실행 방법과 기준은 USAGE_HOURLY.md에 있다.
@@ -11,15 +11,16 @@ from argparse import ArgumentParser
 from datetime import date, datetime
 
 from daily import bounds, insert, no_events, recorded, show, utcnow, yesterday
-from lake import Lake
 from lake_daily import save_checks
-from late import redo
-from silver import activity, rebuilt, require
+from late import late_days, redo
+from members_daily import readable
+from post_surge import TOPIC, kafka_options
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection, Engine
-from usage_hourly import FEED, SEARCH, places_of
+from usage_hourly import FEED, SEARCH, events_in, places_of
 
 JOB = "usage_daily"
+GROUP = "tmi-spark-usage-daily"
 HOURLY = ("active_users", "sessions", FEED)
 ACTIVITY = ("bucket_start", "metric", "dimension", "value", "is_provisional", "computed_at")
 SEARCHES = (
@@ -107,9 +108,15 @@ def save(engine: Engine, day: date, rows: list[dict], now: datetime) -> float | 
 # ---- Spark ----
 
 
-def count(events) -> list[dict]:
+def count(messages, day: date) -> list[dict]:
     from pyspark.sql import functions as F
 
+    start, end = (F.lit(at.strftime("%Y-%m-%d %H:%M:%S")).cast("timestamp") for at in bounds(day))
+    events = (
+        events_in(messages)
+        .where((F.col("at") >= start) & (F.col("at") < end))
+        .dropDuplicates(["event_id"])
+    )
     counted = (
         places_of(events)
         .where(F.col("kind").isin(*HOURLY, SEARCH))
@@ -125,9 +132,14 @@ def count(events) -> list[dict]:
     return [row | {"bucket": datetime.fromisoformat(row["bucket"])} for row in rows]
 
 
-def work(lake: Lake, engine: Engine, day: date) -> int:
-    require(lake, engine, day)
-    rows = count(activity(lake, day))
+def work(spark, engine: Engine, day: date) -> int:
+    # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
+    # 날짜는 읽은 뒤 거른다.
+    options = kafka_options(os.environ, GROUP) | {
+        "startingTimestamp": str(int(bounds(day)[0].timestamp() * 1000)),
+        "startingOffsetsByTimestampStrategy": "latest",
+    }
+    rows = count(spark.read.format("kafka").options(**options).load(), day)
     if not rows:
         raise no_events(day)
     found = save(engine, day, rows, utcnow())
@@ -144,14 +156,14 @@ def main() -> None:
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     last = yesterday()
     parser.add_argument(
-        "--date",
-        type=date.fromisoformat,
-        help="한국 시간 날짜. 없으면 어제와, lake_daily가 다시 만든 날",
+        "--date", type=date.fromisoformat, help="한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날"
     )
     asked = parser.parse_args().date
     day = asked or last
     if day > last:
         raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
+    if not readable(day, utcnow()):
+        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌을 수 있어 계산하지 않습니다.")
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
     with recorded(engine, JOB, day) as run:
         spark = (
@@ -161,10 +173,10 @@ def main() -> None:
             .getOrCreate()
         )
         spark.sparkContext.setLogLevel("WARN")
-        lake = Lake(spark, os.environ["LAKE_DIR"])
-        run["rows"] = work(lake, engine, day)
         if asked is None:
-            redo(engine, JOB, rebuilt(engine, JOB, day), lambda past: work(lake, engine, past))
+            late = late_days(spark, GROUP, TOPIC, day)
+            redo(engine, JOB, late, lambda past: work(spark, engine, past))
+        run["rows"] = work(spark, engine, day)
         spark.stop()
 
 

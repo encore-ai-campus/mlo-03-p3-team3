@@ -1,23 +1,25 @@
 """배치가 돈 뒤에 도착한 기록 찾기. 발행기가 멈췄다 켜지면 글, 댓글, 좋아요가 몇 시간씩 늦게 온다.
 
 2026-12-28 밤에는 약 11시간 멈춰 3,600건 넘게 다음 날 아침에 왔다. 새벽 배치는 어제만 세므로 이런
-기록이 빠진 채로 남는다. 늦은 기록이 일어난 날도 다시 계산한다. clean을 읽는 배치는 silver.py의
-rebuilt로, Kafka를 읽는 content_hourly는 여기의 oldest로 그날을 찾는다.
+기록이 빠진 채로 남는다. 늦은 기록이 일어난 날을 찾아 그날도 다시 계산한다.
 """
 
 import os
 from collections.abc import Callable, Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
-from daily import fake, recorded
+from daily import KST, bounds, fake, recorded, utcnow
+from members_daily import readable
 from post_surge import kafka_options
 from sqlalchemy.engine import Engine
+
+RUNS = timedelta(hours=4)  # 새벽 배치는 한국 시간 4시 30분부터 돈다. 그 전에 온 것은 이미 셌다.
 
 
 def redo(engine: Engine, job: str, days: Iterable[date], work: Callable[[date], int]) -> None:
     """지난 날을 다시 계산한다. 그날 셀 것이 없으면 넘어가고 어제 계산은 계속한다."""
     for past in days:
-        print(f"{past}: 입력이 바뀌어 다시 계산합니다.")
+        print(f"{past}: 늦게 도착한 기록이 있어 다시 계산합니다.")
         try:
             with recorded(engine, job, past, backfill=True) as run:
                 run["rows"] = work(past)
@@ -56,6 +58,18 @@ def happened(messages):
         .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
         .select(F.col("e.occurred_at").alias("at"))
     )
+
+
+def late_days(spark, group: str, topics: str, day: date) -> list[date]:
+    """day보다 앞선 날 가운데, 그날을 계산한 뒤에야 도착한 기록이 있는 날."""
+    from pyspark.sql import functions as F
+
+    start = bounds(day)[0]
+    events = arrived(spark, group, topics, start + RUNS)
+    events = events.where(F.col("at") < F.lit(start.isoformat()).cast("timestamp"))
+    local = F.to_date(F.col("at") + F.expr(f"INTERVAL {KST.seconds // 3600} HOURS"))
+    found = {row.day for row in events.select(local.alias("day")).distinct().collect()}
+    return sorted(past for past in found if readable(past, utcnow()))
 
 
 def oldest(spark, group: str, topics: str, since: datetime) -> datetime | None:

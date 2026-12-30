@@ -28,14 +28,12 @@
 
 ## 다음 날 확정하기
 
-[usage_daily.py](usage_daily.py)가 매일 새벽 5시 40분에 어제의 `active_users`, `sessions`, `feed_views`, `search_hourly`를 `lake_daily`가 정리한 [clean](LAKE_DAILY.md)에서 다시 세어 바꿉니다. 회원 수와 방문 수도 어림값이 아닙니다. 세는 기준은 1분 집계와 같은 코드입니다. `dau`는 [members_daily](MEMBERS_DAILY.md)가 확정합니다.
+[usage_daily.py](usage_daily.py)가 매일 새벽 5시 40분에 어제의 `active_users`, `sessions`, `feed_views`, `search_hourly`를 Kafka에서 다시 세어 바꿉니다. 하루가 끝난 뒤 한꺼번에 세므로 늦게 온 기록도 들어가고, 회원 수와 방문 수도 어림값이 아닙니다. 세는 기준은 1분 집계와 같은 코드입니다. `dau`는 [members_daily](MEMBERS_DAILY.md)가 확정합니다.
 
 - **바꾸기 전 피드 조회나 검색 수가 1%보다 다르면** 품질 검사 `DQ-S08`이 `fail`로 남습니다. 1분 집계가 기록을 빠뜨렸다는 뜻입니다. 값은 이미 고쳐졌으니 원인만 찾습니다.
-- **자정을 넘겨 도착한 기록은 하루 뒤에 들어갑니다.** `lake_daily`가 그날을 다시 만들면 이 작업도 다시 셉니다. `members_daily`와 `trend_daily`도 같습니다.
-- 꼭 있어야 할 값이 비었거나 모르는 버전의 이벤트, 일주일 넘게 늦은 기록은 `clean`에 없어 세지 않습니다. 몇 건인지는 `DQ-C01`, `DQ-V02`, `DQ-T03`에 남습니다.
-- 어제의 `lake_daily`가 실패했으면 확정하지 않고 실패로 남습니다. 잠정값은 그대로 보입니다.
+- 빠진 날은 5일 안에 [다시 계산](../workflows/README.md)합니다. 그 뒤에는 Kafka에서 지워집니다.
 - `usage-hourly-v5`는 시험 회원을 포함하던 v4의 누적값을 이어 쓰지 않습니다. 기존 체크포인트는 삭제하지 않습니다. Kafka를 다시 읽을 때 `search_hourly`의 같은 시간·검색어와 `activity_hourly`의 같은 시간·지표·구분에 확정값이 있으면 그대로 둡니다. 새 키와 잠정값은 계속 집계합니다.
-- 과거 확정값에 시험 검색이 섞였다면 해당 날짜의 `usage_daily`를 다시 실행하고 같은 한국 날짜의 Gold 검색 수와 대조합니다. [DQ-S13](SEARCH_DAILY.md) 차이가 1%를 넘으면 지연 도착과 시험 기록을 확인하고 원인을 기록합니다.
+- 과거 확정값에 시험 검색이 섞였다면 Kafka 보존 기간 안에 해당 날짜의 `usage_daily`를 다시 실행하고 같은 한국 날짜의 Gold 검색 수와 대조합니다. [DQ-S13](SEARCH_DAILY.md) 차이가 1%를 넘으면 지연 도착과 시험 기록을 확인하고 원인을 기록합니다.
 - 권한은 `usage_hourly`와 [lake_daily](LAKE_DAILY.md#켜기)에 준 것이면 됩니다.
 
 ## 켜기
