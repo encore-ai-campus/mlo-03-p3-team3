@@ -8,7 +8,8 @@ out=$2
 mkdir -- "$out"
 archive=$out/$sha.tar.gz
 installer=$out/install_spark-$sha.sh
-git archive --format=tar.gz -o "$archive" "$sha" infra/systemd data-pipelines/transforms
+# contracts/lake/tables.json은 hive_catalog·hive_daily가 같은 커밋의 표 목록을 읽게 넣는다.
+git archive --format=tar.gz -o "$archive" "$sha" infra/systemd data-pipelines/transforms contracts/lake/tables.json
 git show "$sha:infra/jenkins/install_spark.sh" > "$installer"
 bash -n "$installer"
 members=$(tar -tzf "$archive")
@@ -20,6 +21,7 @@ need infra/systemd/tmi-search-batch@.service
 need infra/systemd/tmi-spark-batch@.service
 need infra/systemd/tmi-spark-cluster@.service
 need data-pipelines/transforms/run_batch.sh
+need contracts/lake/tables.json
 need data-pipelines/transforms/search_schedule.py
 for slot in rank_recent hourly_tags search_daily search_quality_hourly search_rank_hourly search_reformulations_daily keyword_gap_daily; do
     need "infra/systemd/tmi-search-batch@$slot.timer"

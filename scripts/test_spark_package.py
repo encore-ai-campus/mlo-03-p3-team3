@@ -77,7 +77,12 @@ class SparkPackageTest(unittest.TestCase):
         # 운영 저장소의 브랜치나 스테이징 상태를 바꾸지 않는다.
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            for rel in ("infra/systemd", "data-pipelines/transforms", "infra/jenkins"):
+            for rel in (
+                "infra/systemd",
+                "data-pipelines/transforms",
+                "infra/jenkins",
+                "contracts/lake",
+            ):
                 shutil.copytree(
                     ROOT / rel,
                     repo / rel,
@@ -90,7 +95,7 @@ class SparkPackageTest(unittest.TestCase):
                 ).strip()
 
             git("init", "-q")
-            git("add", "infra", "data-pipelines")
+            git("add", "infra", "data-pipelines", "contracts")
             git(
                 "-c",
                 "user.name=fixture",
@@ -124,6 +129,8 @@ class SparkPackageTest(unittest.TestCase):
             ]:
                 self.assertIn(path.relative_to(ROOT).as_posix(), names)
             self.assertIn("infra/systemd/spark_install.py", names)
+            # 배포본의 hive_catalog가 같은 커밋의 표 목록(transforms/../../contracts)을 찾는다.
+            self.assertIn("contracts/lake/tables.json", names)
             self.assertNotIn("infra/jenkins/install_spark.sh", names)
 
     def test_installer_checks_the_same_seven_slots(self):
