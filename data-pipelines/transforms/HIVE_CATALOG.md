@@ -57,5 +57,5 @@ HIVE_TABLES=mart.ad_daily HIVE_LAKE_BASE=hdfs://tmi spark-submit hive_daily.py -
 
 1. `gateway`에서 몇 개 표로 문장만 출력해 봅니다(`HIVE_APPLY` 없이).
 2. 같은 표로 `HIVE_APPLY=1` 실행 후 `hive_catalog.py check`로 대조합니다.
-3. `/etc/tmi-spark/spark.env`에 위 변수를 넣고, [install_spark.sh](../../infra/jenkins/install_spark.sh)의 `batches`에 `hive_daily`를 더합니다. 그래야 [타이머](../../infra/systemd/tmi-spark-batch@hive_daily.timer)(매일 7시)가 설치됩니다. 지금은 넣지 않았습니다.
+3. `/etc/tmi-spark/spark.env`에 위 변수를 넣고, 같은 PR에서 `infra/systemd/tmi-spark-batch@hive_daily.timer`(매일 한국 시간 7시, 하루 배치가 모두 끝난 뒤)를 만들고 [install_spark.sh](../../infra/jenkins/install_spark.sh)의 `batches`에 `hive_daily`를 더합니다. 설치기는 저장소의 배치 타이머를 모두 켜므로 타이머 파일은 켜기로 한 PR에서만 더합니다. 지금은 넣지 않았습니다.
 4. 문제가 없으면 `HIVE_TABLES`에 표를 늘려 갑니다.
