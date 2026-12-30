@@ -268,6 +268,7 @@
 ```
 
 - `gaps`는 분석가·관리자용입니다. 증가율과 무결과율은 0.1이 10%입니다. 글이 없으면 `empty`와 0건이며 글당 검색 수는 null입니다. 소수 작성자 보호(`protected`)와 원천 누락(`missing`)은 글 수와 글당 검색 수가 모두 null입니다.
+- `growth_rate`는 전일 같은 검색어의 확정치가 10건 이상이고 고유 회원이 5명 이상일 때만 제공합니다. 전일 표본을 검증하지 않은 기존 글감은 `keyword_gap_daily`로 재계산하기 전까지 null을 반환합니다.
 - `topics`는 운영자도 조회 가능한 글감 심사 목록입니다. 위 예시에서 `searches`, `posts`, `search_to_post_ratio`, `growth_rate`, `zero_rate`는 제외합니다.
 
 ### PATCH /api/admin/trends/topics/{id}

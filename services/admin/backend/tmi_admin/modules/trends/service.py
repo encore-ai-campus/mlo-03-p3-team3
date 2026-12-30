@@ -59,7 +59,9 @@ def describe(topic: TrendTopic, metrics: bool) -> dict:
             search_to_post_ratio=float(topic.search_to_post_ratio)
             if values["content_state"] == "available" and topic.search_to_post_ratio is not None
             else None,
-            growth_rate=float(values["growth_rate"]) if values["growth_rate"] is not None else None,
+            growth_rate=float(values["growth_rate"])
+            if values.get("growth_verified") is True and values.get("growth_rate") is not None
+            else None,
             zero_rate=float(values["zero_rate"]) if values["zero_rate"] is not None else None,
         )
     return item
