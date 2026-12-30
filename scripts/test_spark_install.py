@@ -207,6 +207,46 @@ class Gateway(unittest.TestCase):
         self.run_install("v2")
         self.assertEqual(a.inspect(UNITS), "converted")
 
+    def test_upgrade_installs_new_general_timers_without_enabling(self):
+        self.legacy()
+        live_jobs = {
+            "ad_mart",
+            "content_hourly",
+            "db_daily",
+            "feed_daily",
+            "feed_ranking",
+            "lake_daily",
+            "members_daily",
+            "trend_daily",
+            "usage_daily",
+        }
+        # The 9 general + 7 search timers are the deployed baseline.
+        new = {f"tmi-spark-batch@{job}.timer" for job in BATCHES if job not in live_jobs}
+        assert {
+            f"tmi-spark-batch@{job}.timer"
+            for job in ("member_retention", "creator_weekly", "safety_daily")
+        } <= new
+        for name in new:
+            (self.app.SYSTEM / name).unlink(missing_ok=True)
+            self.enabled.discard(name)
+            self.active.discard(name)
+        before_active = self.active.copy()
+        before_enabled = self.enabled.copy()
+        self.assertEqual(sum(n.endswith(".timer") for n in before_active), 16)
+
+        self.run_install()
+        assert self.active == before_active
+        assert self.enabled == before_enabled
+        for name in new:
+            self.assertTrue((self.app.SYSTEM / name).is_file())
+            self.assertFalse((self.app.STAMPS / ("stamp-" + name)).exists())
+        self.changes.clear()
+        self.run_install()
+        self.assertFalse(self.changes)
+        self.run_install("v2")
+        assert self.active == before_active
+        assert self.enabled == before_enabled
+
     def test_same_name_different_archive(self):
         self.run_install()
         (self.current / "extra").write_text("unexpected")
@@ -292,19 +332,23 @@ class Gateway(unittest.TestCase):
         self.run_install()
         self.assertTrue(self.active.issuperset(self.app.TIMERS))
 
-    def test_partial_activation_restores_legacy_state(self):
+    def test_upgrade_failure_restores_disabled_and_absent_timers(self):
         self.legacy()
         timer = "tmi-spark-batch@ad_mart.timer"
         self.enabled.remove(timer)
         self.active.remove(timer)
         old = self.active.copy()
-        self.fail = ("enable", "tmi-spark-batch@member_retention.timer")
+        absent = "tmi-spark-batch@member_retention.timer"
+        self.assertFalse((self.app.SYSTEM / absent).exists())
+        self.fail = ("daemon-reload", "")
         with self.assertRaisesRegex(RuntimeError, "injected"):
             self.run_install()
         self.assertEqual(self.active, old)
         self.assertEqual(self.enabled, old)
         self.assertEqual(self.current.resolve().name, "old")
         self.assertEqual(self.app.inspect(UNITS), "legacy")
+        self.assertFalse((self.app.SYSTEM / absent).exists())
+        self.assertFalse((self.app.STAMPS / ("stamp-" + absent)).exists())
         self.assertFalse([n for _, n in self.changes if n in self.app.TIMERS])
 
     def test_ready_fails_and_rolls_back(self):

@@ -80,7 +80,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 ### 설치 순서
 
-1. 향후 승인된 배포에서만 실행합니다. 기존 `current` 대상, 타이머의 활성·사용 설정과 시각, 서비스·추가 설정 경로, 진행 중인 YARN 작업 및 최근 실행 결과를 기록합니다. 기존 버전 묶음을 보관합니다. `member_retention`과 `creator_weekly`의 DB 권한, 회원 사본 준비, `RETENTION_START` 설정과 담당자 일정을 먼저 확인합니다. [안전 관제 일 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)의 입력과 권한도 확인하세요.
+1. 향후 승인된 배포에서만 실행합니다. 기존 `current` 대상, 타이머의 활성·사용 설정과 시각, 서비스·추가 설정 경로, 진행 중인 YARN 작업 및 최근 실행 결과를 기록합니다. 기존 버전 묶음을 보관합니다. `member_retention`과 `creator_weekly`의 DB 권한, 회원 사본 준비, `RETENTION_START` 설정과 담당자 일정을 먼저 확인합니다. [안전 관제 일 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)의 입력과 권한도 확인하세요. 업그레이드에서 미설치 일반 예약은 비활성으로 등록하며 원천·권한·설정·선행 작업을 확인한 뒤 별도 승인으로 활성화합니다.
 2. Jenkins 작업공간에서 승인된 커밋을 체크아웃합니다. 같은 SHA를 다시 빌드할 때도 출력 경로는 새 폴더여야 합니다. 묶음에는 검색 Python 코드, 공용 실행기, 이력 검사기, 타이머와 설치 보조 코드가 모두 들어가야 합니다.
 
    ```bash
@@ -99,7 +99,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 4. [설치 보조 코드](../systemd/spark_install.py)는 설치된 타이머와 실행 중인 타이머의 합집합을 조회합니다. `Triggers`, 서비스 실행 인자와 모드, 시각을 대조합니다. 일부만 존재하거나 다른 이름의 중복 후보, 미확인 변경, 재시도·대기·실행 중인 검색 서비스 또는 점유된 배치 잠금이 있으면 중단합니다. 미등록 유닛은 임의로 끄지 않습니다.
 5. 기존 스트리밍의 시작 상태를 기록하고 배포 링크를 원자적으로 바꿉니다. 각 스트림의 이번 실행에서 `ready`를 확인한 뒤 15초간 재시작 없이 유지되는지 검사합니다. 준비가 길어져도 기존 타이머는 계속 동작합니다. 전환 직전에 다시 검사하며 검색과 lake 예약 직전 90초부터 직후 30초까지는 전환을 보류합니다.
-6. 신규 설치 시 [검색 서비스](../systemd/tmi-search-batch@.service)를 사용합니다. 선배포 서버에서는 일치하는 기존 유닛을 유지하고 검색 템플릿과 lake 인스턴스의 `.d/90-current.conf` 두 개를 적용합니다. 기존 509 설정과 선배포 파일은 보존합니다. 검색 서비스는 `/opt/tmi-spark/current`에서 `/bin/bash data-pipelines/transforms/run_batch.sh --scheduled %i`를 호출합니다. 새 타이머는 발동 조건과 대상을 확인하고 켭니다. 기존 타이머는 재등록하지 않습니다.
+6. 신규 설치 시 [검색 서비스](../systemd/tmi-search-batch@.service)를 사용합니다. 선배포 서버에서는 일치하는 기존 유닛을 유지하고 검색 템플릿과 lake 인스턴스의 `.d/90-current.conf` 두 개를 적용합니다. 기존 509 설정과 선배포 파일은 보존합니다. 검색 서비스는 `/opt/tmi-spark/current`에서 `/bin/bash data-pipelines/transforms/run_batch.sh --scheduled %i`를 호출합니다. 검색 예약의 첫 설치·이관 정책은 유지합니다. 기존 일반 예약은 상태를 보존하고, 업그레이드에서 새 일반 타이머는 `disabled/inactive`로 설치합니다. `--check`에는 활성화하지 않을 예약 목록이 표시됩니다. 확인·승인 후 해당 유닛만 별도로 활성화하며 기존 타이머는 재등록하지 않습니다.
 7. 설치 잠금은 `/run/tmi-spark-install.lock`, 배치 잠금은 `/var/lib/tmi-spark/batch.lock`입니다. 공용 잠금은 동시 제출을 막고, 같은 이름의 타이머 유지와 실행 이력 확인은 순차 중복을 막습니다. 시간별 예약은 해당 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 이력이 있으면 중단합니다. 일별 예약은 이력이 있는 날짜를 다시 제출하지 않습니다. 검색 예약은 누락분을 자동으로 보충하지 않습니다. 같은 이름의 묶음은 내용이 다르면 거부하며 동일 릴리스와 유닛 상태가 확인되면 재시작 없이 끝납니다.
 
 ### 전환 후 확인과 복구
@@ -114,7 +114,7 @@ systemctl list-jobs
 /opt/hadoop/bin/yarn application -list
 ```
 
-[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 12개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 원래 꺼져 있던 일반 예약은 이전 상태로 유지됩니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 12개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
 
 ```sql
 SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
@@ -132,7 +132,7 @@ ORDER BY id DESC LIMIT 100;
 
 ## 클러스터(YARN)에서 돌리기
 
-[설치기](../jenkins/install_spark.sh)의 `streams`는 상시 실행할 작업, `batches`는 일반 배치 목록입니다. 검색 예약은 [검색 배치 이관](#검색-배치-이관)에서 별도로 다룹니다.
+[설치기](../jenkins/install_spark.sh)의 `streams`는 상시 실행할 작업, `batches`는 일반 배치 목록입니다. 검색 예약은 [검색 배치 이관](#검색-배치-이관)에서 별도로 다룹니다. 신규 설치와 달리 업그레이드에서는 신규 일반 타이머를 자동으로 켜지 않습니다.
 
 | 파일 | 하는 일 |
 | --- | --- |
