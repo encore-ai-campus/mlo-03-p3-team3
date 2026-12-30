@@ -14,9 +14,11 @@ from tmi_admin.modules.admin.policies.router import router as policies_router
 from tmi_admin.modules.admin.reports.router import router as reports_router
 from tmi_admin.modules.ads.admin.router import router as ads_router
 from tmi_admin.modules.analytics.router import router as analytics_router
+from tmi_admin.modules.search.router import router as keyword_router
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 router.include_router(analytics_router)
+router.include_router(keyword_router)
 router.include_router(actions_router)
 router.include_router(reports_router)
 router.include_router(policies_router)
@@ -88,6 +90,7 @@ def audit_history(
         "ad_campaign",
         "ad_group",
         "ad_creative",
+        "search_keyword",
     ]
     | None = None,
     target_id: Annotated[int | None, Query(gt=0)] = None,

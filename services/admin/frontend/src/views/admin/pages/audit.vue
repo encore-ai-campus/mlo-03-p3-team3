@@ -5,13 +5,13 @@ import { AUDIT, changes, named } from '../audit'
 import { label, when } from '../format'
 
 const columns = {created_at:'처리 시각',actor:'담당자',action:'조치',target_type:'대상',target_id:'번호'}
-const actions = ['review','reveal','hide','restore','dismiss','suspend','unsuspend','warn','appeal','policy','scan','role',
+const actions = ['review','reveal','hide','restore','dismiss','suspend','unsuspend','warn','appeal','policy','scan','role','keyword.review',
   'ad.create','ad.update','ad.review','ad.submit','ad.pause','ad.resume','ad.end','ad.suspend','ad.restore','ad.credit','ad.reversal']
 const plain = value => value!==null && typeof value==='object' && !value.rule_code && !('created' in value)
 const matrix=[
   ['운영 개요','안전','통계','전체'],['집계 통계·CSV','불가','가능','가능'],
   ['신고·탐지와 계정 조치','가능','불가','가능'],['개인 검색·비공개 채팅 열람','불가','불가','불가'],
-  ['탐지 정책·역할 변경','불가','불가','가능'],['감사 기록','본인','불가','전체'],
+  ['검색어 심사','가능','불가','가능'],['탐지 정책·역할 변경','불가','불가','가능'],['감사 기록','본인','불가','전체'],
 ]
 function state(value){
   if(value==null) return '—'

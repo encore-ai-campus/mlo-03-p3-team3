@@ -18,3 +18,10 @@ it('감사 기록에서 바뀐 항목만 읽을 수 있는 값으로 돌려준�
   expect(changes({ handle: 'a', status: 'active' }, { handle: 'a', status: 'suspended' })).toEqual([['상태', '정상', '정지']])
   expect(changes({}, { something_new: 'x' })).toEqual([['something_new', null, 'x']])
 })
+
+it('검색어 심사 기록의 조치와 대상, 제외 상태를 표시한다', () => {
+  expect(named('keyword.review')).toBe('검색어 심사')
+  expect(named('search_keyword')).toBe('검색어')
+  expect(changes({ review_status: 'approved' }, { review_status: 'excluded' }))
+    .toEqual([['심사', '승인', '제외']])
+})

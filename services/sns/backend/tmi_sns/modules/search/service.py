@@ -25,6 +25,7 @@ from tmi_sns.core.errors import AppError, not_found, service_unavailable
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_ids, encode_cursor, older_than
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import Profile, User
+from tmi_sns.modules.events.payloads import SearchServedPayload
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import posts_in_order, public_posts, ranked_page, to_summaries
 from tmi_sns.modules.posts.tags import normalize_tag
@@ -114,13 +115,17 @@ def _users_stmt(hidden: set[int], q: str):
     return stmt
 
 
-def _tags_stmt(q: str):
-    """태그는 접두 일치. 반려된 태그는 검색에도 내보내지 않는다."""
+def _tag_posts(viewer: User | None, hidden: set[int]):
+    """태그별 글 목록과 같은 공개 조건을 건수·순위·추천에 적용한다."""
+    return public_posts(viewer, hidden).join_from(Post, PostHashtag, PostHashtag.post_id == Post.id)
+
+
+def _tags_stmt(viewer: User | None, hidden: set[int], q: str):
     name = normalize_tag(q) or q
     return (
-        select(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
-        .join(PostHashtag, PostHashtag.hashtag_id == Hashtag.id)
-        .join(Post, (Post.id == PostHashtag.post_id) & (Post.status == "active"))
+        _tag_posts(viewer, hidden)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .with_only_columns(Hashtag.id, Hashtag.name, func.count(Post.id).label("post_count"))
         .where(
             Hashtag.name.like(_like_pattern(name, prefix_only=True), escape="\\"),
             Hashtag.review_status != "rejected",
@@ -219,13 +224,14 @@ def _popular_ids(db: Session, stmt, viewer: User | None, q: str, hidden: set[int
     return [row.id for row in sorted(rows, key=lambda row: (-score(row), -row.id))]
 
 
-def approved_tag_names(db: Session, limit: int = SECTION_SIZE) -> list[str]:
+def approved_tag_names(db: Session, viewer: User | None, hidden: set[int]) -> list[str]:
+    visible = _tag_posts(viewer, hidden).where(PostHashtag.hashtag_id == Hashtag.id)
     return list(
         db.scalars(
             select(Hashtag.name)
-            .where(Hashtag.review_status == "approved")
+            .where(Hashtag.review_status == "approved", visible.exists())
             .order_by(Hashtag.created_at.desc())
-            .limit(limit)
+            .limit(SECTION_SIZE)
         )
     )
 
@@ -256,8 +262,8 @@ def search(
     es: httpx2.Client | None = None,
     visit: UUID | None = None,
     context: str | None = None,
-) -> tuple[SearchResponse, SearchRecord | None]:
-    """검색 결과와, 응답 뒤에 남길 기록을 준다. 이어 받는 쪽은 기록이 없다."""
+) -> tuple[SearchResponse, SearchRecord | None, dict]:
+    """검색 응답, 첫 조회·조건 변경 기록, 검색어와 회원 정보가 없는 페이지 기록을 준다."""
     started = time.perf_counter()
     q = normalize_query(raw_q)
     if len(q) == 1:
@@ -277,7 +283,7 @@ def search(
             db, _users_stmt(hidden, q), User, SECTION_SIZE, None
         )
         users, user_ids = _users(db, user_ids)
-        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), SECTION_SIZE)
+        tags, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(viewer, hidden, q), SECTION_SIZE)
         response.sections = SearchSections(
             posts=to_summaries(db, posts_in_order(db, post_ids, viewer, hidden), viewer),
             users=users,
@@ -308,14 +314,32 @@ def search(
         response.items, user_ids = _users(db, ids)
     else:
         # 태그 결과는 글 수 순위라 커서 없이 상위 limit개만 준다.
-        response.items, counts["tags"], tag_ids = _tag_rows(db, _tags_stmt(q), limit)
+        response.items, counts["tags"], tag_ids = _tag_rows(
+            db, _tags_stmt(viewer, hidden, q), limit
+        )
         cursor = None
 
     sort = sort if scope == "posts" else "latest"
-    action = tracking.track(response, user_id, visit, context, sort, cursor, user_ids, tag_ids)
+    # 최종 응답의 글 순서대로 클릭 증명과 페이지 기록을 만든다.
+    posts = (
+        response.sections.posts if response.sections else response.items if scope == "posts" else []
+    )
+    served_ids = [post.id for post in posts]
+    action, first_position = tracking.track(
+        response, user_id, visit, context, sort, cursor, served_ids, user_ids, tag_ids
+    )
+    served = {
+        "user_id": None,
+        "search_id": response.search_id,
+        "scope": scope,
+        "sort": sort,
+        "rank_basis": "search" if first_position is not None else "page",
+        "first_position": first_position or 1,
+        "post_ids": served_ids,
+    }
     if cursor:
-        # 스크롤로 이어 받는 쪽은 새 검색이 아니므로 개수·검색 기록을 남기지 않는다.
-        return response, None
+        # 이어 받기는 새 검색이 아니므로 반환한 쪽만 남긴다.
+        return response, None, served
 
     response.counts_capped = [name for name, n in counts.items() if n and n > COUNT_CAP]
     response.counts = SearchCounts(
@@ -323,15 +347,25 @@ def search(
     )
     result_count = sum(min(n or 0, COUNT_CAP) for n in counts.values())
     if result_count == 0:
-        response.suggestions = Suggestions(tags=approved_tag_names(db))
+        response.suggestions = Suggestions(tags=approved_tag_names(db, viewer, hidden))
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     if action is None:
-        return response, None
+        return response, None, served
     record = SearchRecord(
         response.search_id, q, scope, result_count, latency_ms, user_id, action, sort
     )
-    return response, record
+    return response, record, served
+
+
+def record_served(bind, served: dict) -> None:
+    """페이지 기록은 응답 뒤 별도 트랜잭션으로 남긴다. 실패해도 검색을 다시 시키지 않는다."""
+    try:
+        SearchServedPayload.model_validate(served)
+        with Session(bind) as db:
+            log_event("search.served", "search", 0, served, db=db)
+    except Exception as error:
+        logger.error("search served failed: %s", type(error).__name__)
 
 
 def record_search(bind, record: SearchRecord) -> None:

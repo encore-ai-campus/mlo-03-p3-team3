@@ -41,7 +41,7 @@ public final class OutboxWire implements Transformation<SourceRecord> {
         "ad.clicked", "ad.exposed", "ad.hidden", "ad.served", "ad.viewed",
         "feed.served", "post.exposed", "post.interest_restored", "post.not_interested",
         "post.viewed", "search.completed", "search.refined", "search.result_clicked",
-        "video.watched"
+        "search.served", "video.watched"
     );
     private static final Set<String> COMMENT_TYPES = Set.of(
         "comment.created", "comment.updated", "comment.deleted", "comment.hidden", "comment.restored"

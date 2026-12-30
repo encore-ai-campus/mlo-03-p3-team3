@@ -61,12 +61,13 @@ def track(
     context: str | None,
     sort: str,
     cursor: str | None,
+    posts: list[int],
     users: list[int],
     tags: list[int],
-) -> str | None:
-    """반환값은 남길 행동이다. 증명이 없거나 만료된 후속 요청도 조회 자체는 허용한다."""
+) -> tuple[str | None, int | None]:
+    """검색 행동과 검증한 첫 순위를 준다. 문맥 없는 후속 요청은 누적 순위를 모른다."""
     if not visit or not settings.impression_signing_key:
-        return "start" if context is None and not cursor else None
+        return ("start", 1) if context is None and not cursor else (None, None)
 
     expires = int(time.time()) + LIFETIME
     offset = 0
@@ -74,12 +75,12 @@ def track(
     if context is not None:
         previous = _read(context, user_id, visit, page.q)
         if not previous:
-            return None
+            return None, None
         original, expiry, old_scope, old_sort, count, next_key = previous
         expires = int(expiry)
         if cursor:
             if (page.scope, sort, _cursor_key(cursor)) != (old_scope, old_sort, next_key):
-                return None
+                return None, None
             offset = int(count)
             action = None
         elif old_scope != page.scope:
@@ -90,7 +91,7 @@ def track(
             action = None
         page.search_id = original
     elif cursor:
-        return None
+        return None, None
 
     prefix = f"{page.search_id}.{expires}.{page.scope}.{sort}"
 
@@ -101,12 +102,11 @@ def track(
             result.append(f"{body}.{_sign(body, user_id, visit, None)}")
         return result
 
-    posts = page.sections.posts if page.sections else page.items if page.scope == "posts" else []
     body = f"{prefix}.{offset + len(page.items)}.{_cursor_key(page.next_cursor)}"
     page.tracking = SearchTracking(
         context=f"{body}.{_sign(body, user_id, visit, page.q)}",
-        posts=proofs("post", [post.id for post in posts]),
+        posts=proofs("post", posts),
         users=proofs("user", users),
         tags=proofs("tag", tags),
     )
-    return action
+    return action, offset + 1

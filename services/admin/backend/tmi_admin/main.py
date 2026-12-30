@@ -8,6 +8,7 @@ from tmi_admin.core.config import settings
 from tmi_admin.core.errors import register_error_handlers
 from tmi_admin.modules.accounts.router import auth_router
 from tmi_admin.modules.admin.router import router as admin_router
+from tmi_admin.modules.trends.router import router as trends_router
 
 
 class PublicFiles(StaticFiles):
@@ -24,6 +25,7 @@ def create_app() -> FastAPI:
     register_middleware(app)
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(trends_router)
 
     if settings.storage_backend == "local" and settings.media_serve_local and settings.media_root:
         app.mount(

@@ -1,7 +1,7 @@
 # 작성자 주간 성장 파이프라인 설계 (Phase 1, 초안)
 
 - ID: TMI-CRG-P1 · 작성일 2026-12-29 · 상태: proposed
-- 근거: 이슈 #433, [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426, 초안), [측정과 기록](creator-growth-phase1-record.md)
+- 근거: 이슈 #433, [요청서 6](../planning/data-requests/06-creator-growth.md)(PR #426, 초안), [측정과 기록](creator-growth-phase1-record.md), [Phase 2 원천 확인](creator-growth-phase2-record.md)
 - 범위: 현황, 지표 정의, 빈 곳, 표 설계, 관리자 표 초안, Phase 2~8 계획. **구현 코드, 마이그레이션 적용, 운영 변경은 없음**
 - 2026-12-29 개정: 표 규칙([table-rules.md](../data/table-rules.md))과 리뷰(PR #434, #426), 담당자 결정을 반영. 새 Bronze·Silver 표를 모두 없애고 요청서 1·3·5의 표를 읽음
 - 표기: **[사실]** 코드·문서·로컬 측정으로 확인함, **[가정]** 확인하지 않음, **[질문]** 담당자가 정할 것
