@@ -12,6 +12,7 @@ import sys
 from argparse import ArgumentParser
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
+from itertools import pairwise
 from typing import NamedTuple
 
 from hive_catalog import TWO_LEVEL, CatalogError, registry, registry_path
@@ -35,17 +36,24 @@ def days_for(day: date) -> list[date]:
 def chosen(tables: dict[str, dict], wanted: str | None) -> list[str]:
     """등록할 표. 'all'은 만든 표 전부(두 단계 표 제외), 아니면 쉼표로 적은 표만.
 
-    정하지 않으면 멈춘다. 운영 등록을 표 단위로 늘려 가기 위해서다.
+    정하지 않았거나, 목록에 없거나(오타), 만들지 않았거나, 아직 등록하지 못하는 표가 있으면
+    Spark를 켜기 전에 멈춘다. 잘못 적은 표가 not_ready로 조용히 넘어가지 않게 한다.
     """
-    if not wanted or not wanted.strip():
-        raise CatalogError(f"{TABLES_ENV}가 없어 등록할 표를 모릅니다(all 또는 쉼표 목록)")
-    if wanted.strip() == "all":
+    wanted = (wanted or "").strip()
+    if wanted == "all":
         return sorted(
             t for t, e in tables.items() if e.get("status") == "built" and t not in TWO_LEVEL
         )
     names = [n.strip() for n in wanted.split(",") if n.strip()]
+    if not names:
+        raise CatalogError(f"{TABLES_ENV}가 없어 등록할 표를 모릅니다(all 또는 쉼표 목록)")
     if len(set(names)) != len(names):
         raise CatalogError(f"{TABLES_ENV}에 같은 표가 두 번 있습니다: {names}")
+    wrong = [n for n in names if n in TWO_LEVEL or tables.get(n, {}).get("status") != "built"]
+    if wrong:
+        raise CatalogError(
+            f"{TABLES_ENV}에 등록할 수 없는 표가 있습니다(목록에 없음·미완성·두 단계): {wrong}"
+        )
     return names
 
 
@@ -55,18 +63,34 @@ def register_all(
     is_ready: Callable[[str, date], bool],
     register: Callable[[str, date], list[str]],
     apply: bool,
+    schema: Callable[[str, date], object] | None = None,
+    compare: Callable[[object, object], object] | None = None,
 ) -> list[Outcome]:
-    """표마다 날짜 순으로 등록한다. 표 안에서 실패하면 그 표의 남은 날은 건너뛴다."""
+    """표마다 날짜 순으로 등록한다. 표 안에서 실패하면 그 표의 남은 날은 건너뛴다.
+
+    schema·compare가 있으면 먼저 준비된 날끼리 폴더 스키마를 견준다. 처음 등록할 때는
+    앞날을 아직 등록하지 않아 뒷날과 비교되지 않으므로(열 이름이 바뀐 #518 같은 경우),
+    하나라도 맞지 않으면 그 표는 아무 날도 등록하지 않는다.
+    """
     days = sorted(days)
     out: list[Outcome] = []
     for name in names:
+        try:
+            ready = [day for day in days if is_ready(name, day)]
+            if schema and compare and len(ready) > 1:
+                found = [schema(name, day) for day in ready]
+                for before, after in pairwise(found):
+                    compare(before, after)
+        except Exception as error:  # Spark·Metastore 오류도 이 표만 멈춘다
+            out.append(Outcome(name, days[0], "failed", f"{type(error).__name__}: {error}"))
+            continue
         for day in days:
+            if day not in ready:
+                out.append(Outcome(name, day, "not_ready"))
+                continue
             try:
-                if not is_ready(name, day):
-                    out.append(Outcome(name, day, "not_ready"))
-                    continue
                 steps = register(name, day)
-            except Exception as error:  # Spark·Metastore 오류도 이 표만 멈춘다
+            except Exception as error:
                 out.append(Outcome(name, day, "failed", f"{type(error).__name__}: {error}"))
                 break
             status = "unchanged" if not steps else "registered" if apply else "planned"
@@ -117,6 +141,10 @@ def main(argv: list[str] | None = None) -> int:
             lambda name, d: hive.ready(spark, hive.day_folder(base, name, d)),
             lambda name, d: hive.register_day(spark, name, d, base, tables, apply=apply),
             apply,
+            lambda name, d: hive._found(
+                spark, name, hive.day_folder(base, name, d), ["dt"], tables
+            ),
+            hive.drift,
         )
     finally:
         spark.stop()

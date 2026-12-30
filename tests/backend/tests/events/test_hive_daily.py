@@ -18,20 +18,64 @@ def test_days_for_is_yesterday_and_day_before():
     assert daily_reg.days_for(D) == [date(2026, 12, 28), D]
 
 
-def test_chosen_needs_explicit_tables():
+def test_chosen_needs_explicit_known_built_tables():
     tables = {
         "clean.a": {"status": "built"},
+        "mart.b": {"status": "built"},
         "raw.events": {"status": "built"},
         "clean.p": {"status": "planned"},
     }
-    with pytest.raises(hive.CatalogError, match="HIVE_TABLES"):
-        daily_reg.chosen(tables, None)
-    with pytest.raises(hive.CatalogError, match="HIVE_TABLES"):
-        daily_reg.chosen(tables, "  ")
-    assert daily_reg.chosen(tables, "all") == ["clean.a"]
+    for empty in (None, "", "  ", ", ,"):
+        with pytest.raises(hive.CatalogError, match="HIVE_TABLES"):
+            daily_reg.chosen(tables, empty)
+    assert daily_reg.chosen(tables, "all") == ["clean.a", "mart.b"]
     assert daily_reg.chosen(tables, " clean.a , mart.b ") == ["clean.a", "mart.b"]
     with pytest.raises(hive.CatalogError, match="두 번"):
         daily_reg.chosen(tables, "clean.a,clean.a")
+    # 오타, 두 단계 표, 아직 만들지 않은 표는 Spark를 켜기 전에 멈춘다(CODEX 16:20 재현).
+    for wrong in ("clean.a,clean.aa", "raw.events", "clean.p"):
+        with pytest.raises(hive.CatalogError, match="등록할 수 없는"):
+            daily_reg.chosen(tables, wrong)
+
+
+def test_first_registration_compares_the_two_days_before_anything():
+    """처음 등록할 때 #518처럼 이름이 바뀐 두 날짜를 각각 CREATE로 계획하지 않는다."""
+    old = hive.from_schema(
+        "clean.post_hashtags", [("post_id", "bigint"), ("position", "int")], [("dt", "date")]
+    )
+    new = hive.from_schema(
+        "clean.post_hashtags", [("post_id", "bigint"), ("tag_position", "int")], [("dt", "date")]
+    )
+    seen = {D - timedelta(days=1): old, D: new}
+    called = []
+    out = daily_reg.register_all(
+        ["clean.post_hashtags"],
+        [D, D - timedelta(days=1)],
+        lambda n, d: True,
+        lambda n, d: called.append(d) or ["CREATE"],
+        False,
+        lambda n, d: seen[d],
+        hive.drift,
+    )
+    assert [o.status for o in out] == ["failed"] and called == []
+    assert "tag_position" in out[0].detail
+    # 맨 뒤에 열이 더해진 것은 괜찮다.
+    more = hive.from_schema(
+        "clean.post_hashtags",
+        [("post_id", "bigint"), ("position", "int"), ("x", "int")],
+        [("dt", "date")],
+    )
+    seen[D] = more
+    out = daily_reg.register_all(
+        ["clean.post_hashtags"],
+        [D - timedelta(days=1), D],
+        lambda n, d: True,
+        lambda n, d: ["CREATE"],
+        False,
+        lambda n, d: seen[d],
+        hive.drift,
+    )
+    assert [o.status for o in out] == ["planned", "planned"]
 
 
 def test_register_all_keeps_going_after_one_table_fails():
