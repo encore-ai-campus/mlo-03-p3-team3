@@ -1,0 +1,9 @@
+[Unit]
+Description=TMI search search_quality_hourly on Asia/Seoul time
+[Timer]
+OnCalendar=*-*-* 07:28:00 Asia/Seoul
+Persistent=false
+AccuracySec=5s
+Unit=tmi-search-batch@search_quality_hourly.service
+[Install]
+WantedBy=timers.target

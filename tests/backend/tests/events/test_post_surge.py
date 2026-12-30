@@ -137,7 +137,8 @@ def test_service_and_installer_find_what_they_need():
     install = (ROOT / "infra/jenkins/install_spark.sh").read_text(encoding="utf-8")
     places = re.findall(r"unit=(\S+) streams=\((.*?)\) batches=\((.*?)\)", install)
     assert len(places) == 1
-    assert "grep -cx ready" in install
+    assert "spark_install.py" in install
+    assert 'b"ready" in logs.splitlines()' in (systemd / "spark_install.py").read_text("utf-8")
 
     def needs(unit: str, name: str) -> str:
         """작업이 os.environ에서 꺼내는 폴더를 서비스가 정해 준다."""

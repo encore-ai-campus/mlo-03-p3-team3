@@ -45,11 +45,9 @@ Spark 작업은 모두 [HDFS·YARN 클러스터](#클러스터yarn에서-돌리�
 
 ## 배포
 
-FastAPI의 blue/green과 관계없으므로 따로 배포합니다. Jenkins가 서비스 파일과 작업 코드가 있는 두 폴더를 묶어 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
+FastAPI의 blue/green과 관계없으므로 따로 배포합니다. [Gateway 패키지 생성기](../jenkins/package_spark.sh)로 서비스 파일과 작업 코드가 있는 두 폴더를 묶습니다. 승인된 배포 단계에서 VM으로 보내고 `install_spark.sh <묶음> <VM의 IP>`를 root로 실행합니다. 묶음 이름은 커밋으로 정합니다.
 
-```bash
-git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/systemd data-pipelines/transforms
-```
+[설치 순서](#설치-순서)에 따라 `infra/systemd`와 `data-pipelines/transforms`를 담은 묶음과 같은 커밋의 설치기를 함께 준비합니다.
 
 ```text
 /opt/spark                        Spark. prepare_vm.sh가 설치
@@ -72,6 +70,81 @@ git archive --format=tar.gz -o "$SHA.tar.gz" "$SHA" infra/systemd data-pipelines
 systemctl status tmi-spark-cluster@post_surge
 journalctl -u tmi-spark-cluster@post_surge -n 20
 ```
+
+## 검색 배치 이관
+
+[검색 정식 예약표](../../data-pipelines/transforms/README.md#검색-배치-예약)와 [#509 선배포 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/509#issuecomment-8208303274)을 기준으로 합니다. 설치기는 **기존 검색 타이머와 같은 이름과 시각**을 씁니다. 타이머를 하나 더 켜거나 기존 검색 타이머를 껐다 켜지 않습니다. `rank_recent`와 `search_rank_hourly`는 서로 다른 인스턴스입니다.
+
+### 2026-12-30 Gateway 읽기 전용 조사
+
+16:10~16:12 KST, systemd 255에서 전체 타이머 33개와 서비스 181개를 조회했습니다. 아래 7개 모두 `enabled`·`active`, `AccuracySec=5s`, `Persistent=false`였습니다. 서비스는 `Restart=no`이고 별도 재시도 대기는 없었습니다. 이름 앞에는 `tmi-search-batch@`, 뒤에는 `.timer` 또는 `.service`가 붙습니다. D는 실행일 기준 KST 어제입니다.
+
+| 인스턴스 | Python 작업과 인자 | OnCalendar (KST) | 마지막 → 다음 예약 (KST) | 실행 이력 |
+|---|---|---|---|---|
+| rank_recent | search_rank_hourly --recent 2 | 매시 02분 | 12/30 16:02 → 17:02 | 5회 성공 |
+| hourly_tags | hourly_tags 무인자 | 매시 06분 | 12/30 16:06 → 17:06 | 3회 성공, 2회 실패 |
+| search_daily | search_daily --date D | 07:16 | 없음 → 12/31 07:16 | 미실행 |
+| search_quality_hourly | search_quality_hourly --date D | 07:28 | 없음 → 12/31 07:28 | 미실행 |
+| search_rank_hourly | search_rank_hourly --date D | 07:37 | 없음 → 12/31 07:37 | 미실행 |
+| search_reformulations_daily | search_reformulations_daily --date D | 07:45 | 없음 → 12/31 07:45 | 미실행 |
+| keyword_gap_daily | keyword_gap_daily --date D | 07:52 | 없음 → 12/31 07:52 | 미실행 |
+
+- `/etc/systemd/system/tmi-search-batch@.service`는 `/opt/tmi-spark/search-f8150c4`에서 `/bin/bash scheduled.sh %i`를 실행했습니다. 검색 타이머·서비스에는 추가 설정이 없었습니다. `lake_daily`에만 `tmi-spark-batch@lake_daily.service.d/509-search-release.conf`가 같은 디렉터리를 지정했습니다. 기존 `current`는 `releases/tmi-spark-1bc128004a4e`였고 검색 모듈 6개가 없었습니다. 새 파서인 `lake.py`와 검색 모듈 6개는 선배포본과 정식 후보의 해시가 일치했습니다.
+- YARN에서는 스트리밍 세 작업과 당시의 `content_hourly`가 실행 중이었습니다. 기존 일반 예약은 9개였습니다. 05:20 `lake_daily`는 성공했지만 신규 파서 지정 전 실행이었습니다. 신규 파서의 첫 정기 결과와 일별 5건의 성공은 이 조사에서 확인할 수 없었습니다.
+- [#509 당시 기록](https://github.com/encore-ai-campus/mlo-03-p3-team3/pull/509#issuecomment-8208251513)과 같은 시각과 순서였습니다. 12시부터 16시까지 잠정 순위 이력 5건과 태그 이력 5건 모두 재처리 표시가 0이었습니다. 태그 작업은 12시와 16시에 게시글 입력 없음으로 종료됐습니다. 실패한 서비스와 다음 예약이 있는 타이머의 상태를 구분합니다.
+- Gateway의 시스템·사용자 cron에서 관련 실행 명령이 발견되지 않았습니다. 16:22경 Jenkins에서 조회 가능한 `mlo-03` Job 4개의 트리거와 파이프라인을 대조했습니다. 검색 배치 직접 실행과 Spark 중복 예약은 없었습니다. 예약이 있는 배포 보고 Job은 검색 배치를 호출하지 않습니다. `data-pipelines` 최신 빌드 9는 수동으로 시작된 `f8150c4d5b3d`의 수집 서버 배포입니다. 이 Job은 transforms를 포함하지만 systemd와 Spark 설치기를 묶지 않으며 Gateway로 보내지 않습니다. 별도 Spark Job도 보이지 않았습니다. **향후 운영 배포 시** 별도의 Gateway 배포 단계에서 아래 명령을 사용하고 Job 설정 변경 여부를 대조합니다. 임의의 외부 래퍼까지 systemd 목록만으로 판별할 수 없습니다.
+
+### 설치 순서
+
+1. 향후 승인된 배포에서만 실행합니다. 기존 `current` 대상, 타이머의 활성·사용 설정과 시각, 서비스·추가 설정 경로, 진행 중인 YARN 작업 및 최근 실행 결과를 기록합니다. 기존 버전 묶음을 보관합니다. 이번 조사에서 운영에 없던 `member_retention`과 `creator_weekly`는 정식 일반 예약 11개에 이미 포함돼 있습니다. 두 작업의 DB 권한, 회원 사본 준비, `RETENTION_START` 설정과 담당자 일정을 먼저 확인합니다.
+2. Jenkins 작업공간에서 승인된 커밋을 체크아웃합니다. 같은 SHA를 다시 빌드할 때도 출력 경로는 새 폴더여야 합니다. 위 두 디렉터리에는 검색 Python 코드, 공용 실행기, 이력 검사기, 타이머와 설치 보조 코드가 모두 들어가야 합니다.
+
+   ```bash
+   SHA=$(git rev-parse HEAD)
+   OUT="$(mktemp -d)/spark-$SHA"
+   bash infra/jenkins/package_spark.sh "$SHA" "$OUT"
+   tar -tzf "$OUT/$SHA.tar.gz" | grep -E 'tmi-search-batch@|spark_install.py|search_schedule.py|run_batch.sh'
+   ```
+
+3. 승인된 전송 절차로 출력 폴더 안의 두 파일을 Gateway의 비공개 배포 디렉터리에 넣습니다. 해당 위치에서 승인된 SHA와 Gateway 주소를 지정합니다. `--check`는 로컬 묶음을 임시 해제하고 실행 파일, 해시, systemd와 잠금 상태를 확인하며 서비스를 변경하지 않습니다. 실패하면 원인 확인 전 전환하지 않습니다.
+
+   ```bash
+   sudo bash "install_spark-$SHA.sh" "$SHA.tar.gz" "$GATEWAY_IP" --check
+   sudo bash "install_spark-$SHA.sh" "$SHA.tar.gz" "$GATEWAY_IP"
+   ```
+
+4. [설치 보조 코드](../systemd/spark_install.py)는 설치된 타이머와 실행 중인 타이머의 합집합을 조회합니다. `Triggers`, 서비스 실행 인자와 모드, 시각을 대조합니다. 일부만 존재하거나 다른 이름의 중복 후보, 미확인 변경, 재시도·대기·실행 중인 검색 서비스 또는 점유된 배치 잠금이 있으면 중단합니다. 미등록 유닛은 임의로 끄지 않습니다.
+5. 기존 스트리밍의 시작 상태를 기록하고 배포 링크를 원자적으로 바꿉니다. 각 스트림의 이번 실행에서 `ready`를 확인한 뒤 15초간 재시작 없이 유지되는지 검사합니다. 준비가 길어져도 기존 타이머는 계속 동작합니다. 전환 직전에 다시 검사하며 검색과 lake 예약 직전 90초부터 직후 30초까지는 전환을 보류합니다.
+6. 신규 설치 시 [검색 서비스](../systemd/tmi-search-batch@.service)를 사용합니다. 선배포 서버에서는 일치하는 기존 유닛을 유지하고 검색 템플릿과 lake 인스턴스의 `.d/90-current.conf` 두 개를 적용합니다. 기존 509 설정과 선배포 파일은 보존합니다. 검색 서비스는 `/opt/tmi-spark/current`에서 `/bin/bash data-pipelines/transforms/run_batch.sh --scheduled %i`를 호출합니다. 새 타이머는 발동 조건과 대상을 확인하고 켭니다. 기존 타이머는 재등록하지 않습니다.
+7. 설치 잠금은 `/run/tmi-spark-install.lock`, 배치 잠금은 `/var/lib/tmi-spark/batch.lock`입니다. 공용 잠금은 동시 제출을 막고, 같은 이름의 타이머 유지와 실행 이력 확인은 순차 중복을 막습니다. 시간별 예약은 해당 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 이력이 있으면 중단합니다. 일별 예약은 이력이 있는 날짜를 다시 제출하지 않습니다. 검색 예약은 누락분을 자동으로 보충하지 않습니다. 같은 이름의 묶음은 내용이 다르면 거부하며 동일 릴리스와 유닛 상태가 확인되면 재시작 없이 끝납니다.
+
+### 전환 후 확인과 복구
+
+```bash
+readlink -e /opt/tmi-spark/current
+systemctl list-timers --all 'tmi-search-batch@*' 'tmi-spark-batch@*'
+systemctl show 'tmi-search-batch@*.service' tmi-spark-batch@lake_daily.service \
+  -p Id -p WorkingDirectory -p ExecStart -p DropInPaths -p ActiveState -p SubState
+systemctl show 'tmi-search-batch@*.timer' -p Id -p Triggers -p Persistent -p LastTriggerUSec -p NextElapseUSecRealtime
+systemctl list-jobs
+/opt/hadoop/bin/yarn application -list
+```
+
+처음부터 예약을 모두 켜는 구성은 스트리밍 3개, 일반 예약 11개와 검색 예약 7개입니다. 원래 꺼져 있던 일반 예약은 이전 상태로 유지됩니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+
+```sql
+SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
+FROM tmi_admin.pipeline_runs
+WHERE started_at >= UTC_TIMESTAMP() - INTERVAL 2 DAY
+  AND job IN ('search_rank_hourly_recent','content_tag_hourly','lake_daily','trend_daily',
+              'search_daily','search_quality_hourly','search_rank_hourly',
+              'search_reformulations_daily','keyword_gap_daily')
+ORDER BY id DESC LIMIT 100;
+```
+
+- 실패하면 설치기가 이번에 켠 신규 타이머만 중지하고 원래 설정 파일, `current`, 활성 스트림을 복구합니다. 기존 타이머의 활성화 여부와 실제 실행 경로를 다시 검사합니다. 설치 전 없던 일반 타이머의 빈 stamp는 실행 흔적이 없을 때만 정리합니다. 복구 확인이 실패하면 반복 설치를 멈추고 남은 작업·실행 이력과 stamp를 조사합니다.
+- 배포 완료 후 이전 **정식** 버전으로 되돌릴 때는 검색 예약 체계가 포함된 직전 묶음과 해당 설치기로 사전 검사와 설치를 반복합니다. 기존 정식 예약의 식별자나 시각이 다르면 자동 이관하지 않습니다.
+- 첫 이관 후 #509 체계로 복구해야 하는 경우, 검색 예약을 모르는 옛 설치기를 단독으로 돌리지 않습니다. 별도 승인된 작업 창에서 배치와 재시도가 없는지 확인한 뒤 두 잠금을 확보합니다. 이관 때 추가된 두 `90-current.conf`만 내용 대조 후 별도 보관 경로로 옮기고, 전환 전 기록에 따라 이번에 추가한 일반 예약과 스트림 상태 및 이전 릴리스 링크를 복구합니다. `daemon-reload` 이후 위 절차로 기존 7개 예약과 `lake_daily`의 선배포 경로를 확인합니다. 기존 검색 타이머를 다시 시작하거나 과거 데이터를 자동 재처리하지 않습니다. 전원 중단·강제 종료로 설치기가 복구를 실행하지 못한 경우에도 같은 점검이 필요합니다.
 
 ## 클러스터(YARN)에서 돌리기
 
@@ -102,7 +175,7 @@ journalctl -u tmi-spark-cluster@post_surge -n 20
 
 ```bash
 systemctl status 'tmi-spark-cluster@*'
-systemctl list-timers 'tmi-spark-batch@*'
+systemctl list-timers 'tmi-spark-batch@*' 'tmi-search-batch@*'
 journalctl -u tmi-spark-batch@members_daily -n 20
 ```
 
@@ -123,6 +196,6 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | `ad_mart` | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
 | `member_retention` | 매일 06:10 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
 
-배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
+검색은 [별도 예약표](#검색-배치-이관)를 따릅니다. 일반 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
 
 지난 날짜를 다시 계산하는 방법은 [재처리 안내](../../data-pipelines/workflows/README.md)에 있습니다.

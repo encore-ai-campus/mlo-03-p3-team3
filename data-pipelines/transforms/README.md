@@ -6,7 +6,6 @@
 
 | 작업 | 결과 | 실행 |
 | --- | --- | --- |
-| [검색 품질](SEARCH_QUALITY_HOURLY.md) | 검색을 시작한 시간과 검색어별 무결과·클릭·반응 | Spark, 검색별 Gold 완료 후 수동 실행 |
 | [시간별 이용 집계](USAGE_HOURLY.md) | 활동 회원, 방문, 피드 조회, DAU, 검색 수 | Spark, 항상 |
 | [관심 급증 글](POST_SURGE.md) | 최근 5분에 관심이 몰린 글 | Spark, 항상 |
 | [도배와 반복 활동](ABUSE_WATCH.md) | 검토할 사건. 자동 제재는 없음 | Spark, 항상 |
@@ -18,12 +17,30 @@
 | [작성자 주간 성장](CREATOR_WEEKLY.md) | 지금은 제재 기록의 하루 사본만 | Spark, 06:30 |
 | [광고 노출 표와 학습 자료](AD_MART.md) | 노출, 클릭, 금액, 전환, 피로도. 가상 회원은 구분해 둠 | Spark, 06:00 |
 | [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) | 어제의 시간별 이용을 다시 센 값 | Spark, 05:40 |
-| [검색 행동](SEARCH_DAILY.md) | 검색 한 번당 조건 변경, 클릭, 체류, 반응, 재검색 | Spark, 수동 실행 |
+| [검색 배치 6종](#검색-배치-예약) | 시간별 검색 순위·태그, 검색 행동·품질·재검색어, 수요와 공급 | Spark, 시간별 2개와 일별 5개 예약 |
 | [가상 회원 명단](VIRTUAL_MEMBERS.md) | 가입한 가상 회원의 번호 | Spark, 아직 예약하지 않음 |
 | [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
 | [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |
 
 Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작업은 아래 순서로 켭니다. 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
+
+## 검색 배치 예약
+
+[Gateway 정식 설치기](../../infra/spark/README.md)를 적용하면 `tmi-search-batch@<예약 이름>.timer`가 같은 이름의 서비스에서 `run_batch.sh --scheduled <예약 이름>`을 호출합니다. 모든 시각은 한국 시간입니다. 아래 `D`는 실행일 기준 어제입니다.
+
+| 예약 시각 | 예약 이름 | Python 배치와 인자 | 결과 |
+| --- | --- | --- | --- |
+| 매시 02분 | `rank_recent` | `search_rank_hourly.py --recent 2` | [최근 완료된 2시간의 잠정 순위](../../docs/design/search-ranking.md) |
+| 매시 06분 | `hourly_tags` | `hourly_tags.py` | [최근 완료된 2시간의 태그](../../docs/design/search-keyword-trends.md) |
+| 매일 07:16 | `search_daily` | `search_daily.py --date D` | [검색별 행동 Gold](SEARCH_DAILY.md) |
+| 매일 07:28 | `search_quality_hourly` | `search_quality_hourly.py --date D` | [시간·검색어별 검색 품질](SEARCH_QUALITY_HOURLY.md) |
+| 매일 07:37 | `search_rank_hourly` | `search_rank_hourly.py --date D` | 전날 순위 확정 |
+| 매일 07:45 | `search_reformulations_daily` | `search_reformulations_daily.py --date D` | [재검색어 제안](SEARCH_REFORMULATIONS_DAILY.md) |
+| 매일 07:52 | `keyword_gap_daily` | `keyword_gap_daily.py --date D` | [검색 수요와 콘텐츠 공급 비교](keyword_gap_daily.py) |
+
+- [공용 실행기](run_batch.sh)는 배치 잠금을 최대 600초 기다립니다. 잠금을 얻은 뒤 [실행 조건](search_schedule.py)을 검사합니다. 시간별 작업은 UTC 정시부터 다음 정시 전까지 같은 작업의 정기 실행 이력이 한 번이라도 있으면 중단합니다. 일별 작업은 KST 어제 날짜만 대상으로 합니다. 같은 작업·날짜의 실행 이력이 하나라도 있으면 다시 제출하지 않습니다. `search_daily`는 D−1과 D의 `lake_daily`, 나머지 네 작업은 D의 `search_daily` 최신 실행이 성공해야 합니다. `keyword_gap_daily`는 D의 `trend_daily` 성공도 확인합니다.
+- 정기 실행은 모두 `tmi_admin.pipeline_runs.is_backfill=0`입니다. 잠정 순위의 이력 이름은 `search_rank_hourly_recent`, 확정 순위는 `search_rank_hourly`, 태그는 `content_tag_hourly`입니다. 나머지는 예약 이름과 같습니다.
+- 검색 예약은 `Persistent=false`, `Restart=no`입니다. 꺼져 있던 동안 놓친 예약이나 실패한 작업은 자동으로 재실행하지 않습니다. 먼저 서비스 저널과 실행 이력을 확인하세요. 별도 승인을 받아 복구할 때는 `run_batch.sh <작업> --date YYYY-MM-DD` 또는 `--from YYYY-MM-DD --to YYYY-MM-DD`를 사용합니다. 이때는 `is_backfill=1`입니다.
 
 ## 서버에서 켜기
 

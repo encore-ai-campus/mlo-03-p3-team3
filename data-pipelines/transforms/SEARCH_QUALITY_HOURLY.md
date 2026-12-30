@@ -11,8 +11,8 @@
 | [`tmi_admin.search_quality_hourly`](../../docs/design/erd.md) | 신규 | `search_quality_hourly`만 씁니다. 기존 검색량 집계가 날짜를 다시 쓰더라도 이 표의 클릭·반응은 그대로 남습니다. |
 
 1. [신규 설치 SQL](../../database/schema/install.sql) 또는 [기존 DB용 변경 SQL](../../database/migrations/027_add_search_quality_hourly.sql) 적용 여부를 확인합니다. Spark 계정에는 `tmi_admin.pipeline_runs`의 조회·등록·수정 권한과 품질 표의 조회·등록·삭제 권한이 필요합니다.
-2. `lake_daily`, `usage_daily`, `search_daily` 순으로 완료한 뒤 품질 배치를 실행합니다. 같은 [Spark 실행 환경](../../infra/spark/README.md)과 `run_batch.sh`의 동시 실행 잠금을 사용합니다. 별도 예약은 추가하지 않습니다.
-3. 날짜를 생략하면 어제를 처리하고, 지연 허용 기간 7일과 자정 직전 하루 안에서 Gold를 새로 썼거나 품질 집계가 빠진 날도 처리합니다. `pipeline_runs`의 날짜별 최신 Gold 실행 번호와 최근 품질 집계 성공 번호를 비교합니다. 과거 날짜는 개별 실행으로 기록되므로 날짜별 실패도 확인합니다.
+2. [정식 예약](README.md#검색-배치-예약)은 매일 한국 시간 07:28에 어제 날짜를 지정합니다. [공용 실행기](run_batch.sh)가 배치 잠금을 얻은 뒤 해당 날짜의 `search_daily` 최신 실행이 성공했는지 확인합니다.
+3. 수동 실행에서 날짜를 생략하면 어제를 처리하고, 지연 허용 기간 7일과 자정 직전 하루 안에서 Gold를 새로 썼거나 품질 집계가 빠진 날도 처리합니다. `pipeline_runs`의 날짜별 최신 Gold 실행 번호와 최근 품질 집계 성공 번호를 비교합니다. 과거 날짜는 개별 실행으로 기록되므로 날짜별 실패도 확인합니다.
 
 ```bash
 bash data-pipelines/transforms/run_batch.sh search_quality_hourly
