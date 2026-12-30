@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 import SearchWarning from "../../../components/admin/SearchWarning.vue"
 defineOptions({name:"ConsoleKeywords"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
@@ -58,7 +59,7 @@ import KeywordTrends from "../../../components/admin/KeywordTrends.vue"
         <div v-if="searchQuery" class="tools">
           <span class="muted">{{ tab }} · 검색어 제외</span>
           <a v-for="format in ['csv','xlsx']" :key="format" download
-            :href="searchExport(searchQuery,tab,format)">{{ format==='csv' ? '품질 CSV' : 'Excel' }} ↓</a>
+            :href="searchExport(searchQuery,tab,format)"><ConsoleIcon name="download" />{{ format==='csv' ? '품질 CSV' : 'Excel' }}</a>
         </div>
       </div>
       <small v-if="data.ranking_state==='legacy'">분 단위 집계가 연결되지 않아 기존 검색량을 표시합니다. 관심도는 제공하지 않습니다.</small>

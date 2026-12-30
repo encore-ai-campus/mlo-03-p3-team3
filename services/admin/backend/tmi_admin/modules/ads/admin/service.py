@@ -34,6 +34,7 @@ from tmi_admin.modules.ads.models import (
     WAITING_REVIEW,
     AdAccount,
     AdCampaign,
+    AdClick,
     AdCreative,
     AdDailyDelivery,
     AdGroup,
@@ -269,7 +270,12 @@ PRESENT = {
 
 
 def list_advertisers(
-    db: Session, limit: int, cursor: str | None, status: str | None, q: str | None = None
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    status: str | None,
+    q: str | None = None,
+    number: int | None = None,
 ) -> dict:
     stmt = select(Advertiser)
     if q:
@@ -281,7 +287,7 @@ def list_advertisers(
         )
     if status:
         stmt = stmt.where(Advertiser.status == status)
-    return page(db, stmt, Advertiser, limit, cursor, lambda row: advertiser_data(db, row))
+    return page(db, stmt, Advertiser, limit, cursor, lambda row: advertiser_data(db, row), number)
 
 
 def get_advertiser(db: Session, advertiser_id: int) -> dict:
@@ -376,6 +382,30 @@ def _owned(db: Session, row: AdCampaign) -> dict:
     return campaign_data(db, row) | {
         "advertiser_name": owner["name"],
         "advertiser_handle": owner["handle"],
+        "clicks": db.scalar(
+            select(func.count(AdClick.impression_id)).where(AdClick.campaign_id == row.id)
+        ),
+    }
+
+
+def _campaign_totals(db: Session, stmt) -> dict:
+    """조건에 맞는 모든 캠페인의 누적 결과."""
+    found = stmt.with_only_columns(AdCampaign.id)
+    served, spend = db.execute(
+        select(func.sum(AdDailyDelivery.served), func.sum(AdDailyDelivery.spend)).where(
+            AdDailyDelivery.campaign_id.in_(found)
+        )
+    ).one()
+    count, budget = db.execute(
+        stmt.with_only_columns(func.count(AdCampaign.id), func.sum(AdCampaign.total_budget))
+    ).one()
+    clicks = select(func.count(AdClick.impression_id)).where(AdClick.campaign_id.in_(found))
+    return {
+        "campaigns": count,
+        "served": int(served or 0),
+        "clicks": db.scalar(clicks),
+        "spend": int(spend or 0),
+        "total_budget": int(budget or 0),
     }
 
 
@@ -386,6 +416,7 @@ def list_campaigns(
     advertiser_id: int | None,
     status: str | None,
     review_status: str | None = None,
+    number: int | None = None,
 ) -> dict:
     stmt = select(AdCampaign)
     if review_status:
@@ -396,7 +427,8 @@ def list_campaigns(
         over = AdCampaign.status.in_(("active", "paused")) & (AdCampaign.ends_at <= utcnow())
         same = AdCampaign.status == status
         stmt = stmt.where(same | over if status == "ended" else same & ~over)
-    return page(db, stmt, AdCampaign, limit, cursor, lambda row: _owned(db, row))
+    result = page(db, stmt, AdCampaign, limit, cursor, lambda row: _owned(db, row), number)
+    return result | {"summary": _campaign_totals(db, stmt)} if number else result
 
 
 def get_campaign(db: Session, campaign_id: int) -> dict:
@@ -715,13 +747,19 @@ def get_creative(db: Session, creative_id: int) -> dict:
     return _review_item(db, row)
 
 
-def list_creatives(db: Session, limit: int, cursor: str | None, review_status: str | None) -> dict:
+def list_creatives(
+    db: Session,
+    limit: int,
+    cursor: str | None,
+    review_status: str | None,
+    number: int | None = None,
+) -> dict:
     stmt = select(AdCreative)
     if review_status == "pending":
         stmt = stmt.where(WAITING_REVIEW)
     elif review_status:
         stmt = stmt.where(AdCreative.review_status == review_status)
-    return page(db, stmt, AdCreative, limit, cursor, lambda row: _review_item(db, row))
+    return page(db, stmt, AdCreative, limit, cursor, lambda row: _review_item(db, row), number)
 
 
 def review(db: Session, user: User, creative_id: int, payload: Review) -> dict:

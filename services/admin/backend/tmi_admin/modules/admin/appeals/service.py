@@ -11,7 +11,7 @@ from tmi_admin.modules.admin.service import page, timestamp
 from tmi_admin.modules.moderation.models import Action, Appeal, DetectionPolicy, Incident
 
 
-def appeals(db, user, status, limit, cursor):
+def appeals(db, user, status, limit, cursor, number=None):
     stmt = select(Appeal)
     if status:
         stmt = stmt.where(Appeal.status == status)
@@ -30,6 +30,7 @@ def appeals(db, user, status, limit, cursor):
             "created_at": timestamp(a.created_at),
             "mine": a.user_id == user.id,
         },
+        number,
     )
     ids = [r["action_id"] for r in result["items"]]
     actions = {a.id: a for a in db.scalars(select(Action).where(Action.id.in_(ids)))}

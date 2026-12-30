@@ -1,4 +1,5 @@
 <script setup>
+import ConsoleIcon from '../../../components/admin/ConsoleIcon.vue'
 import { computed, inject, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
@@ -29,14 +30,14 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
 <template>
   <section class="stack">
     <div class="tools">
-      <button v-for="n in [7, 30]" :key="n" :class="{ primary: days === n }" :aria-pressed="days === n" @click="days = n">어제까지 {{ n }}일</button>
+      <div class="segment" role="group" aria-label="조회 기간"><button v-for="n in [7, 30]" :key="n" :aria-pressed="days === n" @click="days = n">어제까지 {{ n }}일</button></div>
       <select v-model="level" aria-label="집계 단위"><option v-for="(title, key) in units" :key="key" :value="key">{{ title }}별</option></select>
-      <button @click="reload(); revision++">새로고침</button>
+      <button class="with-icon" @click="reload(); revision++"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
     <AdInsights :days="days" :level="level" :unit="units[level]" :revision="revision" />
     <div class="line">
       <h2>기존 성과 리포트 · 회원 구분 없음</h2>
-      <a v-if="role === 'admin' && data?.rows.length" download :href="'/api/admin/ads/reports/export?' + query">기존 리포트 CSV ↓</a>
+      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />기존 리포트 CSV</a>
     </div>
     <small>비용은 단가로 계산한 값입니다. 실제 가상 거래는 광고비 메뉴에서 확인하세요.</small>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
