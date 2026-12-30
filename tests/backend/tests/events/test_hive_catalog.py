@@ -20,7 +20,7 @@ SEARCHES = [
 ]
 
 
-def searches(fields=SEARCHES, comment="한 행: 검색 한 번") -> hive.Table:
+def searches(fields=SEARCHES, comment="TMI lake table clean.searches") -> hive.Table:
     return hive.from_schema("clean.searches", fields, [("dt", "date")], comment)
 
 
@@ -153,7 +153,11 @@ def test_comment_comes_from_registry_and_retiring_tables_are_refused():
         "clean.searches": {"row": "검색 한 번", "status": "built"},
         "raw.members_db": {"row": "회원 한 명의 하루", "status": "retiring", "use": "raw.db_users"},
     }
-    assert hive.table_comment("clean.searches", tables) == "한 행: 검색 한 번"
+    assert hive.table_comment("clean.searches", tables) == (
+        "TMI lake table clean.searches. Row meaning: contracts/lake/tables.json"
+    )
+    with pytest.raises(hive.CatalogError, match="한 행의 뜻"):
+        hive.table_comment("clean.blank", {"clean.blank": {"status": "built"}})
     with pytest.raises(hive.CatalogError, match="없애는 중"):
         hive.table_comment("raw.members_db", tables)
     with pytest.raises(hive.CatalogError, match="tables.json"):
@@ -361,3 +365,14 @@ def test_existing_partition_from_description_is_a_no_op():
         hive.plan(table, old, {"dt": "2026-12-29"}, True, "hdfs://tmi", "hdfs://tmi/mart", where)
         == []
     )
+
+
+def test_non_ascii_sql_is_refused_before_it_reaches_the_metastore():
+    """운영 Metastore는 latin1이라 한글 설명이 들어간 CREATE는 실패한다(hive-01, CODEX 재현)."""
+    korean = searches(comment="한 행: 검색 한 번")
+    with pytest.raises(hive.CatalogError, match="영문"):
+        hive.plan(korean, None, {"dt": "2026-12-29"}, True)
+    every = hive.registry()
+    for name, entry in every.items():
+        if entry.get("status") == "built":
+            assert hive.table_comment(name, every).isascii(), name
