@@ -1,28 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { offers } from './offers'
 
 const props = defineProps({
   handle: { type: String, required: true },
   title: { type: String, default: '' },
   body: { type: String, default: '' },
 })
-const offers = [
-  ['ongyeol_knit', '온결니트', '목이 편한 하프넥 니트', '겨울 니트', '42,000원'],
-  ['harukan_note', '하루칸문구', '날짜를 비워 둔 새해 노트', '다이어리와 기록', '14,000원'],
-  ['morang_roastery', '모랑로스터리', '저녁에 마셔도 되는 커피', '디카페인 원두', '18,000원'],
-  ['slowstep_run', '느린걸음러닝', '1분 뛰고 2분 걷는 모임', '초보 러닝 모임', '24분'],
-  ['durebak_soft', '두레박소프트', '과제 없는 신입 개발자 채용', '개발자 채용', '신입'],
-  ['golmok_film', '골목현상소', '서랍 속 필름, 이제 맡겨 보세요', '필름 현상과 스캔', '9,000원'],
-  ['banjeol_trip', '반절여행', '점심 먹고 떠나는 반나절 여행', '반나절 소규모 여행', '4시간'],
-  ['beonjim_hwabang', '번짐화방', '처음 잡는 붓, 두 시간이면 한 장', '수채화 재료와 수업', '2시간'],
-  ['sesutgal_pet', '세숟갈', '재료가 세 가지뿐인 간식', '강아지와 고양이 간식', '소포장'],
-  ['hanppyeom_banchan', '한뼘반찬', '밥만 하면 되는 저녁', '1인분 반찬', '1인분'],
-  ['byeotjari_plant', '볕자리식물', '햇빛이 적은 집에도 식물을', '햇빛이 적은 집의 식물', '실내 식물'],
-  ['neoguri_night', '밤샘너구리', '퇴근하고 20분, 너구리 우체국', '작은 인디게임 팀', '20분'],
-  ['seorap_hankan', '서랍한칸', '오늘은 서랍 한 칸만', '작은 정리 소품', '4개 구성'],
-  ['osolgil_data', '오솔길데이터', '데이터 엔지니어 인턴을 찾습니다', '데이터 엔지니어 채용', '인턴'],
-  ['slow_sangyeong', '느린상영회', '영화 보고 바로 헤어지지 않는 모임', '동네 작은 상영 모임', '월 1회'],
-]
 const offer = computed(() => offers.find(row => row[0] === props.handle))
 const custom = computed(() => !offer.value && props.handle !== 'all')
 const customTitle = computed(() => props.title || '가상 상품·서비스 소개')
