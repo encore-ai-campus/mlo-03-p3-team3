@@ -929,6 +929,74 @@ erDiagram
 
 raw·clean·mart는 레이크하우스의 bronze·silver·gold와 같은 뜻입니다.
 
+### 10.3 계정 성장 분석 제공 표
+
+소유자가 승인한 CRG-F2/F3의 `tmi_admin` 제공 표 설계입니다. [Phase 5 제공 표](creator-growth-admin-serving.md#2-mariadb-스키마)에 전체 열·타입·제약·인덱스와 보존 기준을 기록합니다. [Phase 6 API](creator-growth-admin-api.md)에서 심사 권한과 판단 근거 변경 표시를 정의합니다.
+
+```mermaid
+erDiagram
+  creator_weekly_publications {
+    date week_start PK
+    bigint publication_id
+    varchar metric_version
+    boolean is_final
+    datetime computed_at
+    datetime published_at
+    bigint row_count
+    char source_fingerprint
+    json quality_warning
+  }
+  creator_weekly {
+    date week_start PK, FK
+    bigint author_id PK "tmi.users 논리 참조"
+    bigint post_count
+    bigint hidden_post_count
+    bigint received_exposure_count
+    bigint received_view_count
+    bigint viewer_count
+    bigint received_like_count
+    bigint received_bookmark_count
+    bigint received_comment_count
+    bigint received_follow_count
+    bigint lost_follower_count
+    bigint follower_count
+    bigint follower_net
+    decimal engagement_rate "7,4"
+    decimal engagement_change_ratio "7,4"
+    smallint engagement_up_streak_weeks
+    tinyint active_week_count_8w
+    tinyint history_week_count
+    bigint sanction_count
+    boolean is_suspended
+    boolean is_virtual
+  }
+  creator_reviews {
+    bigint id PK
+    date week_start
+    bigint author_id "tmi.users 논리 참조"
+    varchar decision
+    varchar note
+    bigint reviewer_id "tmi.users 논리 참조"
+    varchar idempotency_key UK
+    bigint expected_review_id
+    bigint publication_id
+    varchar metric_version
+    datetime metric_computed_at
+    json metric_snapshot
+    datetime created_at
+  }
+  creator_weekly_publications ||--o{ creator_weekly : "week_start"
+  creator_weekly o|..o{ creator_reviews : "week_start, author_id 논리 참조"
+```
+
+| 표 | 행과 키 | 작성 주체 |
+| --- | --- | --- |
+| `tmi_admin.creator_weekly` | 작성자 한 명의 한 주. PK `(week_start, author_id)`, 상세 `(author_id, week_start)`, 주별 정렬 인덱스 3개. | Spark 게시 작업 |
+| `tmi_admin.creator_reviews` | 승인·보류 한 건. PK `id`, UK `idempotency_key`, 주·계정별 최신/이력 인덱스. 판단 당시 지표·버전과 함께 추가한다. | 관리자 API. 기존 `admin_audit_logs`와 함께 커밋. |
+| `tmi_admin.creator_weekly_publications` | 게시된 주 하나, 빈 주도 포함. PK `week_start`. 지표 행과 같은 트랜잭션으로 공개. | Spark 게시 작업 |
+
+심사에서 주 지표, 게시 판본, 작성자·심사자 연결은 논리 참조입니다. 지표의 재게시·만료 뒤에도 심사 이력에서 당시 판본을 확인할 수 있습니다. 주별 제공 표에서 게시 상태 표를 참조하는 물리 FK에 DELETE RESTRICT를 사용합니다. 마이그레이션은 별도 구현 PR에서 작성하며 운영 적용은 소유자에게 별도로 승인받습니다.
+
 ## 11. 결정이 필요한 사항
 
 | ID | 내용 | 제안 |
