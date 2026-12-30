@@ -17,7 +17,17 @@ export function placeAds(list, page) {
 // 외부 주소 광고의 유형별 버튼 글자. 광고주 사이트의 campaign.js와 같아야 한다.
 const LINK_LABELS = { shop: '구매하러 가기', recruit: '지원하기', event: '신청하기' }
 
-export function adLink({ type, handle, post_id, url, link_type }) {
+export function adLink({ type, handle, post_id, url, link_type }, headline) {
+  const simulated = new Set([
+    '목이 편한 하프넥 니트', '날짜를 비워 둔 새해 노트', '저녁에 마셔도 되는 커피',
+    '1분 뛰고 2분 걷는 모임', '과제 없는 신입 개발자 채용', '서랍 속 필름, 이제 맡겨 보세요',
+    '점심 먹고 떠나는 반나절 여행', '처음 잡는 붓, 두 시간이면 한 장', '재료가 세 가지뿐인 간식',
+    '밥만 하면 되는 저녁', '햇빛이 적은 집에도 식물을', '퇴근하고 20분, 너구리 우체국',
+    '오늘은 서랍 한 칸만', '데이터 엔지니어 인턴을 찾습니다', '영화 보고 바로 헤어지지 않는 모임',
+  ])
+  if (type === 'url' && simulated.has(headline)) {
+    return { href: '/?demo-ad=' + handle, label: '시연용 가상 광고', demo: true }
+  }
   if (type === 'url') return { href: url, label: LINK_LABELS[link_type] ?? '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
   return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
 }
