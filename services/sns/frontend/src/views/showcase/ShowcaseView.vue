@@ -1,7 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue'
 
-const props = defineProps({ handle: { type: String, required: true } })
+const props = defineProps({
+  handle: { type: String, required: true },
+  title: { type: String, default: '' },
+  body: { type: String, default: '' },
+})
 const offers = [
   ['ongyeol_knit', '온결니트', '목이 편한 하프넥 니트', '겨울 니트', '42,000원'],
   ['harukan_note', '하루칸문구', '날짜를 비워 둔 새해 노트', '다이어리와 기록', '14,000원'],
@@ -20,6 +24,9 @@ const offers = [
   ['slow_sangyeong', '느린상영회', '영화 보고 바로 헤어지지 않는 모임', '동네 작은 상영 모임', '월 1회'],
 ]
 const offer = computed(() => offers.find(row => row[0] === props.handle))
+const custom = computed(() => !offer.value && props.handle !== 'all')
+const customTitle = computed(() => props.title || '가상 상품·서비스 소개')
+const customBody = computed(() => props.body || '광고에 담긴 주제를 소개하는 시연 화면입니다.')
 const selected = ref('')
 const done = ref(false)
 </script>
@@ -28,12 +35,12 @@ const done = ref(false)
   <main class="page">
     <header><a href="/?demo-ad=all"><b>tmi.</b> 가상 광고 모음</a><span>시연 페이지</span></header>
     <p class="notice">시연용 가상 광고입니다. 실제 업체와 제휴하지 않으며 결제나 신청이 이루어지지 않습니다.</p>
-    <template v-if="offer">
+    <template v-if="offer || custom">
       <section class="product">
-        <div class="art" aria-hidden="true">{{ offer[2] }}</div>
-        <div><small>{{ offer[1] }} · {{ offer[3] }}</small><h1>{{ offer[2] }}</h1>
-          <strong>{{ offer[4] }} <small>시연 예시</small></strong>
-          <p>가상 상품과 서비스의 정보를 살펴보고 선택해 보세요.</p>
+        <div class="art" aria-hidden="true">{{ offer ? offer[2] : customTitle }}</div>
+        <div><small>{{ offer ? `${offer[1]} · ${offer[3]}` : '시연용 가상 소개' }}</small><h1>{{ offer ? offer[2] : customTitle }}</h1>
+          <strong>{{ offer ? offer[4] : '실제 가격·신청 정보 없음' }} <small>시연 예시</small></strong>
+          <p>{{ offer ? '가상 상품과 서비스의 정보를 살펴보고 선택해 보세요.' : customBody }}</p>
           <fieldset><legend>선택 옵션</legend>
             <button v-for="choice in ['기본 구성', '선물 구성']" :key="choice" :aria-pressed="selected === choice" @click="selected = choice; done = false">{{ choice }}</button>
           </fieldset>
