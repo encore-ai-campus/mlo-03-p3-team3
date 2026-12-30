@@ -1,9 +1,15 @@
 <script setup>
-import {onUnmounted} from 'vue'
-import {filters as f,query,refresh,selectPeriod} from '../../api/admin/filters'
+import {computed,onUnmounted} from 'vue'
+import {filters as f,query as defaultQuery,searchQuery,refresh,selectPeriod} from '../../api/admin/filters'
 import {useResource} from '../../api/admin/resource'
 import {when} from '../../views/admin/format'
-defineProps({title:String,stats:Boolean,page:String})
+const props = defineProps({title:String,stats:Boolean,page:String})
+const query = computed(() => props.page === 'search' ? searchQuery.value : defaultQuery.value)
+const searchPeriod = computed(() => {
+  if (props.page !== 'search' || !query.value) return ''
+  const params = new URLSearchParams(query.value)
+  return when(params.get('from')) + ' ~ ' + when(params.get('to'))
+})
 const downloads = {statistics:[['joins','가입']],traffic:[['traffic','활동']],content:[['posts','게시글'],['comments','댓글']],
   retention:[['retention','재방문']],search:[['search','검색 순위']]}
 const periods = [[1,'1시간'],[24,'24시간'],[168,'7일'],[720,'30일'],[0,'직접 지정']]
@@ -25,7 +31,7 @@ onUnmounted(()=>clearInterval(timer))
     </div>
     <div v-if="stats" class="tools filters">
       <div class="period"><button v-for="[n,label] in periods" :key="n" :aria-pressed="f.hours===n"
-        @click="selectPeriod(n)">{{ label }}</button></div>
+        @click="selectPeriod(n)">{{ page==='search' && n===1 ? '직전 완료 1시간' : label }}</button></div>
       <template v-if="!f.hours">
         <input v-model="f.start" type="date" aria-label="시작일">
         <input v-model="f.end" type="date" aria-label="종료일">
@@ -33,7 +39,8 @@ onUnmounted(()=>clearInterval(timer))
       <label>비교 <select v-model="f.compare"><option value="previous">직전 같은 길이</option>
         <option value="day_ago">전일</option><option value="week_ago">전주</option></select></label>
       <label>단위 <select v-model="f.unit"><option value="hour">시간별</option><option value="day">일별</option></select></label>
-      <small>기준 {{ when(f.now) }} KST</small>
+      <small v-if="searchPeriod">조회 {{ searchPeriod }} KST (종료 시각 미포함)</small>
+      <small v-else>기준 {{ when(f.now) }} KST</small>
       <template v-if="query"><a v-for="[metric,label] in downloads[page]" :key="metric" download
         :href="'/api/admin/stats/'+metric+'/export?'+query">{{ label }} CSV ↓</a></template>
       <slot />
