@@ -45,6 +45,8 @@ class Settings:
     media_url_prefix: str = "/media/"
     post_media_path: str = "posts/{year}/{month}/{uuid}.{ext}"
     media_serve_local: bool = False
+    creator_growth_enabled: bool = False
+    creator_min_active_weeks: int = 6
 
 
 def load_settings() -> Settings:
@@ -60,9 +62,13 @@ def load_settings() -> Settings:
         media_url_prefix=getenv("MEDIA_URL_PREFIX") or "/media/",
         post_media_path=getenv("POST_MEDIA_PATH") or "posts/{year}/{month}/{uuid}.{ext}",
         media_serve_local=_bool("MEDIA_SERVE_LOCAL", False),
+        creator_growth_enabled=_bool("CREATOR_GROWTH_ENABLED", False),
+        creator_min_active_weeks=_int("CREATOR_MIN_ACTIVE_WEEKS", 6),
     )
     if settings.session_ttl_days < 1:
         raise RuntimeError("SESSION_TTL_DAYS는 1 이상이어야 합니다.")
+    if not 0 <= settings.creator_min_active_weeks <= 8:
+        raise RuntimeError("CREATOR_MIN_ACTIVE_WEEKS는 0~8이어야 합니다.")
     if not settings.media_url_prefix.endswith("/"):
         settings.media_url_prefix += "/"
     if settings.storage_backend == "s3":
