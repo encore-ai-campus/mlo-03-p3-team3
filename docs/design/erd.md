@@ -793,6 +793,13 @@ erDiagram
     datetime reviewed_at
     datetime computed_at
   }
+  search_reformulations_daily {
+    date day PK "검색 시작일 KST"
+    bigint keyword_id PK "최초 검색어 tmi.search_keywords.id"
+    bigint requery_keyword_id PK "다음 검색어 tmi.search_keywords.id"
+    int unique_searchers "방향별 고유 검색자 5명 이상"
+    datetime computed_at "UTC 계산 시각"
+  }
   trend_cooccurrence_daily {
     date day PK
     varchar term_a PK
@@ -895,6 +902,7 @@ erDiagram
 | content_tag_hourly | tmi_admin | TR02 | 시간별 공개 태그 게시글과 고유 작성자. 처리 표지는 0번으로 둡니다. 고유 작성자 5명 미만은 저장하지 않습니다. 기존 일별 표와 합산하지 않습니다. |
 | trend_keywords_hourly | tmi_admin | TR02·TR06 | 고유 작성자 5명 미만인 키워드는 Spark 단계에서 버리고 저장하지 않습니다. 원문 검색어 대신 정규화 키워드만 둡니다. |
 | trend_topics | tmi_admin | TR03·TR04·TR06·TR07·U29 | 심사 상태는 운영자가 API로 바꿉니다. 분석 DB에 쓰기 권한이 필요하므로, 심사 결과를 업무 DB의 별도 테이블(`trend_topic_reviews`)에 둘지는 D-7에서 정합니다. |
+| search_reformulations_daily | tmi_admin | U15 | 한국 날짜별 5분 내 재검색 방향과 고유 검색자. 양방향을 분리합니다. 검색어 사전의 두 항목 모두 승인 상태여야 제안합니다. 사용자·세션·원문은 저장하지 않습니다. |
 | trend_cooccurrence_daily | tmi_admin | TR03 | 연관어입니다. `term_a < term_b`로 한 쌍만 저장합니다. |
 | ad_exposure_daily | tmi_admin | AD06 | 소재별 하루 노출과 보인 시간의 분포입니다. 중앙값은 더할 수 없지만 분포는 더할 수 있어, 어느 기간이든 중앙값을 구합니다(#259). |
 | ad_reach_daily | tmi_admin | AD06 | 광고를 본 회원입니다. 며칠 동안 본 사람을 한 명으로 세려고 둡니다. 리포트에는 사람 수만 나갑니다. |

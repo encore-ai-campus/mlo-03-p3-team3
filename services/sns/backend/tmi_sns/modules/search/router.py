@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, Query, Request, Response
 
+import tmi_sns.modules.search.reformulations as reformulations
 from tmi_sns.common.deps import Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.config import settings
@@ -93,6 +94,27 @@ def search(
     return response
 
 
+def _decode_keyword(value: str) -> str:
+    # 입력은 접근 로그의 URL에 남지 않도록 헤더로 받는다.
+    try:
+        return unquote(value, errors="strict")
+    except UnicodeDecodeError:
+        raise AppError(422, "VALIDATION_ERROR", "검색어 인코딩을 확인해 주세요.") from None
+
+
+@router.get("/search/reformulations")
+def reformulation_keywords(
+    request: Request,
+    response: Response,
+    viewer: OptionalUser,
+    db: Db,
+    x_search_prefix: Annotated[str, Header(min_length=1, max_length=600)],
+) -> dict[str, list[str]]:
+    _limit(request, viewer, "reformulations")
+    response.headers["Cache-Control"] = "no-store"
+    return {"items": reformulations.suggestions(db, _decode_keyword(x_search_prefix))}
+
+
 @router.get("/search/autocomplete")
 def autocomplete_keywords(
     request: Request,
@@ -102,11 +124,7 @@ def autocomplete_keywords(
     x_search_prefix: Annotated[str, Header(min_length=1, max_length=600)],
 ) -> dict[str, list[str]]:
     _limit(request, viewer, "autocomplete")
-    # 제출 전 입력은 접근 로그의 URL에 남지 않도록 헤더로 받는다.
-    try:
-        prefix = unquote(x_search_prefix, errors="strict")
-    except UnicodeDecodeError:
-        raise AppError(422, "VALIDATION_ERROR", "검색어 인코딩을 확인해 주세요.") from None
+    prefix = _decode_keyword(x_search_prefix)
     response.headers["Cache-Control"] = "no-store"
     return {"items": autocomplete.suggestions(db, prefix)}
 

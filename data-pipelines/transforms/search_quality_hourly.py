@@ -31,8 +31,8 @@ COLUMNS = (
 SPAN = "bucket_start >= :start AND bucket_start < :end"
 
 
-def targets(engine: Engine, day: date) -> list[date]:
-    """최근 지연 허용 기간과 자정 직전 하루에서, 품질 저장 후 Gold를 다시 만든 날."""
+def targets(engine: Engine, day: date, *, job: str = JOB) -> list[date]:
+    """최근 지연 허용 기간과 자정 직전 하루에서, 각 작업이 성공한 뒤 Gold를 다시 만든 날."""
     query = text(
         "SELECT partition_dt FROM tmi_admin.pipeline_runs "
         "WHERE job IN (:gold, :job) AND partition_dt >= :first AND partition_dt < :day "
@@ -43,7 +43,7 @@ def targets(engine: Engine, day: date) -> list[date]:
     first = day - timedelta(days=LATE_DAYS + 1)
     with engine.connect() as db:
         days = db.scalars(
-            query, {"gold": GOLD_JOB, "job": JOB, "first": first, "day": day}
+            query, {"gold": GOLD_JOB, "job": job, "first": first, "day": day}
         )
         return [date.fromisoformat(str(past)) for past in days]
 

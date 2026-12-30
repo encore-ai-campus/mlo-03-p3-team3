@@ -874,6 +874,18 @@ CREATE TABLE `trend_topics` (
     PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `search_reformulations_daily` (
+    `day` DATE NOT NULL COMMENT '검색 시작일 KST',
+    `keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '최초 검색어 tmi.search_keywords.id',
+    `requery_keyword_id` BIGINT UNSIGNED NOT NULL COMMENT '다음 검색어 tmi.search_keywords.id',
+    `unique_searchers` INT NOT NULL COMMENT '방향별 고유 검색자 5명 이상',
+    `computed_at` DATETIME(3) NOT NULL COMMENT 'UTC 계산 시각',
+    PRIMARY KEY (`day`, `keyword_id`, `requery_keyword_id`),
+    CONSTRAINT `ck_search_reformulations_distinct` CHECK (keyword_id <> requery_keyword_id),
+    CONSTRAINT `ck_search_reformulations_ids` CHECK (keyword_id > 0 AND requery_keyword_id > 0),
+    CONSTRAINT `ck_search_reformulations_minimum` CHECK (unique_searchers >= 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `trend_cooccurrence_daily` (
     `day` DATE NOT NULL,
     `term_a` VARCHAR(50) NOT NULL,
@@ -1187,6 +1199,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi_admin.content_tag_hourly', 'analytics', 'insight', 'identifiable', '시간별 공개 태그 게시글과 고유 작성자'),
     ('tmi_admin.trend_keywords_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_keywords_hourly'),
     ('tmi_admin.trend_topics', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_topics'),
+    ('tmi_admin.search_reformulations_daily', 'analytics', 'insight', 'identifiable', '한국 날짜별 5분 내 재검색 방향과 고유 검색자'),
     ('tmi_admin.trend_cooccurrence_daily', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · trend_cooccurrence_daily'),
     ('tmi_admin.ad_hourly', 'analytics', 'insight', 'identifiable', 'ERD v0.2 · ad_hourly'),
     ('tmi_admin.ad_exposure_daily', 'analytics', 'insight', 'identifiable', '광고 소재별 하루 노출과 보인 시간'),

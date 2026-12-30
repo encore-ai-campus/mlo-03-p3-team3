@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, provide, ref } from 'vue'
 import { posts, discovery, otherName } from '../../api/user'
 import { bindResults, searchHeaders, trackResult } from '../../tracking/search'
 import { session, search } from '../../stores/session'
@@ -8,6 +8,8 @@ import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
 import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, placeAds, recall, rememberFeed } from './list'
+import RequerySuggestions from '../search/RequerySuggestions.vue'
+import { confirmedEmpty } from '../search/requery'
 import LoadFailed from '../../components/common/LoadFailed.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
@@ -205,6 +207,8 @@ const foundTags = computed(() => sections.value?.tags || (scope.value === '해�
 const foundPosts = computed(() => isTag ? list.value
   : sections.value?.posts || (scope.value === '게시글' ? result.value?.items || [] : []))
 const suggestedTags = computed(() => result.value?.suggestions?.tags || [])
+const requeries = ref([])
+provide('searchReformulations', requeries)
 
 // 게시물 상세는 모달이라 Esc로 닫고, 열기 전 화면으로 돌아간다.
 function closePost() {
@@ -286,6 +290,8 @@ function removedHere(id, blocked) {
     <div v-if="!loading && !error && noResult" class="empty stack">
       <h2>‘{{ param }}’ 검색 결과가 없어요</h2>
       <p>검색어의 철자를 확인하거나 비슷한 태그로 검색해 보세요.</p>
+      <RequerySuggestions v-if="!isTag && confirmedEmpty(result, SCOPES[scope])"
+        :phrase="param" @candidates="requeries = $event" />
       <div v-if="suggestedTags.length" class="suggest"><b>비슷한 공개 태그</b>
         <button v-for="tag in suggestedTags.slice(0, 3)" :key="tag" class="secondary" @click="search('#' + tag)">#{{ tag }}</button>
       </div>
