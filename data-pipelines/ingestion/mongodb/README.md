@@ -1,5 +1,7 @@
 # Kafka 이벤트 MongoDB 적재
 
+> **결정(2026-12-30)**: MongoDB 적재는 이 Python 컨슈머를 유지하고 Kafka Sink 커넥터로 바꾸지 않습니다([ADR 0001](../../../docs/adr/0001-keep-python-mongodb-consumers.md)).
+
 ## 댓글 최신 상태
 
 `tmi-mongo-comments` 그룹이 키가 `payload.post_id`의 10진 문자열인 `tmi.comments.changed.v1`을 읽고 `tmi.comments`를 갱신합니다. 댓글 v2 계약은 `created`, `updated`, `hidden`, `restored`, `deleted`, `captured` 6종입니다. [댓글 이벤트 기록](../../../docs/design/event-log.md#52-댓글과-대댓글) · [Kafka 이벤트 명세](../../../docs/design/kafka-event-spec.md)
