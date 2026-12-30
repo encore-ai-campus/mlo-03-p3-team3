@@ -13,15 +13,15 @@
 import os
 from datetime import UTC, datetime, timedelta
 
-from daily import SERVED, fake
+from daily import FAKE_IDS, SERVED, fake
 from post_surge import kafka_options
 from search_metrics import report_usage
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import DateTime, bindparam, create_engine, text
+from sqlalchemy.engine import Connection, Engine
 
 JOB = "usage_hourly"
 GROUP = "tmi-spark-usage"
-CHECKPOINT = "usage-hourly-v4"  # 세는 방식을 바꾸면 번호를 올린다.
+CHECKPOINT = "usage-hourly-v5"  # 세는 방식을 바꾸면 번호를 올린다.
 FEED = "feed_views"
 METRICS = ("active_users", "sessions", "dau", FEED)
 SEARCH = "search"
@@ -34,7 +34,7 @@ SAVE_ACTIVITY = text(
     "(bucket_start, metric, dimension, value, is_provisional, computed_at) "
     "VALUES (:bucket, :kind, 'all', :people, 1, :now)"
 )
-# 검색 결과를 누른 기록은 아직 수집하지 않아 clicks는 0이다.
+# 실제 클릭은 search_quality_hourly에 저장한다.
 SAVE_SEARCH = text(
     "REPLACE INTO tmi_admin.search_hourly "
     "(bucket_start, keyword_id, searches, unique_searchers, zero_results, clicks, is_provisional) "
@@ -53,6 +53,37 @@ CHECKS = [
 # ---- 저장 ----
 
 
+def save_provisional(db: Connection, rows: list[dict], *, search: bool) -> None:
+    """재시작 후 Kafka를 다시 읽어도 같은 키의 확정값은 유지한다."""
+    if not rows:
+        return
+    if search:
+        query = (
+            "SELECT bucket_start, keyword_id FROM tmi_admin.search_hourly "
+            "WHERE (bucket_start, keyword_id) IN :keys AND is_provisional=0"
+        )
+        field, save_rows = "item", SAVE_SEARCH
+    else:
+        query = (
+            "SELECT bucket_start, metric FROM tmi_admin.activity_hourly "
+            "WHERE (bucket_start, metric) IN :keys AND dimension='all' AND is_provisional=0"
+        )
+        field, save_rows = "kind", SAVE_ACTIVITY
+    if db.dialect.name in {"mysql", "mariadb"}:
+        query += " FOR UPDATE"
+    check = (
+        text(query).bindparams(bindparam("keys", expanding=True)).columns(bucket_start=DateTime())
+    )
+    # 기존 SELECT·INSERT·DELETE 권한으로 한 묶음씩 확인하고 같은 트랜잭션에서 교체한다.
+    for first in range(0, len(rows), 1000):
+        batch = rows[first : first + 1000]
+        keys = [(str(row["bucket"]), row[field]) for row in batch]
+        final = set(db.execute(check, {"keys": keys}))
+        pending = [row for row in batch if (row["bucket"], row[field]) not in final]
+        if pending:
+            db.execute(save_rows, pending)
+
+
 def save(engine: Engine, rows: list[dict], now: datetime) -> datetime | None:
     """센 값을 저장하고 가장 늦은 기록의 시각을 돌려준다. 같은 시간은 행을 바꾼다."""
     counted = []
@@ -66,9 +97,8 @@ def save(engine: Engine, rows: list[dict], now: datetime) -> datetime | None:
     activity = [row for row in counted if row["kind"] in METRICS]
     search = [row for row in counted if row["kind"] == SEARCH]
     with engine.begin() as db:
-        for statement, values in ((SAVE_ACTIVITY, activity), (SAVE_SEARCH, search)):
-            for first in range(0, len(values), 1000):
-                db.execute(statement, values[first : first + 1000])
+        save_provisional(db, activity, search=False)
+        save_provisional(db, search, search=True)
     return max((row["last_at"] for row in rows), default=None)
 
 
@@ -87,7 +117,7 @@ def save_recent(engine: Engine, seen: dict[datetime, int], since: datetime, now:
         return
     row = {"bucket": five.replace(minute=0), "kind": RECENT, "people": seen.get(five, 0)}
     with engine.begin() as db:
-        db.execute(SAVE_ACTIVITY, row | {"now": now})
+        save_provisional(db, [row | {"now": now}], search=False)
 
 
 def beat(engine: Engine, last: datetime | None, behind: bool, now: datetime) -> int | None:
@@ -152,7 +182,12 @@ def places_of(events):
         )
 
     none = F.lit(0)
-    searched = (F.col("event_type") == "search.completed") & F.col("keyword_id").isNotNull()
+    # 서버의 검색 완료 기록에는 session_id가 없다. Gold와 같은 시험 회원 기준을 쓴다.
+    searched = (
+        (F.col("event_type") == "search.completed")
+        & F.col("keyword_id").isNotNull()
+        & (F.coalesce(F.col("user_id"), F.lit(0)) < FAKE_IDS)
+    )
     in_feed = (F.col("event_type") == "post.exposed") & F.col("surface").startswith("home_")
     places = F.array_compact(
         F.array(
