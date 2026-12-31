@@ -18,6 +18,8 @@ const props = defineProps({
   // 어느 목록의 몇 번째 글인지. 보인 시간을 잴 때 쓴다.
   surface: { type: String, required: true },
   position: { type: Number, default: null },
+  // 추천 글에 달린 내 관심 태그
+  interest: { type: String, default: '' },
 })
 const emit = defineEmits(['removed', 'unwanted'])
 const item = ref({ ...props.post })
@@ -254,6 +256,7 @@ watch(menu, (now, before) => {
       <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
       <button class="more" aria-label="게시물 옵션" @click="target = null; menu = '게시물 옵션'">•••</button>
     </div>
+    <a v-if="interest" class="interest muted" :href="'#/search/' + encodeURIComponent('#' + interest)">내 관심 태그 #{{ interest }}</a>
     <PostMedia :post="item" class="photo" @dblclick="item.liked_by_me || like()" />
     <div class="copy">
       <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
@@ -361,6 +364,7 @@ watch(menu, (now, before) => {
 article { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); padding-bottom: 12px; gap: 8px; }
 .author { --size: 32px; min-height: 44px; gap: 8px; }
 .more { margin-left: auto; }
+.interest { font-size: 12px; }
 .photo { border-radius: 4px; }
 .actions { order: 1; }
 .actions .row { gap: 4px; }
