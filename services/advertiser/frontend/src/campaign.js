@@ -175,6 +175,16 @@ export function judge(a, b) {
 const addDays = (day, count) => new Date(Date.parse(day) + count * DAY).toISOString().slice(0, 10)
 // 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
 export const missingDays = analysis => (analysis?.missing_days ?? []).filter(day => !analysis.since || day >= analysis.since)
+// 날짜별 막대의 하루하루. 집계가 끝난 날에 항목이 없으면 실제 0이고, 집계되지 않은 날은 null이다.
+export function dayRows(result, first, last) {
+  const found = Object.fromEntries(result.items.map(item => [item.date, item]))
+  const rows = []
+  for (let date = result.since > first ? result.since : first; date <= last; date = nextDay(date)) {
+    const gap = result.missing_days.includes(date)
+    rows.push({ date, clicks: gap ? null : found[date]?.clicks ?? 0, spend: gap ? null : found[date] ? found[date].spend : 0 })
+  }
+  return rows
+}
 // 다음 날까지 누를 수 있고 7일을 기다린 뒤 아침에 집계하므로, 마지막 날에서 9일 뒤에 확정된다.
 export function settleText(analysis, last) {
   if (!analysis.items?.length || analysis.items.every(row => row.final)) return ''

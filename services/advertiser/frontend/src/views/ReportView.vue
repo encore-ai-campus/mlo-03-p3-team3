@@ -85,6 +85,7 @@ const waiting = computed(() => items.value?.some(item => !item.results))
 .dates input { min-height: 44px; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
 .all { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .all h2 { font-size: 18px; }
+.all .pick { flex: none; }
 .loading { height: 260px; }
 table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
 .stale { opacity: .5; }

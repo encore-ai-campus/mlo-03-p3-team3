@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clearWinner, clickRate, creativeForm, creativeName, creativeOf, dayEnd, dayStart, daysLeft, judge, kstDay, lastDays, lockedText, missingDays, needsSubmit, nextDay, periodText, pickPair, settleText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
+import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clearWinner, clickRate, creativeForm, creativeName, creativeOf, dayEnd, dayRows, dayStart, daysLeft, judge, kstDay, lastDays, lockedText, missingDays, needsSubmit, nextDay, periodText, pickPair, settleText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -164,4 +164,11 @@ it('고칠 수 없는 광고는 이유를 알린다', () => {
   expect(lockedText({ state: 'paused', review_status: 'PENDING' })).toContain('심사 중')
   expect(lockedText({ state: 'ended', review_status: 'APPROVED' })).toContain('끝난 광고')
   expect(lockedText({ state: 'suspended', review_status: 'SUSPENDED' })).toContain('운영팀')
+})
+
+it('집계된 날의 0과 집계되지 않은 날을 구분한다', () => {
+  const result = { since: '2026-12-28', missing_days: ['2026-12-30'], items: [{ date: '2026-12-29', clicks: 4, spend: null }] }
+  expect(dayRows(result, '2026-12-20', '2026-12-30')).toEqual([
+    { date: '2026-12-28', clicks: 0, spend: 0 }, { date: '2026-12-29', clicks: 4, spend: null }, { date: '2026-12-30', clicks: null, spend: null },
+  ])
 })

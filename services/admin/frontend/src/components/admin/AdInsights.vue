@@ -4,6 +4,7 @@ import { useResource } from '../../api/admin/resource'
 import { AD_UNITS, childLevel, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows, tiredText } from '../../views/admin/ads'
 import { when } from '../../views/admin/format'
 import { display } from '../../views/admin/numbers'
+import LiveBadge from './LiveBadge.vue'
 import ListPager from './ListPager.vue'
 import MetricCards from './MetricCards.vue'
 import RequestStatus from './RequestStatus.vue'
@@ -25,12 +26,14 @@ const { data, busy, error, reload } = useResource(() => {
 const jobs = { ad_performance: '간단 집계', ad_mart: '상세 집계' }
 const states = { missing: '미집계', running: '진행 중', success: '완료', failed: '실패', error: '오류', pass: '통과', fail: '불일치' }
 const checks = { 'DQ-S05': '원장 잔액', 'DQ-S06': '클릭 과금', 'DQ-S09': '노출별 금액', 'DQ-U05': '노출 중복' }
-const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') : '—'
+const utc = value => value.endsWith('Z') ? value : value + 'Z'
+const stamp = value => value ? when(utc(value)) : '—'
+const fresh = job => job.days[0].status === 'success' && job.days[0].ended_at ? Date.parse(utc(job.days[0].ended_at)) : 0
 
 const total = computed(() => data.value?.total)
 const missing = computed(() => missingDays(data.value))
 const cards = computed(() => [
-  { name: '유효 클릭', value: total.value.clicks, unit: '건', hint: `무효 ${display(total.value.invalid)} · 그중 반복 ${display(total.value.repeated)}` },
+  { name: '유효 클릭', value: total.value.clicks, unit: '건', hint: `무효 ${display(total.value.invalid)} · 그중 거듭 누름 ${display(total.value.repeated + (total.value.duplicated ?? 0))}` },
   { name: '전환', value: total.value.conversions, unit: '건', hint: `팔로우 ${display(total.value.follows)} · 좋아요 ${display(total.value.likes)}` },
   { name: '가상 광고비', value: total.value.spend, unit: '원', hint: total.value.spend == null ? 'CPM이 섞여 금액 기록 없음' : '무효 클릭 제외' },
   { name: '전환당 가상 비용', value: total.value.cpa, unit: '원', hint: `전환율 ${display(total.value.cvr)}${total.value.cvr == null ? '' : '%'}` },
@@ -90,7 +93,7 @@ watch(level, () => {
       <template v-else>
         <div class="tools">
           <span v-for="job in overview.data.value.jobs" :key="job.job" class="tools state">
-            <b>{{ jobs[job.job] }}</b><span class="tag" :class="freshness(job).tone">{{ freshness(job).label }}</span><small>{{ freshness(job).text }}</small>
+            <b>{{ jobs[job.job] }}</b><LiveBadge v-if="job.job === 'ad_mart' && fresh(job)" :since="fresh(job)" /><span v-else class="tag" :class="freshness(job).tone">{{ freshness(job).label }}</span><small>{{ freshness(job).text }}</small>
           </span>
         </div>
         <div v-if="overview.data.value.checks" class="tools">
@@ -163,6 +166,11 @@ watch(level, () => {
                   <td v-if="view === 'result'">{{ row.final ? '확정' : '집계 중' }}</td>
                 </tr>
               </tbody>
+              <tfoot v-if="!word"><tr>
+                <th class="name" scope="row">합계</th>
+                <td v-for="(title, key) in columns" :key="key" class="number">{{ view === 'result' && key === 'fatigue_drop' ? '' : display(total[key]) }}</td>
+                <td v-if="view === 'result'">{{ total.final ? '확정' : '집계 중' }}</td>
+              </tr></tfoot>
             </table>
           </div>
           <ListPager v-if="found.length > SIZE" v-model="page" :total="found.length" :size="SIZE" />
@@ -180,11 +188,13 @@ watch(level, () => {
 summary { cursor: pointer; color: var(--accent); }
 .state { gap: 8px; }
 .days { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-top: 12px; }
-th, td { padding-inline: 12px; }
+th, td { padding-inline: 9px; }
 td { height: 40px; padding-block: 5px; }
+tfoot > tr > * { border-top: 1px solid var(--line); border-bottom: 0; font-weight: 700; }
+tfoot .name { background: white; color: inherit; font-size: 14px; }
 th button { padding: 0; border: 0; background: none; font-size: 13px; }
 .name { position: sticky; left: 0; min-width: 190px; max-width: 280px; background: white; white-space: normal; overflow-wrap: anywhere; }
-th.name { background: #f7f8fa; white-space: nowrap; }
+thead .name { background: #f7f8fa; white-space: nowrap; }
 .down { padding: 0; border: 0; background: none; color: var(--accent); text-align: left; }
 input[type=search] { width: 200px; }
 @media (max-width: 850px) {
