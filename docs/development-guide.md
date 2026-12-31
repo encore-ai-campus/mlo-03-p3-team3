@@ -67,7 +67,7 @@ python scripts/verify.py
 | 우선순위 | `priority: P0`·`P1`·`P2` | 이슈 | 기획서 우선순위와 같게 |
 | 상태 | `status: blocked`·`status: needs-decision` | 이슈·PR | 해당할 때만 지정하고 해소되면 제거합니다. |
 | 배포 대상 | `deploy: backend`·`deploy: frontend` | `develop → main` PR | 배포할 대상 모두 |
-| 배포 슬롯 | `deploy: blue`·`deploy: green` | `develop → main` PR | 배포 대상이 있으면 **정확히 하나**. 현재 대기(비활성) 슬롯을 선택합니다. |
+| 배포 슬롯 | `deploy: blue`·`deploy: green` | `develop → main` PR | **직접 붙이지 않습니다.** `Deploy labels` 검사가 대기 슬롯을 붙입니다. |
 | 릴리스 버전 | `release: major`·`minor`·`patch` | `develop → main` PR | **정확히 하나**. 병합 시 버전 태그 생성 |
 
 예를 들어 게시글 수정 API의 P0 버그 이슈에는 `type: bug`, `area: backend`, `service: content`, `priority: P0` 라벨을 붙입니다.
@@ -76,15 +76,14 @@ python scripts/verify.py
 
 `develop → main` 배포 PR은 아래 순서를 따릅니다.
 
-1. 현재 활성 슬롯을 확인합니다. 최신 [GitHub Release](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases) 설명의 ‘배포 슬롯’과 Jenkins·HAProxy 상태를 대조합니다. 처음 배포라면 팀이 정한 슬롯을 씁니다.
-   - **화면과 API는 같은 색을 씁니다.** 슬롯 라벨은 하나뿐이라, 색이 다른 채 두 배포 대상을 함께 붙이면 어느 슬롯을 골라도 한쪽은 대기 중이 아닙니다. 이때 Jenkins는 두 배포를 모두 시작하지 않고, 병합만 된 상태로 남습니다. SNS·관리자·광고주의 화면과 API를 모두 확인합니다.
-   - 색이 다르면 라벨을 붙이기 전에 HAProxy에서 한쪽을 전환해 맞춥니다. 전환할 서버가 현재 버전이고 헬스 체크가 정상인지 먼저 확인합니다. 예전 버전이면 현재 버전을 그 서버에 먼저 배포합니다. 그대로 전환하면 서비스가 예전 코드로 돌아갑니다.
-2. 배포 대상(`deploy: backend`·`frontend`), **비활성 슬롯**(`deploy: blue` 또는 `deploy: green`), 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
+1. 배포 대상(`deploy: backend`·`frontend`)과 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
+2. **슬롯은 `Deploy labels` 검사가 정합니다.** 지금 서비스 중인 쪽을 읽어([deploy_slot.py](../scripts/deploy_slot.py)) 대기 쪽의 `deploy: blue`·`green`을 붙이고, 틀린 색이 붙어 있으면 바꿉니다.
+   - 화면이나 API 한쪽만 배포하면 두 색이 달라집니다. 이때 두 대상을 함께 붙이면 검사가 실패하므로, 하나만 남겨 먼저 배포합니다. 그러면 색이 다시 같아집니다.
+   - 서비스에 닿지 못해 색을 못 읽으면 경고만 남깁니다. 이때는 HAProxy에서 대기 쪽을 확인해 직접 붙입니다.
 3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다. 서버에 배포하는 PR은 README 첫머리의 **기준 버전**도 이번 버전과 같아야 합니다. 배포 PR을 올리기 전에 `develop`에서 버전, 날짜, 바뀐 내용을 고칩니다. 문서만 반영하는 릴리스는 고치지 않아도 됩니다.
 4. 팀 리뷰와 명시적 머지 요청 후 병합합니다. Jenkins가 대상·슬롯 라벨대로 대기 슬롯에 배포하고 헬스 체크 후 트래픽을 전환합니다.
 5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯과 README가 바뀌었는지를 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
 6. 문제가 생기면 이전 슬롯으로 되돌립니다. 되돌린 사실과 활성 슬롯을 릴리스 설명에 남깁니다.
-7. 화면이나 API 한쪽만 배포하거나 되돌리면 두 색이 달라집니다. 릴리스 설명에 화면과 API의 활성 슬롯을 따로 적고, 다음 배포 전에 1번대로 맞춥니다.
 
 버전은 [SemVer](https://semver.org/lang/ko/)를 따르며 1.0 전까지는 `v0.x.y`입니다.
 

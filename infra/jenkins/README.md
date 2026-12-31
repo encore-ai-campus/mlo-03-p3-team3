@@ -75,6 +75,17 @@ SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합�
 
 ### 데이터 파이프라인과 Spark 자동 설치
 
+**지금은 Jenkins 없이 각 서버가 스스로 설치합니다.** [auto_install.sh](auto_install.sh)를 한 번 켜 두면 09~22시에 매시간 `main`을 확인합니다.
+
+| 서버 | 설치하는 것 | 확인 시각 |
+| --- | --- | --- |
+| `gateway` | Spark | 매시 28분 |
+| `fastapi-01` | 발행기, 컨슈머 | 매시 35분 |
+| `fastapi-02` | 발행기, 컨슈머 | 매시 45분 |
+
+- 바뀐 코드의 판단과 `hold.txt`의 쉬는 시간은 아래 Jenkins 방식과 같습니다. 설치에 실패한 커밋은 다시 설치하지 않고, `SparkBatchFailed` 경보로 알립니다.
+- 끌 때는 그 서버에서 `auto_install.sh off spark` 또는 `off data`를 실행합니다. 아래의 Jenkins 예약을 켜기 전에 먼저 끕니다.
+
 [Jenkinsfile.data](Jenkinsfile.data) 하나를 두 작업이 함께 씁니다. 지난번 성공한 빌드 뒤에 설치할 코드가 바뀌었을 때만 설치합니다([data_deploy.py](../../scripts/data_deploy.py)). 문서와 시험만 바뀌면 건너뜁니다.
 
 | 작업 설정 | `data-pipelines` | `spark` |

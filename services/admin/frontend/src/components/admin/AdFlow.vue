@@ -74,9 +74,14 @@ function credited(message) {
 </script>
 <template>
   <div class="stack">
-    <div><h3>{{ row.name }}</h3><p>{{ row.advertiser_name }} · @{{ row.advertiser_handle }}</p></div>
-    <p class="tools"><span class="tag" :class="tone(row.review_status)">심사 {{ CAMPAIGN[row.review_status] }}</span><span class="tag" :class="tone(row.delivery_status)">{{ CAMPAIGN[row.delivery_status] }}</span>
-      <small>{{ when(row.starts_at) }} ~ {{ when(row.ends_at) }} · 하루 {{ won(row.daily_budget) }}, 전체 {{ won(row.total_budget) }}</small></p>
+    <div class="top">
+      <div><h3>{{ row.name }}</h3><small>{{ row.advertiser_name }} · @{{ row.advertiser_handle }}</small></div>
+      <p><span class="tag" :class="tone(row.review_status)">심사 {{ CAMPAIGN[row.review_status] }}</span><span class="tag" :class="tone(row.delivery_status)">{{ CAMPAIGN[row.delivery_status] }}</span></p>
+    </div>
+    <dl class="facts">
+      <div><dt>기간</dt><dd>{{ when(row.starts_at) }} ~ {{ when(row.ends_at) }}</dd></div>
+      <div><dt>예산</dt><dd>하루 {{ won(row.daily_budget) }} · 전체 {{ won(row.total_budget) }}</dd></div>
+    </dl>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="now === 'closed'" class="warn note">{{ CAMPAIGN[row.review_status] }} 상태라 더 처리할 것이 없습니다.<template v-if="row.review_note"> 심사 의견: {{ row.review_note }}</template></p>
     <ol>
@@ -87,7 +92,7 @@ function credited(message) {
         <div v-if="shown === step" class="stack body">
           <template v-if="step === 'creative'">
             <template v-for="group in row.groups" :key="group.id">
-              <p class="group"><b>{{ group.name || '그룹 #' + group.id }}</b> {{ targetText(group.targets) }}<template v-if="group.status !== 'active'">, 꺼짐</template></p>
+              <p class="group"><b>{{ group.name || '그룹 #' + group.id }}</b><small>{{ targetText(group.targets) }}<template v-if="group.status !== 'active'">, 꺼짐</template> · 소재 {{ group.creatives.length }}개</small></p>
               <template v-for="creative in group.creatives" :key="creative.id + '-' + creative.version + creative.review_status">
                 <AdReview :item="creative" :locked="!canReview" @done="refresh" />
               </template>
@@ -97,10 +102,10 @@ function credited(message) {
               <p>승인하지 못한 소재 {{ failed.length }}개</p>
               <p v-for="item in failed" :key="item.id">'{{ item.name }}' · {{ item.reason }}</p>
             </div>
-            <template v-if="canReview && waiting.length > 1">
-              <p class="muted">위 소재 {{ waiting.length }}개의 그림, 문구, 연결 주소를 모두 확인한 뒤 누르세요. 반려는 소재마다 이유를 적어 따로 합니다.</p>
+            <div v-if="canReview && waiting.length > 1" class="every">
+              <small>위 소재 {{ waiting.length }}개의 그림, 문구, 연결 주소를 모두 확인한 뒤 누르세요. 반려는 소재마다 따로 합니다.</small>
               <button class="primary" :disabled="busy" @click="approveAll">대기 중인 소재 {{ waiting.length }}개 모두 승인</button>
-            </template>
+            </div>
           </template>
           <template v-else-if="step === 'campaign'">
             <template v-if="row.review_status === 'PENDING'">
@@ -134,17 +139,28 @@ function credited(message) {
   </div>
 </template>
 <style scoped>
+.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.top div { display: grid; min-width: 0; }
+.top p { display: flex; gap: 6px; flex: none; margin: 0; }
+.facts { margin: 0; display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px; background: #f7f8fa; }
+.facts div { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.facts dt { color: var(--muted); font-size: 13px; }
+.facts dd { margin: 0; }
 ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 li { border: 1px solid var(--line); border-radius: 10px; }
-li.now { border-color: var(--accent); }
-.step { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; text-align: left; }
+li.now { border-color: var(--accent); box-shadow: 0 0 0 3px #eaf1ff; }
+.step { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: none; text-align: left; }
 .step i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #e6eaf0; font-style: normal; font-size: 12px; font-weight: 700; }
 .now .step i { background: var(--accent); color: white; }
 .done .step i { background: #13745c; color: white; }
 .step b { flex: 1; }
 .tag.quiet { color: var(--muted); background: #f0f2f5; }
 .wait .step b { color: var(--muted); }
-.body { padding: 4px 12px 14px; }
-.group { padding-top: 12px; border-top: 1px solid var(--line); }
-.note { padding: 10px 12px; border-radius: 8px; }
+.body { gap: 14px; padding: 14px; border-top: 1px solid var(--line); }
+.group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; }
+.creative + .group { padding-top: 14px; border-top: 1px solid var(--line); }
+.creative + .creative { padding-top: 14px; border-top: 1px dashed var(--line); }
+.every { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: #f3f7ff; }
+.note { margin: 0; padding: 10px 12px; border-radius: 8px; }
+.note p { margin: 0; }
 </style>
