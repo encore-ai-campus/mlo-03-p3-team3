@@ -420,7 +420,7 @@ class FakeClient:
                 "sections": {"posts": found[:5]},
                 "next_cursor": more,
             }
-        if name == "post":
+        if name in ("post", "unfold"):
             post = self.post(int(path.rsplit("/", 1)[1]))
             kind = post.pop("thumbnail_kind")
             return 200, post | {"media": [{"kind": kind}] if kind else []}
@@ -692,6 +692,9 @@ def day_plan(config: dict, day: date) -> list[dict]:
     if config.get("interest"):
         for visit in visits:
             visit["taste"] = True
+    if (card := config.get("new_card")) and day >= date.fromisoformat(card):
+        for visit in visits:
+            visit["card"] = True
     if hours := config.get("squeeze", {}).get(day.isoformat()):
         squeeze(visits, day, *hours)
     return [visit for visit in visits if visit["start"] < end_time(config)]

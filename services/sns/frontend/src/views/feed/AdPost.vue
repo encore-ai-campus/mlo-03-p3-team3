@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ads, posts, safety, REPORT_REASONS } from '../../api/user'
 import { useAdExposure, useCover } from '../../composables/exposure'
 import PostMedia from '../../components/common/PostMedia.vue'
+import ProfileHover from '../../components/common/ProfileHover.vue'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import { adLink } from './list'
@@ -15,7 +16,8 @@ const props = defineProps({
 const emit = defineEmits(['hidden'])
 const creative = computed(() => props.ad.creative)
 const landing = computed(() => creative.value.landing)
-const link = computed(() => adLink(landing.value, creative.value.headline, creative.value.image_url))
+const link = computed(() => adLink(landing.value))
+const caption = computed(() => [creative.value.headline, creative.value.body].filter(Boolean).join('\n'))
 const image = computed(() => ({ title: creative.value.headline, images: creative.value.image_url ? [creative.value.image_url] : [] }))
 
 // 좋아요·댓글·저장을 하는 글. 서버가 준비하지 못했으면 없다.
@@ -108,8 +110,8 @@ watch(menu, (now, before) => {
 <template>
   <article ref="card" :aria-label="landing.handle + '의 광고'">
     <div class="row author">
-      <a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" /><b>{{ landing.handle }}</b></a>
-      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ link.demo ? '시연용 가상 광고' : ad.label }}</button>
+      <ProfileHover :handle="landing.handle"><a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" :src="landing.avatar_url || ''" /><b>{{ landing.handle }}</b></a></ProfileHover>
+      <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ ad.label }}</button>
       <button class="more" aria-label="광고 옵션" aria-haspopup="dialog" @click="open('광고 옵션')">•••</button>
     </div>
     <div class="visual">
@@ -119,16 +121,13 @@ watch(menu, (now, before) => {
     <div v-if="post" class="actions">
       <div class="row">
         <button aria-label="좋아요" :aria-pressed="post.liked_by_me" @click="like"><UserIcon name="heart" /></button>
-        <a :href="'#/post/' + post.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
+        <span v-if="post.like_count" class="num" :aria-label="'좋아요 ' + post.like_count + '개'">{{ post.like_count }}</span>
+        <a class="talk" :href="'#/post/' + post.id" :aria-label="post.comment_count ? '댓글 ' + post.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="post.comment_count" class="num">{{ post.comment_count }}</span></a>
         <button aria-label="저장" :aria-pressed="post.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
-      <b>좋아요 {{ post.like_count }}개</b>
     </div>
-    <a class="copy" :href="link.href" :target="link.target" :rel="link.rel" @click="click">
-      <strong>{{ creative.headline }}</strong>
-      <p>{{ creative.body }}</p>
-    </a>
-    <a v-if="post" class="muted" :href="'#/post/' + post.id">{{ post.comment_count ? `댓글 ${post.comment_count}개 모두 보기` : '댓글 달기' }}</a>
+    <!-- 게시물처럼 계정 이름 옆에 제목을 잇고, 문구는 다음 줄에 적는다. -->
+    <p class="copy"><a class="by" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()">{{ landing.handle }}</a><a :href="link.href" :target="link.target" :rel="link.rel" @click="click">{{ caption }}</a></p>
     <p v-if="postError" role="alert">{{ postError }}</p>
     <div v-if="menu" class="shade" @click.self="menu = ''" @keydown.esc.stop.prevent="menu = ''">
       <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '광고 옵션', why: menu === '이 광고가 보이는 이유' }" role="dialog" aria-modal="true" :aria-label="menu">
@@ -147,7 +146,7 @@ watch(menu, (now, before) => {
         </template>
         <template v-else>
           <div class="row head"><h2>이 광고가 보이는 이유</h2><button aria-label="닫기" @click="menu = ''"><UserIcon name="close" /></button></div>
-          <div class="row payer"><UserAvatar :handle="landing.handle" /><span><b>{{ landing.handle }}</b><span class="muted">이 광고를 낸 계정</span></span></div>
+          <div class="row payer"><UserAvatar :handle="landing.handle" :src="landing.avatar_url || ''" /><span><b>{{ landing.handle }}</b><span class="muted">이 광고를 낸 계정</span></span></div>
           <p v-if="reason" class="reason"><b v-if="reason.tag">#{{ reason.tag }}에 관심이 있는 분께 보여 주는 광고예요</b>{{ reason.message }}</p>
           <span v-else-if="busy" class="skeleton reason-wait loading" role="status" aria-label="이유를 불러오는 중"></span>
           <p class="note">회원님의 메시지, 검색 기록, 나이, 위치는 쓰지 않았어요.</p>
@@ -166,20 +165,25 @@ watch(menu, (now, before) => {
 article { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 /* 이름 바로 아래에 광고 표시를 두고, 프로필 사진과 옵션은 두 줄 높이를 쓴다. */
 .author { --size: 34px; position: relative; min-height: 44px; align-items: flex-start; }
-.author > a { gap: 10px; }
-.author > a b { padding-bottom: 18px; }
+.author a.row { gap: 10px; }
+.author a.row b { padding-bottom: 18px; }
 .label { position: absolute; left: 44px; bottom: 0; min-width: 0; min-height: 24px; padding: 0; color: var(--muted); font-size: 12px; }
 .more { margin-left: auto; }
-.visual { overflow: hidden; border-radius: 4px; }
+.visual { overflow: hidden; border-radius: 16px; }
 .visual > a { display: block; }
 .visual .visit { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; background: #0757db; color: white; font-weight: 700; }
 .visit span { font-size: 22px; line-height: 1; }
-.actions .row { gap: 4px; }
+/* 숫자는 게시물처럼 아이콘 바로 옆에 붙인다. */
+.actions .row { gap: 4px; margin-inline: -8px; }
+.num { margin: 0 10px 0 -8px; font-size: 14px; font-weight: 700; }
+.talk { display: inline-flex; align-items: center; }
+.talk svg { margin-inline: 8px; }
+.talk .num { margin: 0 10px 0 0; }
 .actions button:last-child { margin-left: auto; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
-.copy { display: block; }
-.copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.by { margin-right: 6px; font-weight: 700; }
 .dialog { text-align: center; }
 .dialog:focus { outline: none; }
 .dialog button { min-height: 36px; }

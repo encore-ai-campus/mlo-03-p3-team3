@@ -264,7 +264,7 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
     page = auth_client.get("/api/feed?ads=true").json()
     assert page["items"] == before["items"] and page["next_cursor"] == before["next_cursor"]
     [slot] = page["ads"]
-    assert slot["slot_index"] == 5 and slot["label"] == "광고"
+    assert slot["slot_index"] == 3 and slot["label"] == "광고"
     assert slot["creative"] == {
         "id": creative_id,
         "headline": "겨울 공모전",
@@ -273,6 +273,7 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
         "landing": {
             "type": "profile",
             "handle": "brand1",
+            "avatar_url": None,
             "post_id": None,
             "url": None,
             "link_type": None,
@@ -325,8 +326,8 @@ def test_ad_that_must_not_run(auth_client, client, make_ad, values):
 
 def test_short_page_has_no_ad(auth_client, make_ad):
     make_ad()
-    assert ads(auth_client, limit=9) == []
-    assert len(ads(auth_client, limit=10)) == 1
+    assert ads(auth_client, limit=4) == []
+    assert len(ads(auth_client, limit=5)) == 1
 
 
 @pytest.fixture
@@ -426,24 +427,51 @@ def test_suspended_owner_is_excluded(client, make_ad, engine):
     assert ads(client) == []
 
 
-def test_every_ten_posts_have_an_ad_from_a_different_campaign(auth_client, make_ad, engine):
+def test_every_five_posts_have_an_ad_from_a_different_campaign(auth_client, make_ad, engine):
     add_posts(engine, "brand1", 40)
-    made = {make_ad() for _ in range(3)}
+    made = {make_ad() for _ in range(5)}
     page = auth_client.get("/api/feed?ads=true").json()
     assert len(page["items"]) == 20
-    # 첫 쪽의 두 번째 광고 뒤에 글 6개, 다음 쪽의 첫 광고 앞에 글 4개가 있어 간격이 늘 10개다.
-    assert [slot["slot_index"] for slot in page["ads"]] == [5, 15]
+    # 첫 쪽의 마지막 광고 뒤에 글 3개, 다음 쪽의 첫 광고 앞에 글 2개가 있어 간격이 늘 5개다.
+    assert [slot["slot_index"] for slot in page["ads"]] == [3, 8, 13, 18]
     shown = {slot["creative"]["id"] for slot in page["ads"]}
-    assert len(shown) == 2 and shown < made
-    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 2
-    assert sum(row.served for row in rows(engine, AdUserFrequency)) == 2
-    assert [slot["slot_index"] for slot in ads(auth_client, limit=19)] == [5]
+    assert len(shown) == 4 and shown < made
+    assert sum(row.served for row in rows(engine, AdDailyDelivery)) == 4
+    assert sum(row.served for row in rows(engine, AdUserFrequency)) == 4
+    assert [slot["slot_index"] for slot in ads(auth_client, limit=19)] == [3, 8, 13]
+
+
+def test_next_page_starts_with_ads_not_seen_in_30_minutes(auth_client, make_ad, engine, clock):
+    """광고가 넉넉하면 쪽을 넘겨도 방금 본 광고가 이어지지 않는다."""
+    add_posts(engine, "brand1", 40)
+    made = {make_ad() for _ in range(8)}
+    page = auth_client.get("/api/feed?ads=true").json()
+    first = {slot["creative"]["id"] for slot in page["ads"]}
+    more = {slot["creative"]["id"] for slot in ads(auth_client, cursor=page["next_cursor"])}
+    assert len(first) == len(more) == 4 and first | more == made
+    # 모두 한 번씩 봤으면 자리를 비우지 않고 다시 낸다.
+    assert len(ads(auth_client)) == 4
+
+
+def test_recent_matching_ad_goes_behind_ads_not_seen_yet(
+    auth_client, other_client, make_ad, engine, clock
+):
+    body = {"title": "사진", "content": "본문", "tags": ["사진"]}
+    photo = other_client.post("/api/posts", json=body).json()["id"]
+    auth_client.put(f"/api/posts/{photo}/like")
+    matching = make_ad(tag="사진")
+    assert [slot["creative"]["id"] for slot in ads(auth_client, limit=5)] == [matching]
+    everyone = make_ad()
+    assert [slot["creative"]["id"] for slot in ads(auth_client, limit=5)] == [everyone]
+    # 30분이 지나면 관심에 맞는 광고가 다시 먼저다.
+    clock[0] += serving.RECOUNT_AFTER
+    assert [slot["creative"]["id"] for slot in ads(auth_client, limit=5)] == [matching]
 
 
 def test_one_campaign_is_not_repeated_on_a_page(auth_client, make_ad, engine):
     add_posts(engine, "brand1", 40)
     make_ad()
-    assert [slot["slot_index"] for slot in ads(auth_client)] == [5]
+    assert [slot["slot_index"] for slot in ads(auth_client)] == [3]
 
 
 def test_new_member_sees_ads_and_matching_ones_come_first(
@@ -457,13 +485,13 @@ def test_new_member_sees_ads_and_matching_ones_come_first(
     everyone = make_ad(cap=9)
 
     # 아무 활동이 없으면 모두에게 내는 광고가 먼저, 관심 태그 광고가 그다음이다.
-    first, second = ads(auth_client)
+    first, second, _ = ads(auth_client)
     assert first["creative"]["id"] == everyone and second["creative"]["id"] in {matching, other}
     reason = auth_client.get("/api/ads/why", params={"token": second["impression_token"]}).json()
     assert reason["reason"] == "general" and reason["tag"] is None
 
     auth_client.put(f"/api/posts/{photo}/like")
-    assert [slot["creative"]["id"] for slot in ads(auth_client)] == [matching, everyone]
+    assert [slot["creative"]["id"] for slot in ads(auth_client)] == [matching, everyone, other]
 
 
 def test_interest_ad_is_not_broadened_without_consent(
@@ -487,9 +515,9 @@ def test_interest_ad_is_not_broadened_without_consent(
 def test_ad_is_not_placed_beside_reported_post(auth_client, other_client, make_ad):
     make_ad()
     items = auth_client.get("/api/feed").json()["items"]
-    report = {"target_type": "post", "target_id": items[4]["id"], "reason_code": "spam"}
+    report = {"target_type": "post", "target_id": items[2]["id"], "reason_code": "spam"}
     assert other_client.post("/api/reports", json=report).status_code == 201
-    assert ads(auth_client) == []
+    assert ads(auth_client, limit=5) == []
 
 
 def test_only_the_slot_beside_a_reported_post_is_left_out(
@@ -499,9 +527,9 @@ def test_only_the_slot_beside_a_reported_post_is_left_out(
     make_ad()
     make_ad()
     items = auth_client.get("/api/feed").json()["items"]
-    report = {"target_type": "post", "target_id": items[4]["id"], "reason_code": "spam"}
+    report = {"target_type": "post", "target_id": items[2]["id"], "reason_code": "spam"}
     assert other_client.post("/api/reports", json=report).status_code == 201
-    assert [slot["slot_index"] for slot in ads(auth_client)] == [15]
+    assert [slot["slot_index"] for slot in ads(auth_client)] == [8, 13]
 
 
 def test_post_landing_must_be_visible_and_owned(client, brand, other_client, make_ad, engine):
@@ -510,6 +538,7 @@ def test_post_landing_must_be_visible_and_owned(client, brand, other_client, mak
     assert ads(client)[0]["creative"]["landing"] == {
         "type": "post",
         "handle": "brand1",
+        "avatar_url": None,
         "post_id": mine,
         "url": None,
         "link_type": None,
@@ -622,8 +651,8 @@ def test_served_event_says_why_and_where(auth_client, other_client, make_ad, eng
     names = ("match_reason", "is_personalized", "slot_index")
     payloads = [args[3] for args in sent if args[0] == "ad.served"]
     assert [tuple(payload[name] for name in names) for payload in payloads] == [
-        ("interest", True, 5),
-        ("general", False, 5),
+        ("interest", True, 3),
+        ("general", False, 3),
     ]
     for payload in payloads:
         assert set(payload) == set(AdServedPayload.model_fields)

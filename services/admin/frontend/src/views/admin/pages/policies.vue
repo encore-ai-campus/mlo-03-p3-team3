@@ -51,8 +51,8 @@ async function run(scan){
         <button :disabled="busy || sending || !data?.items.some(p=>p.active && !auto.includes(p.rule_code))" @click="run(true)">활성 규칙 검사</button>
       </div>
       <small>검사 결과는 콘텐츠 관제와 이상 행동 탐지에서 검토합니다. 계정이나 게시물의 상태는 자동으로 바뀌지 않습니다.</small>
-      <div class="tools"><button v-for="(name,key) in rules" :key="key" :class="{primary:key===code}"
-        :aria-pressed="key===code" :disabled="sending" @click="code=key">{{ key }} · {{ name }}</button></div>
+      <div class="tools"><div class="segment" role="group" aria-label="탐지 규칙"><button v-for="(name,key) in rules" :key="key"
+        :aria-pressed="key===code" :disabled="sending" @click="code=key">{{ key }} · {{ name }}</button></div></div>
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="failure" role="alert">{{ failure }} <button @click="reload">정책 다시 조회</button></p>
     </article>

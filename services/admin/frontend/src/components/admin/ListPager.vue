@@ -19,7 +19,7 @@ const text = value => value.toLocaleString('ko-KR')
       <button type="button" aria-label="다음 페이지" title="다음" :disabled="disabled || page >= pages" @click="page++"><ConsoleIcon name="next" /></button>
       <button type="button" aria-label="맨 뒤 페이지" title="맨 뒤" :disabled="disabled || page >= pages" @click="page = pages"><ConsoleIcon name="last" /></button>
     </div>
-    <small role="status">총 {{ text(pages) }}페이지 중 {{ text(page) }}페이지, 전체 {{ text(total) }}건</small>
+    <small role="status">{{ pages > 1 ? `총 ${text(pages)}페이지 중 ${text(page)}페이지, ` : '' }}전체 {{ text(total) }}건</small>
   </div>
 </template>
 <style scoped>

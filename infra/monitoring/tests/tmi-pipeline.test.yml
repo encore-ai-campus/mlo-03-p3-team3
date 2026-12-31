@@ -137,18 +137,20 @@ tests:
   - name: Spark, HDFS, 서버, 디스크가 정상이면 조용하고 나빠지면 울린다
     interval: 1m
     input_series:
-      - {series: 'tmi_spark_state{job_id="usage_hourly"}', values: '1x30 5x30'}
+      - {series: 'tmi_spark_state{job_id="usage_hourly", kind="실시간"}', values: '1x30 5x30'}
+      # 규칙에 이름을 적지 않은 새 작업도 알린다.
+      - {series: 'tmi_spark_state{job_id="new_stream", kind="실시간"}', values: '1x30 5x30'}
       # 설치하는 몇 분은 알리지 않는다.
-      - {series: 'tmi_spark_state{job_id="abuse_watch"}', values: '1x10 5x7 1x42'}
-      - {series: 'tmi_spark_state{job_id="lake_daily"}', values: '2x60'}
+      - {series: 'tmi_spark_state{job_id="abuse_watch", kind="실시간"}', values: '1x10 5x7 1x42'}
+      - {series: 'tmi_spark_state{job_id="lake_daily", kind="배치"}', values: '2x60'}
       - {series: 'node_systemd_unit_state{name="tmi-spark-batch@lake_daily.service", state="failed"}', values: '0x30 1x30'}
       - {series: 'node_systemd_unit_state{name="tmi-search-batch@rank_recent.service", state="failed"}', values: '0x60'}
       - {series: 'node_systemd_unit_state{name="tmi-daily@ad_performance.service", state="failed"}', values: '0x30 1x30'}
       - {series: 'node_systemd_unit_state{name="tmi-daily@post_dwell.service", state="failed"}', values: '0x60'}
-      - {series: 'tmi_spark_state{job_id="db_daily"}', values: '2x30 4x30'}
+      - {series: 'tmi_spark_state{job_id="db_daily", kind="배치"}', values: '2x30 4x30'}
       # 아직 한 번도 돌지 않았거나 차례를 기다리는 배치
-      - {series: 'tmi_spark_state{job_id="feed_ranking"}', values: '3x60'}
-      - {series: 'tmi_spark_state{job_id="ad_mart"}', values: '2x30 6x30'}
+      - {series: 'tmi_spark_state{job_id="feed_ranking", kind="배치"}', values: '3x60'}
+      - {series: 'tmi_spark_state{job_id="ad_mart", kind="배치"}', values: '2x30 6x30'}
       - {series: 'tmi_hdfs_dead_workers', values: '0x30 1x30'}
       - {series: 'tmi_hdfs_missing_blocks', values: '0x60'}
       - {series: 'tmi_hdfs_master_active{master="m1"}', values: '0x60'}
@@ -170,8 +172,10 @@ tests:
       - eval_time: 50m
         alertname: SparkStreamStopped
         exp_alerts:
-          - exp_labels: {severity: critical, job_id: usage_hourly}
+          - exp_labels: {severity: critical, job_id: usage_hourly, kind: 실시간}
             exp_annotations: {summary: "Spark 실시간 작업이 10분 넘게 멈춤: usage_hourly"}
+          - exp_labels: {severity: critical, job_id: new_stream, kind: 실시간}
+            exp_annotations: {summary: "Spark 실시간 작업이 10분 넘게 멈춤: new_stream"}
       - eval_time: 50m
         alertname: SparkBatchFailed
         exp_alerts:
@@ -182,7 +186,7 @@ tests:
       - eval_time: 50m
         alertname: SparkBatchLate
         exp_alerts:
-          - exp_labels: {severity: warning, job_id: db_daily}
+          - exp_labels: {severity: warning, job_id: db_daily, kind: 배치}
             exp_annotations: {summary: "Spark 배치가 예약 시각에 돌지 않음: db_daily"}
       - eval_time: 50m
         alertname: HdfsUnhealthy
@@ -223,7 +227,7 @@ tests:
   - name: 수집기가 꺼지면 울린다
     interval: 1m
     input_series:
-      - {series: 'tmi_spark_state{job_id="lake_daily"}', values: '2x10 stale'}
+      - {series: 'tmi_spark_state{job_id="lake_daily", kind="배치"}', values: '2x10 stale'}
     alert_rule_test:
       - {eval_time: 15m, alertname: ClusterMetricsMissing}
       - eval_time: 30m

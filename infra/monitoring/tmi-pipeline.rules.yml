@@ -61,10 +61,11 @@ groups:
 
   # Spark·HDFS와 서버. 값은 모니터링 서버의 cluster 수집기와 node_exporter가 낸다.
   # tmi_spark_state: 0 실패, 1 실행 중, 2 끝남, 3 기록 없음, 4 늦음, 5 꺼짐, 6 자리 대기
+  # 작업 목록은 gateway에 켜진 예약과 실시간 작업에서 자동으로 온다. 새 작업을 여기에 적지 않는다.
   - name: tmi-data
     rules:
       - alert: SparkStreamStopped
-        expr: tmi_spark_state{job_id=~"usage_hourly|abuse_watch|post_surge|user_interest_live"} != 1
+        expr: tmi_spark_state{kind="실시간"} != 1
         for: 10m
         labels: {severity: critical}
         annotations:
@@ -89,7 +90,7 @@ groups:
           summary: "배치가 실패함: {{ $labels.name }}. 이 결과를 읽는 뒤 배치도 확인"
 
       - alert: SparkBatchLate
-        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge|user_interest_live"} == 4
+        expr: tmi_spark_state{kind="배치"} == 4
         for: 10m
         labels: {severity: warning}
         annotations:

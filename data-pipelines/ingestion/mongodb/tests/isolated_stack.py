@@ -21,9 +21,9 @@ import signal
 import importlib
 import sys
 
-module = importlib.import_module(sys.argv[1])
+from mongodb import consumer
 
-make_consumer = module.consumer_client
+make_consumer = consumer.consumer_client
 
 class CommitGate:
     def __init__(self, *args):
@@ -36,8 +36,8 @@ class CommitGate:
         print("commit-gate", flush=True)
         signal.pause()
 
-module.consumer_client = CommitGate
-raise SystemExit(module.main())
+consumer.consumer_client = CommitGate
+raise SystemExit(importlib.import_module(sys.argv[1]).main())
 """
 
 

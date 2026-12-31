@@ -54,12 +54,12 @@ import SearchConversion from "../../../components/admin/SearchConversion.vue"
       {name:'신규',value:data.available?data.items.filter(x=>x.before===0).length:null},
       {name:'무결과 50% 이상',value:data.available?data.items.filter(x=>x.zero_rate>=50).length:null}]" />
     <article class="panel stack">
-      <div class="line"><h2>검색어 순위</h2><div class="tools">
+      <div class="line"><h2>검색어 순위</h2><div class="segment" role="group" aria-label="순위 기준">
         <button v-for="t in ['인기','급상승','신규']" :key="t" :aria-pressed="tab===t"
-          :class="{primary:tab===t}" @click="tab=t">{{ t }}</button></div>
+          @click="tab=t">{{ t }}</button></div>
         <div v-if="searchQuery" class="tools">
           <span class="muted">{{ tab }} · 검색어 제외</span>
-          <a v-for="format in ['csv','xlsx']" :key="format" download
+          <a v-for="format in ['csv','xlsx']" :key="format" download class="with-icon"
             :href="searchExport(searchQuery,tab,format)"><ConsoleIcon name="download" />{{ format==='csv' ? '품질 CSV' : 'Excel' }}</a>
         </div>
       </div>

@@ -74,36 +74,20 @@ it('광고를 서버가 정한 칸 바로 앞 글 뒤에 놓고, 그 글이 이�
   expect(list.placeAds([], { items: [{ id: 1 }] })).toEqual([])
 })
 
-it('게시물·프로필 광고는 내부로 연결하고 URL 광고는 시연 화면으로 보낸다', () => {
+it('광고를 누르면 게시물·프로필·광고주가 등록한 주소로 연결하고 등록한 주소만 새 탭으로 연다', () => {
   expect(list.adLink({ type: 'post', handle: 'cafe', post_id: 7 })).toEqual({ href: '#/post/7', label: '게시물 보기' })
   expect(list.adLink({ type: 'profile', handle: 'cafe' })).toEqual({ href: '#/profile/cafe', label: '프로필 보기' })
   expect(list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a' })).toEqual({
-    href: '/TMI-ad-preview.html?demo-ad=all', label: '시연용 가상 광고', demo: true,
+    href: 'https://cafe.example/a', label: '자세히 보기', target: '_blank', rel: 'noopener noreferrer',
   })
   const label = link_type => list.adLink({ type: 'url', handle: 'cafe', url: 'https://cafe.example/a', link_type }).label
-  expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(Array(5).fill('시연용 가상 광고'))
+  expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(['자세히 보기', '구매하러 가기', '지원하기', '신청하기', '자세히 보기'])
 })
 
-it('짱구 광고는 해당 계정과 제목만 전용 상세로 연결하고 외부 이미지는 전달하지 않는다', () => {
-  const landing = { type: 'url', handle: 'eaos' }
-  const title = '짱구는 못말려'
-  const image = '/media/posts/2026/12/pending/abc123_t480.webp'
-  expect(list.adLink(landing, title, image).href).toBe('/?demo-ad=eaos#image=' + encodeURIComponent(image))
-  expect(list.adLink(landing, title, 'https://example.org/a.webp').href).toBe('/?demo-ad=eaos')
-  expect(list.adLink(landing, '다른 광고').href).toBe('/TMI-ad-preview.html?demo-ad=all')
-  expect(list.adLink({ ...landing, handle: 'other' }, title).href).toBe('/TMI-ad-preview.html?demo-ad=all')
-})
-
-it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한다', () => {
-  const landing = { type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item' }
-  const title = '목이 편한 하프넥 니트'
-  const link = list.adLink(landing, title)
-  const catalog = '/TMI-ad-preview.html?demo-ad=all'
-  expect(list.adLink(landing, '다른 상품').href).toBe(catalog)
-  expect(list.adLink(landing).href).toBe(catalog)
-  expect(list.adLink({ ...landing, handle: 'harukan_note' }, title).href).toBe(catalog)
-  expect(link.href).toBe('/TMI-ad-preview.html?demo-ad=ongyeol_knit')
-  expect(link.demo).toBe(true)
+it('가상 상품이나 짱구 광고도 시연 화면이 아니라 등록한 주소로 연결한다', () => {
+  const registered = { href: 'https://shop.example/item', label: '구매하러 가기', target: '_blank', rel: 'noopener noreferrer' }
+  expect(list.adLink({ type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item', link_type: 'shop' })).toEqual(registered)
+  expect(list.adLink({ type: 'url', handle: 'eaos', url: 'https://shop.example/item', link_type: 'shop' })).toEqual(registered)
 })
 
 it('추천 글에는 가장 관심 있는 태그 하나만 보여 준다', () => {

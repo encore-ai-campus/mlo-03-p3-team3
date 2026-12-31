@@ -3,15 +3,21 @@
 import json
 import logging
 import os
+import signal
+from threading import Event
 from time import monotonic, sleep
 
 from confluent_kafka import Consumer, Producer, TopicPartition
+from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, PyMongoError
 
 DLQ_TOPIC = "tmi.dlq.quarantined.v1"
 FORMAT_ATTEMPTS = 3
 BATCH_SIZE = 200
 BATCH_SECONDS = 20
+# 한 묶음을 모으는 시간. 묶음마다 읽은 위치를 저장하므로 짧으면 저장이 잦아진다.
+# 종료 신호도 이 시간만큼 늦게 처리될 수 있다.
+POLL_SECONDS = 5
 DLQ_TIMEOUT_MS = 5_000
 logger = logging.getLogger(__name__)
 
@@ -156,8 +162,36 @@ def run(consumer, producer, topic: str, handler, stopping) -> None:
         consumer.subscribe([topic])
         while not stopping():
             # 다음 consume에서 리밸런스 콜백을 처리하기 전에 현재 묶음의 동기 커밋을 끝낸다.
-            messages = consumer.consume(num_messages=BATCH_SIZE, timeout=1)
+            messages = consumer.consume(num_messages=BATCH_SIZE, timeout=POLL_SECONDS)
             if process_batch(consumer, producer, messages, handler, stopping):
                 sleep(1)
     finally:
         consumer.close()
+
+
+def serve(label: str, group: str, topic: str, open_store) -> int:
+    """컨슈머 하나를 종료 신호까지 실행한다. open_store는 MongoDB 연결로 저장 함수를 만든다."""
+    logging.basicConfig(level=logging.INFO)
+    stopping = Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stopping.set())
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        logger.error("MONGODB_URI 환경변수가 필요합니다.")
+        return 1
+    try:
+        config = kafka_config()
+        with MongoClient(uri, timeoutMS=3_000) as client:
+            store = open_store(client)
+            producer = quarantine_client(config)
+            run(consumer_client(config, group), producer, topic, store, stopping.is_set)
+    except ConsumerError as exc:
+        logger.error("%s", exc)
+        return 1
+    except Exception:  # noqa: BLE001
+        # 라이브러리 예외에는 접속 주소나 레코드 값이 포함될 수 있다.
+        logger.error(
+            "%s 이벤트 컨슈머가 중단됐습니다. 접속 설정과 Kafka·MongoDB 상태를 확인하세요.", label
+        )
+        return 1
+    return 0
