@@ -674,6 +674,8 @@ def day_plan(config: dict, day: date) -> list[dict]:
             visit["who"] = personas[visit["account"]]["persona_id"]
     if config.get("ads"):
         add_ads(visits, personas, plan_day.load("ad_traits.csv"))
+        for visit in visits:
+            visit["ad_effects"] = config.get("ad_effects")
     if more := addon(config):
         more.prepare(visits, personas, config, day)
     if firms := config.get("companies"):
@@ -743,7 +745,9 @@ def dry_run(config: dict, day: date, root: Path) -> Path:
         visit["can"] = can  # 서비스에 새 기능이 모두 배포됐다고 본다
     for row in life.rows(visits):
         log.row("life.csv", *row)
+    ads_today: dict[int, Counter[int]] = defaultdict(Counter)
     for visit in visits:  # 다시 오기로 한 방문이 뒤에 더해진다
+        visit["ads_today"] = ads_today[visit["account"]]
         clock = VirtualClock(visit["start"])
         client = FakeClient(clock, log, random.Random(f"fake-{visit['id']}"), visit)
         visitor(visit, client, clock, log).run()
@@ -829,6 +833,9 @@ def run(
         for account, action, post_id in rows(path.parent, path.name):
             if action in ("undislike", "unlike", "unbookmark"):
                 undone[int(account)].add(int(post_id))
+    ads_today: dict[str, Counter[int]] = defaultdict(Counter)  # 다시 켜도 이어서 센다
+    for visit_id, creative, *_ in rows(folder, "ads.csv"):
+        ads_today[visit_id.split("-")[1]][int(creative)] += 1
     claimed = folder / "claimed.txt"
     done = set(claimed.read_text(encoding="utf-8").split()) if claimed.exists() else set()
     waiting = deque(visit for visit in visits if visit["id"] not in done)
@@ -887,6 +894,7 @@ def run(
         begin, result = time.time(), "error"
         try:
             visit["undone"] = undone[visit["account"]]
+            visit["ads_today"] = ads_today[visit["id"].split("-")[1]]
             visitor(visit, clients[visit["account"]], clock, log).run()
             result = "done"
             if visit.get("back"):
