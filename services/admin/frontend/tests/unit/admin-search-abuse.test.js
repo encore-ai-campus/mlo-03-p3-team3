@@ -53,3 +53,12 @@ it('이상 행동 대기열에 검색 사건을 표시하고 원문은 사용하
   expect(html).toContain('N04 반복 검색 #7')
   expect(html).not.toContain('비공개')
 })
+
+it('광고 클릭률 사건과 정책을 구분해 표시한다', async () => {
+  mock([{ id: 9, rule: 'N09', severity: 'high', status: 'open' }])
+  expect(await renderToString(createSSRApp(IncidentQueue, {source:'anomaly_rule'}))).toContain('N09 광고 클릭률 #9')
+  mock([{ rule_code: 'N09', active: true, threshold: 50, window_seconds: 86400 }])
+  const html = await renderToString(createSSRApp(Policies))
+  expect(html).toContain('N09 · 광고 클릭률')
+  expect(html).toMatch(/<button disabled[^>]*>활성 규칙 검사/)
+})

@@ -47,7 +47,8 @@ def db(split_db, monkeypatch):
         "tmi_ads": (
             "ad_transactions ad_clicks ad_creatives ad_groups ad_campaigns advertisers"
         ).split(),
-        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"],
+        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"]
+        + ["detection_policies", "moderation_incidents"],
     }
     with engine.begin() as connection:
         for schema, names in tables.items():
@@ -282,6 +283,35 @@ def test_one_creative_in_two_rows_is_added_up(db):
     assert ("spend", "real:1") not in shown(db, DAY)
 
 
+def watch_clicks(engine, since: datetime, threshold: int = 50) -> None:
+    with engine.begin() as connection:
+        rule = {"rule_code": "N09", "target": "user", "severity": "high", "threshold": threshold}
+        put(connection, "tmi_admin.detection_policies", id=9, is_active=1, created_at=since, **rule)
+
+
+def reviews(engine) -> list[tuple]:
+    names = "target_id, hit_count, observed_value, evidence"
+    query = f"SELECT {names} FROM tmi_admin.moderation_incidents"
+    with engine.connect() as connection:
+        return [(*row[:3], json.loads(row[3])) for row in connection.execute(text(query))]
+
+
+def test_heavy_clickers_wait_for_a_person_only_once(db):
+    first = {"first_at": at(DAY).replace(tzinfo=None), "spend": 500}
+    rows = [
+        {"user_id": 1, "clicks": 5, "seen": 10} | first,
+        {"user_id": 2, "clicks": 5, "seen": 11} | first,  # 45%
+    ]
+    assert mart.open_reviews(db, DAY, rows) == 0  # 정책을 켜지 않았다.
+    watch_clicks(db, at(DAY))
+    assert mart.open_reviews(db, DAY - timedelta(days=1), rows) == 0  # 켜기 전에 끝난 날
+    assert mart.open_reviews(db, DAY, rows) == 1
+    with db.begin() as connection:
+        connection.execute(text("UPDATE tmi_admin.moderation_incidents SET status = 'dismissed'"))
+    assert mart.open_reviews(db, DAY, rows) == 0  # 닫은 사건을 다시 열지 않는다.
+    assert reviews(db) == [(1, 5, 50, {"date": str(DAY), "seen": 10, "spend": 500})]
+
+
 def test_later_days_are_kept_for_scoring():
     days = [DAY + timedelta(days=n) for n in range(28)]
     made = training.split_days(days)
@@ -306,7 +336,7 @@ def test_batch_is_installed():
     batches = re.search(r"batches=\(([^)]*)\)", install)[1].split()
     for job in batches:
         assert (ROOT / f"infra/systemd/tmi-spark-batch@{job}.timer").is_file(), job
-    assert "ad_mart" in batches and "ad_training" not in batches
+    assert {"ad_mart", "ad_training"} <= set(batches)
 
 
 # ---- Spark ----
@@ -774,6 +804,29 @@ def test_advertiser_sees_what_the_request_describes(world, spark, db):
         for name in ours.keys() & row.keys() - {"name"}:
             assert ours[name] == row[name], name
         assert all(ours[there] == row[here] for here, there in same.items())
+
+
+def test_only_valid_clicks_of_members_are_reviewed(world, spark, db):
+    books, second = Books(db), timedelta(seconds=1)
+    watch_clicks(db, at(DAY - timedelta(days=30)))
+
+    def look(user, clicks, total, gap=60 * second, **more):
+        for n in range(total):
+            when, name = at(DAY, 9) + n * gap, f"{user}-{n}"
+            world.seen(when, name, user, **more)
+            if n < clicks:
+                world.ad("clicked", when + second, name, user, **more)
+                if gap > mart.REPEAT_CLICK or n == 0:
+                    books.charge(when + second, name)
+
+    look(1, 5, 8)  # 63%
+    look(2, 5, 12)  # 42%
+    look(3, 4, 4)  # 모두 눌렀지만 횟수가 적다.
+    look(4, 6, 6, gap=10 * second)  # 30초 안에 거듭 눌러 유효한 클릭은 하나다.
+    look(None, 6, 6)  # 비회원은 누구인지 모른다.
+    world.save(days_to(DAY, 9))
+    list(mart.run_day(spark, world.lake, db, DAY))
+    assert reviews(db) == [(1, 5, 62.5, {"date": str(DAY), "seen": 8, "spend": 500})]
 
 
 @pytest.mark.slow

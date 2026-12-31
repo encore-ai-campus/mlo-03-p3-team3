@@ -27,7 +27,7 @@ def describe(p):
 def policies(db):
     rows = db.scalars(
         select(DetectionPolicy)
-        .where(DetectionPolicy.rule_code.in_(("M02", "M03", "N01", "N02", "N04")))
+        .where(DetectionPolicy.rule_code.in_(("M02", "M03", "N01", "N02", "N04", "N09")))
         .order_by(DetectionPolicy.rule_code, DetectionPolicy.version.desc())
     )
     return {"items": [describe(p) for p in rows]}

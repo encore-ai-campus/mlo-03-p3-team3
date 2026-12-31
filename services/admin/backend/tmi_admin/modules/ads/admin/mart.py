@@ -137,8 +137,6 @@ def _measure(
         "recovered": n["recovered"],
         "fatigue_drop": tired and tired["drop_pct"],
         "fatigue": tired,
-        # 회원별 기록이 있어야 셀 수 있다. 이상 클릭 거르기(ADS-F4)는 다음 단계다.
-        "review_count": None,
         "final": complete and not row.pending,
     }
 
