@@ -6,6 +6,7 @@
 import logging
 import math
 from collections.abc import Iterable
+from datetime import timedelta
 from typing import NamedTuple
 
 from sqlalchemy import func, select, text
@@ -13,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tmi_sns.core.config import settings
+from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
 from tmi_sns.modules.posts.service import public_posts
@@ -23,6 +25,11 @@ logger = logging.getLogger(__name__)
 # 400개 가운데 하나보다 흔한 태그("일상" 등)는 취향을 덜 말해 주므로 흔할수록 약하게 쓴다.
 RARE = 400
 MIN_INTERESTED = 2  # 한 번만 관심을 보인 태그는 우연일 수 있어 화면에 내보이지 않는다.
+# 내가 쓴 글의 태그도 관심으로 본다. 보고 반응해서 생긴 관심 점수의 상위 10%와 비슷한 값이다.
+WROTE_SCORE = 0.25
+WROTE_DAYS = 28  # 관심을 세는 기간과 같다.
+WROTE_TAGS = 20  # 최근에 쓴 것부터. 스트리밍 작업이 회원마다 두는 태그 수와 같다.
+SOURCE_TAG = "aihub한국어sns5000"  # 주제가 아니라 글을 가져온 곳을 적은 태그
 
 _SCORES = text(
     """SELECT interest_type, interest_id, interested_count, score
@@ -57,8 +64,31 @@ def load(db: Session, viewer: User | None) -> Taste:
         else:
             found = taste.authors if row.interest_type == "author" else taste.tags
             found[row.interest_id] = float(row.score)
+    _add_written(db, viewer, taste.tags)
     _weaken_common_tags(db, taste.tags)
     return taste
+
+
+def _add_written(db: Session, viewer: User, tags: dict[int, float]) -> None:
+    """최근에 쓴 글의 태그를 더한다. 남의 글을 보며 관심이 낮다고 나온 태그는 그대로 둔다."""
+    if not settings.feed_interest_percent:
+        return
+    written = db.scalars(
+        select(PostHashtag.hashtag_id)
+        .join(Post, Post.id == PostHashtag.post_id)
+        .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
+        .where(
+            Post.author_id == viewer.id,
+            Post.status == "active",
+            Post.created_at >= utcnow() - timedelta(days=WROTE_DAYS),
+            Hashtag.name != SOURCE_TAG,
+        )
+        .order_by(Post.created_at.desc(), Post.id.desc(), PostHashtag.position)
+        .limit(WROTE_TAGS)
+    )
+    for tag in written:
+        if tags.get(tag, 0) >= 0:
+            tags[tag] = max(tags.get(tag, 0), WROTE_SCORE)
 
 
 def _weaken_common_tags(db: Session, tags: dict[int, float]) -> None:
@@ -107,12 +137,14 @@ def multipliers(
 
 
 def my_tags(db: Session, viewer: User) -> list[str]:
-    """평소보다 관심 있게 본 태그를 높은 순으로. 승인됐고 지금 볼 수 있는 글이 있는 것만 준다."""
-    liked = {
+    """관심 있게 보았거나 직접 쓴 태그를 높은 순으로. 승인됐고 볼 수 있는 글이 있는 것만 준다."""
+    tags = {
         row.interest_id: float(row.score)
         for row in _rows(db, viewer.id)
-        if row.interest_type == "tag" and row.score > 0 and row.interested_count >= MIN_INTERESTED
+        if row.interest_type == "tag" and (row.score < 0 or row.interested_count >= MIN_INTERESTED)
     }
+    _add_written(db, viewer, tags)
+    liked = {tag: score for tag, score in tags.items() if score > 0}
     if not liked:
         return []
     visible = (
@@ -120,9 +152,9 @@ def my_tags(db: Session, viewer: User) -> list[str]:
         .join(PostHashtag)
         .where(PostHashtag.hashtag_id == Hashtag.id)
     )
-    tags = db.execute(
+    found = db.execute(
         select(Hashtag.id, Hashtag.name).where(
             Hashtag.id.in_(liked), Hashtag.review_status == "approved", visible.exists()
         )
     )
-    return [name for _, name in sorted(tags, key=lambda tag: (-liked[tag.id], tag.id))]
+    return [name for _, name in sorted(found, key=lambda tag: (-liked[tag.id], tag.id))]
