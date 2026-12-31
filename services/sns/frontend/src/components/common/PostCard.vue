@@ -27,6 +27,8 @@ const emit = defineEmits(['removed', 'unwanted'])
 const item = ref({ ...props.post })
 const comment = ref('')
 const menu = ref('')
+// 댓글 옵션을 연 댓글이 답글이면 그 위의 댓글. 삭제할 때 답글 수를 고치는 데 쓴다.
+const targetRoot = ref(null)
 const target = ref(null)
 const editing = ref(null)
 const comments = ref([])
@@ -319,9 +321,7 @@ watch(menu, (now, before) => {
             :entry="root"
             :can-reply="open"
             @reply="startReply(root, root)"
-            @edit="startEdit(root)"
-            @remove="removeComment(root)"
-            @report="target = root; menu = '신고'"
+            @more="target = root; targetRoot = null; menu = '댓글 옵션'"
           />
           <div v-if="root.reply_count" class="replies">
             <template v-if="threads[root.id]?.open">
@@ -331,9 +331,7 @@ watch(menu, (now, before) => {
                 :entry="entry"
                 :can-reply="open && root.status === 'active'"
                 @reply="startReply(entry, root)"
-                @edit="startEdit(entry)"
-                @remove="removeComment(entry, root)"
-                @report="target = entry; menu = '신고'"
+                @more="target = entry; targetRoot = root; menu = '댓글 옵션'"
               />
               <button v-if="threads[root.id].cursor" class="unfold" :disabled="threads[root.id].loading" @click="loadReplies(root, true)">답글 더 보기</button>
               <button class="unfold" aria-expanded="true" @click="threads[root.id].open = false">{{ threads[root.id].loading ? '불러오는 중…' : '답글 숨기기' }}</button>
@@ -360,8 +358,8 @@ watch(menu, (now, before) => {
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div v-if="menu" class="shade" @click.self="closeMenu" @keydown.esc.stop.prevent="closeMenu">
-      <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '게시물 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
-        <h2 v-if="menu !== '게시물 옵션'">{{ menu }}</h2>
+      <section ref="menuBox" tabindex="-1" class="dialog" :class="{ options: menu === '게시물 옵션' || menu === '댓글 옵션' }" role="dialog" aria-modal="true" :aria-label="menu">
+        <h2 v-if="menu !== '게시물 옵션' && menu !== '댓글 옵션'">{{ menu }}</h2>
         <template v-if="menu === '게시물 옵션'">
           <template v-if="mine && !isAd">
             <a :href="'#/edit/' + item.id">수정</a>
@@ -373,6 +371,13 @@ watch(menu, (now, before) => {
             <button class="danger" @click="menu = '차단'">차단</button>
           </template>
           <a :href="'#/post/' + item.id" @click="menu = ''">게시물로 이동</a>
+        </template>
+        <template v-else-if="menu === '댓글 옵션'">
+          <template v-if="target.is_mine">
+            <button v-if="target.status === 'active'" @click="menu = ''; startEdit(target)">수정</button>
+            <button class="danger" @click="menu = ''; removeComment(target, targetRoot)">삭제</button>
+          </template>
+          <button v-else class="danger" @click="menu = '신고'">신고</button>
         </template>
         <template v-else-if="menu === '신고'">
           <p>신고하는 이유를 선택해 주세요.</p>
@@ -392,7 +397,7 @@ watch(menu, (now, before) => {
             </button>
           </div>
         </template>
-        <button v-if="menu !== '게시물을 삭제할까요?'" class="secondary" @click="closeMenu">{{ menu === '게시물 옵션' ? '취소' : '닫기' }}</button>
+        <button v-if="menu !== '게시물을 삭제할까요?'" class="secondary" @click="closeMenu">{{ menu === '게시물 옵션' || menu === '댓글 옵션' ? '취소' : '닫기' }}</button>
       </section>
     </div>
   </article>
