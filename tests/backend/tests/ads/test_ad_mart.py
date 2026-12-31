@@ -18,6 +18,7 @@ import lake
 import lake_daily
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from tests.batch import columns, make
 
@@ -42,7 +43,7 @@ def db(split_db, monkeypatch):
         "tmi_ads": (
             "ad_transactions ad_clicks ad_creatives ad_groups ad_campaigns advertisers"
         ).split(),
-        "tmi_admin": ["dq_checks", "dq_check_runs"],
+        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"],
     }
     with engine.begin() as connection:
         for schema, names in tables.items():
@@ -221,6 +222,60 @@ def test_ledger_rules_and_direct_sums(db):
             text("UPDATE tmi_ads.ad_transactions SET amount = -90 WHERE impression_id = 'b'")
         )
     assert mart.ledger_checks(db, DAY) == {"DQ-S05": 1, "DQ-S06": 1}
+
+
+def shown(db, day: date) -> dict[tuple[str, str], tuple[int, bool]]:
+    """화면이 읽는 그날의 숫자: (이름, 구분) → (값, 집계 중인지)."""
+    query = text("SELECT * FROM tmi_admin.activity_hourly WHERE bucket_start = :at")
+    with db.connect() as connection:
+        found = connection.execute(query, {"at": at(day, 0).replace(tzinfo=None)}).mappings()
+        return {
+            (row["metric"].removeprefix("ad_mart_"), row["dimension"]): (
+                row["value"],
+                bool(row["is_provisional"]),
+            )
+            for row in found
+        }
+
+
+def test_saving_again_replaces_only_its_own_day(db):
+    """다른 작업의 지표와 다른 날은 남고, 집계 중이던 값은 확정으로 바뀐다."""
+    row = dict.fromkeys(mart.SHOWN, 0) | {"creative_id": 1, "is_virtual": False}
+    row |= {"served": 5, "is_conversion_final": False}
+    before = DAY - timedelta(days=1)
+    other = {"bucket_start": at(DAY, 0).replace(tzinfo=None), "metric": "sessions"}
+    other |= {"dimension": "all", "value": 7, "is_provisional": False, "computed_at": None}
+    with db.begin() as connection:
+        mart.insert(connection, "activity_hourly", mart.SHOWN_COLUMNS, [other])
+    for day in (before, DAY):
+        mart.publish(db, day, mart.shown_rows(day, [row], []))
+    kept = shown(db, before)
+    assert shown(db, DAY)["served", "real:1"] == (5, True)
+    final = row | {"served": 4, "spend": None, "is_conversion_final": True}
+    mart.publish(db, DAY, mart.shown_rows(DAY, [final], []))
+    assert shown(db, DAY) == {
+        ("sessions", "all"): (7, False),
+        ("served", "real:1"): (4, False),  # 금액을 모르면 행이 없다.
+        ("days", "done"): (1, False),
+    }
+    assert shown(db, before) == kept and kept["spend", "real:1"] == (0, True)
+
+
+def test_one_creative_in_two_rows_is_added_up(db):
+    """소재 목록에 없던 기록이 섞이면 ad_daily에 같은 소재가 두 행으로 나온다."""
+    zero = dict.fromkeys(mart.SHOWN, 0) | {"creative_id": 1, "is_virtual": False}
+    one = zero | {"served": 5, "clicks": 2, "spend": 200, "is_conversion_final": True}
+    two = zero | {"served": 3, "clicks": 1, "spend": 100, "is_conversion_final": False}
+    for rows in ([one, two], [two, one]):
+        mart.publish(db, DAY, mart.shown_rows(DAY, rows, []))
+        assert shown(db, DAY) == {
+            ("served", "real:1"): (8, True),
+            ("clicks", "real:1"): (3, True),
+            ("spend", "real:1"): (300, True),
+            ("days", "done"): (3, False),
+        }
+    mart.publish(db, DAY, mart.shown_rows(DAY, [one, two | {"spend": None}], []))
+    assert ("spend", "real:1") not in shown(db, DAY)
 
 
 def test_later_days_are_kept_for_scoring():
@@ -474,6 +529,24 @@ def test_the_whole_story(world, spark, db):
     assert sum(row.spend for row in daily) == 900 and sum(row.served for row in daily) == 17
     assert sum(row.conversions for row in daily) == 4
     assert sum(row.clicks for row in daily) == 9 and sum(row.invalid_clicks for row in daily) == 3
+    # 전환은 먼저 한 행동 하나로, 무효 클릭은 이유 하나로 센다. 더하면 전체와 같다.
+    assert sum(row.follow_conversions for row in daily) == 3
+    assert sum(row.like_conversions for row in daily) == 1
+    for name in ("repeat_clicks", "duplicate_clicks", "reversed_clicks"):
+        assert sum(row[name] for row in daily) == 1, name
+    assert sum(row.net_charges for row in daily) == 9 and sum(row.recovered for row in daily) == 1
+    # 화면이 읽는 숫자도 날마다 들어가고, 더하면 표와 같다.
+    with db.connect() as connection:
+        saved = connection.execute(
+            text(
+                "SELECT metric, SUM(value), COUNT(*) FROM tmi_admin.activity_hourly "
+                "WHERE bucket_start = :day OR metric = 'ad_mart_days' GROUP BY metric"
+            ),
+            {"day": at(day, 0).replace(tzinfo=None)},
+        ).all()
+    numbers = {metric: (int(total), count) for metric, total, count in saved}
+    assert numbers["ad_mart_days"][1] == 10
+    assert numbers["ad_mart_spend"][0] == 900 and numbers["ad_mart_clicks"][0] == 9
     with db.connect() as connection:
         runs = connection.execute(
             text("SELECT DISTINCT check_id, status FROM tmi_admin.dq_check_runs")
@@ -655,6 +728,29 @@ def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
 
 
 @pytest.mark.slow
+def test_a_failed_save_keeps_the_table_and_is_done_again(world, spark, db, monkeypatch):
+    Books(db)
+    world.seen(at(DAY - timedelta(days=1)), "a", 1)
+    world.seen(at(DAY), "b", 1)
+    world.save(days_to(DAY, 9))
+    real, failed = mart.publish, DAY - timedelta(days=1)
+
+    def broken(engine, day, rows):
+        if day == failed:
+            raise OperationalError("INSERT", {}, Exception("끊김"))
+        return real(engine, day, rows)
+
+    monkeypatch.setattr(mart, "publish", broken)
+    with pytest.raises(SystemExit, match=str(failed)):
+        list(mart.run_day(spark, world.lake, db, DAY))
+    assert world.fact(failed).keys() == {"a"} and world.fact(DAY).keys() == {"b"}
+    assert not shown(db, failed) and shown(db, DAY)["served", "real:1"][0] == 1
+    monkeypatch.setattr(mart, "publish", real)
+    list(mart.run_day(spark, world.lake, db, DAY))
+    assert shown(db, failed)["served", "real:1"][0] == 1
+
+
+@pytest.mark.slow
 def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     """7일이 안 됐거나 사이가 비면 잠정이다. 이유를 남기기 전의 기록은 비워 둔다."""
     old_day = DAY - timedelta(days=8)
@@ -667,9 +763,13 @@ def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     made = dict(mart.run_day(spark, world.lake, db, DAY))
     assert hole not in made
     assert not any(row["is_conversion_final"] for row in world.fact(old_day).values())
+    waiting = shown(db, old_day)
+    assert waiting["served", "real:1"] == (2, True) and not shown(db, hole)
     world.save([hole])  # 빠졌던 날이 채워지면 확정된다.
     list(mart.run_day(spark, world.lake, db, DAY))
     assert all(row["is_conversion_final"] for row in world.fact(old_day).values())
+    assert shown(db, old_day) == {key: (value, False) for key, (value, _) in waiting.items()}
+    assert shown(db, DAY - timedelta(days=1))["served", "real:1"] == (2, True)
     recent = world.fact(DAY - timedelta(days=1))
     assert {name[:4]: row["is_conversion_final"] for name, row in recent.items()} == {
         "seen": True,
