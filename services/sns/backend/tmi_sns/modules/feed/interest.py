@@ -137,7 +137,7 @@ def multipliers(
 
 
 def my_tags(db: Session, viewer: User) -> list[str]:
-    """관심 있게 보았거나 직접 쓴 태그를 높은 순으로. 승인됐고 볼 수 있는 글이 있는 것만 준다."""
+    """관심 있게 보았거나 직접 쓴 태그를 높은 순으로. 볼 수 있는 글이 있고 반려 전인 것만."""
     tags = {
         row.interest_id: float(row.score)
         for row in _rows(db, viewer.id)
@@ -154,7 +154,7 @@ def my_tags(db: Session, viewer: User) -> list[str]:
     )
     found = db.execute(
         select(Hashtag.id, Hashtag.name).where(
-            Hashtag.id.in_(liked), Hashtag.review_status == "approved", visible.exists()
+            Hashtag.id.in_(liked), Hashtag.review_status != "rejected", visible.exists()
         )
     )
     return [name for _, name in sorted(found, key=lambda tag: (-liked[tag.id], tag.id))]

@@ -292,7 +292,7 @@ def test_my_tags_are_mine_and_in_order(auth_client, other_client, new_client, en
     assert names(signed_up(new_client(), "tester3")) == []
 
 
-def test_only_approved_tags_with_a_visible_post(auth_client, other_client, engine, like):
+def test_all_but_rejected_tags_with_a_visible_post(auth_client, other_client, engine, like):
     shown, hidden = add_posts(engine, "tester1", 2)
     with Session(engine) as db:
         db.execute(update(Post).where(Post.id == hidden).values(status="hidden"))
@@ -305,7 +305,7 @@ def test_only_approved_tags_with_a_visible_post(auth_client, other_client, engin
         ("숨긴글", hidden, "approved"),
     ):
         like(me, "tag", tag(engine, name, post, status=status), 0.5)
-    assert names(other_client) == ["공개"]
+    assert names(other_client) == ["공개", "대기"]
     assert other_client.put("/api/users/tester1/block").status_code == 204
     assert names(other_client) == []
 
