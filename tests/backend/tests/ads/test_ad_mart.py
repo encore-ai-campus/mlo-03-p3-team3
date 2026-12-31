@@ -42,7 +42,7 @@ def db(split_db, monkeypatch):
         "tmi_ads": (
             "ad_transactions ad_clicks ad_creatives ad_groups ad_campaigns advertisers"
         ).split(),
-        "tmi_admin": ["dq_checks", "dq_check_runs"],
+        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"],
     }
     with engine.begin() as connection:
         for schema, names in tables.items():
@@ -474,6 +474,24 @@ def test_the_whole_story(world, spark, db):
     assert sum(row.spend for row in daily) == 900 and sum(row.served for row in daily) == 17
     assert sum(row.conversions for row in daily) == 4
     assert sum(row.clicks for row in daily) == 9 and sum(row.invalid_clicks for row in daily) == 3
+    # 전환은 먼저 한 행동 하나로, 무효 클릭은 이유 하나로 센다. 더하면 전체와 같다.
+    assert sum(row.follow_conversions for row in daily) == 3
+    assert sum(row.like_conversions for row in daily) == 1
+    for name in ("repeat_clicks", "duplicate_clicks", "reversed_clicks"):
+        assert sum(row[name] for row in daily) == 1, name
+    assert sum(row.net_charges for row in daily) == 9 and sum(row.recovered for row in daily) == 1
+    # 화면이 읽는 숫자도 날마다 들어가고, 더하면 표와 같다.
+    with db.connect() as connection:
+        shown = connection.execute(
+            text(
+                "SELECT metric, SUM(value), COUNT(*) FROM tmi_admin.activity_hourly "
+                "WHERE bucket_start = :day OR metric = 'ad_mart_days' GROUP BY metric"
+            ),
+            {"day": at(day, 0).replace(tzinfo=None)},
+        ).all()
+    shown = {metric: (int(total), count) for metric, total, count in shown}
+    assert shown["ad_mart_days"][1] == 10
+    assert shown["ad_mart_spend"][0] == 900 and shown["ad_mart_clicks"][0] == 9
     with db.connect() as connection:
         runs = connection.execute(
             text("SELECT DISTINCT check_id, status FROM tmi_admin.dq_check_runs")

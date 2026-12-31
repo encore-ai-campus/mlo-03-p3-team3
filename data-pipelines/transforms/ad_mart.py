@@ -4,21 +4,22 @@
   사진 위치는 db_daily가 뜬 raw/db_media_assets에서 읽는다.
 - clean/ad_ledger, clean/ad_catalog: 노출 번호로 이은 과금 기록과 그날의 소재 정보.
 - mart/fact_ad_impression, ad_daily, ad_fatigue_daily: 분석 표.
+- tmi_admin.activity_hourly: 광고주와 관리자 화면이 읽는 소재별 하루 숫자.
 - 전환은 클릭 뒤 7일을 기다리므로 최근 9일을 매일 다시 만든다. 기준은 AD_MART.md에 있다.
 """
 
 import os
 from argparse import ArgumentParser
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from ad_performance import LARGE_RATIO, MAX_NTH, REPEAT_CLICK, VIEW_MS, VIEW_RATIO
-from daily import FAKE_IDS, SIMULATED, bounds, fake, recorded, show, utcnow, yesterday
+from daily import FAKE_IDS, SIMULATED, bounds, fake, insert, recorded, show, utcnow, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import days_between, save_checks
 from silver import require
-from sqlalchemy import create_engine, text
+from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection, Engine
 
 JOB = "ad_mart"
@@ -252,7 +253,15 @@ SELECT creative_id, campaign_id, advertiser_id, is_virtual, count(*) AS served,
        sum(click_count) - count_if(is_valid_click) AS invalid_clicks,
        count_if(is_converted) AS conversions, bool_and(is_conversion_final) AS is_conversion_final,
        count(DISTINCT CASE WHEN is_viewable THEN user_id END) AS reach,
-       count_if(is_hidden) AS hides, sum(charged_amount) AS spend
+       count_if(is_hidden) AS hides, sum(charged_amount) AS spend,
+       count_if(is_converted AND conversion_type = 'follow') AS follow_conversions,
+       count_if(is_converted AND conversion_type = 'like') AS like_conversions,
+       count_if(invalid_reason = 'repeat') AS repeat_clicks,
+       sum(click_count) - count_if(is_clicked) AS duplicate_clicks,
+       count_if(invalid_reason = 'reversed') AS reversed_clicks,
+       count_if(charged_amount > 0) AS net_charges, count_if(is_recovered) AS recovered,
+       count_if(match_reason = 'interest') AS interest_matches,
+       count_if(match_reason IN ('interest', 'general')) AS known_matches
 FROM fact GROUP BY creative_id, campaign_id, advertiser_id, is_virtual
 """
 FATIGUE_SQL = f"""
@@ -261,6 +270,19 @@ SELECT creative_id, is_virtual, least(user_day_nth, {MAX_NTH}) AS nth, count(*) 
 FROM fact WHERE is_exposed GROUP BY creative_id, is_virtual, least(user_day_nth, {MAX_NTH})
 """
 TABLES = {"ad_daily": DAILY_SQL, "ad_fatigue_daily": FATIGUE_SQL}
+
+# 화면이 읽는 숫자. activity_hourly의 metric은 ad_mart_<이름>, dimension은 real:17처럼 쓴다.
+# 0은 넣지 않는다. 금액은 0과 모름(NULL)이 달라 0도 넣고, 모르면 행이 없다.
+SHOWN = (
+    *("served", "exposed", "viewable", "clicks", "conversions", "hides", "spend"),
+    *("follow_conversions", "like_conversions", "net_charges", "recovered"),
+    *("repeat_clicks", "duplicate_clicks", "reversed_clicks", "interest_matches", "known_matches"),
+)
+BANDS = ("first_exposed", "first_viewable", "later_exposed", "later_viewable")
+LATER = 4  # 요청서 4 ADS-F3: 첫 노출과 4번째부터의 유효 노출률을 견준다.
+DONE = "ad_mart_days"  # 광고가 하나도 없던 날과 만들지 않은 날을 구분하는 표지
+SHOWN_COLUMNS = ("bucket_start", "metric", "dimension", "value", "is_provisional", "computed_at")
+AUDIENCE = {False: "real", True: "virtual", None: "unknown"}
 # 나중에 더한 열. 그 전에 저장한 날에는 없으므로 비워서 읽는다.
 ADDED = {"slot_index": "INT", "match_reason": "STRING", "is_personalized": "BOOLEAN"}
 # 광고 이벤트 말고 함께 읽는 clean의 표와, 나중에 더해 옛날 자료에 없을 수 있는 열.
@@ -364,6 +386,46 @@ def reversed_since(engine: Engine, day: date) -> date | None:
     with engine.connect() as db:
         oldest = db.scalar(query, {"start": start, "end": end})
     return (utc(oldest) + timedelta(hours=9)).date() if oldest else None
+
+
+def shown_rows(day: date, daily: Iterable[dict], fatigue: Iterable[dict]) -> list[dict]:
+    """소재의 하루를 숫자 하나에 한 행으로 편다."""
+    base = {"bucket_start": bounds(day)[0].replace(tzinfo=None), "computed_at": utcnow()}
+    found: Counter = Counter()
+    provisional: dict[str, bool] = {}
+    for row in daily:
+        owner = f"{AUDIENCE[row['is_virtual']]}:{row['creative_id']}"
+        provisional[owner] = not row["is_conversion_final"]
+        for name in SHOWN:
+            if row[name] or (name == "spend" and row[name] is not None):
+                found[owner, name] = int(row[name])
+    for row in fatigue:
+        band = "first" if row["nth"] == 1 else "later" if row["nth"] >= LATER else None
+        if band:
+            owner = f"{AUDIENCE[row['is_virtual']]}:{row['creative_id']}"
+            for name in ("exposed", "viewable"):
+                if row[name]:
+                    found[owner, f"{band}_{name}"] += row[name]
+    rows = [
+        base
+        | {"metric": f"ad_mart_{name}", "dimension": owner}
+        | {"value": value, "is_provisional": provisional[owner]}
+        for (owner, name), value in found.items()
+    ]
+    done = {"metric": DONE, "dimension": "done", "value": len(rows), "is_provisional": False}
+    return [*rows, base | done]
+
+
+def publish(engine: Engine, day: date, rows: list[dict]) -> int:
+    """화면이 읽는 그날의 숫자를 통째로 바꾼다. 다른 작업이 쓴 지표는 건드리지 않는다."""
+    mine = text(
+        "DELETE FROM tmi_admin.activity_hourly WHERE bucket_start = :bucket AND metric IN :names"
+    ).bindparams(bindparam("names", expanding=True))
+    names = [DONE, *(f"ad_mart_{name}" for name in (*SHOWN, *BANDS))]
+    with engine.begin() as db:
+        db.execute(mine, {"bucket": bounds(day)[0].replace(tzinfo=None), "names": names})
+        insert(db, "activity_hourly", SHOWN_COLUMNS, rows)
+    return len(rows)
 
 
 # ---- 날짜 ----
@@ -517,6 +579,9 @@ def build(
         for name, query in TABLES.items():
             lake.write(spark.sql(query), f"{MART}/{name}", past)
             made[name] = lake.read(f"{MART}/{name}", [past]).count()
+        saved = [lake.read(f"{MART}/{name}", [past]).collect() for name in TABLES]
+        shown = shown_rows(past, *([row.asDict() for row in rows] for rows in saved))
+        made["activity_hourly"] = publish(engine, past, shown)
         yield past, made
     frame.unpersist()
     ads.unpersist()

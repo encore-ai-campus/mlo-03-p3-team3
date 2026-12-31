@@ -16,6 +16,21 @@
 
 유효 노출과 무효 클릭의 기준값은 [ad_performance.py](ad_performance.py)의 것을 불러 씁니다. 관리자 리포트는 지금도 그 작업의 결과를 씁니다.
 
+## 화면이 읽는 숫자
+
+날마다 표를 만든 뒤 `ad_daily`와 `ad_fatigue_daily`의 숫자를 `tmi_admin.activity_hourly`에 넣습니다. [광고주와 관리자 API](../../docs/design/api-spec-admin.md#37-광고-집계와-심사-보조-조회)는 이 행만 더합니다. 두 서버가 HDFS에 접속하거나 파일을 받을 필요가 없습니다.
+
+| 열 | 값 |
+| --- | --- |
+| `bucket_start` | 그날 한국 시간 0시 |
+| `metric` | `ad_mart_<ad_daily의 열>`, 피로도는 `ad_mart_first_exposed`(첫 노출)와 `ad_mart_later_exposed`(4번째부터) 등 네 개 |
+| `dimension` | `<real, virtual, unknown>:<소재 번호>` |
+| `is_provisional` | 그 소재의 그날 전환이 아직 확정되지 않았는지 |
+
+- 0은 넣지 않습니다. 금액만 0과 모름이 달라 0도 넣고, 모르면(CPM) 행이 없습니다.
+- `ad_mart_days`는 그날을 만들었다는 표지입니다. 광고가 없던 날과 빠진 날을 구분합니다.
+- 날마다 그날의 `ad_mart_` 행만 통째로 바꿉니다. 지난날을 채우려면 `ad_mart`를 [그 날짜로 다시 실행](../workflows/README.md#다시-계산하기)합니다.
+
 ## 학습 자료 만들기
 
 `gateway`에서 [again](../workflows/README.md#다시-계산하기)으로 실행합니다. 날짜는 마지막 날이고, 다음 날의 정리까지 끝나 있어야 합니다.
