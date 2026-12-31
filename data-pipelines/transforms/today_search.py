@@ -9,6 +9,9 @@
 import os
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
+from pathlib import PurePosixPath
+from posixpath import normpath
+from urllib.parse import urlsplit
 
 import search_daily
 import search_quality_hourly as quality
@@ -55,6 +58,12 @@ class Today(Lake):
         return first
 
     def clear(self) -> None:
+        """지난 회차의 파일을 지운다. 설정이 잘못되면 원본까지 지울 수 있어 경로부터 확인한다."""
+        root, kept = (
+            PurePosixPath(normpath(urlsplit(at).path or "/")) for at in (self.root, self.past.root)
+        )
+        if root.name != "today" or root == kept or root in kept.parents:
+            raise SystemExit(f"TODAY_DIR을 확인하세요. 지우지 않았습니다: {self.root}")
         self.fs.delete(self.hadoop.Path(self.root), True)
 
 

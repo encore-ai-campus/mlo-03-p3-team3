@@ -155,6 +155,32 @@ def daytime(spark, tmp_path, db, monkeypatch):
     return lake, job.Today(lake, (tmp_path / "today").as_uri(), DAY)
 
 
+@pytest.mark.parametrize(
+    "lake, root, allowed",
+    [
+        ("hdfs:///", "hdfs:///user/tmi-spark/today", True),
+        ("hdfs:///", "hdfs:///", False),
+        ("hdfs:///", "hdfs:///user/tmi-spark", False),
+        ("hdfs:///", "hdfs:///user/today/..", False),
+        ("hdfs:///", "", False),
+        ("hdfs:///data/today", "hdfs:///data/today/", False),
+        ("hdfs:///today/lake", "hdfs:///today", False),
+    ],
+)
+def test_only_the_daytime_folder_can_be_cleared(monkeypatch, lake, root, allowed):
+    monkeypatch.setattr(Lake, "__init__", lambda self, _, at: setattr(self, "root", at.rstrip("/")))
+    today = object.__new__(job.Today)
+    today.root, today.past = root.rstrip("/"), Lake(None, lake)
+    today.fs, today.hadoop = MagicMock(), MagicMock()
+    if allowed:
+        today.clear()
+        today.hadoop.Path.assert_called_once_with(root)
+        return
+    with pytest.raises(SystemExit, match="TODAY_DIR"):
+        today.clear()
+    today.fs.delete.assert_not_called()
+
+
 def shown(engine):
     with engine.connect() as conn:
         return conn.execute(
