@@ -33,6 +33,12 @@ SECONDS = 6
 # 느린 사이트가 요청 처리 자리를 다 차지하지 않도록 프로세스당 동시에 두 개까지만 가져온다.
 _SLOTS = threading.BoundedSemaphore(2)
 _TLS = ssl.create_default_context()
+# 같은 주소를 잇달아 읽으면 막는 사이트가 있다. 한 번 읽은 내용은 한 시간 동안 다시 쓴다.
+KEEP_SECONDS = 3600
+KEEP_PAGES = 64
+KEEP_PHOTO_BYTES = 2 * 1024 * 1024
+_KEPT: dict[str, tuple[float, str, str, bytes | None]] = {}
+_KEPT_LOCK = threading.Lock()
 
 
 class LinkPreviewRequest(Body):
@@ -53,6 +59,16 @@ def unreachable() -> AppError:
         422,
         "LINK_UNREADABLE",
         "이 주소에서 내용을 가져오지 못했어요. 주소를 확인하거나 직접 적어 주세요.",
+    )
+
+
+def refused() -> AppError:
+    """봇을 막는 사이트. 다시 눌러도 같으므로 직접 적으라고 알린다."""
+    return AppError(
+        422,
+        "LINK_REFUSED",
+        "이 사이트는 자동으로 내용을 가져가지 못하게 막아 두었어요. "
+        "제목·설명·사진을 직접 넣어 주세요.",
     )
 
 
@@ -105,6 +121,8 @@ def _get(url: str, limit: int, kind: str, until: float) -> tuple[bytes, str, str
             if response.status in (301, 302, 303, 307, 308):
                 url = urljoin(url, response.getheader("Location", ""))
                 continue
+            if response.status in (401, 403, 429):
+                raise refused()
             content_type = response.getheader("Content-Type", "").lower()
             if response.status != 200 or not content_type.startswith(kind.split("*")[0]):
                 raise unreachable()
@@ -184,19 +202,41 @@ def read_page(url: str, until: float) -> tuple[str, str, str]:
 _FAILED = (OSError, http.client.HTTPException, ValueError)
 
 
-@router.post("/link-preview", response_model=LinkPreview)
-def link_preview(
-    payload: LinkPreviewRequest, user: ActiveUser, advertiser: CurrentAdvertiser, db: Db
-) -> LinkPreview:
-    limiter.consume(f"link-preview:{user.id}", 10, 60)
-    # 바깥 사이트를 기다리는 동안 DB 연결을 붙잡지 않는다.
-    db.commit()
+def _read_twice(url: str, until: float) -> tuple[str, str, str]:
+    """연결이 끊기거나 늦은 것은 잠깐의 문제일 수 있어 남은 시간 안에서 한 번 더 읽는다."""
+    try:
+        return read_page(url, until)
+    except (OSError, http.client.HTTPException):
+        return read_page(url, until)
+
+
+def _kept(url: str) -> tuple[str, str, bytes | None] | None:
+    with _KEPT_LOCK:
+        row = _KEPT.get(url)
+        if row and row[0] > time.monotonic():
+            return row[1:]
+        _KEPT.pop(url, None)
+    return None
+
+
+def _keep(url: str, headline: str, body: str, photo: bytes | None) -> None:
+    """큰 사진은 메모리를 아끼려고 남기지 않는다. 그 주소는 다음에도 새로 읽는다."""
+    if photo and len(photo) > KEEP_PHOTO_BYTES:
+        return
+    with _KEPT_LOCK:
+        if url not in _KEPT and len(_KEPT) >= KEEP_PAGES:
+            _KEPT.pop(next(iter(_KEPT)))
+        _KEPT[url] = (time.monotonic() + KEEP_SECONDS, headline, body, photo)
+
+
+def _read(url: str) -> tuple[str, str, bytes | None]:
+    """(제목, 설명, 사진). 바깥 사이트에 접속한다."""
     if not _SLOTS.acquire(timeout=SECONDS):
         raise AppError(503, "LINK_BUSY", "다른 링크를 읽는 중이에요. 잠시 후 다시 시도해 주세요.")
     try:
         until = time.monotonic() + SECONDS
         try:
-            headline, body, image = read_page(payload.url, until)
+            headline, body, image = _read_twice(url, until)
         except _FAILED:
             raise unreachable() from None
         # 사진은 없어도 된다. 광고주가 따로 올릴 수 있다.
@@ -208,6 +248,19 @@ def link_preview(
                 pass
     finally:
         _SLOTS.release()
+    if headline or body or photo:
+        _keep(url, headline, body, photo)
+    return headline, body, photo
+
+
+@router.post("/link-preview", response_model=LinkPreview)
+def link_preview(
+    payload: LinkPreviewRequest, user: ActiveUser, advertiser: CurrentAdvertiser, db: Db
+) -> LinkPreview:
+    limiter.consume(f"link-preview:{user.id}", 10, 60)
+    # 바깥 사이트를 기다리는 동안 DB 연결을 붙잡지 않는다.
+    db.commit()
+    headline, body, photo = _kept(payload.url) or _read(payload.url)
     media = None
     if photo:
         try:
