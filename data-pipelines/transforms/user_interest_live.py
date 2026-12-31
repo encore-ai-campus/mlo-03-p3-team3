@@ -47,6 +47,7 @@ REACT = timedelta(minutes=REACT_MINUTES)
 # 이보다 늦은 반응은 지금 관심도에서 빠지고, 다음 날 새벽 골드에는 들어간다.
 OPEN = REACT + timedelta(minutes=30)
 SLICE = 100  # 한 번에 계산하고 저장하는 회원 수
+CHUNKS = 16  # 묶음 하나를 드라이버가 나눠 받는 조각 수
 KEPT = 20  # 회원마다 태그와 글쓴이를 각각 이만큼만 둔다.
 MIN_SEEN = 3  # 이보다 적게 본 태그와 글쓴이는 저장하지 않는다.
 SEEN_DAYS = 7  # 본 글은 이만큼 기억한다. 추천의 인기 글 기간과 같다.
@@ -225,7 +226,8 @@ class Recent:
         self.acts: dict[int, dict[str, Act]] = defaultdict(dict)
         # 상세 → (연 피드 노출, 시각)
         self.opened: dict[int, dict[str, tuple[str, datetime]]] = defaultdict(dict)
-        # 이름이 없는 SQLite 파일은 임시 폴더에 생기고 닫으면 지워진다. 메모리는 cache_size까지만 쓴다.
+        # 이름이 없는 SQLite 파일은 임시 폴더에 생기고 닫으면 지워진다.
+        # 메모리는 cache_size까지만 쓴다.
         self.done = sqlite3.connect("", isolation_level=None, check_same_thread=False)
         self.done.execute("PRAGMA cache_size = -32768")
         self.done.execute("PRAGMA synchronous = OFF")
@@ -236,7 +238,10 @@ class Recent:
         )
 
     def add(self, rows: Iterable, after: date) -> dict[int, set[int]]:
-        """after보다 뒤의 행동만 담고, 값이 바뀔 수 있는 회원과 그 글을 돌려준다. 시각 순으로 받는다."""
+        """after보다 뒤의 행동만 담고, 값이 바뀔 수 있는 회원과 그 글을 돌려준다.
+
+        시각 순으로 받는다.
+        """
         touched: dict[int, set[int]] = defaultdict(set)
         for row in rows:
             at, user, event = datetime.fromisoformat(row["at"]), row["user_id"], row["event_id"]
@@ -371,7 +376,7 @@ def slices(items: Iterable[int]) -> Iterator[list[int]]:
 
 
 class Posts:
-    """글의 글쓴이와 태그를 기억해 1분마다 같은 글을 DB에 다시 묻지 않는다. 새 골드가 오면 비운다."""
+    """글의 글쓴이와 태그를 기억해 1분마다 DB에 다시 묻지 않는다. 새 골드가 오면 비운다."""
 
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -520,7 +525,9 @@ class Live:
 
     def write(self, batch, number: int) -> None:
         # 밀린 기록을 한꺼번에 읽어도 파티션 사이의 순서가 섞이지 않게 시각 순으로 받는다.
-        touched = self.recent.add(batch.orderBy("at").toLocalIterator(), self.day)
+        # 드라이버는 한 조각씩 통째로 받으므로 잘게 나눈다.
+        rows = batch.repartitionByRange(CHUNKS, "at").sortWithinPartitions("at")
+        touched = self.recent.add(rows.toLocalIterator(), self.day)
         if self.renew():
             self.recent.forget(self.day)
             self.about.clear()
