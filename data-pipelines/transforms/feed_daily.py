@@ -48,15 +48,8 @@ NEW_TABLES = {
     "user_id BIGINT, post_id BIGINT, impression_id STRING",
 }
 SOURCES = (
-    "post_exposures",
-    "post_views",
-    "reactions",
-    "comment_changes",
-    "relations",
-    "video_watches",
-    "post_changes",
-    "feed_served",
-    "post_feedback",
+    "post_exposures", "post_views", "reactions", "comment_changes", "relations",
+    "video_watches", "post_changes", "feed_served", "post_feedback",
 )
 
 # 가장 새 사본의 글과, 사본을 뜬 뒤에 쓴 글.
