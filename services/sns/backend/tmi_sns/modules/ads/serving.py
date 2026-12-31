@@ -48,9 +48,10 @@ from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger("app.ads")
 
-SLOT_INDEX = 5
-# 글 10개마다 광고 하나. 마지막 광고 뒤에 글이 6개 이상 남아 다음 쪽 첫 광고까지 10개가 된다.
-POSTS_PER_AD = 10
+# 첫 광고는 두 번째 글 다음이라 조금만 내려도 보인다.
+SLOT_INDEX = 3
+# 글 5개마다 광고 하나. 마지막 광고 뒤에 글이 3개 이상 남아 다음 쪽 첫 광고까지 5개가 된다.
+POSTS_PER_AD = 5
 INTEREST_DAYS = 30
 CANDIDATE_TTL = 30
 KST = timedelta(hours=9)
@@ -301,6 +302,7 @@ def _eligible(
 ) -> list[tuple[Candidate, int | None]]:
     """(광고, 맞은 관심 태그) 목록. 관심 태그가 맞은 광고, 모두에게 내는 광고, 나머지 순서다.
 
+    회원이 30분 안에 받은 광고는 맨 뒤로 보낸다. 쪽을 넘겨도 같은 광고가 이어지지 않는다.
     활동이 없는 새 회원에게도 광고가 나가도록 관심 태그가 맞지 않는 광고도 뒤에 붙인다.
     맞춤형 광고를 끈 회원과 비회원에게는 모두에게 내는 광고만 낸다(기획서 U28).
     """
@@ -317,6 +319,7 @@ def _eligible(
     if not items:
         return []
     interests: set[int] = set()
+    recent: set[int] = set()
     if viewer_id is not None:
         away = blocked_user_ids(db, viewer_id) | {viewer_id}
         hidden = set(
@@ -341,6 +344,7 @@ def _eligible(
                 )
             )
         }
+        recent = {campaign_id for campaign_id, (_, last) in counted.items() if _recent(last, now)}
         items = [c for c in items if _has_turn(counted.get(c.campaign_id), c.frequency_cap, now)]
     if not items:
         return []
@@ -350,7 +354,14 @@ def _eligible(
         (c, min(c.interest_tags & interests, default=None) if c.interest_tags else None)
         for c in items
     ]
-    return sorted(choices, key=lambda pair: (pair[1] is None, pair[0].interest_tags is not None))
+    return sorted(
+        choices,
+        key=lambda pair: (
+            pair[0].campaign_id in recent,
+            pair[1] is None,
+            pair[0].interest_tags is not None,
+        ),
+    )
 
 
 # ---- 노출 기록 ----
@@ -545,7 +556,7 @@ def _reactions(db: Session, viewer: User | None, c: Candidate) -> AdReactions | 
 
 
 def feed_ads(db: Session, viewer: User | None, items: Sequence[PostSummary]) -> list[AdSlot]:
-    """피드 한 쪽에 넣을 광고. 글 10개마다 하나이고, 한 쪽에 같은 캠페인은 한 번만 넣는다.
+    """피드 한 쪽에 넣을 광고. 글 5개마다 하나이고, 한 쪽에 같은 캠페인은 한 번만 넣는다.
 
     서명 키가 없으면 광고 기능이 꺼진 것으로 본다.
     """

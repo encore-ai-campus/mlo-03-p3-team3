@@ -20,7 +20,7 @@ button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
 input:not([type=checkbox]), textarea, select {
   width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line);
-  background: #fafafa; border-radius: 4px; font: inherit; color: inherit;
+  background: #fafafa; border-radius: 10px; font: inherit; color: inherit;
 }
 /* 글자 입력칸은 깜빡이는 커서가 포커스 표시라 바깥 상자를 그리지 않고 테두리만 진하게 한다. */
 input:not([type=checkbox], [type=radio], [type=color]):focus-visible, textarea:focus-visible { outline: none; border-color: #a8a8a8; }
@@ -46,7 +46,7 @@ small, .muted { color: var(--muted); font-size: 12px; }
 [role=alert], .danger { color: var(--error); }
 [role=alert] { padding: 10px; background: white; border: 1px solid var(--error); border-radius: 6px; }
 .blue { font-weight: 700; color: var(--blue); }
-.primary, .secondary { border-radius: 8px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 16px; font-weight: 700; }
+.primary, .secondary { border-radius: 20px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 16px; font-weight: 700; }
 button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; }
 .primary { background: var(--blue); color: white; }
 .secondary { background: #efefef; }
@@ -91,7 +91,7 @@ button[aria-label], a[aria-label] { min-width: 40px; min-height: 40px; display: 
 /* 켜고 끄는 스위치(설정, 대화 상세 정보) */
 input.switch { flex: none; appearance: none; width: 44px; height: 26px; margin: 0; padding: 3px; border-radius: 13px; background: #c7c7c7; cursor: pointer; transition: background-color .15s ease; }
 input.switch::before { content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform .15s var(--ease-out); }
-input.switch:checked { background: #000; }
+input.switch:checked { background: var(--blue); }
 input.switch:checked::before { transform: translateX(18px); }
 input.switch:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) { input.switch, input.switch::before { transition: none; } }

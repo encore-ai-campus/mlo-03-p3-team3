@@ -47,6 +47,23 @@ const mine = computed(() => item.value.is_mine ?? author.value?.handle === sessi
 const isAd = computed(() => item.value.status === 'ad')
 const open = computed(() => isAd.value || item.value.status === 'active')
 const body = computed(() => item.value.content ?? item.value.excerpt)
+// 제목은 계정 이름 옆에 적는다. 본문 첫머리를 그대로 옮긴 제목은 따로 적지 않는다.
+const showTitle = computed(() => {
+  const title = (item.value.title || '').replace(/\s*(…|\.\.\.)$/, '')
+  return !!title && !(body.value || '').startsWith(title)
+})
+// 피드에서는 긴 본문을 접어 두고, 더 보기를 누르면 그 자리에서 펼친다.
+const unfolded = ref(false)
+async function unfold() {
+  // 목록은 본문 앞부분만 준다. 전체를 받아 오지 못하면 게시물 화면으로 보낸다.
+  if (item.value.content == null) {
+    try { item.value.content = (await posts.get(item.value.id)).content }
+    catch { location.hash = '/post/' + item.value.id; return }
+  }
+  unfolded.value = true
+}
+const long = computed(() => !props.detail && !unfolded.value && ((body.value || '').length > 90 || (body.value || '').split('\n').length > 2
+  || (item.value.content == null && /(…|\.\.\.)$/.test(body.value || ''))))
 const card = ref(null)
 const exposure = useExposure(card, () => ({
   post_id: item.value.id, content_type: contentType(item.value), surface: props.surface, position: props.position,
@@ -259,22 +276,26 @@ watch(menu, (now, before) => {
     <a v-if="interest" class="interest muted" :href="'#/search/' + encodeURIComponent('#' + interest)">내 관심 태그 #{{ interest }}</a>
     <PostMedia :post="item" class="photo" @dblclick="item.liked_by_me || like()" />
     <div class="copy">
-      <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
-      <a :href="'#/post/' + item.id"><strong>{{ item.title }}</strong></a>
-      <p><MentionText :text="body" /></p>
-      <a v-for="tag in item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
+      <template v-if="showTitle">
+        <a v-if="author" :href="'#/profile/' + author.handle"><b>{{ author.handle }}</b></a>
+        <strong>{{ item.title }}</strong>
+      </template>
+      <div class="text">
+        <p :class="{ folded: long }"><a v-if="!showTitle && author" class="by" :href="'#/profile/' + author.handle">{{ author.handle }}</a><MentionText :text="body" /></p>
+        <button v-if="long" class="muted fold" type="button" @click="unfold">더 보기</button>
+      </div>
+      <a v-for="tag in long ? [] : item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
     <div class="actions">
       <div class="row">
         <button aria-label="좋아요" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
-        <a :href="'#/post/' + item.id" aria-label="댓글 보기"><UserIcon name="comment" /></a>
+        <span v-if="item.like_count" class="num" :aria-label="'좋아요 ' + item.like_count + '개'">{{ item.like_count }}</span>
+        <a class="talk" :href="'#/post/' + item.id" :aria-label="item.comment_count ? '댓글 ' + item.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="item.comment_count" class="num">{{ item.comment_count }}</span></a>
         <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
-      <b>좋아요 {{ item.like_count }}개</b>
     </div>
     <div ref="list" class="comments">
-      <a v-if="!detail" class="muted" :href="'#/post/' + item.id">댓글 {{ item.comment_count }}개 모두 보기</a>
-      <template v-else>
+      <template v-if="detail">
         <div v-if="commentsLoading && !comments.length && item.comment_count" class="loading" role="status" aria-label="댓글을 불러오는 중"><CommentSkeleton /></div>
         <div v-for="root in comments" :key="root.id">
           <CommentRow
@@ -306,7 +327,7 @@ watch(menu, (now, before) => {
         <button v-if="nextCursor" class="unfold more-comments" :disabled="commentsLoading" @click="loadComments(true)">댓글 더 보기</button>
       </template>
     </div>
-    <div class="write">
+    <div v-if="detail" class="write">
       <p v-if="replying" class="replying" role="status">
         <span>{{ replying.handle }}님에게 답글 남기는 중</span>
         <button type="button" aria-label="답글 취소" @click="cancelReply">×</button>
@@ -342,7 +363,7 @@ watch(menu, (now, before) => {
         </template>
         <template v-else-if="menu === '차단'">
           <p>{{ author.handle }}님과 서로 팔로우가 해제되고 글과 프로필이 보이지 않아요.</p>
-          <button class="danger" @click="block">차단하기</button>
+          <button class="delete-confirm" @click="block">차단하기</button>
         </template>
         <template v-else-if="menu === '게시물을 삭제할까요?'">
           <p v-if="deleteError" class="delete-error" role="alert">게시물을 삭제하지 못했어요. {{ deleteError }}</p>
@@ -361,20 +382,37 @@ watch(menu, (now, before) => {
 </template>
 
 <style scoped>
-article { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); padding-bottom: 12px; gap: 8px; }
+article { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); padding-block: 8px 16px; gap: 8px; }
 .author { --size: 32px; min-height: 44px; gap: 8px; }
 .more { margin-left: auto; }
 .interest { font-size: 12px; }
-.photo { border-radius: 4px; }
+.photo { border-radius: 16px; }
+.detail .photo { border-radius: 0; }
+/* 피드의 글은 모두 작성자 → 사진(없으면 글 카드) → 글 → 아이콘 순서다. 글은 계정 이름으로 시작한다. */
+.copy { font-size: 15px; line-height: 1.6; }
+.by { margin-right: 6px; font-weight: 700; }
+/* 접힌 글은 두 줄만 보이고, 끝에 더 보기가 겹쳐 나온다. */
+.text { position: relative; }
+.folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fold { position: absolute; right: 0; bottom: 0; height: 24px; padding-left: 36px; background: linear-gradient(90deg, #fff0, #fff 28px); font-size: 15px; line-height: 24px; }
+.fold:hover { opacity: 1; color: #000; }
+/* 글만 있는 카드는 피드에서 낮게 그려, 빈 정사각형이 화면을 채우지 않게 한다. */
+article:not(.detail) .photo.text { aspect-ratio: 16 / 9; }
 .actions { order: 1; }
-.actions .row { gap: 4px; }
+/* 아이콘은 누르는 자리(40px)보다 작다. 그림이 글 왼쪽 끝·오른쪽 끝과 맞도록 줄을 양쪽으로 8px씩 내민다. */
+.actions .row { gap: 4px; margin-inline: -8px; }
 .actions button:last-child { margin-left: auto; }
+.num { min-width: 0; min-height: 0; margin: 0 10px 0 -8px; font-size: 14px; font-weight: 700; }
+/* 말풍선과 댓글 수는 한 번에 눌린다. */
+.talk { display: inline-flex; align-items: center; }
+.talk svg { margin-inline: 8px; }
+.talk .num { margin: 0 10px 0 0; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
 .copy, .comments, .write, .error { order: 2; }
-.copy strong { margin-left: 8px; }
+.copy strong { margin-left: 6px; font-weight: 400; }
 .copy p { white-space: pre-wrap; }
-.tag { color: #00376b; }
+.tag { margin-right: 6px; color: #00376b; }
 .comments { --size: 32px; }
 /* 답글은 원댓글의 글자 위치에 맞춰 한 단계만 들여 쓴다. */
 .replies { margin-left: 44px; --size: 24px; }
@@ -385,7 +423,8 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .replying button { font-size: 20px; line-height: 1; }
 .field { flex: 1; display: flex; align-items: center; min-width: 0; }
 .field input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; }
-.detail .field { padding: 0 6px 0 16px; border: 1px solid var(--line); border-radius: 22px; background: #f8f9fa; }
+.field button { min-height: 36px; padding: 0 10px; }
+.detail .field { padding: 0 2px 0 16px; border: 1px solid var(--line); border-radius: 22px; background: #f8f9fa; }
 .detail .field:focus-within { border-color: #a8a8a8; }
 .detail .field input { min-height: 40px; }
 form { position: relative; --size: 32px; }
@@ -394,12 +433,13 @@ form { position: relative; --size: 32px; }
 .dialog:focus { outline: none; }
 .dialog button { min-height: 36px; }
 .delete-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.dialog .delete-actions button { min-height: 44px; }
-.delete-confirm { padding: 6px 12px; border-radius: 8px; background: #b42332; color: white; font-weight: 700; }
+.dialog .delete-actions button { min-height: 44px; border-radius: 22px; }
+.delete-confirm { padding: 6px 12px; border-radius: 22px; background: #b42332; color: white; font-weight: 700; }
+.dialog > .delete-confirm { min-height: 44px; }
 .delete-confirm:disabled { opacity: 1; background: #f2d6da; color: #71232c; cursor: progress; }
 .delete-error { color: #a22331; }
 .dialog.options { width: min(400px, 100%); padding: 0; gap: 0; }
-.options > * { display: grid; place-items: center; min-height: 48px; border-radius: 0; background: white; }
+.dialog.options > * { display: grid; place-items: center; min-height: 48px; border-radius: 0; background: white; }
 .options > * + * { border-top: 1px solid var(--line); }
 .options .danger { font-weight: 700; }
 @media(max-width: 919px) {

@@ -260,4 +260,7 @@ header h2 { font-size: 16px; text-align: center; }
   .preview-media { max-width: 240px; }
 }
 @media(prefers-reduced-motion: reduce) { .swatches label:active input { transform: none; } }
+/* 글자만 있는 버튼도 누르기 쉬운 높이를 준다. */
+.blue { min-height: 36px; padding-inline: 8px; }
+.photo-link { margin-left: -8px; }
 </style>

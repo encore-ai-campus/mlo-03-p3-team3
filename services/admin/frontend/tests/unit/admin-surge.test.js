@@ -20,7 +20,7 @@ it('급증한 글을 평소와 비교해 보여 주고 새로고침을 따른다
   const [path, refresh] = useResource.mock.lastCall
   expect(path()).toBe('admin/content/surge')
   expect(refresh).toBe(refreshVersion)
-  expect(cells(markup)).toEqual(['갑자기 뜬 글', '12. 24. 12:05', '30명', '4.0명', '7.5배', '1,200명'])
+  expect(cells(markup)).toEqual(['갑자기 뜬 글', '12월 24일 12:05', '30명', '4.0명', '7.5배', '1,200명'])
   expect(markup).not.toContain('최근 30분')
 })
 
