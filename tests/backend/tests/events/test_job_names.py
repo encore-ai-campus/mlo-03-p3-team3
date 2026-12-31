@@ -10,7 +10,7 @@ CODE = ROOT / "data-pipelines/transforms"
 TIMERS = {
     path.stem.split("@")[1]: path for path in (ROOT / "infra/systemd").glob("tmi-*-batch@*.timer")
 }
-STREAMS = ("usage_hourly", "abuse_watch", "post_surge")
+STREAMS = ("usage_hourly", "abuse_watch", "post_surge", "user_interest_live")
 FILES = {"rank_recent": "search_rank_hourly"}  # 예약 이름과 파일 이름이 다른 작업
 HOURLY = {"rank_recent", "hourly_tags", "content_hourly"}
 

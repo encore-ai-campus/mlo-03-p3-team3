@@ -18,7 +18,7 @@
 
 ## 1. 공통 계약
 
-KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_start`로 표현한다. `week`·`until`·`week_start`는 월요일인 `YYYY-MM-DD`만 수용하며 현재 진행 중인 주와 미래 주는 422다. 기준 주 생략 시 KST에서 직전에 끝난 주를 선택한다. 조회 보존 범위에서 미게시 주는 성공 응답의 상태로 구분한다.
+KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_start`로 표현한다. `week`·`until`·`week_start`는 월요일인 `YYYY-MM-DD`만 수용하며 현재 진행 중인 주와 미래 주는 422다. 예외로 현재 진행 중인 주에 [손 실행 미리 보기](../../data-pipelines/transforms/CREATOR_WEEKLY.md#마감-전-잠정-주-미리-보기---preview-week-end-손-실행-전용)로 게시된 잠정 주가 있으면 그 주만 받는다(#630). 잠정 주라 심사는 409 `CREATOR_WEEK_PROVISIONAL`이다. 기준 주 생략 시 KST에서 직전에 끝난 주를 선택한다. 조회 보존 범위에서 미게시 주는 성공 응답의 상태로 구분한다.
 
 표의 모든 응답 키는 항상 포함한다. `?`형은 JSON `null`을 허용한다. ID와 게시 번호는 양의 `BIGINT UNSIGNED`를 선행 0 없는 **십진 문자열**로 표현한다. JavaScript에서 ID의 정밀도를 유지한다. 횟수와 주 수는 JSON 정수, 비율은 소수점 이하 4자리 **문자열**이다(예 `"0.0533"`, `"1.2500"`). 계산·비교는 Decimal로 하고 API에서 단위 변환을 하지 않는다. 시각은 ISO 8601 UTC 밀리초 `…Z`로 반환한다. 데이터는 [Phase 5 NULL 규칙](creator-growth-admin-serving.md#creator_weekly)을 따르며 `0`·`false`·`null`을 구분한다.
 
@@ -57,7 +57,7 @@ KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_st
 | `hide_sanctioned` | `true\|false`, 기본 false. true이면 그 주에 확인된 `sanction_count>0` 또는 `is_suspended=true`를 숨긴다. 원천이 NULL인 항목은 계속 표시하고 미상으로 표시한다. 숨긴 글 수는 이 필터에 사용하지 않는다. |
 | `limit`, `cursor` | 1..50 기본 20, 불투명 ASCII 문자열 최대 1024자. 첫 페이지는 생략. |
 
-응답 200은 `WeekPublication`에 `applied_filters:{min_active_weeks:int,hide_sanctioned:boolean}`, `summary:{author_count:int,candidate_count:int,approved_count:int,held_count:int}?`, `items:CreatorWeek[]`, `next_cursor:string?`를 더한다. 화면은 적용된 필터를 표시한다. `author_count`는 그 주 게시된 전체 행 수, `candidate_count`는 이번 요청에 적용된 필터를 통과한 전체 수다. 승인·보류는 그 집합의 최신 결정 중 현재 지표에 대응하는 건수다. 근거가 바뀐 기존 결정은 이력에 남기고 현재 지표의 승인·보류 카드에는 합산하지 않는다. 카드 수치는 페이지 제한 전 집합에서 센다. 경고는 주 단위이며 필터 무관하다. 다른 페이지에서 심사 수와 표의 현재 결정은 그 요청 시점 값으로 갱신될 수 있다.
+응답 200은 `WeekPublication`에 `preview_week:date?`(현재 진행 중인 주에 게시된 잠정 주의 월요일, 없으면 `null`), `applied_filters:{min_active_weeks:int,hide_sanctioned:boolean}`, `summary:{author_count:int,candidate_count:int,approved_count:int,held_count:int}?`, `items:CreatorWeek[]`, `next_cursor:string?`를 더한다. 화면은 적용된 필터를 표시한다. `author_count`는 그 주 게시된 전체 행 수, `candidate_count`는 이번 요청에 적용된 필터를 통과한 전체 수다. 승인·보류는 그 집합의 최신 결정 중 현재 지표에 대응하는 건수다. 근거가 바뀐 기존 결정은 이력에 남기고 현재 지표의 승인·보류 카드에는 합산하지 않는다. 카드 수치는 페이지 제한 전 집합에서 센다. 경고는 주 단위이며 필터 무관하다. 다른 페이지에서 심사 수와 표의 현재 결정은 그 요청 시점 값으로 갱신될 수 있다.
 
 정렬은 `consistency`가 활동 주 내림차순 → 상승 연속 주 내림차순 → ID 오름차순이다. 나머지 정렬은 각각 변화 배수 또는 signed 순증 내림차순 → ID 오름차순이다. 두 정렬의 NULL은 숫자 뒤에 두고 NULL 구간은 ID 오름차순이다. 검색은 keyset이고 `limit+1`로 다음 위치를 정한다. 기존 [페이지네이션](../../services/admin/backend/tmi_admin/core/pagination.py)의 제한·오류를 재사용하고 커서에는 종류·정규화 주/정렬/적용한 필터/limit·게시 번호·발급 시각·NULL 여부와 마지막 키를 담는다. 커서는 인가 권한이 없으며 서버가 쿼리 조건·범위·타입과 실제 앵커 행을 검증한다. 15분 뒤에는 409, 같은 주가 재게시되면 409로 첫 페이지부터 다시 조회한다. 서버 기본값 변경 등으로 적용 조건이나 정렬이 달라진 커서는 422다. 세션 인가는 모든 페이지에서 재확인한다.
 
@@ -74,6 +74,7 @@ KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_st
   "metric_version": "crg-1",
   "computed_at": "2027-01-17T21:30:00.000Z",
   "quality_warning": {"checks": [{"check_id": "DQ-CR03", "severity": "warning", "status": "fail"}]},
+  "preview_week": null,
   "applied_filters": {"min_active_weeks": 6, "hide_sanctioned": false},
   "summary": {"author_count": 1, "candidate_count": 1, "approved_count": 0, "held_count": 0},
   "items": [
@@ -98,7 +99,7 @@ KST 월요일 00:00 포함부터 다음 월요일 00:00 직전까지를 `week_st
 예시 `GET /api/admin/creators?week=2027-01-11`은 활동 주 기본값이 설정되지 않은 환경의 미게시 응답이다.
 
 ```json
-{"week_start":"2027-01-11","publication_state":"unpublished","is_final":null,"publication_id":null,"metric_version":null,"computed_at":null,"quality_warning":null,"applied_filters":{"min_active_weeks":0,"hide_sanctioned":false},"summary":null,"items":[],"next_cursor":null}
+{"week_start":"2027-01-11","publication_state":"unpublished","is_final":null,"publication_id":null,"metric_version":null,"computed_at":null,"quality_warning":null,"preview_week":null,"applied_filters":{"min_active_weeks":0,"hide_sanctioned":false},"summary":null,"items":[],"next_cursor":null}
 ```
 
 검증된 빈 주는 게시 번호와 시각을 갖고 요약 4개가 모두 0이다. 필터로 빈 결과가 되면 `candidate_count`는 0이고 `author_count`는 원래 값을 유지한다. 보존 범위를 지난 주는 `404 NOT_FOUND`다.

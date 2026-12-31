@@ -155,6 +155,8 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 ## 6. 이벤트 목록
 
+현재 코드의 발행 지점과 소비처, 이 명세와 구현의 차이(게시글 MongoDB 컨슈머, Spark 그룹 등)는 [이벤트 목록](event-catalog.md#4-별칭버전-차이와-설계에만-남은-항목)에 정리했습니다.
+
 ### 6.1 `tmi.posts.changed.v1`
 
 `post.created`, `post.updated`, `post.hidden`, `post.restored`, `post.deleted`, `post.captured`(처음 적재용)

@@ -1,3 +1,10 @@
+export const poster = { handle: 'eaos', title: '짱구는 못말려' }
+
+// 피드의 게시물 미리보기만 허용한다. 외부 주소와 임의 경로는 열지 않는다.
+export function posterImage(path) {
+  return /^\/media\/posts\/\d{4}\/\d{2}\/(?:pending\/)?[a-f0-9]+_t\d+\.webp$/.test(path) ? path : ''
+}
+
 export const offers = [
   ['ongyeol_knit', '온결니트', '목이 편한 하프넥 니트', '겨울 니트', '42,000원'],
   ['harukan_note', '하루칸문구', '날짜를 비워 둔 새해 노트', '다이어리와 기록', '14,000원'],

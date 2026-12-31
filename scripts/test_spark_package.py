@@ -25,7 +25,7 @@ SLOTS = {
     "search_reformulations_daily": "07:45",
     "keyword_gap_daily": "07:52",
 }
-STREAMS = {"usage_hourly", "abuse_watch", "post_surge"}
+STREAMS = {"usage_hourly", "abuse_watch", "post_surge", "user_interest_live"}
 BATCHES = {
     "members_daily",
     "content_hourly",

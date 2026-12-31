@@ -20,7 +20,10 @@ from tmi_admin.modules.admin.creators.schemas import (
     CreatorMetrics,
     ReviewRequest,
     id_value,
+    invalid_request,
+    latest_closed_week,
     oldest_week,
+    open_week,
     requested_week,
 )
 
@@ -72,6 +75,19 @@ def is_current(review, row, publication) -> bool:
             for name, value in metrics(row).items()
         )
     )
+
+
+def preview_week(db) -> date | None:
+    """마감 전 이번 주에 게시된 잠정 주. 손으로 돌린 미리 보기만 이 주를 게시한다."""
+    week = open_week()
+    publication = db.get(Publication, week)
+    return week if publication is not None and not publication.is_final else None
+
+
+def require_week(db, week: date | None) -> None:
+    """마감 전 주는 게시된 잠정 주일 때만 받는다. 그 외에는 예전처럼 요청 값 오류다."""
+    if week is not None and week > latest_closed_week() and preview_week(db) != week:
+        raise invalid_request()
 
 
 def publication_data(week, publication):
@@ -224,6 +240,7 @@ def list_weeks(db, week, sort, min_active, hide_sanctioned, limit, cursor):
 
     response = {
         **publication_data(week, publication),
+        "preview_week": preview_week(db),
         "applied_filters": {"min_active_weeks": min_active, "hide_sanctioned": hide_sanctioned},
         "summary": None,
         "items": [],

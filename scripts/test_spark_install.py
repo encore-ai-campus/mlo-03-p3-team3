@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 UNITS = ROOT / "infra/systemd"
-STREAMS = ["usage_hourly", "abuse_watch", "post_surge"]
+STREAMS = ["usage_hourly", "abuse_watch", "post_surge", "user_interest_live"]
 BATCHES = [p.stem.split("@")[1] for p in sorted(UNITS.glob("tmi-spark-batch@*.timer"))]
 RANK = "tmi-search-batch@rank_recent"
 
@@ -353,7 +353,7 @@ class Gateway(unittest.TestCase):
 
     def test_ready_fails_and_rolls_back(self):
         self.legacy()
-        self.logs.side_effect = [RuntimeError("no ready"), b"ready\n", b"ready\n", b"ready\n"]
+        self.logs.side_effect = [RuntimeError("no ready"), *[b"ready\n"] * len(STREAMS)]
         with self.assertRaisesRegex(RuntimeError, "no ready"):
             self.run_install()
         self.assertEqual(self.current.resolve().name, "old")

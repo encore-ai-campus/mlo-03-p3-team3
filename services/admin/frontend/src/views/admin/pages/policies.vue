@@ -8,6 +8,7 @@ defineOptions({name:'ConsolePolicies'})
 const rules={N01:'댓글 작성 빈도',N02:'게시글 작성 빈도',N04:'반복 검색',M02:'지정 표현 포함',M03:'링크 수'}
 const code=ref('N01')
 const {data,error,busy,reload}=useResource(()=>'admin/policies')
+const quality=useResource(()=>'admin/quality')
 const versions=computed(()=>(data.value?.items||[]).filter(p=>p.rule_code===code.value))
 const form=ref({})
 const sending=ref(false)
@@ -54,6 +55,37 @@ async function run(scan){
       <p v-if="failure" role="alert">{{ failure }} <button @click="reload">정책 다시 조회</button></p>
     </article>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
+    <article class="panel stack" aria-labelledby="safety-quality-title">
+      <div class="line">
+        <h2 id="safety-quality-title">안전 관제 배치 품질</h2>
+        <button :disabled="quality.busy.value" @click="quality.reload">새로고침</button>
+      </div>
+      <p v-if="quality.busy.value" class="muted" role="status">배치 집계를 불러오는 중입니다.</p>
+      <p v-else-if="quality.error.value" role="alert">
+        배치 집계를 불러오지 못했습니다. {{ quality.error.value }}
+        <button @click="quality.reload">다시 시도</button>
+      </p>
+      <template v-else-if="quality.data.value">
+        <small v-if="quality.data.value.through">탐지일 {{ quality.data.value.through }}까지 최근 7일 집계 · 이의제기 판정 반영</small>
+        <small v-else>전일 배치 전 · 최근 7일 처리 결과</small>
+        <p v-if="!Object.keys(quality.data.value.policies || {}).length" class="muted">
+          {{ quality.data.value.through ? '집계 기간에 정책 기반 안전 사건이 없습니다.' : '완료된 배치 집계가 없습니다.' }}
+        </p>
+        <div v-else class="scroll">
+          <table>
+            <thead><tr><th>규칙</th><th class="number">적중</th><th class="number">사건</th><th class="number">확정</th><th class="number">오탐</th></tr></thead>
+            <tbody><tr v-for="(row,rule) in quality.data.value.policies" :key="rule">
+              <td>{{ rule }} · {{ rules[rule] || '기타 정책' }}</td>
+              <td class="number">{{ row.hits ?? '—' }}</td>
+              <td class="number">{{ row.incidents ?? '—' }}</td>
+              <td class="number">{{ row.actioned }}</td>
+              <td class="number">{{ row.dismissed }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <small v-if="quality.data.value.through">기준일은 전날 배치가 성공한 경우에만 갱신됩니다.</small>
+      </template>
+    </article>
     <div v-if="data" class="split">
       <article class="panel stack">
         <h2>{{ rules[code] }} · 버전 이력</h2>

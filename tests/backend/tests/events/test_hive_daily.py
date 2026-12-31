@@ -1,6 +1,8 @@
 """매일 자동 등록 (transforms/hive_daily.py). Spark 없이 표·날짜 고르기와 실패 처리만 본다."""
 
+import sys
 from datetime import date, timedelta
+from types import ModuleType, SimpleNamespace
 
 import hive_catalog as hive
 import hive_daily as daily_reg
@@ -121,3 +123,31 @@ def test_ready_errors_count_as_failure():
 
     out = daily_reg.register_all(["clean.a"], [D], ready, lambda n, d: [], True)
     assert out[0].status == "failed" and "namenode" in out[0].detail
+
+
+@pytest.mark.parametrize("uri", [None, "thrift://hive:9083"])
+def test_spark_without_a_metastore_address_stops(monkeypatch, uri):
+    """주소가 없으면 Spark가 임시 Metastore에 등록하고 성공으로 끝난다."""
+    given, stopped = {}, []
+    conf = SimpleNamespace(get=lambda key: given.get("spark.hadoop." + key))
+    spark = SimpleNamespace(
+        sparkContext=SimpleNamespace(_jsc=SimpleNamespace(hadoopConfiguration=lambda: conf)),
+        conf=SimpleNamespace(set=lambda *args: None),
+        stop=lambda: stopped.append(1),
+    )
+    builder = SimpleNamespace(getOrCreate=lambda: spark)
+    builder.appName = lambda name: builder
+    builder.enableHiveSupport = lambda: builder
+    builder.config = lambda key, value: given.update({key: value}) or builder
+    fake = ModuleType("pyspark.sql")
+    fake.SparkSession = SimpleNamespace(builder=builder)
+    monkeypatch.setitem(sys.modules, "pyspark", ModuleType("pyspark"))
+    monkeypatch.setitem(sys.modules, "pyspark.sql", fake)
+    monkeypatch.delenv(hive.METASTORE_ENV, raising=False)
+    if uri:
+        monkeypatch.setenv(hive.METASTORE_ENV, uri)
+        assert hive.session("t") is spark
+    else:
+        with pytest.raises(hive.CatalogError, match="Metastore 주소가 없습니다"):
+            hive.session("t")
+    assert bool(stopped) is (uri is None)

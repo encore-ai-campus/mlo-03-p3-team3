@@ -57,7 +57,14 @@ def all_ids(client) -> list[int]:
 
 
 def test_slots_split_twenty_places():
-    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 6}
+    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 3, "T": 3}
+
+
+def test_without_interests_the_order_is_the_same_as_before():
+    """관심을 모르는 회원과 비회원은 관심 자리가 생기기 전과 똑같은 목록을 받는다."""
+    pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 161))}
+    places = "".join(recommend.arrange({k: v[:] for k, v in pools.items()}, 20).values())
+    assert places == "PFDPFDPPFDPFDPPFDPFD"
 
 
 def test_author_multiplier_matches_reference_values():
@@ -154,6 +161,26 @@ def test_arrange_names_the_pool_a_post_really_came_from():
     """인기 자리라도 인기 후보가 없으면 발굴 글로 채운다. 기록에는 발굴로 남아야 한다."""
     pools = {"P": [1], "F": [], "D": [3, 2]}
     assert recommend.arrange(pools) == {1: "P", 2: "D", 3: "D"}
+
+
+def test_one_tag_does_not_fill_the_list_or_come_in_a_row():
+    pools = {"P": list(range(1, 101)), "F": [], "D": list(range(101, 201))}
+    tags = {post: {1} for post in range(21, 101)}  # 인기 글의 앞쪽 80개가 모두 같은 태그다.
+    marked = [post in tags for post in recommend.arrange(pools, 60, tags)]
+    assert all(sum(marked[at : at + 20]) <= recommend.SAME_TAG_LIMIT for at in range(41))
+    assert not any(a and b for a, b in zip(marked, marked[1:], strict=False))
+    assert sum(marked) >= 10
+
+
+def test_posts_of_one_tag_still_come_when_nothing_else_is_left():
+    pools = {"P": list(range(1, 31)), "F": [], "D": []}
+    order = recommend.arrange(pools, 30, {post: {1} for post in range(1, 31)})
+    assert sorted(order) == list(range(1, 31))
+
+
+def test_new_posts_of_my_tags_are_recorded_as_discovery():
+    order = recommend.arrange({"P": [1, 2], "F": [], "D": [3], "T": [4]}, 4)
+    assert order[4] == "D"
 
 
 # ---- 내보낸 기록 (feed.served) ----

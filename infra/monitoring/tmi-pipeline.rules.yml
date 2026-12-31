@@ -64,7 +64,7 @@ groups:
   - name: tmi-data
     rules:
       - alert: SparkStreamStopped
-        expr: tmi_spark_state{job_id=~"usage_hourly|abuse_watch|post_surge"} != 1
+        expr: tmi_spark_state{job_id=~"usage_hourly|abuse_watch|post_surge|user_interest_live"} != 1
         for: 10m
         labels: {severity: critical}
         annotations:
@@ -89,7 +89,7 @@ groups:
           summary: "Spark 배치가 실패함: {{ $labels.name }}. 이 결과를 읽는 뒤 배치도 확인"
 
       - alert: SparkBatchLate
-        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge"} == 4
+        expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge|user_interest_live"} == 4
         for: 10m
         labels: {severity: warning}
         annotations:
