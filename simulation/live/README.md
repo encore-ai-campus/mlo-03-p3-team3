@@ -182,7 +182,7 @@ python3 live.py stop "이유"          # 바로 멈춤. 다시 켜려면 STOP �
 | 새 알림을 읽고 그 글로 가서 답글, 맞팔로우. 25%는 20~90분 뒤에 한 번 더 옴 | `me/notifications`, `notifications/read` |
 | 인기 태그·내 관심 태그·글의 태그, 작성자 프로필, 팔로워 목록 | `trends/tags`, `me/interest-tags`, `tags/이름/posts`, `users/…` |
 | 저장한 글 다시 보기, 내 댓글 고치기·지우기, 광고 안내, 빈 소개 채우기 | `me/bookmarks`, `comments/번호`, `ads/why`, `me/profile` |
-| 하루 두 번(12시대, 20~21시대) 30분 동안 추천 맨 위의 글 하나를 오래 봄 | 급상승 집계용 |
+| 하루 두 번(12시대, 20시 반~22시) 10분 동안 최신 탭에 가서 막 올라온 글 하나를 오래 봄. 그때 보던 사람의 60% | 급상승 집계용. `buzz.csv`에 남음 |
 
 제안은 관리자가 승인한 검색어에서만 나옵니다. 승인된 말이 없으면 요청만 하고 고르지 않습니다. 둘러본 것은 `wander.csv`, 알림은 `alerts.csv`, 고른 제안은 `suggested.csv`에 남습니다.
 
