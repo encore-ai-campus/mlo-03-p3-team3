@@ -25,8 +25,8 @@ function state(value){
 
 <template>
   <section class="stack">
-  <article class="panel stack">
-    <h2>역할별 권한</h2>
+  <details class="panel roles">
+    <summary>역할별 권한</summary>
     <div class="scroll"><table>
       <thead><tr><th>권한</th><th>운영자</th><th>분석가</th><th>관리자</th></tr></thead>
       <tbody><tr v-for="row in matrix" :key="row[0]"><td v-for="(v,i) in row" :key="i">
@@ -34,7 +34,7 @@ function state(value){
       </td></tr></tbody>
     </table></div>
     <small>인프라 모니터링 권한은 Grafana에서 관리합니다. 운영 기록은 수정하거나 삭제할 수 없습니다.</small>
-  </article>
+  </details>
   <DirectoryView v-slot="{item}" path="audit" title="운영 기록" :columns="columns" filter="action"
     :statuses="actions" placeholder="담당자 아이디 검색" query-field="actor" :labels="AUDIT" inline>
     <h3>{{ named(item.action) }} · {{ named(item.target_type) }} #{{ item.target_id }}</h3>
@@ -51,6 +51,9 @@ function state(value){
   </section>
 </template>
 <style scoped>
+.roles summary {cursor:pointer;font-size:17px;font-weight:700}
+.roles[open] summary {margin-bottom:14px}
+.roles small {display:block;margin-top:12px}
 .changes {display:grid;gap:8px;margin:0}
 .changes div {display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px}
 dt {color:var(--muted)}

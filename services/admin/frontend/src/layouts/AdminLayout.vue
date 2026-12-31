@@ -1,5 +1,5 @@
 <script setup>
-import { computed,provide,defineAsyncComponent,onUnmounted,ref,watch } from 'vue'
+import { computed,provide,defineAsyncComponent,nextTick,onUnmounted,ref,watch } from 'vue'
 import { sections,groups,permitted,sectionFor,hiddenUnlessPermitted } from '../views/admin/sections'
 import '../assets/admin.css'
 import {filters} from '../api/admin/filters'
@@ -23,6 +23,14 @@ const {data:counts,reload}=useResource(()=>can('reports')?'admin/queue-counts?t=
 const queues=computed(()=>Object.entries(counts.value||{}).filter(([,n])=>n>0))
 const total=computed(()=>queues.value.reduce((sum,[,n])=>sum+n,0))
 const alerts=ref(null)
+// 알림 목록은 바깥을 누르거나 Esc를 누르면 닫는다. 열린 채로 남아 아래 버튼을 가리지 않게 한다.
+function dismiss(event) {
+  if(!alerts.value?.open) return
+  if(event.type==='keydown' ? event.key==='Escape' : !alerts.value.contains(event.target)) alerts.value.open=false
+}
+document.addEventListener('click',dismiss)
+document.addEventListener('keydown',dismiss)
+onUnmounted(()=>{document.removeEventListener('click',dismiss); document.removeEventListener('keydown',dismiss)})
 window.addEventListener('admin-changed',reload)
 onUnmounted(()=>window.removeEventListener('admin-changed',reload))
 // 완료 안내는 어느 화면에서든 위쪽 알림 하나로 보여 준다. 긴 문장은 조금 더 오래 둔다.
@@ -44,6 +52,12 @@ function navigate() {
 window.addEventListener('hashchange',navigate)
 onUnmounted(()=>window.removeEventListener('hashchange',navigate))
 watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immediate:true})
+// 메뉴가 화면보다 길어도 지금 보고 있는 화면의 메뉴가 늘 보이게 한다.
+const menu=ref(null)
+watch(page,async()=>{
+  await nextTick()
+  menu.value?.querySelector('[aria-current]')?.scrollIntoView?.({block:'nearest'})
+},{immediate:true,flush:'post'})
 </script>
 <template>
   <div class="ops" @keydown.esc="expanded=false">
@@ -55,7 +69,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
       <button class="toggle" :aria-expanded="expanded" aria-controls="console-nav" @click="expanded=!expanded">
         {{ expanded ? '닫기' : '메뉴' }}
       </button>
-      <nav id="console-nav" aria-label="관리자 메뉴" :class="{expanded}">
+      <nav id="console-nav" ref="menu" aria-label="관리자 메뉴" :class="{expanded}">
         <section v-for="(keys,group) in groups" :key="group">
           <h2>{{ group }}</h2>
           <template v-for="key in keys" :key="key">
@@ -74,7 +88,7 @@ watch(page,key=>{document.title=sections[key][0]+' · TMI 통합 관제'},{immed
     <div class="workspace">
       <ConsoleBar :title="sections[page][0]" :page="page" :stats="page==='overview'||groups['서비스 통계'].includes(page)&&page!=='creators'">
         <template #alerts>
-          <details v-if="can('reports')" ref="alerts" class="alerts" @keydown.esc="alerts.open=false">
+          <details v-if="can('reports')" ref="alerts" class="alerts">
             <summary :aria-label="'검토 대기 '+(total||0)+'건'">
               <ConsoleIcon name="bell" />
               <b v-if="total" class="count">{{ total>99?'99+':total }}</b>
