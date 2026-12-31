@@ -13,7 +13,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from tmi_admin.core.errors import AppError
 from tmi_admin.modules.ads.admin.report import JOIN, KEYS, KST, Level
+from tmi_admin.modules.ads.models import AdCampaign, AdGroup, Advertiser
 
 Audience = Literal["real", "virtual", "unknown"]
 
@@ -26,22 +28,18 @@ COUNTS = (
 MIN_EXPOSED = 50  # 이보다 적게 보인 구간의 비율은 믿기 어렵다.
 DONE = "metric = 'ad_mart_days' AND dimension = 'done'"
 PERIOD = "bucket_start IN :days"  # 하루의 숫자는 한국 시간 0시 자리에만 있다.
-SPAN = bindparam("days", expanding=True)
 SINCE = text(
     f"SELECT bucket_start FROM tmi_admin.activity_hourly WHERE {DONE} ORDER BY bucket_start LIMIT 1"
 )
 DAYS = text(
     f"SELECT bucket_start FROM tmi_admin.activity_hourly WHERE {DONE} AND {PERIOD}"
-).bindparams(SPAN)
-NUMBERS = text(
-    "SELECT dimension, metric, SUM(value) AS n, COUNT(*) AS parts, MAX(is_provisional) AS pending "
-    f"FROM tmi_admin.activity_hourly WHERE {PERIOD} AND metric IN :metrics "
-    "AND dimension LIKE :audience GROUP BY dimension, metric"
-).bindparams(SPAN, bindparam("metrics", expanding=True))
-PENDING = text(
-    f"SELECT DISTINCT bucket_start FROM tmi_admin.activity_hourly WHERE {PERIOD} "
-    "AND metric = 'ad_mart_served' AND dimension LIKE :audience AND is_provisional = 1"
-).bindparams(SPAN)
+).bindparams(bindparam("days", expanding=True))
+NUMBERS = (
+    "SELECT {key} AS k, metric, SUM(value) AS n, COUNT(*) AS parts, "
+    "MAX(is_provisional) AS pending FROM tmi_admin.activity_hourly "
+    f"WHERE {PERIOD} AND metric IN :metrics AND {{scope}} GROUP BY k, metric"
+)
+TREND = ("served", "clicks", "conversions", "follow_conversions", "like_conversions", "spend")
 # 소재가 속한 곳. 이름은 같은 줄에서 가져온다.
 OWNERS = text(
     "SELECT c.id AS creative, g.id AS grp, p.id AS campaign, a.id AS advertiser, "
@@ -56,6 +54,12 @@ COLUMNS = {
     "campaign": ("campaign", "campaign_name"),
     "group": ("grp", "group_name"),
     "creative": ("creative", "creative_name"),
+}
+# 거를 때 쓰는 바로 위 대상
+PARENTS: dict[Level, tuple[Level, type]] = {
+    "campaign": ("advertiser", Advertiser),
+    "group": ("campaign", AdCampaign),
+    "creative": ("group", AdGroup),
 }
 
 
@@ -143,61 +147,131 @@ def _kst_day(value: datetime | str) -> date:
     return (value + KST).date()
 
 
-def _people(db: Session, level: Level, first: date, last: date) -> dict:
+def _sums(db: Session, key: str, metrics: tuple[str, ...], scope: dict) -> dict:
+    """key(소재나 날짜)별 숫자. scope는 기간과, 회원 구분 전체나 고른 소재들이다."""
+    lists = ["days", "metrics", *(["owners"] if "owners" in scope else [])]
+    where = "dimension IN :owners" if "owners" in scope else "dimension LIKE :audience"
+    query = text(NUMBERS.format(key=key, scope=where)).bindparams(
+        *(bindparam(name, expanding=True) for name in lists)
+    )
+    found: dict = {}
+    names = [f"ad_mart_{name}" for name in metrics]
+    for k, metric, n, parts, pending in db.execute(query, scope | {"metrics": names}):
+        name = metric.removeprefix("ad_mart_")
+        one = Numbers(Counter({name: int(n)}), Counter({name: parts}), bool(pending))
+        found.setdefault(k, Numbers()).add(one)
+    return found
+
+
+def _people(db: Session, level: Level, first: date, last: date, parent: int | None) -> dict:
     """번호별 (본 회원 수, 그 회원들의 유효 노출). None은 전체다. 실제 회원만 저장돼 있다."""
+    params = {"first": first, "last": last}
+    only = ""
+    if parent is not None:
+        only, params["parent"] = f"AND {KEYS[PARENTS[level][0]]} = :parent ", parent
     query = (
         "SELECT {key} AS id, COUNT(DISTINCT t.user_id) AS reach, SUM(t.viewable) AS views "
         f"FROM tmi_admin.ad_reach_daily t {JOIN}"
-        "WHERE t.stat_date BETWEEN :first AND :last {group}"
+        f"WHERE t.stat_date BETWEEN :first AND :last {only}{{group}}"
     )
     found = {}
     for key, group in ((KEYS[level], f"GROUP BY {KEYS[level]}"), ("NULL", "")):
-        for row_id, reach, views in db.execute(
-            text(query.format(key=key, group=group)), {"first": first, "last": last}
-        ):
+        for row_id, reach, views in db.execute(text(query.format(key=key, group=group)), params):
             found[row_id] = (reach, int(views or 0))
     return found
 
 
-def read(db: Session, first: date, last: date, level: Level, audience: Audience) -> dict:
-    empty = {"since": None, "final_until": None, "missing_days": [], "total": None, "rows": []}
+def _parent(db: Session, level: Level, parent_id: int | None) -> dict | None:
+    if parent_id is None:
+        return None
+    if level not in PARENTS:
+        raise AppError(422, "INVALID_PARENT", "광고주는 상위 대상으로 거를 수 없습니다.")
+    found = db.get(PARENTS[level][1], parent_id)
+    if not found:
+        raise AppError(404, "NOT_FOUND", "상위 대상을 찾을 수 없습니다.")
+    return {"id": found.id, "name": found.name}
+
+
+def _daily(days: list[date], found: dict[date, Numbers]) -> list[dict]:
+    """집계한 날의 합. 광고가 없던 날은 0이다."""
+    rows = []
+    for day in days:
+        row = found.get(day, Numbers())
+        known = row.parts["spend"] == row.parts["served"]
+        rows.append(
+            {
+                "date": day,
+                "clicks": row.n["clicks"],
+                "conversions": row.n["conversions"],
+                "follows": row.n["follow_conversions"],
+                "likes": row.n["like_conversions"],
+                "spend": row.n["spend"] if known else None,
+                "final": not row.pending,
+            }
+        )
+    return rows
+
+
+def read(
+    db: Session,
+    first: date,
+    last: date,
+    level: Level,
+    audience: Audience,
+    parent_id: int | None = None,
+) -> dict:
+    parent = _parent(db, level, parent_id)
+    empty = {
+        "audience": audience,
+        "parent": parent,
+        "since": None,
+        "final_until": None,
+        "missing_days": [],
+        "total": None,
+        "rows": [],
+        "daily": [],
+    }
     every = [first + timedelta(days=n) for n in range((last - first).days + 1)]
     span = {"days": [datetime.combine(day, time.min) - KST for day in every]}
-    mine = span | {"audience": f"{audience}:%"}
     try:
         since = db.scalar(SINCE)
         done = {_kst_day(value) for value in db.scalars(DAYS, span)}
-        names = [f"ad_mart_{name}" for name in COUNTS]
-        numbers = db.execute(NUMBERS, mine | {"metrics": names}).all()
-        pending = {_kst_day(value) for value in db.scalars(PENDING, mine)}
-        owners = {row.creative: row for row in db.execute(OWNERS)} if numbers else {}
-        people = _people(db, level, first, last) if numbers and audience == "real" else {}
+        owners = {row.creative: row for row in db.execute(OWNERS)} if done else {}
+        scope = span | {"audience": f"{audience}:%"}
+        if parent:
+            key = COLUMNS[PARENTS[level][0]][0]
+            mine = [row.creative for row in owners.values() if getattr(row, key) == parent_id]
+            scope = span | {"owners": [f"{audience}:{creative}" for creative in mine]}
+        numbers = _sums(db, "dimension", COUNTS, scope) if done else {}
+        trend = _sums(db, "bucket_start", TREND, scope) if numbers else {}
+        people = (
+            _people(db, level, first, last, parent_id) if numbers and audience == "real" else {}
+        )
     except SQLAlchemyError:
         db.rollback()
-        return {"state": "unavailable"} | empty
+        return empty | {"state": "unavailable"}
     since = since and _kst_day(since)
     # 자료가 시작되기 전의 날은 빠진 날이 아니다.
     every = [day for day in every if since and day >= since]
     missing = [day for day in every if day not in done]
-    head = {"since": since, "missing_days": missing}
+    head = empty | {"since": since, "missing_days": missing}
     if not done:
-        return {"state": "missing"} | empty | head
+        return head | {"state": "missing"}
 
     key, label = COLUMNS[level]
     groups: dict[int | None, Numbers] = {}
     titles: dict[int | None, str | None] = {}
     total = Numbers()
-    for dimension, metric, n, parts, waiting in numbers:
+    for dimension, one in numbers.items():
         owner = owners.get(int(dimension.partition(":")[2]))
         row_id = getattr(owner, key) if owner else None
         titles[row_id] = getattr(owner, label) if owner else None
-        name = metric.removeprefix("ad_mart_")
-        one = Numbers(Counter({name: int(n)}), Counter({name: parts}), bool(waiting))
         groups.setdefault(row_id, Numbers()).add(one)
         total.add(one)
+    by_day = {_kst_day(k): row for k, row in trend.items()}
     final_until = None
     for day in every:  # 앞에서부터 빠지거나 집계 중인 날을 만나기 전까지
-        if day not in done or day in pending:
+        if day not in done or (day in by_day and by_day[day].pending):
             break
         final_until = day
 
@@ -217,4 +291,5 @@ def read(db: Session, first: date, last: date, level: Level, audience: Audience)
         "final_until": final_until,
         "total": whole and whole | {"name": None},
         "rows": rows,
+        "daily": _daily([day for day in every if day in done], by_day),
     }

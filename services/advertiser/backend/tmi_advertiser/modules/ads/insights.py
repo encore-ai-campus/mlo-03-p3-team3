@@ -24,6 +24,9 @@ logger = logging.getLogger("app.ads")
 Group = Literal["creative", "campaign", "day"]
 # 실제 회원과 시뮬레이션 회원. 섞은 값은 만들지 않는다.
 Audience = Literal["real", "virtual"]
+# 광고주 화면이 처음 보여 줄 쪽. 실제 회원이 늘면 여기만 "real"로 바꾼다.
+DEFAULT_AUDIENCE: Audience = "virtual"
+OTHER: dict[Audience, Audience] = {"real": "virtual", "virtual": "real"}
 
 COUNTS = (
     *("served", "exposed", "viewable", "clicks", "conversions", "hides", "spend"),
@@ -40,6 +43,10 @@ SINCE = text(
 DAYS = text(
     f"SELECT bucket_start FROM tmi_admin.activity_hourly WHERE {DONE} AND {PERIOD}"
 ).bindparams(bindparam("days", expanding=True))
+HAS_DATA = text(
+    f"SELECT 1 FROM tmi_admin.activity_hourly WHERE {PERIOD} AND metric = 'ad_mart_served' "
+    "AND dimension IN :owners LIMIT 1"
+).bindparams(bindparam("days", expanding=True), bindparam("owners", expanding=True))
 NUMBERS = """
 SELECT {key} AS k, metric, SUM(value) AS n, COUNT(*) AS parts, MAX(is_provisional) AS pending
 FROM tmi_admin.activity_hourly
@@ -137,6 +144,7 @@ def read(
     empty = {
         "group_by": group_by,
         "audience": audience,
+        "other_has_data": False,
         "since": None,
         "final_until": None,
         "missing_days": [],
@@ -150,6 +158,7 @@ def read(
                 AdCreative.id,
                 AdCreative.name,
                 AdCreative.headline,
+                AdCreative.ad_group_id,
                 AdCampaign.id.label("campaign_id"),
                 AdCampaign.name.label("campaign_name"),
                 MediaAsset.storage_key,
@@ -172,6 +181,8 @@ def read(
         since = db.scalar(SINCE)
         done = {kst_day(value) for value in db.scalars(DAYS, span)}
         found = _numbers(db, key, COUNTS, owners, span) if owners else {}
+        others = [f"{OTHER[audience]}:{creative}" for creative in own]
+        other = bool(others and db.scalar(HAS_DATA, span | {"owners": others}))
         by_day = (
             _numbers(db, "bucket_start", ("served",), owners, span)
             if owners and group_by != "day"
@@ -185,7 +196,7 @@ def read(
     # 자료가 시작되기 전의 날은 빠진 날이 아니다.
     every = [day for day in every if since and day >= since]
     missing = [day for day in every if day not in done]
-    head = {"since": since, "missing_days": missing}
+    head = {"since": since, "missing_days": missing, "other_has_data": other}
     if not done:
         return empty | head | {"state": "missing"}
 
@@ -212,7 +223,11 @@ def read(
                 "id": None if group_by == "day" else k,
                 "date": k if group_by == "day" else None,
                 **(
-                    {"creative_id": k, "campaign_id": own[k].campaign_id}
+                    {
+                        "creative_id": k,
+                        "ad_group_id": own[k].ad_group_id,
+                        "campaign_id": own[k].campaign_id,
+                    }
                     if group_by == "creative"
                     else {}
                 ),

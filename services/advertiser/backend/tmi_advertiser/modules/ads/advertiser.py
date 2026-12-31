@@ -409,7 +409,7 @@ def read_insights(
     first: Annotated[date, Query(alias="from")],
     to: date,
     group_by: insights.Group = "creative",
-    audience: insights.Audience = "real",
+    audience: insights.Audience = insights.DEFAULT_AUDIENCE,
 ) -> dict:
     if not timedelta(0) < to - first <= timedelta(days=92):
         raise AppError(422, "INVALID_PERIOD", "조회 기간을 92일 이내로 골라 주세요.")

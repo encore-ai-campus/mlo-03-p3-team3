@@ -717,10 +717,27 @@ def test_advertiser_sees_what_the_request_describes(world, spark, db):
     world.like(at(day + timedelta(days=1)), 2, post=701)
     for user in range(21, 25):
         world.follow(at(day + timedelta(days=6)), user)
+    # 가상 회원의 클릭과, 화면 기록이 없어 누구인지 알 수 없는 과금, 취소한 과금
+    world.seen(at(day), "virtual", 90, session=SIM)
+    world.ad("clicked", at(day, 12.1), "virtual", 90, session=SIM)
+    books.charge(at(day, 12.1), "virtual")
+    world.ad("served", at(day), "unknown", 91)
+    books.charge(at(day, 12.1), "unknown")
+    world.seen(at(day), "undone", 92, session=SIM)
+    books.cancel(at(day, 14), books.charge(at(day, 12.1), "undone"))
     world.save(days_to(DAY, 9))
     list(mart.run_day(spark, world.lake, db, DAY))
 
     with Session(db) as session:
+        spent = {
+            name: admin_mart.read(session, day, day, "creative", name)["total"]["spend"]
+            for name in ("real", "virtual", "unknown")
+        }
+        ledger = session.scalar(
+            text("SELECT -SUM(amount) FROM tmi_ads.ad_transactions WHERE type LIKE 'click_%'")
+        )
+        assert spent == {"real": 1600, "virtual": 100, "unknown": 100}
+        assert sum(spent.values()) == ledger  # 셋으로 나눠도 거래 기록과 1원도 다르지 않다.
         mine = insights.read(session, 1, day, day, "creative", "real")
         theirs = admin_mart.read(session, day, day, "creative", "real")
     a, b = mine["items"]

@@ -277,7 +277,10 @@
 ### 3.7 광고 집계와 심사 보조 조회
 
 - `GET /api/admin/ads/health`는 기존 리포트와 같은 권한과 한국 시간 자정 기준 [from, to)로 조회한다. 날짜별 pipeline_runs의 가장 최근 시도와 마지막 대상일의 원장·과금·노출 품질 검사 결과를 표시한다. 재처리를 실행하지 않는다.
-- `GET /api/admin/ads/reports/mart`는 같은 기간에 level(advertiser, campaign, group, creative)과 audience(real 기본, virtual, unknown)를 받는다. `GET /api/advertiser/reports/insights`는 로그인한 광고주 본인의 소재만 준다. audience는 real(기본)과 virtual이고 둘을 섞은 값은 없다. from, to는 날짜이고 종료일은 빼며 최대 92일이다. group_by는 creative(기본), campaign, day다. 소재 항목에는 `campaign_id`가 있다.
+- `GET /api/admin/ads/reports/mart`는 같은 기간에 level(advertiser, campaign, group, creative)과 audience(real 기본, virtual, unknown)를 받는다. `GET /api/advertiser/reports/insights`는 로그인한 광고주 본인의 소재만 준다. from, to는 날짜이고 종료일은 빼며 최대 92일이다. group_by는 creative(기본), campaign, day다. 소재 항목에는 `ad_group_id`와 `campaign_id`가 있다.
+- 광고주의 audience는 virtual(기본, 시뮬레이션)과 real이다. 기본값은 `insights.py`의 `DEFAULT_AUDIENCE` 한 곳에 있다. 둘을 합친 값은 없고, `other_has_data`는 다른 쪽에 자료가 있는지다. 두 API 모두 지금 어느 쪽인지 `audience`로 돌려준다.
+- 관리자는 `parent_id`로 바로 위 대상의 것만 볼 수 있다(level=campaign이면 광고주 번호). 거르면 `parent`에 번호와 이름이 오고 합계와 추이도 그 범위다. `daily`는 집계한 날마다의 합이며 빠진 날은 없다.
+- **`GET /api/advertiser/reports`와 숫자가 다른 이유:** 그 API의 송출과 광고비는 모든 회원을, 유효 노출·클릭·본 사람은 시뮬레이션을 뺀 회원을 센다. 광고비의 날짜도 다르다. 그쪽은 과금한 날, 여기는 광고를 내보낸 날이다.
 - **두 API는 같은 행을 읽어 같은 소재와 기간이면 값이 같다.** 하루 한 번 [광고 노출 표 작업](../../data-pipelines/transforms/AD_MART.md#화면이-읽는-숫자)이 `tmi_admin.activity_hourly`에 넣은 소재별 숫자를 더한다. 관리자의 `invalid`, `repeated`, `duplicated`, `reversed`는 광고주의 `invalid_clicks`, `repeat_clicks`, `duplicate_clicks`, `reversed_clicks`다.
 
 | 필드 | 뜻 |

@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import ad_mart
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.orm import Session
 
 from tests.ads.test_self_serve import (  # noqa: F401
     BASE,
@@ -21,6 +22,8 @@ from tests.ads.test_self_serve import (  # noqa: F401
     site,
 )
 from tests.batch import make, rows
+from tmi_admin.modules.ads.admin import mart
+from tmi_advertiser.modules.ads import insights
 
 DAY = date(2026, 12, 27)
 MART = BASE + "/ads/reports/mart"
@@ -90,7 +93,7 @@ def save(engine, day: date, daily_rows=(), fatigue=()) -> None:
 
 def mine(site, first: date, last: date, **more) -> dict:  # noqa: F811
     period = {"from": str(first), "to": str(last + timedelta(days=1))}
-    return ok(site.get(f"{SITE}/reports/insights", params=period | more))
+    return ok(site.get(f"{SITE}/reports/insights", params=period | {"audience": "real"} | more))
 
 
 def theirs(boss, first: date, last: date, **more) -> dict:  # noqa: F811
@@ -122,7 +125,7 @@ def test_both_pages_tell_the_same_story(store, pair, site, boss, made):  # noqa:
     data, admin = mine(site, DAY, last), theirs(boss, DAY, last)
 
     ours = {row["id"]: row for row in data["items"]}
-    assert {row["campaign_id"] for row in data["items"]} == {made[0]}
+    assert {(row["campaign_id"], row["ad_group_id"]) for row in data["items"]} == {made[:2]}
     assert ours[a]["name"] == "소재 A" and ours[b]["name"] == "소재 B"
     assert ours[a]["clicks"] > ours[b]["clicks"] and ours[a]["follows"] == 1
     assert ours[b]["follows"] == 12 and ours[b]["likes"] == 0
@@ -134,6 +137,10 @@ def test_both_pages_tell_the_same_story(store, pair, site, boss, made):  # noqa:
     assert ours[a]["final"] and not ours[b]["final"] and not data["total"]["final"]
     assert data["since"] == admin["since"] == str(DAY)
     assert data["final_until"] == admin["final_until"] == str(DAY)
+
+    trend = [(day["clicks"], day["follows"], day["likes"], day["final"]) for day in admin["daily"]]
+    assert trend == [(29, 7, 3, True), (9, 6, 0, False)]
+    assert sum(day["spend"] for day in admin["daily"]) == admin["total"]["spend"] == 3800
 
     pairs = [(ours[row["id"]], row) for row in admin["rows"]] + [(data["total"], admin["total"])]
     assert len(pairs) == 3
@@ -159,6 +166,36 @@ def test_grouping_adds_up(store, pair, site, boss, made, level):  # noqa: F811
     assert campaign["clicks"] == day["clicks"] == 29 and campaign["spend"] == day["spend"] == 2900
 
 
+def test_both_pages_use_the_names_the_batch_writes():
+    """이름은 ad_mart.py의 SHOWN과 BANDS가 기준이다. 읽는 두 곳이 어긋나면 값이 조용히 빈다."""
+    written = {*ad_mart.SHOWN, *ad_mart.BANDS}
+    assert set(mart.COUNTS) == written and set(insights.COUNTS) < written
+    assert set(mart.TREND) < written
+    for module in (mart, insights):
+        assert module.DONE == f"metric = '{ad_mart.DONE}' AND dimension = 'done'"
+    assert set(mart.Audience.__args__) == set(ad_mart.AUDIENCE.values())
+    assert set(insights.Audience.__args__) == {"real", "virtual"}
+    assert mart.MIN_EXPOSED == insights.MIN_EXPOSED
+
+
+def test_going_down_from_an_advertiser(store, pair, site, boss, made, advertiser):  # noqa: F811
+    a, b = pair
+    save(store, DAY, [daily(a, **A), daily(b, **B), daily(b + 1000, **B)], tired(a))
+    everything = theirs(boss, DAY, DAY, level="campaign")
+    assert everything["parent"] is None and everything["total"]["clicks"] == 38
+    for level, parent, name in (
+        ("campaign", advertiser, "브랜드"),
+        ("group", made[0], "겨울 신상품"),
+        ("creative", made[1], "모든 회원"),
+    ):
+        data = theirs(boss, DAY, DAY, level=level, parent_id=parent)
+        assert data["parent"] == {"id": parent, "name": name}
+        assert data["total"]["clicks"] == data["daily"][0]["clicks"] == 29
+    period = {"from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z", "parent_id": 999_999}
+    assert boss.get(MART, params=period).status_code == 404
+    assert boss.get(MART, params=period | {"level": "advertiser"}).status_code == 422
+
+
 def test_only_my_creatives(store, pair, site, boss, brand, client, advertiser):  # noqa: F811
     a, _ = pair
     stranger = a + 1000
@@ -172,10 +209,6 @@ def test_only_my_creatives(store, pair, site, boss, brand, client, advertiser): 
 
 
 def test_another_advertiser_gets_nothing(store, pair):
-    from sqlalchemy.orm import Session
-
-    from tmi_advertiser.modules.ads import insights
-
     save(store, DAY, [daily(pair[0], **A)])
     with Session(store) as db:
         data = insights.read(db, 999_999, DAY, DAY, "creative", "real")
@@ -234,10 +267,24 @@ def test_virtual_members_stay_apart(store, pair, site, boss):  # noqa: F811
     real = theirs(boss, DAY, DAY)["total"]
     assert (real["reach"], real["frequency"]) == (2, 2)
     other = theirs(boss, DAY, DAY, audience="virtual")["total"]
-    chosen = mine(site, DAY, DAY, audience="virtual")
+    period = {"from": str(DAY), "to": str(DAY + timedelta(days=1))}
+    chosen = ok(site.get(f"{SITE}/reports/insights", params=period))  # 고르지 않으면 가상 회원
     assert chosen["audience"] == "virtual" and chosen["total"]["clicks"] == other["clicks"]
     assert other["clicks"] == 9 and other["reach"] is None and other["frequency"] is None
     assert theirs(boss, DAY, DAY, audience="unknown")["total"]["served"] == 3
+
+
+def test_the_page_knows_when_the_other_side_has_data(store, pair, site):  # noqa: F811
+    a, _ = pair
+    save(store, DAY, [daily(a, **A), daily(a + 1000, **B, is_virtual=True)])
+    save(store, DAY + timedelta(days=1), [daily(a, served=3, is_virtual=None)])
+    real, virtual = (mine(site, DAY, DAY, audience=name) for name in ("real", "virtual"))
+    assert real["items"] and not real["other_has_data"]  # 남의 가상 회원 자료는 알리지 않는다.
+    assert virtual["items"] == [] and virtual["other_has_data"]
+    after = DAY + timedelta(days=1)  # 구분할 수 없는 기록은 어느 쪽에도 내지 않는다.
+    assert mine(site, after, after)["items"] == []
+    url, period = f"{SITE}/reports/insights", {"from": str(DAY), "to": str(after)}
+    assert site.get(url, params=period | {"audience": "unknown"}).status_code == 422
 
 
 def test_saving_again_replaces_only_its_own_rows(store):
