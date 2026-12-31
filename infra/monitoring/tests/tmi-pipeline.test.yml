@@ -147,6 +147,7 @@ tests:
       - {series: 'node_systemd_unit_state{name="tmi-search-batch@rank_recent.service", state="failed"}', values: '0x60'}
       - {series: 'node_systemd_unit_state{name="tmi-daily@ad_performance.service", state="failed"}', values: '0x30 1x30'}
       - {series: 'node_systemd_unit_state{name="tmi-daily@post_dwell.service", state="failed"}', values: '0x60'}
+      - {series: 'node_systemd_unit_state{name="tmi-spark-update.service", state="failed"}', values: '0x30 1x30'}
       - {series: 'tmi_spark_state{job_id="db_daily", kind="배치"}', values: '2x30 4x30'}
       # 아직 한 번도 돌지 않았거나 차례를 기다리는 배치
       - {series: 'tmi_spark_state{job_id="feed_ranking", kind="배치"}', values: '3x60'}
@@ -183,6 +184,8 @@ tests:
             exp_annotations: {summary: "배치가 실패함: tmi-spark-batch@lake_daily.service. 이 결과를 읽는 뒤 배치도 확인"}
           - exp_labels: {severity: warning, name: tmi-daily@ad_performance.service, state: failed}
             exp_annotations: {summary: "배치가 실패함: tmi-daily@ad_performance.service. 이 결과를 읽는 뒤 배치도 확인"}
+          - exp_labels: {severity: warning, name: tmi-spark-update.service, state: failed}
+            exp_annotations: {summary: "배치가 실패함: tmi-spark-update.service. 이 결과를 읽는 뒤 배치도 확인"}
       - eval_time: 50m
         alertname: SparkBatchLate
         exp_alerts:
