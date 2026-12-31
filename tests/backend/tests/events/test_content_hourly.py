@@ -18,6 +18,7 @@ def db(split_db):
     with engine.begin() as connection:
         make(connection, "tmi.media_assets", "post_id INTEGER, kind")
         make(connection, "tmi_admin.content_hourly", key="bucket_start, content_type")
+        make(connection, "tmi_admin.pipeline_runs", "job, status, is_backfill, started_at")
     return engine
 
 
@@ -44,6 +45,33 @@ def test_only_finished_hours_are_counted():
     # 한국 시간 28일은 아직 진행 중이고 27일은 끝났다.
     assert content.hours(date(2026, 12, 28), NOW) == (datetime(2026, 12, 27, 15), ended)
     assert content.hours(date(2026, 12, 27), NOW)[1] == datetime(2026, 12, 27, 15)
+
+
+@pytest.mark.parametrize(
+    "runs, expected",
+    [
+        ([], NOW - timedelta(days=1)),
+        ([("success", 0, NOW - timedelta(hours=1))], NOW - timedelta(minutes=70)),
+        # 실패와 손으로 다시 계산한 것은 지난번으로 치지 않는다.
+        (
+            [
+                ("success", 0, NOW - timedelta(hours=3)),
+                ("failed", 0, NOW - timedelta(hours=1)),
+                ("success", 1, NOW - timedelta(hours=1)),
+            ],
+            NOW - timedelta(minutes=190),
+        ),
+        ([("success", 0, NOW - timedelta(days=3))], NOW - timedelta(days=1)),
+    ],
+)
+def test_only_what_arrived_after_the_last_success_is_read(db, runs, expected):
+    with db.begin() as connection:
+        for status, again, at in runs:
+            connection.execute(
+                text("INSERT INTO tmi_admin.pipeline_runs VALUES (:job, :status, :again, :at)"),
+                {"job": content.JOB, "status": status, "again": again, "at": str(at)},
+            )
+    assert content.since(db, NOW) == expected
 
 
 def test_a_video_wins_over_images_and_posts_without_files_are_left_out(db):
