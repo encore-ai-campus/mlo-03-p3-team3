@@ -55,6 +55,8 @@
 
 ## 4. 전체 목록
 
+발행 서비스와 코드 위치, 소비처, 계약만 있고 발행하지 않는 항목은 [이벤트 목록](event-catalog.md)에서 기준 커밋과 함께 확인하세요.
+
 이벤트 이름과 버전으로 `contracts/events/<event_type>.v<schema_version>.json`을 찾으세요. 토픽과 키는 발행기(#243), Debezium, 직접 발행이 공유하는 계약입니다. 예를 들어 [`post.created` v2](../../contracts/events/post.created.v2.json)는 게시글 생성 한 건이며, [`post.exposed` v1](../../contracts/events/post.exposed.v1.json)은 게시글이 화면에 보였다 사라진 한 번입니다.
 
 | 이벤트 | 언제 | 토픽 | 키 |

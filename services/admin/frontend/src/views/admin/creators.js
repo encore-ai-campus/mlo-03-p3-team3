@@ -14,6 +14,8 @@ export function weekOptions(now, count = 12) {
   const latest = addDays(mondayOf(now), -7)
   return Array.from({ length: count }, (_, i) => addDays(latest, -7 * i))
 }
+// 마감 전 이번 주는 손으로 돌린 미리 보기가 게시됐을 때만 목록 맨 앞에 더한다(API의 preview_week).
+export const withPreview = (weeks, preview) => preview && !weeks.includes(preview) ? [preview, ...weeks] : weeks
 export const weekRange = week => week.slice(5).replace('-', '/') + ' ~ ' + addDays(week, 6).slice(5).replace('-', '/')
 
 // 심사(POST)는 서버의 Operator(admin, operator)만. 분석가는 보기만 한다.

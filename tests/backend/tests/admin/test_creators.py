@@ -386,3 +386,41 @@ def test_removed_author_keeps_history(operator, engine, target):
 def test_disabled_by_default(monkeypatch):
     monkeypatch.delenv("CREATOR_GROWTH_ENABLED", raising=False)
     assert load_settings().creator_growth_enabled is False
+
+
+def test_open_week_only_with_a_published_preview(operator, engine, target):
+    """마감 전 이번 주(12-28)는 손 실행 미리 보기로 게시된 잠정 주일 때만 고를 수 있다."""
+    open_week = WEEK + timedelta(weeks=1)
+    week = open_week.isoformat()
+    paths = (
+        f"{URL}?week={week}",
+        f"{URL}/{AUTHOR}?until={week}",
+        f"{URL}/reviews?week={week}",
+    )
+    assert operator.get(URL).json()["preview_week"] is None
+    for path in paths:
+        assert operator.get(path).json()["code"] == "INVALID_CREATOR_REQUEST"
+    assert submit(operator, payload(week_start=week)).json()["code"] == "INVALID_CREATOR_REQUEST"
+
+    with Session(engine) as db, db.begin():
+        publish(db, week=open_week, final=False)
+        weekly(db, week=open_week, active_week_count_8w=1, history_week_count=1)
+    assert operator.get(URL).json()["preview_week"] == week
+    listed = operator.get(f"{URL}?week={week}&min_active_weeks=0").json()
+    assert (listed["publication_state"], listed["preview_week"]) == ("provisional", week)
+    assert [row["author_id"] for row in listed["items"]] == [str(AUTHOR)]
+    assert operator.get(f"{URL}?week={week}").json()["summary"]["candidate_count"] == 0
+    detail = operator.get(f"{URL}/{AUTHOR}?until={week}").json()
+    assert [row["week_start"] for row in detail["weeks"]] == [WEEK.isoformat(), week]
+    assert detail["publications"][-1]["publication_state"] == "provisional"
+    assert operator.get(f"{URL}/reviews?week={week}").status_code == 200
+    held = submit(operator, payload(week_start=week))
+    assert (held.status_code, held.json()["code"]) == (409, "CREATOR_WEEK_PROVISIONAL")
+    # 다음 주 월요일 이후는 게시 여부와 관계없이 예전처럼 거부한다.
+    later = (open_week + timedelta(weeks=1)).isoformat()
+    assert operator.get(f"{URL}?week={later}").json()["code"] == "INVALID_CREATOR_REQUEST"
+
+    with Session(engine) as db, db.begin():
+        publish(db, week=open_week, number=2, final=True)
+    assert operator.get(URL).json()["preview_week"] is None
+    assert operator.get(f"{URL}?week={week}").json()["code"] == "INVALID_CREATOR_REQUEST"
