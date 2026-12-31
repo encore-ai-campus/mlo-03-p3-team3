@@ -82,7 +82,7 @@
 - 기능 PR은 `develop`을 대상으로 한다. 배포에 필요한 기능의 통합 검증을 마치면 `develop`에서 `main`으로 배포 PR을 올린다.
 - `main` 대상 배포 PR을 머지할 때는 팀원 리뷰와 명시적인 머지 요청을 확인한다.
 - 이슈와 PR을 등록할 때 저장소에 등록된 `type:` 라벨 하나, 작업 범위에 해당하는 `area:` 라벨, 소유 서비스의 `service:` 라벨(이슈에는 `priority:`도)을 [GitHub 라벨 규칙](docs/development-guide.md#github-라벨)에 따라 붙인다.
-- `develop → main` 배포 PR에는 배포 대상(`deploy: backend`·`deploy: frontend`), 대기 슬롯 하나(`deploy: blue` 또는 `deploy: green`), 버전 하나(`release: major`·`minor`·`patch`) 라벨을 붙이고 머지 직전에 확인한다. `Deploy labels` 검사가 통과해야 한다. 병합하면 `Release` 워크플로가 `vX.Y.Z` 태그를 만든다([배포와 버전 관리](docs/development-guide.md#배포와-버전-관리)).
+- `develop → main` 배포 PR에는 배포 대상(`deploy: backend`·`deploy: frontend`), 버전 하나(`release: major`·`minor`·`patch`) 라벨을 붙이고 슬롯(`deploy: blue`·`deploy: green`)은 `Deploy labels` 검사가 붙인 것을 머지 직전에 확인한다. `Deploy labels` 검사가 통과해야 한다. 병합하면 `Release` 워크플로가 `vX.Y.Z` 태그를 만든다([배포와 버전 관리](docs/development-guide.md#배포와-버전-관리)).
 - 버전 태그와 GitHub Release는 워크플로가 만든다. 수동으로 태그를 만들거나 지우지 않는다.
 - 다른 팀원의 코드를 임의로 삭제하거나 되돌리지 않는다.
 - git reset --hard 및 강제 Push를 임의로 실행하지 않는다.
