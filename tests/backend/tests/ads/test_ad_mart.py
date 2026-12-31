@@ -6,25 +6,24 @@
 import json
 import random
 import re
-import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import ad_mart as mart
+import ad_performance as old
+import ad_training as training
+import db_daily
+import lake
+import lake_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
+
+from tests.batch import columns, make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import ad_mart as mart  # noqa: E402
-import ad_performance as old  # noqa: E402
-import ad_training as training  # noqa: E402
-import db_daily  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
 
 DAY = date(2026, 12, 10)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 SIM = "feed0257-0000-4000-8000-000000000001"
 REAL = "4f1c2d3e-0000-4000-8000-000000000001"
 
@@ -34,20 +33,10 @@ def at(day: date, hour: float = 12) -> datetime:
     return lake_daily.bounds(day)[0] + timedelta(hours=hour)
 
 
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_ads", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db, monkeypatch):
+    monkeypatch.setattr(mart, "require", lambda *_: None)  # 조건은 test_silver.py가 본다.
+    engine = split_db("tmi", "tmi_ads", "tmi_admin")
     tables = {
         "tmi": ["media_assets"],
         "tmi_ads": (
@@ -58,11 +47,7 @@ def db(tmp_path):
     with engine.begin() as connection:
         for schema, names in tables.items():
             for name in names:
-                listed = ", ".join(
-                    "id INTEGER PRIMARY KEY" if column == "id" else column
-                    for column in columns(name)
-                )
-                connection.execute(text(f"CREATE TABLE {schema}.{name} ({listed})"))
+                make(connection, f"{schema}.{name}")
         connection.execute(text("CREATE UNIQUE INDEX tmi_admin.one ON dq_checks (check_id)"))
         put(connection, "tmi_ads.advertisers", id=1, profile_user_id=900, status="active")
         put(
@@ -105,8 +90,7 @@ def db(tmp_path):
                 version=1,
             )
         put(connection, "tmi.media_assets", id=5, storage_key="posts/a.jpg")
-    yield engine
-    engine.dispose()
+    return engine
 
 
 def put(connection, table: str, **row) -> None:
@@ -394,15 +378,6 @@ class World:
         return {row.impression_id: row.asDict() for row in rows.collect()}
 
 
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = mart.session("test-ad-mart")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
-
-
 @pytest.fixture
 def world(spark, tmp_path, monkeypatch):
     monkeypatch.setattr(mart, "yesterday", lambda: DAY)
@@ -414,6 +389,7 @@ def days_to(day: date, back: int) -> list[date]:
     return [day - timedelta(days=n) for n in range(back, -1, -1)]
 
 
+@pytest.mark.slow
 def test_the_whole_story(world, spark, db):
     """전환, 무효, 취소, 유실, 숨기기, 가상 회원을 한 번에 본다."""
     books, day = Books(db), DAY - timedelta(days=8)
@@ -655,6 +631,7 @@ def test_same_numbers_as_the_report(world, spark, db):
     }
 
 
+@pytest.mark.slow
 def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
     books = Books(db)
     world.seen(at(DAY), "a", 1)
@@ -677,6 +654,7 @@ def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
     assert world.fact(DAY).keys() == {"a", "b"}
 
 
+@pytest.mark.slow
 def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     """7일이 안 됐거나 사이가 비면 잠정이다. 이유를 남기기 전의 기록은 비워 둔다."""
     old_day = DAY - timedelta(days=8)
@@ -701,13 +679,14 @@ def test_open_days_and_rows_from_before_the_new_columns(world, spark, db):
     assert {row["match_reason"] for row in world.fact(hole).values()} == {"interest"}
 
 
+@pytest.mark.slow
 def test_pictures_come_from_the_shared_copy(world, spark, db, monkeypatch):
     """첨부 사본이 없으면 아무것도 쓰지 않고 멈추고, 생기면 이어서 만든다."""
     Books(db)
     world.seen(at(DAY), "a", 1)
-    monkeypatch.setattr(World, "media", lambda self: None)
-    world.save(days_to(DAY, 9))
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(World, "media", lambda self: None)
+        world.save(days_to(DAY, 9))
     monkeypatch.setattr(mart, "yesterday", lambda: DAY)
     with pytest.raises(SystemExit, match="db_daily"):
         list(mart.run_day(spark, world.lake, db, DAY))
@@ -723,6 +702,21 @@ def test_pictures_come_from_the_shared_copy(world, spark, db, monkeypatch):
     list(mart.run_day(spark, world.lake, db, before))
     rows = world.lake.read(mart.CATALOG, [before]).collect()
     assert {row.image_key for row in rows} == {"posts/a.jpg", None}
+
+
+def test_only_copies_are_saved_when_the_events_did_not_pass(world, spark, db, monkeypatch):
+    """소재 정보는 다시 뜰 수 없어 남기고, 분석 표는 만들지 않는다."""
+
+    def refuse(*_):
+        raise SystemExit("DQ-C04")
+
+    Books(db)
+    world.seen(at(DAY), "a", 1)
+    world.save(days_to(DAY, 9))
+    monkeypatch.setattr(mart, "require", refuse)
+    with pytest.raises(SystemExit, match="DQ-C04"):
+        list(mart.run_day(spark, world.lake, db, DAY))
+    assert world.lake.has(mart.CATALOG, DAY) and not world.lake.has(mart.FACT, DAY)
 
 
 def test_training_rows_know_only_the_past(world, spark, db):

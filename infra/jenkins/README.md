@@ -40,11 +40,32 @@ SNS·관리자·광고주는 **같은 계층 안에서 세 앱을 함께** 배�
 
 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
 
+SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합니다(`WEB_CONCURRENCY`, [install_backend.sh](install_backend.sh)). 채팅 알림과 빈도 제한 횟수는 [peers.py](../../services/sns/backend/tmi_sns/common/peers.py)가 두 프로세스에 함께 전합니다. 프로세스마다 메모리 약 100MB와 DB 연결 최대 15개를 더 씁니다.
+
 ### 데이터 배포 범위
 
 - 수집 서버의 `install_data_pipelines.sh`와 Gateway의 `install_spark.sh`는 별도 작업입니다. 수집 서버에 `transforms`를 설치해도 Gateway의 systemd 예약은 바뀌지 않습니다. [Spark 설치 순서](../spark/README.md#설치-순서)에서 패키지 생성, 설치 전 검사와 전환 단계를 확인하세요.
 - 발행기와 컨슈머를 배포하는 묶음에는 [하루 집계](../../data-pipelines/transforms/README.md) 폴더 `data-pipelines/transforms`도 넣습니다. 없으면 설치가 서비스를 바꾸기 전에 멈춥니다.
 - 발행기와 컨슈머는 blue/green과 관계없이 동작하므로 두 서버에 모두 설치합니다. 코드를 바꾸는 몇 초 동안 생긴 이벤트는 DB와 Kafka에 남아 있다가 이어서 처리됩니다. 세 백엔드 배포와 따로 실행합니다.
+
+### 데이터 파이프라인과 Spark 자동 설치
+
+[Jenkinsfile.data](Jenkinsfile.data) 하나를 두 작업이 함께 씁니다. 지난번 성공한 빌드 뒤에 설치할 코드가 바뀌었을 때만 설치합니다([data_deploy.py](../../scripts/data_deploy.py)). 문서와 시험만 바뀌면 건너뜁니다.
+
+| 작업 설정 | `data-pipelines` | `spark` |
+| --- | --- | --- |
+| `TARGET` | `data` | `spark` |
+| `HOSTS` | `mlo-03-fastapi-blue=<IP>,mlo-03-fastapi-green=<IP>` | `mlo-03-gateway=<IP>` |
+| 시작 | GitHub push, 매일 09:20 | 09:15부터 23:15까지 매시 15분 |
+
+- 작업은 `Pipeline script from SCM`(브랜치 `main`, 파일 `infra/jenkins/Jenkinsfile.data`)으로 만들고, 위 두 값은 문자열 매개변수의 기본값으로 넣습니다. 시작 시각에는 `TZ=Asia/Seoul`을 먼저 적습니다.
+- `gateway`에 접속하는 계정에는 설치 권한(root 또는 비밀번호 없는 `sudo`)이 필요합니다. Spark는 `--check`를 통과한 뒤에만 설치합니다.
+- **설치를 쉬는 시간**은 [hold.txt](hold.txt)에 적습니다. 그 사이에 바뀐 코드는 쉬는 시간이 끝난 뒤 첫 예약에서 설치합니다. 화면과 API 배포에는 적용되지 않으므로, 그 시간에는 배포 PR을 병합하지 않습니다.
+- 설치에 실패한 커밋은 저절로 다시 설치하지 않습니다. 원인을 고친 새 커밋을 올리거나 직접 `Build with Parameters`를 누릅니다. 쉬는 시간은 직접 눌러도 지킵니다.
+- 직접 누르면 `data`는 바뀐 코드가 없어도 다시 설치합니다. Spark는 같은 커밋이면 설치기가 `already installed`로 끝내므로 멈춘 실시간 작업을 살리지 못합니다.
+- 새 Spark 배치는 파일만 설치하고 예약은 켜지 않습니다.
+- 다음 변경은 준비를 마칠 때까지 `hold.txt`로 막습니다: `tmi-search-batch@*.timer` 내용, 먼저 필요한 DB 열과 권한, 체크포인트 이름, 앞 작업의 새 파일이 있어야 하는 배치.
+- Kafka 브로커와 Debezium은 여기서 설치하거나 다시 켜지 않습니다.
 
 ### 실행 환경
 

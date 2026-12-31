@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { billing, transactions } from '../api'
 import { lastDays, nextDay, wonText } from '../campaign'
+import { useTask } from '../task'
 
 const emit = defineEmits(['expired'])
 const TYPES = { VIRTUAL_CREDIT: '크레딧 받음', CLICK_CHARGE: '클릭 비용', CLICK_REVERSAL: '클릭 비용 취소' }
@@ -13,29 +14,14 @@ const type = ref('')
 const from = ref(lastDays(30).from)
 const until = ref(today)
 const page = ref(1)
-const loading = ref(false)
-const error = ref('')
-let latest = 0
+const { busy: loading, error, run } = useTask(emit)
 
-async function load() {
-  const request = ++latest
-  error.value = ''
-  if (!from.value || !until.value || from.value > until.value) {
-    error.value = '시작일은 종료일보다 늦을 수 없어요.'
-    return
-  }
-  loading.value = true
-  try {
-    const params = { from: from.value, to: nextDay(until.value), type: type.value, page: page.value, size: SIZE }
-    const result = await Promise.all([billing(), transactions(params)])
-    if (request === latest) [money.value, list.value] = result
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else if (request === latest) error.value = err.message
-  } finally {
-    if (request === latest) loading.value = false
-  }
-}
+const load = () => run(async current => {
+  if (!from.value || !until.value || from.value > until.value) throw new Error('시작일은 종료일보다 늦을 수 없어요.')
+  const params = { from: from.value, to: nextDay(until.value), type: type.value, page: page.value, size: SIZE }
+  const result = await Promise.all([billing(), transactions(params)])
+  if (current()) [money.value, list.value] = result
+})
 watch([type, from, until], () => {
   if (page.value === 1) load()
   else page.value = 1

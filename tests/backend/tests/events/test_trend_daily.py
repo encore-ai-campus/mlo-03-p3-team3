@@ -1,59 +1,31 @@
 """하루 트렌드 (transforms/trend_daily.py). 일별 점수와 저장, 시간별 집계와의 일관성을 본다."""
 
-import json
-import re
-import sys
 from datetime import date, timedelta
 from math import log
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event, text
+import trend_daily as trend
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import trend_daily as trend  # noqa: E402
+from tests.batch import columns, make, rows
 
 DAY = date(2026, 12, 27)
 PAST = [DAY - timedelta(days=back) for back in range(1, trend.BASELINE + 1)]
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 KEYS = {
     trend.KEYWORDS: "bucket_start, source, term COLLATE NOCASE",
     trend.PAIRS: "day, term_a, term_b",
 }
 
 
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(
-            text("CREATE TABLE tmi.search_keywords (id INTEGER, normalized, review_status)")
-        )
-        for table in KEYS:
-            names = ", ".join(columns(table)).replace(", term,", ", term COLLATE NOCASE,")
-            connection.execute(
-                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({KEYS[table]}))")
-            )
-    yield engine
-    engine.dispose()
-
-
-def rows(engine, table: str) -> list[dict]:
-    with engine.connect() as connection:
-        found = connection.execute(text(f"SELECT * FROM tmi_admin.{table}")).mappings()
-        return [dict(row) for row in found]
+        make(connection, "tmi.search_keywords", "id INTEGER, normalized, review_status")
+        for table, key in KEYS.items():
+            listed = ", ".join(columns(table)).replace(", term,", ", term COLLATE NOCASE,")
+            make(connection, f"tmi_admin.{table}", listed, key)
+    return engine
 
 
 def scored(today: dict, *before: dict) -> dict[str, dict]:
@@ -136,80 +108,44 @@ def test_a_day_is_replaced_and_look_alike_words_do_not_stop_it(db):
     assert not rows(db, trend.PAIRS)
 
 
-@pytest.mark.parametrize("hour", [0, 5, 23])
-def test_the_days_compared_do_not_depend_on_when_it_runs(hour):
-    now = trend.bounds(DAY)[1].replace(tzinfo=None) + timedelta(hours=hour, minutes=50)
-    assert all(trend.readable(day, now) for day in [DAY, *PAST])
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    from ad_mart import session
-
-    app = session("daily-trend-test")
-    try:
-        yield app
-    finally:
-        app.stop()
-
-
-def test_day_matches_hourly_search_population_and_kst_boundary(spark):
-    def event(key, minute, scope="posts", user=1):
-        return (
-            trend.ACTIVITY,
-            json.dumps(
-                {
-                    "event_id": f"e{key}",
-                    "event_type": "search.completed",
-                    "schema_version": 1,
-                    "occurred_at": (trend.bounds(DAY)[0] + timedelta(minutes=minute)).isoformat(),
-                    "payload": {
-                        "search_id": f"s{key}",
-                        "keyword_id": 71,
-                        "scope": scope,
-                        "user_id": user,
-                    },
-                }
-            ),
-        )
+def test_day_matches_hourly_search_population_and_kst_boundary(spark, store):
+    def search(key, minute, scope="posts", user=1):
+        return (f"s{key}", trend.bounds(DAY)[0] + timedelta(minutes=minute), user, 71, scope)
 
     records = [
-        event(1, -1),
-        event(2, 0),
-        event(2, 0),
-        event(3, 0, "tags"),
-        event(4, 60, "all"),
-        event(5, 61, "users"),
-        event(6, 61, user=9_000_000_000),
-        event(7, 62, user=None),
-        event(8, 1439, user=2),
-        event(9, 1440),
+        search(1, -1),
+        search(2, 0),
+        search(2, 0),
+        search(3, 0, "tags"),
+        search(4, 60, "all"),
+        search(5, 61, "users"),
+        search(6, 61, user=9_000_000_000),
+        search(7, 62, user=None),
+        search(8, 1439, user=2),
+        search(9, 1440),
     ]
-    frame = spark.createDataFrame(records, "topic STRING, value STRING")
-    assert trend.per_day(trend.searches_of(frame, DAY, DAY)) == {DAY: {71: (3, 2)}}
+    schema = (
+        "search_id STRING, occurred_at TIMESTAMP, user_id BIGINT, keyword_id BIGINT, "
+        "search_scope STRING"
+    )
+    store.write(spark.createDataFrame(records, schema), "clean/searches", DAY)
+    assert trend.per_day(trend.searches_of(store, [DAY])) == {DAY: {71: (3, 2)}}
 
 
-def test_day_keeps_one_tag_per_public_post(spark):
-    def event(key, version=1, status="active"):
-        return (
-            trend.POSTS,
-            json.dumps(
-                {
-                    "payload": {
-                        "post_id": key,
-                        "author_id": 10,
-                        "version": version,
-                        "status": status,
-                        "created_at": trend.bounds(DAY)[0].isoformat(),
-                        "tags": ["여행", "여행", "공원"],
-                    }
-                }
-            ),
-        )
-
-    records = [event(1), event(2), event(3), event(3, 2, "hidden")]
-    frame = spark.createDataFrame(records, "topic STRING, value STRING")
-    posts = trend.posts_of(frame, DAY, DAY).collect()
-    assert len(posts) == 2
-    assert all(sorted(p.tags) == ["공원", "여행"] for p in posts)
+def test_day_keeps_one_tag_per_public_post(spark, store, monkeypatch):
+    monkeypatch.setattr(trend, "yesterday", lambda: DAY)
+    created = trend.bounds(DAY)[0]
+    changes = [("a", 1, 1, "active"), ("b", 2, 1, "active"), ("c", 3, 1, "active")]
+    changes += [("d", 3, 2, "hidden"), ("e", 4, 1, "active")]
+    frame = spark.createDataFrame(
+        [(*change, 10, created) for change in changes],
+        "event_id STRING, post_id BIGINT, content_version INT, post_status STRING, "
+        "author_id BIGINT, post_created_at TIMESTAMP",
+    )
+    store.write(frame, "clean/post_changes", DAY)
+    tags = [(event, tag) for event in "abc" for tag in ("여행", "공원")]
+    tags = spark.createDataFrame(tags, "event_id STRING, tag_name STRING")
+    store.write(tags, "clean/post_change_tags", DAY)
+    posts = trend.posts_of(store, DAY, DAY).collect()
+    # 태그가 없는 글도 함께 달린 정도(pmi)의 분모에는 들어간다.
+    assert sorted(sorted(post.tags) for post in posts) == [[], ["공원", "여행"], ["공원", "여행"]]

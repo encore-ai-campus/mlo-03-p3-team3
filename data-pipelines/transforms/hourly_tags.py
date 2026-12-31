@@ -85,7 +85,9 @@ def publish(engine, hours, totals, now):
     from sqlalchemy import DateTime, bindparam, text
 
     if not hours:
-        raise SystemExit("확인된 게시글 입력이 없어 기존 집계를 유지합니다.")
+        # 새벽에는 새 글이 없는 시간이 흔하다. 실패로 끝내면 진짜 실패를 알아볼 수 없다.
+        print("확인된 게시글 입력이 없어 기존 집계를 유지합니다.")
+        return 0
     if any(
         at.tzinfo is not None or at.minute or at.second or at.microsecond
         for at in hours

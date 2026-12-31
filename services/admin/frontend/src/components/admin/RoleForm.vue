@@ -1,23 +1,20 @@
 <script setup>
 import {ref} from 'vue'
 import {api} from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 import {label} from '../../views/admin/format'
 const props=defineProps({item:{type:Object,required:true}})
 const emit=defineEmits(['changed'])
 const role=ref(props.item.role)
 const reason=ref('')
-const error=ref('')
-const busy=ref(false)
-async function save(){
+const {busy,error,submit}=useSubmit()
+function save(){
   if(!window.confirm('@'+props.item.handle+' · '+label(props.item.role)+' → '+label(role.value)+' 변경 후 기존 로그인은 만료됩니다. 변경할까요?')) return
-  busy.value=true
-  error.value=''
-  try {
+  submit(async()=>{
     await api('admin/users/'+encodeURIComponent(props.item.handle)+'/role',{method:'PATCH',
       body:{expected:props.item.role,role:role.value,reason:reason.value}})
     emit('changed','역할을 변경하고 해당 계정의 세션을 만료했습니다.')
-  } catch(e){ error.value=e.message }
-  finally{busy.value=false}
+  })
 }
 </script>
 <template>

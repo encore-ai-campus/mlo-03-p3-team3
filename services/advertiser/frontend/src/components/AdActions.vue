@@ -2,24 +2,15 @@
 import { ref } from 'vue'
 import { changeState } from '../api'
 import { actionsFor } from '../campaign'
+import { useTask } from '../task'
 
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['changed', 'failed', 'expired'])
 const DONE = { pause: ['광고를 멈췄어요', '끝나는 날은 그대로예요.'], resume: ['광고를 다시 시작했어요'], end: ['광고를 끝냈어요'] }
-const busy = ref(false)
+const { busy, run: send } = useTask(emit, err => emit('failed', err.message))
 const dialog = ref(null)
 
-async function run(step) {
-  busy.value = true
-  try {
-    emit('changed', await changeState(props.item.id, step), ...DONE[step])
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else emit('failed', err.message)
-  } finally {
-    busy.value = false
-  }
-}
+const run = step => send(async () => emit('changed', await changeState(props.item.id, step), ...DONE[step]))
 function confirmEnd() {
   dialog.value.close()
   run('end')

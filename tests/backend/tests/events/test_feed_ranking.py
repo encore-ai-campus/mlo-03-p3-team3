@@ -4,18 +4,13 @@ pyspark 3.5.8과 Java 17이 없으면 건너뛴다.
 """
 
 import json
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import feed_ranking as job
+import lake
+import lake_daily
 import pytest
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import feed_ranking as job  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 FIRST = date(2027, 1, 1)
 DAYS = [FIRST + timedelta(days=n) for n in range(4)]
@@ -26,15 +21,6 @@ FACT_SCHEMA = (
     "is_interested BOOLEAN, is_liked BOOLEAN, is_bookmarked BOOLEAN, is_commented BOOLEAN, "
     "is_author_followed BOOLEAN, is_not_interested BOOLEAN"
 )
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = session("test-feed-ranking")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
 
 
 @pytest.fixture

@@ -5,31 +5,27 @@
 
 import json
 import re
-import sys
+from contextlib import nullcontext
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
+import creator_weekly
+import db_daily as job
+import lake
+import lake_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+from daily import FAKE_IDS, SERVED
+from members_daily import members_of
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import creator_weekly  # noqa: E402
-import db_daily as job  # noqa: E402
-import lake  # noqa: E402
-import lake_daily  # noqa: E402
-from daily import FAKE_IDS, SERVED  # noqa: E402
-from members_daily import members_of  # noqa: E402
 
 DAY = date(2026, 12, 30)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 EXAMPLES = ROOT / "contracts/events/examples"
 DB_TABLES = "posts post_hashtags hashtags media_assets post_likes bookmarks follows".split()
-
-
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 def put(db, table: str, **values) -> None:
@@ -41,24 +37,15 @@ def put(db, table: str, **values) -> None:
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     """설치 SQL과 열이 같은 DB. 없는 열을 읽으면 여기서 실패한다."""
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.create_function("CHAR_LENGTH", 1, len)
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+    engine = split_db("tmi", "tmi_admin", CHAR_LENGTH=len)
     with engine.begin() as connection:
         for name in DB_TABLES:
-            connection.execute(text(f"CREATE TABLE tmi.{name} ({', '.join(columns(name))})"))
+            make(connection, f"tmi.{name}")
         for name in ("dq_checks", "dq_check_runs"):
-            made = ", ".join(columns(name))
-            connection.execute(text(f"CREATE TABLE tmi_admin.{name} ({made})"))
-    yield engine
-    engine.dispose()
+            make(connection, f"tmi_admin.{name}")
+    return engine
 
 
 def fill(db) -> None:
@@ -112,20 +99,6 @@ def test_every_event_the_server_shows_exists():
 
 
 # ---- Spark ----
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = job.session("test-db-daily")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
-
-
-@pytest.fixture
-def store(spark, tmp_path) -> lake.Lake:
-    return lake.Lake(spark, (tmp_path / "lake").as_uri())
 
 
 def rows(store, table: str, day: date = DAY) -> list[dict]:
@@ -214,6 +187,46 @@ def test_a_finished_copy_never_changes(spark, store, db):
     assert {row["post_status"] for row in later} == {"hidden"}
 
 
+def test_a_day_with_old_column_names_is_made_again_from_its_copy(spark, store, db):
+    """#518 전에 만든 날과 이름이 다르면 Hive에 함께 등록할 수 없다."""
+    fill(db)
+    job.run_day(spark, store, db, DAY)
+    old = store.read("raw/db_follows", [DAY]).drop("dt")
+    store.write(old, "clean/follows", DAY)
+    with db.begin() as connection:
+        connection.execute(text("DELETE FROM tmi.follows"))
+
+    assert job.run_day(spark, store, db, DAY)["clean/follows"] == 1
+    [follow] = rows(store, "clean/follows")
+    assert (follow["user_id"], follow["target_user_id"]) == (8, 7)
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_a_past_day_is_never_copied_from_todays_database(monkeypatch, copied):
+    ran = []
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("LAKE_DIR", "hdfs:///")
+    monkeypatch.setattr("sys.argv", ["db_daily", "--date", "2026-12-29"])
+    monkeypatch.setattr(job, "yesterday", lambda: DAY)
+    monkeypatch.setattr(job, "recorded", lambda *args: nullcontext({}))
+    monkeypatch.setattr(job, "session", lambda name: SimpleNamespace(stop=lambda: None))
+    monkeypatch.setattr(job, "Lake", lambda *args: SimpleNamespace(has=lambda *args: copied))
+    monkeypatch.setattr(job, "run_day", lambda *args: ran.append(args[-1]) or {})
+    if copied:
+        job.main()
+    else:
+        with pytest.raises(SystemExit, match="사본이 없습니다"):
+            job.main()
+    assert ran == ([date(2026, 12, 29)] if copied else [])
+
+
+def test_the_registry_keys_are_columns_the_job_writes():
+    registry = json.loads((ROOT / "contracts/lake/tables.json").read_text(encoding="utf-8"))
+    for table, (_, columns) in job.TABLES.items():
+        made = {column.split(" AS ")[-1] for column in columns.split(", ")}
+        assert set(registry[table.replace("/", ".")]["key"]) - {"dt"} <= made, table
+
+
 def test_a_copy_that_stopped_halfway_is_taken_again(spark, store, db, monkeypatch):
     """멈춘 사본의 일부를 남겨 두면 글과 태그가 다른 시점의 것이 된다."""
     fill(db)
@@ -287,8 +300,9 @@ def test_a_served_page_becomes_one_row_for_each_post(spark, store):
 def test_receiving_a_feed_is_not_an_activity(spark):
     served, shown = example("feed.served.v1"), example("post.exposed.v1", payload={"user_id": 77})
     assert served["payload"]["user_id"] < FAKE_IDS
-    frame = spark.createDataFrame([(json.dumps(body),) for body in (served, shown)], "value STRING")
-    assert [row.user_id for row in members_of(frame, DAY).collect()] == [77]
+    events = [(body["event_type"], body["payload"]["user_id"]) for body in (served, shown)]
+    frame = spark.createDataFrame(events, "event_type STRING, user_id BIGINT")
+    assert [row.user_id for row in members_of(frame).collect()] == [77]
 
 
 def test_search_pages_keep_ranks_without_multiplying_searches(spark, store):

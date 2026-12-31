@@ -41,6 +41,7 @@ spark-submit hive_catalog.py plan  mart.ad_daily 2026-12-29 --registry /opt/tmi-
 | --- | --- |
 | `HIVE_TABLES` | 등록할 표. `clean.searches,mart.ad_daily`처럼 쉼표로 적거나 `all`(만든 표 전부, `raw.events` 제외). 없으면 돌지 않음 |
 | `HIVE_LAKE_BASE` | 위치 앞에 붙일 `hdfs://이름`. 없으면 경로만 |
+| `HIVE_METASTORE_URI` | Metastore 주소(`thrift://<주소>:9083`). `spark-submit --conf spark.hadoop.hive.metastore.uris=…`로 줘도 됨. 둘 다 없으면 멈춤 |
 | `HIVE_APPLY` | `1`이면 등록. 아니면 문장만 출력 |
 | `TMI_LAKE_REGISTRY` | 표 목록 경로(위와 같음) |
 
@@ -57,7 +58,7 @@ HIVE_TABLES=mart.ad_daily HIVE_LAKE_BASE=hdfs://tmi spark-submit hive_daily.py -
   - 실패했거나 아직 시작하지 않아 폴더가 없으면 그 표만 `not_ready`로 넘어가고, 다음 날 그제 폴더로 등록합니다. 이틀 넘게 늦은 날은 `--date`로 직접 등록합니다.
   - 바로 앞의 `keyword_gap_daily`(7시 52분)는 MariaDB에만 쓰므로, 실패해도 등록 결과는 같습니다.
 - `ANALYTICS_DATABASE_URL`이 있으면 `pipeline_runs`에 `hive_daily`로 남깁니다. 등록한 파티션 수가 `rows_written`입니다.
-- 열 이름이 바뀐 날을 사이에 둔 표(예: #518 전후의 `clean.follows`, `clean.post_hashtags`)는 열 비교에서 실패합니다. 처음 등록할 날을 바뀐 뒤로 잡고, 앞의 날은 규칙 6장대로 따로 다룹니다.
+- 열 이름이 바뀐 날을 사이에 둔 표는 열 비교에서 실패합니다. #518 전에 만든 `clean.follows`, `clean.post_hashtags`는 `run_batch.sh db_daily --date <그날>`로 사본에서 다시 만든 뒤 등록합니다. 사본이 없는 표는 바뀐 뒤의 날부터 등록합니다.
 
 켜는 순서는 아래와 같습니다. 운영 Metastore를 바꾸므로 각 단계는 승인을 받고 합니다.
 

@@ -14,7 +14,7 @@
 
 ```mermaid
 flowchart LR
-  K["Kafka 토픽 4개"] -->|lake_daily 05:20| R["/raw/events (30일)"]
+  K["Kafka 토픽 4개"] -->|lake_daily 04:20| R["/raw/events (30일)"]
   DB["MariaDB tmi, tmi_ads, tmi_admin"] -->|"ad_mart, db_daily(#429), member_retention(#430), 요청서 3"| RD["/raw/db_* (planned 포함)"]
   R --> C["/clean 15개 (180일)"]
   RD --> C2["/clean/ad_catalog, posts, follows, users"]
@@ -153,7 +153,7 @@ flowchart LR
 | DB 읽기 | 집계와 팔로워 표본 비교는 기존 레이크 사본을 사용. DB 연결은 제재 사본, 일별 실행 확인, 품질 기록에 사용 | 글·팔로우·회원 사본을 다시 만드는 별도 배치는 T1과 겹침 |
 | 저장 형식 | Parquet + `dt` 폴더 | Iceberg: [hive.md](../data/hive.md)에서 추후 후보로 둠 |
 | 적재 | 주 단위 DELETE+INSERT | REPLACE: 줄어든 작성자의 옛 행이 남음 |
-| 일정 | 월요일 lake_daily(05:20)와 db_daily(05:50) 뒤(06:30 제안). 다른 날에는 바로 끝냄 | 매일: 같은 결과를 7번 만듦 |
+| 일정 | 월요일 lake_daily(04:20)와 db_daily(05:50) 뒤(06:30 제안). 다른 날에는 바로 끝냄 | 매일: 같은 결과를 7번 만듦 |
 
 ## 7. 한계
 

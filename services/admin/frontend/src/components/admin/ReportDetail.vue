@@ -1,30 +1,21 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { api } from '../../api/admin/session'
+import { useSubmit } from '../../api/admin/submit'
 import { label, when } from '../../views/admin/format'
 import ActionForm from './ActionForm.vue'
 
 const props = defineProps({ report:{ type:Object, required:true } })
 const emit = defineEmits(['changed', 'refresh', 'assigned'])
 const incident = ref(null)
-const busy = ref(false)
-const error = ref('')
+const { busy, error, submit } = useSubmit()
 const action = ref('')
 const path = id => 'admin/incidents/' + id
 
-async function load(url, options) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    incident.value = await api(url, options)
-    if (options?.method) emit('assigned')
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
+const load = (url, options) => submit(async () => {
+  incident.value = await api(url, options)
+  if (options?.method) emit('assigned')
+})
 
 function review() {
   if (!incident.value) return load('admin/reports/' + props.report.id + '/review', {method:'POST'})

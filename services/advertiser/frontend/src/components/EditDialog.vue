@@ -1,27 +1,18 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import { useTask } from '../task'
 
 // 폼을 담는 창. save가 실패하면 닫지 않고 이유를 보여 준다.
 const props = defineProps({ title: { type: String, required: true }, note: { type: String, default: '' }, blocked: { type: Boolean, default: false }, save: { type: Function, required: true } })
 const emit = defineEmits(['close', 'expired'])
 const dialog = ref(null)
-const busy = ref(false)
-const error = ref('')
+const { busy, error, run } = useTask(emit)
 
 onMounted(() => dialog.value.showModal())
-async function submit() {
-  busy.value = true
-  error.value = ''
-  try {
-    await props.save()
-    dialog.value.close()
-  } catch (err) {
-    if (err.status === 401) emit('expired')
-    else error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
+const submit = () => run(async () => {
+  await props.save()
+  dialog.value.close()
+})
 </script>
 <template>
   <dialog ref="dialog" :aria-label="title" @close="emit('close')">

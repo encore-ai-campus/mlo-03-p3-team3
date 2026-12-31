@@ -16,7 +16,7 @@
 | [유형별 게시글과 반응](CONTENT_HOURLY.md) · `content_hourly` | 글, 댓글, 좋아요, 열람 | 매시 10분 |
 | [이용자와 재방문율](MEMBERS_DAILY.md) · `members_daily` | DAU·WAU·MAU, D1·D7·D30 | 매일 04:30 |
 | [태그와 검색어 트렌드](TREND_DAILY.md) · `trend_daily` | 많이 늘어난 단어, 함께 쓰인 태그 | 매일 04:50 |
-| [데이터 레이크](LAKE_DAILY.md) · `lake_daily` | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | 매일 05:20 |
+| [데이터 레이크](LAKE_DAILY.md) · `lake_daily` | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | 매일 04:20 |
 | [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) · `usage_daily` | 어제의 시간별 이용을 다시 센 값 | 매일 05:40 |
 | [글과 관계 사본](db_daily.py) · `db_daily` | 글·태그·첨부·좋아요·북마크·팔로우 사본 | 매일 05:50 |
 | [광고 노출 표와 학습 자료](AD_MART.md) · `ad_mart` | 노출, 클릭, 금액, 전환, 피로도. 학습 자료 생성은 별도 실행 | 매일 06:00 |
