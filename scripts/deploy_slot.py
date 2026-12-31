@@ -5,7 +5,8 @@
 
 붙일 색을 출력한다. 배포 대상이 없거나 기록이 없으면 아무것도 출력하지 않는다.
 화면과 API의 대기 쪽이 서로 다른데 함께 배포하려고 하면 실패한다.
-서비스 주소가 사내망이라 GitHub에서는 접속할 수 없다. 실제 상태는 Jenkins가 배포 직전에 HAProxy에서 확인한다.
+서비스 주소가 사내망이라 GitHub에서는 접속할 수 없다.
+실제 상태는 Jenkins가 배포 직전에 HAProxy에서 확인한다.
 """
 
 import argparse
@@ -18,7 +19,7 @@ NAMES = {"backend": "API", "frontend": "화면"}
 
 
 def last_deploy(target: str, merged: list[dict]) -> tuple[str, int] | None:
-    """그 대상을 마지막으로 배포한 PR의 색과 번호. 색 라벨을 뗀 PR(실패하거나 되돌린 배포)은 빠진다."""
+    """그 대상을 마지막으로 배포한 PR의 색과 번호. 실패하거나 되돌려 색 라벨을 뗀 PR은 뺀다."""
     found = []
     for pr in merged:
         labels = {label["name"] for label in pr["labels"]}
