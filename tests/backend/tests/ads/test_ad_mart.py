@@ -18,8 +18,11 @@ import lake
 import lake_daily
 import pytest
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from tests.batch import columns, make
+from tmi_admin.modules.ads.admin import mart as admin_mart
+from tmi_advertiser.modules.ads import insights
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -647,6 +650,57 @@ def test_same_numbers_as_the_report(world, spark, db):
         (row["creative_id"], row["nth"]): (row["exposed"], row["viewable"])
         for row in report["ad_exposure_daily"]
     }
+
+
+@pytest.mark.slow
+def test_advertiser_sees_what_the_request_describes(world, spark, db):
+    """요청서 4의 2장. 소재 1(A)은 클릭이 많고 소재 2(B)는 팔로우가 많다. 이벤트부터 두 API까지."""
+    books, day, second = Books(db), DAY - timedelta(days=8), timedelta(seconds=1)
+
+    def press(when, name, user, creative, valid=True):
+        world.ad("clicked", when, name, user, creative=creative)
+        if valid:
+            books.charge(when, name, creative)
+
+    for user in range(1, 51):
+        # A를 네 번 본다. 네 번째는 50명 가운데 20명만 유효 노출이다.
+        for nth in range(1, 5):
+            short = {"max_continuous_ms": 300} if nth == 4 and user > 20 else {}
+            world.seen(at(day, 8 + nth), f"a{user}-{nth}", user, creative=1, **short)
+        world.seen(at(day, 15), f"b{user}", user, creative=2)
+    for user in range(1, 11):
+        press(at(day, 9.1), f"a{user}-1", user, 1)
+    for user in (1, 2, 3):  # 30초 안에 A의 다른 노출을 다시 누름
+        press(at(day, 9.1) + 20 * second, f"a{user}-2", user, 1, valid=False)
+    press(at(day, 9.1) + 5 * second, "a4-1", 4, 1, valid=False)  # 같은 노출을 거듭 누름
+    for user in range(21, 27):
+        press(at(day, 15.1), f"b{user}", user, 2)
+    world.follow(at(day + timedelta(days=1)), 1)
+    world.like(at(day + timedelta(days=1)), 2, post=701)
+    for user in range(21, 25):
+        world.follow(at(day + timedelta(days=6)), user)
+    world.save(days_to(DAY, 9))
+    list(mart.run_day(spark, world.lake, db, DAY))
+
+    with Session(db) as session:
+        mine = insights.read(session, 1, day, day, "creative", "real")
+        theirs = admin_mart.read(session, day, day, "creative", "real")
+    a, b = mine["items"]
+    assert (a["id"], b["id"]) == (1, 2) and mine["state"] == theirs["state"] == "ready"
+    assert a["clicks"] == 10 > b["clicks"] == 6
+    assert (a["follows"], a["likes"], b["follows"], b["likes"]) == (1, 1, 4, 0)
+    assert (a["invalid_clicks"], a["repeat_clicks"], a["duplicate_clicks"]) == (4, 3, 1)
+    assert (a["spend"], b["spend"]) == (1000, 600)  # 무효 클릭 네 번은 금액에 없다.
+    assert a["fatigue"] == {"drop_pct": 60.0, "review": True, "days": 1} and b["fatigue"] is None
+    assert a["final"] and b["final"] and mine["final_until"] == day
+    same = {"invalid": "invalid_clicks", "repeated": "repeat_clicks"}
+    same |= {"duplicated": "duplicate_clicks", "reversed": "reversed_clicks"}
+    for ours, row in zip(
+        [*mine["items"], mine["total"]], [*theirs["rows"], theirs["total"]], strict=True
+    ):
+        for name in ours.keys() & row.keys() - {"name"}:
+            assert ours[name] == row[name], name
+        assert all(ours[there] == row[here] for here, there in same.items())
 
 
 @pytest.mark.slow

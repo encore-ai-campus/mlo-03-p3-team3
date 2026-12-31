@@ -277,10 +277,22 @@
 ### 3.7 광고 집계와 심사 보조 조회
 
 - `GET /api/admin/ads/health`는 기존 리포트와 같은 권한과 한국 시간 자정 기준 [from, to)로 조회한다. 날짜별 pipeline_runs의 가장 최근 시도와 마지막 대상일의 원장·과금·노출 품질 검사 결과를 표시한다. 재처리를 실행하지 않는다.
-- `GET /api/admin/ads/reports/mart`는 같은 기간에 level(advertiser, campaign, group, creative)과 audience(real 기본, virtual, unknown)를 받는다. fact_ad_impression에서 기간 내 유효 노출 회원을 중복 제거한다. 복구 클릭은 기록된 클릭에 포함한다. 순과금은 양수 금액이 귀속된 송출 수이며 금액 미상 시 표시하지 않는다. 거래 건수와 잔액의 대조 기준은 MariaDB 원장이다.
-- `GET /api/advertiser/reports/insights`는 로그인한 광고주 본인의 실제 회원 자료만 반환한다. from, to는 날짜로 주며 종료일 제외 최대 92일이다. ad_daily와 ad_fatigue_daily를 사용한다. 전환 확정은 Spark의 7일 귀속 플래그를 따른다. CVR은 전환 수를 유효 클릭 수로, CPA는 귀속 금액을 전환 수로 나눈다. 분모가 0이면 null이다.
-- 두 서비스의 AD_MART_ROOT는 읽기 전용 로컬 마운트의 mart 디렉터리다. 각 표의 dt=YYYY-MM-DD 아래 _SUCCESS와 part-*.parquet가 모두 있어야 읽는다. 설정을 제거하면 조회가 비활성화된다. 미연결(unconfigured), 조회 실패(unavailable), 미집계(missing), 일부 날짜 누락(partial), 집계 완료(ready)를 구분한다. 일부 누락 시 확정과 피로도 권고를 보류한다. 기존 회원 미구분 집계로 대체하지 않는다.
-- 참고 기준은 캠페인별 회원 유효 노출 20회 이상이면서 CTR 50% 이상, 또는 일별 첫 노출과 4회차 이상 노출이 각 50건 이상이면서 유효 노출률이 상대적으로 30% 초과 하락한 경우다. 자동 취소나 송출 변경은 없다. 일반 송출 중 관심사 대체 여부는 원천에 별도 표시가 없다.
+- `GET /api/admin/ads/reports/mart`는 같은 기간에 level(advertiser, campaign, group, creative)과 audience(real 기본, virtual, unknown)를 받는다. `GET /api/advertiser/reports/insights`는 로그인한 광고주 본인의 소재만 준다. audience는 real(기본)과 virtual이고 둘을 섞은 값은 없다. from, to는 날짜이고 종료일은 빼며 최대 92일이다. group_by는 creative(기본), campaign, day다. 소재 항목에는 `campaign_id`가 있다.
+- **두 API는 같은 행을 읽어 같은 소재와 기간이면 값이 같다.** 하루 한 번 [광고 노출 표 작업](../../data-pipelines/transforms/AD_MART.md#화면이-읽는-숫자)이 `tmi_admin.activity_hourly`에 넣은 소재별 숫자를 더한다. 관리자의 `invalid`, `repeated`, `duplicated`, `reversed`는 광고주의 `invalid_clicks`, `repeat_clicks`, `duplicate_clicks`, `reversed_clicks`다.
+
+| 필드 | 뜻 |
+|---|---|
+| `follows`, `likes` | 전환한 클릭을 먼저 한 행동으로 나눈 수. 더하면 `conversions` |
+| `invalid_clicks` | 30초 안에 같은 소재의 다른 노출을 누름(`repeat_clicks`) + 같은 노출을 거듭 누름(`duplicate_clicks`) + 과금 취소(`reversed_clicks`). `clicks`와 `spend`에는 없음 |
+| `ctr`, `cvr`, `cpa` | 유효 클릭 ÷ 유효 노출, 전환 ÷ 유효 클릭(둘 다 %), 금액 ÷ 전환. 분모가 0이면 `null` |
+| `spend` | 가상 금액. CPM은 거래가 없어 `null`이고, CPM이 섞인 합계도 `null` |
+| `fatigue` | 첫 노출과 4번째부터의 유효 노출률 비교. 30% 넘게 떨어지면 `review`가 참. 어느 쪽이든 노출이 50번보다 적으면 `null`(판단하지 않음). `days`는 계산에 쓴 날 수 |
+| `final` | 거짓이면 집계 중. 클릭 뒤 7일이 지나지 않았거나 빠진 날이 있음 |
+| `since`, `final_until` | 자료가 처음 있는 날, 조회 기간에서 전환이 확정된 마지막 날 |
+| `missing_days` | `since`부터 조회 기간 끝까지 집계하지 않은 날 |
+| `state` | `ready`, `partial`(빠진 날 있음), `missing`(자료 없음), `unavailable`(조회 실패) |
+
+- 관리자 응답에만 있는 값: `reach`와 `frequency`는 `ad_reach_daily`의 실제 회원으로 세고, 가상 회원과 구분 불가에서는 `null`이다. `net_charges`는 금액이 남은 노출 수다. `review_count`는 이상 클릭 거르기(ADS-F4)를 만들 때까지 `null`이다.
 - `GET /api/admin/ad-creatives/{id}/related-reports`는 admin, operator에게 광고주 계정과 연결 게시글의 미처리 신고 건수만 제공한다. 소재 자체 신고로 집계하지 않는다. 최근 변경 사유는 기존 audit 조회 권한을 따른다.
 
 ## 4. 실험 관리 (experiments, P1)
