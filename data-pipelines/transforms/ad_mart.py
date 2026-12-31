@@ -390,16 +390,22 @@ def reversed_since(engine: Engine, day: date) -> date | None:
 
 
 def shown_rows(day: date, daily: Iterable[dict], fatigue: Iterable[dict]) -> list[dict]:
-    """소재의 하루를 숫자 하나에 한 행으로 편다."""
+    """소재의 하루를 숫자 하나에 한 행으로 편다.
+
+    소재 목록에 없던 기록이 섞이면 ad_daily에 같은 소재가 두 행일 수 있어 더한다.
+    """
     base = {"bucket_start": bounds(day)[0].replace(tzinfo=None), "computed_at": utcnow()}
     found: Counter = Counter()
     provisional: dict[str, bool] = {}
+    unknown = set()  # 금액을 모르는 행이 하나라도 있으면 그날 그 소재의 금액도 모른다.
     for row in daily:
         owner = f"{AUDIENCE[row['is_virtual']]}:{row['creative_id']}"
-        provisional[owner] = not row["is_conversion_final"]
+        provisional[owner] = provisional.get(owner, False) or not row["is_conversion_final"]
+        if row["spend"] is None:
+            unknown.add(owner)
         for name in SHOWN:
             if row[name] or (name == "spend" and row[name] is not None):
-                found[owner, name] = int(row[name])
+                found[owner, name] += int(row[name])
     for row in fatigue:
         band = "first" if row["nth"] == 1 else "later" if row["nth"] >= LATER else None
         if band:
@@ -412,6 +418,7 @@ def shown_rows(day: date, daily: Iterable[dict], fatigue: Iterable[dict]) -> lis
         | {"metric": f"ad_mart_{name}", "dimension": owner}
         | {"value": value, "is_provisional": provisional[owner]}
         for (owner, name), value in found.items()
+        if name != "spend" or owner not in unknown
     ]
     done = {"metric": DONE, "dimension": "done", "value": len(rows), "is_provisional": False}
     return [*rows, base | done]
