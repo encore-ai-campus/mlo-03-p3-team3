@@ -5,6 +5,7 @@ import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
 import PostMedia from './PostMedia.vue'
+import ProfileHover from './ProfileHover.vue'
 import CommentRow from './CommentRow.vue'
 import CommentSkeleton from './CommentSkeleton.vue'
 import MentionMenu from './MentionMenu.vue'
@@ -62,6 +63,16 @@ async function unfold() {
   }
   unfolded.value = true
 }
+// 접힌 글은 첫 줄의 앞부분만 보여 주고, 그 뒤에 바로 "… 더 보기"를 잇는다.
+const FOLD = 60
+const shown = computed(() => {
+  if (!long.value) return body.value
+  const first = (body.value || '').split('\n')[0].replace(/\s*(…|\.\.\.)$/, '')
+  if (first.length <= FOLD) return first.trimEnd()
+  // 언급이나 태그 가운데에서 자르면 다른 이름으로 이어지므로, 잘린 낱말은 통째로 뺀다.
+  const cut = first.slice(0, FOLD)
+  return (/\s/.test(first[FOLD]) ? cut : cut.replace(/[@#]\S*$/, '')).trimEnd()
+})
 const long = computed(() => !props.detail && !unfolded.value && ((body.value || '').length > 90 || (body.value || '').split('\n').length > 2
   || (item.value.content == null && /(…|\.\.\.)$/.test(body.value || ''))))
 const card = ref(null)
@@ -266,7 +277,7 @@ watch(menu, (now, before) => {
 <template>
   <article ref="card" :class="{ detail, answering: replying }" @click.capture="opening">
     <div class="row author">
-      <a v-if="author" class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a>
+      <ProfileHover v-if="author" :handle="author.handle"><a class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a></ProfileHover>
       <b v-else class="muted">알 수 없는 작성자</b>
       <span class="muted">· {{ timeAgo(item.created_at) }}{{ item.is_edited ? ' · 수정됨' : '' }}</span>
       <span v-if="isAd" class="muted">광고</span>
@@ -281,8 +292,8 @@ watch(menu, (now, before) => {
         <strong>{{ item.title }}</strong>
       </template>
       <div class="text">
-        <p :class="{ folded: long }"><a v-if="!showTitle && author" class="by" :href="'#/profile/' + author.handle">{{ author.handle }}</a><MentionText :text="body" /></p>
-        <button v-if="long" class="muted fold" type="button" @click="unfold">더 보기</button>
+        <p><a v-if="!showTitle && author" class="by" :href="'#/profile/' + author.handle">{{ author.handle }}</a><MentionText :text="shown" /><template v-if="long">…
+          <button class="fold" type="button" @click="unfold">더 보기</button></template></p>
       </div>
       <a v-for="tag in long ? [] : item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
@@ -391,10 +402,8 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 /* 피드의 글은 모두 작성자 → 사진(없으면 글 카드) → 글 → 아이콘 순서다. 글은 계정 이름으로 시작한다. */
 .copy { font-size: 15px; line-height: 1.6; }
 .by { margin-right: 6px; font-weight: 700; }
-/* 접힌 글은 두 줄만 보이고, 끝에 더 보기가 겹쳐 나온다. */
-.text { position: relative; }
-.folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.fold { position: absolute; right: 0; bottom: 0; height: 24px; padding-left: 36px; background: linear-gradient(90deg, #fff0, #fff 28px); font-size: 15px; line-height: 24px; }
+/* 접힌 글은 앞부분 뒤에 "… 더 보기"가 글과 같은 줄, 같은 크기로 이어진다. */
+.fold { color: var(--muted); font-size: inherit; line-height: inherit; }
 .fold:hover { opacity: 1; color: #000; }
 /* 글만 있는 카드는 피드에서 낮게 그려, 빈 정사각형이 화면을 채우지 않게 한다. */
 article:not(.detail) .photo.text { aspect-ratio: 16 / 9; }

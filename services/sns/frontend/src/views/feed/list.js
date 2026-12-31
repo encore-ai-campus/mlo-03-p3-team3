@@ -1,5 +1,3 @@
-import { offers, poster, posterImage } from '../showcase/offers'
-
 // 이어 붙일 때 이미 있는 항목은 뺀다. 스크롤하는 동안 새 글이 올라오면 경계의 글이 겹칠 수 있다.
 export function appendNew(list, items) {
   const key = item => item.id ?? item.handle ?? item.name
@@ -21,17 +19,11 @@ export function placeAds(list, page) {
   })
 }
 
-export function adLink({ type, handle, post_id }, headline, imageUrl) {
-  if (type === 'url') {
-    if (handle === poster.handle && headline === poster.title) {
-      const image = posterImage(imageUrl)
-      const href = '/?demo-ad=' + handle + (image ? '#image=' + encodeURIComponent(image) : '')
-      return { href, label: '광고 자세히 보기', demo: true }
-    }
-    const matched = offers.some(([owner, , title]) => owner === handle && title === headline)
-    const demoHandle = matched ? handle : 'all'
-    return { href: '/TMI-ad-preview.html?demo-ad=' + encodeURIComponent(demoHandle), label: '시연용 가상 광고', demo: true }
-  }
+const LINK_LABELS = { shop: '구매하러 가기', recruit: '지원하기', event: '신청하기' }
+
+// 광고주가 등록한 주소는 새 탭으로 연다.
+export function adLink({ type, handle, post_id, url, link_type }) {
+  if (type === 'url') return { href: url, label: LINK_LABELS[link_type] ?? '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
   return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
 }
 
