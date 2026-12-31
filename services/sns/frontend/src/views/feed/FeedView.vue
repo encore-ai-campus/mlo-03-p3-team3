@@ -343,16 +343,19 @@ function removedHere(id, blocked) {
       </template>
       <b class="muted">지금 많이 쓰는 태그</b>
       <p v-if="!trending.length" class="muted">아직 집계된 태그가 없어요.</p>
-      <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)">{{ i + 1 }} <b class="grow">#{{ tag.name }}</b></button>
+      <button v-for="(tag, i) in trending.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)"><span class="rank">{{ i + 1 }}</span><b class="grow">#{{ tag.name }}</b></button>
       <small>© 2026 tmi</small>
     </aside>
   </div>
 </template>
 <style scoped>
-.home-layout { display: grid; grid-template-columns: minmax(0,470px) 319px; gap: 64px; justify-content: center; }
-aside { padding-top: 22px; --size: 44px; }
-aside button { font-size: 12px; text-align: left; }
+.home-layout { display: grid; grid-template-columns: minmax(0,560px) 320px; gap: 56px; justify-content: center; }
+aside { position: sticky; top: 0; align-self: start; padding-top: 22px; --size: 44px; }
+aside > button { min-height: 40px; font-size: 14px; text-align: left; }
+aside > button .rank { flex: none; min-width: 24px; height: 24px; border-radius: 12px; background: var(--blue); color: white; font-size: 12px; font-weight: 700; line-height: 24px; text-align: center; }
 aside > b { margin-top: 20px; }
+aside .blue { min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12px; }
+aside .blue:hover { opacity: 1; background: #f0f5ff; }
 .banner { justify-self: center; border-radius: 24px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
 .explore { width: min(1460px,100%); margin: 4px auto 0; }
@@ -368,13 +371,14 @@ aside > b { margin-top: 20px; }
 .results .empty { width: min(650px,100%); margin: auto; }
 .suggest { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 16px 0; }
 .suggest b { margin-right: auto; }
-.single { width: min(1180px, 94vw); max-height: 94dvh; overflow: auto; background: white; border-radius: 8px; }
+.single { width: min(1180px, 94vw); max-height: 94dvh; overflow: auto; background: white; border-radius: 16px; }
+/* 글만 있는 글은 사진 칸이 없으니 좁게 연다. */
 .single > a { position: fixed; top: 12px; right: 12px; color: white; font-size: 30px; }
 @media(max-width: 1100px) {
   .explore .grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
 }
 @media(max-width: 995px) {
-  .home-layout { grid-template-columns: minmax(0,470px); }
+  .home-layout { grid-template-columns: minmax(0,560px); }
   aside { display: none; }
 }
 </style>
