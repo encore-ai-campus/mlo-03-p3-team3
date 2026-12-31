@@ -2,7 +2,7 @@ export const groups = {
   현황:['overview'],
   '서비스 통계':['statistics','traffic','content','search','retention','creators'],
   '안전 관제':['posts','anomaly','reports','appeals'],
-  '광고 운영':['adoverview','ads','campaigns','advertisers','newadvertiser','adbilling','adreports'],
+  '광고 운영':['adoverview','adflow','ads','campaigns','advertisers','newadvertiser','adbilling','adreports'],
   '운영 관리':['users','keywords','policies','audit'],
 }
 
@@ -20,6 +20,7 @@ export const sections = {
   reports:['신고·조치','M5 21V4q4-2 7 0t8 0v10q-4 2-8 0t-7 0'],
   appeals:['이의제기·탐지 품질','M10 4l-7 6 7 6M4 10h11q6 0 6 6v4','reports'],
   adoverview:['광고 현황','M3 12h4l3-7 4 14 3-7h4','reports'],
+  adflow:['광고 처리','M4 6h9M4 12h9M4 18h5M16 15l2 2 4-5','reports'],
   ads:['소재 심사','M4 10v4l11 5V5zM7 15.5 8 20h3l-.8-3.2M19 10v4','reports'],
   advertisers:['광고주','M4 21V9h16v12zM3 9l2-5h14l2 5M10 21v-6h4v6','audit'],
   newadvertiser:['광고주 계정 만들기','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M19 8v6M16 11h6','audit'],
