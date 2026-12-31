@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import {
   creatorId, detailPath, listPath, pendingReview, resetReviewKeys, reviewSignature, reviewsPath, submitReview,
 } from '../../src/api/admin/creators'
-import { authorName, canReview, change, mondayOf, percent, series, trend, weekOptions } from '../../src/views/admin/creators'
+import { authorName, canReview, change, mondayOf, percent, series, trend, weekOptions, withPreview } from '../../src/views/admin/creators'
 
 const authorId = '9007199254741091'
 const week = '2026-12-21'
@@ -104,4 +104,12 @@ it('현재 핸들과 닉네임의 빈 값을 다루고 분석가를 조회 역�
   expect(authorName({ author_id: authorId })).toBe('계정 ' + authorId)
   expect(canReview('analyst')).toBe(false)
   expect(canReview('operator')).toBe(true)
+})
+
+it('마감 전 미리 보기 주는 게시됐을 때만 맨 앞에 한 번 더한다', () => {
+  const closed = weekOptions(Date.parse('2026-12-30T03:00:00Z'))
+  expect(closed[0]).toBe('2026-12-21')
+  expect(withPreview(closed, null)).toBe(closed)
+  expect(withPreview(closed, '2026-12-28').slice(0, 2)).toEqual(['2026-12-28', '2026-12-21'])
+  expect(withPreview(closed, '2026-12-21')).toBe(closed)
 })
