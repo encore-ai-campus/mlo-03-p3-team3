@@ -743,9 +743,9 @@ class Visitor(explore.Explorer):
 
     def won(self, to: dict, appeal: dict) -> None:
         """광고를 보고 마음에 들었을 때. 성과 표는 누른 뒤에 한 팔로우와 좋아요만 전환으로 센다."""
-        if to.get("post_id") and self.rng.random() < min(0.9, AD_LIKE * appeal.get("like", 1)):
+        if to.get("post_id") and self.rng.random() < min(1, AD_LIKE * appeal.get("like", 1)):
             self.touch("like", {"id": to["post_id"]}, ad=True)
-        if self.rng.random() < min(0.9, AD_FOLLOW * appeal.get("follow", 1)):
+        if self.rng.random() < min(1, AD_FOLLOW * appeal.get("follow", 1)):
             self.follow_to(to["handle"], "ad")
 
     def post_case(self, case: dict) -> None:
