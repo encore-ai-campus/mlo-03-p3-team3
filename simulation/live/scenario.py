@@ -239,6 +239,9 @@ class Visitor(explore.Explorer):
         self.seen_ads: Counter[int] = Counter()
         self.hidden_ads: set[int] = set()
         self.follows = self.comments = 0
+        # 오래 머무는 방문은 그만큼 더 쓸 수 있다
+        most = (visit.get("social") or {}).get("most")
+        self.most_comments = most or rules.ASSUMED["comments_a_visit"]
         self.tries = 0
         self.send_at = clock.now() + timedelta(seconds=SEND_SECONDS)
         self.badges_at: datetime | None = (
@@ -751,7 +754,7 @@ class Visitor(explore.Explorer):
 
     def comment_ad(self, post: dict, creative: dict) -> list[str]:
         body = words.BOOK.ad_comment(self.rng, self.social["casual"], creative["body"], self.hour)
-        if body is None or self.comments >= rules.ASSUMED["comments_a_visit"]:
+        if body is None or self.comments >= self.most_comments:
             return []
         self.wait(self.rng.randrange(4_000, 20_000))
         self.comments += 1
@@ -855,7 +858,7 @@ class Visitor(explore.Explorer):
 
     def wants_to_comment(self, post: dict) -> bool:
         """댓글이 몰리는 글은 모두에게 같고, 오래된 글에는 잘 달리지 않는다."""
-        if not self.social or self.comments >= rules.ASSUMED["comments_a_visit"]:
+        if not self.social or self.comments >= self.most_comments:
             return False
         if self.is_quiet(post):
             return False

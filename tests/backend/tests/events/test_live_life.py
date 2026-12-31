@@ -223,3 +223,37 @@ def test_server_accepts_a_long_visit(world, monkeypatch):  # noqa: F811
     names = Counter(row[1] for row in live.rows(folder, "requests.csv"))
     assert names["badge_rooms"] > 2
     assert len(live.rows(folder, "life.csv")) == 2 and "몇 시간 머묾" in live.report(folder)
+
+
+# ---- 매일 오는 회원과 읽은 만큼의 댓글 ----
+
+
+def test_steady_people_come_almost_every_day_and_others_stay_the_same():
+    often = {"people": [[0, 99]], "stay": 0.8, "rare": 0.05}
+    plain, more = PLAN | {"life": {"people": [[0, 199]]}}, None
+    more = plain | {"life": plain["life"] | {"steady": often}}
+    day = date(2027, 1, 4)
+    config = {"days": {"2027-01-04": 200, "2027-01-03": 200}, "night": {}, "groups": None}
+    before, after = (live.day_plan(c | config, day) for c in (plain, more))
+    came = [{v["account"] for v in each if v["account"] < 100} for each in (before, after)]
+    assert len(came[1]) > len(came[0]) and len(came[1]) >= 88
+
+    def rest(each):
+        return [(v["id"], v["life"]["stints"]) for v in each if 100 <= v["account"] < 200]
+
+    assert rest(before) == rest(after)
+
+
+def test_comments_and_searches_grow_with_reading():
+    config = PLAN | {"days": {"2027-01-04": 300, "2027-01-03": 300}, "night": {}, "groups": None}
+    config |= {"life": {"people": [[0, 299]]}, "social": 1}
+    visits = live.day_plan(config, date(2027, 1, 4))
+    long = [v for v in visits if v["views"] > 300]
+    short = [v for v in visits if v["views"] < 40]
+
+    def per_view(each, value):
+        return sum(value(v) for v in each) / sum(v["views"] for v in each)
+
+    for value in (lambda v: v["social"]["comments"], lambda v: len(v["queries"])):
+        assert 0.4 < per_view(long, value) / per_view(short, value) < 2.5
+    assert max(v["social"]["most"] for v in long) > 8 == min(v["social"]["most"] for v in short)

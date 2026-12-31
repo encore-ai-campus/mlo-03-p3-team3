@@ -32,6 +32,11 @@ STUDENT_LONG = 2  # 학생은 몇 시간 머무는 사람이 이만큼 더 많�
 FOCUS = {"evening": (6, 18), "long": (5, 20), "open": (1, 4)}
 REST = {"evening": (1, 6), "long": (2, 15), "open": (8, 25)}
 RARE_DAY = 0.35  # 가끔 오는 사람이 하루에 들어올 확률
+USUAL_VISITS = (
+    2.5  # life를 켜지 않은 회원이 하루에 들어오는 횟수의 어림. 방문당 댓글 한도를 나눌 때 쓴다
+)
+TALK = 1.0  # 읽은 글당 댓글을 켜지 않은 회원과 맞추는 배수. 친한 사람과 피로 때문에 달라지는 만큼을 되돌린다
+SEARCH_MOST = 6  # 오래 볼수록 더 찾지만 평소의 이만큼까지만 찾는다
 ABSENT = (0.5, 1.5)  # 결석할 확률은 사람마다 표의 값의 이만큼이다. 평균은 표와 같다
 LIKES = 8.6  # 회원 표의 하루 좋아요 수의 평균. 이보다 많이 누르는 사람은 더, 적게 누르는 사람은 덜 누른다
 # 그날의 형편: (확률, 이용 시간 배수, 반응 배수)
@@ -76,7 +81,13 @@ def people(conf: dict) -> list[int]:
     return sorted({n for first, last in conf["people"] for n in range(first, last + 1)})
 
 
-def person(p: dict, seed: int) -> dict:
+def steady(conf: dict, account: int) -> dict | None:
+    """매일 거의 다 와야 하는 회원의 설정. 빠질 날에도 stay만큼 오고 가끔 오는 사람은 rare만큼만 둔다."""
+    one = conf.get("steady")
+    return one if one and any(a <= account <= b for a, b in one["people"]) else None
+
+
+def person(p: dict, seed: int, often: dict | None = None) -> dict:
     """날이 바뀌어도 같은 것."""
     rng = random.Random(f"life-{seed}-{p['persona_id']}")
     student = p.get("생활단계") == "학생"
@@ -88,8 +99,13 @@ def person(p: dict, seed: int) -> dict:
     rng.shuffle(others)
     more = rng.random() < 0.5  # 관심사는 둘이나 셋이다
     age = float(p.get("나이_만") or 30)
+    style = rng.choices(list(STYLES), share)[0]
+    if often and style == "rare":  # 다른 회원과 다른 값이 흔들리지 않게 난수를 따로 쓴다
+        again = random.Random(f"steady-{seed}-{p['persona_id']}")
+        if again.random() >= often["rare"] / STYLES["rare"][1]:
+            style = again.choices(list(STYLES)[:-1], share[:-1])[0]
     return {
-        "style": rng.choices(list(STYLES), share)[0],
+        "style": style,
         "day": [hour + shift for hour in RHYTHMS[RHYTHM_OF.get(p.get("직업"), "office")]],
         "absent": float(p.get("결석_확률") or 0) * rng.uniform(*ABSENT),
         "jitter": float(p.get("시각_흔들기_분") or 0) * rng.uniform(*ABSENT),
@@ -219,11 +235,20 @@ def posts_today(p: dict, day: date, rng: random.Random, level: float) -> int:
 
 
 def one_day(
-    account: int, p: dict, day: date, holidays: set[date], seed: int, social: float, joins: bool
+    account: int,
+    p: dict,
+    day: date,
+    holidays: set[date],
+    seed: int,
+    social: float,
+    joins: bool,
+    often: dict | None = None,
 ) -> list[dict]:
-    me = person(p, seed)
+    me = person(p, seed, often)
     rng = random.Random(f"life-{seed}-{day}-{p['persona_id']}")
     comes = rng.random() < (RARE_DAY if me["style"] == "rare" else 1 - me["absent"])
+    if often and not comes and me["style"] != "rare":
+        comes = random.Random(f"stay-{seed}-{day}-{p['persona_id']}").random() < often["stay"]
     if not (comes or joins):
         return []
     rest = scenario.day_kind(p, day, holidays) != "active"
@@ -253,9 +278,16 @@ def one_day(
     energy = rules.lognormal(
         random.Random(f"energy-{seed}-{p['persona_id']}"), rules.MEASURED["person_spread"]
     )
-    comments = float(p.get("하루_댓글수") or 0) * min(energy, rules.ASSUMED["energy_limit"])
+    comments = (
+        float(p.get("하루_댓글수") or 0) * min(energy, rules.ASSUMED["energy_limit"]) * social
+    )
+    # 댓글과 검색은 읽은 양에 따라 는다. 켜지 않은 회원이 하루에 보는 글 수를 1로 본다.
+    usual = habit.views * (scenario.REST_SHARE if rest else 1)
+    read = [each / each_post / usual for each in focus]
+    most = rules.ASSUMED["comments_a_visit"]
+    level = min(comments, most * USUAL_VISITS) * TALK
     finds = queries(p, me, plan_day.poisson(
-        rng, float(p.get("하루_검색수") or 0) * me["search"] * by), rng)  # fmt: skip
+        rng, float(p.get("하루_검색수") or 0) * me["search"] * min(sum(read), SEARCH_MOST)), rng)  # fmt: skip
     asked: dict[int, list[str]] = defaultdict(list)
     for query in finds:
         asked[rng.choices(range(len(made)), share)[0]].append(query)
@@ -289,9 +321,9 @@ def one_day(
             },
         }
         if social:
-            most = rules.ASSUMED["comments_a_visit"]
             visit["social"] = {
-                "comments": min(comments * social * by * warm * share[n], most),
+                "comments": level * warm * read[n],
+                "most": round(most * max(1, read[n] * USUAL_VISITS)),
                 "post": writes,
                 "answer": float(p.get("답댓글_확률") or 0),
                 "topic": p.get("자주_다루는_소재") or "일상",
@@ -324,7 +356,7 @@ def apply(
     for account in who:
         mine = one_day(
             account, personas[account], day, holidays, config["seed"],
-            config.get("social", 0), account in joining,
+            config.get("social", 0), account in joining, steady(conf, account),
         )  # fmt: skip
         close = friends(account, personas, who, config["seed"]) if mine else []
         for visit in mine:
