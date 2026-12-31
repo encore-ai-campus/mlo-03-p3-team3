@@ -7,7 +7,7 @@ import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
-import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, placeAds, recall, rememberFeed } from './list'
+import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, interestOf, placeAds, recall, rememberFeed } from './list'
 import RequerySuggestions from '../search/RequerySuggestions.vue'
 import { confirmedEmpty } from '../search/requery'
 import LoadFailed from '../../components/common/LoadFailed.vue'
@@ -322,7 +322,7 @@ function removedHere(id, blocked) {
       </div>
       <template v-for="(item, i) in list" :key="item.id">
         <HiddenNotice v-if="item.unwanted" title="이 게시물을 숨겼어요" note="추천에 다시 나오지 않아요." :restore="() => posts.hide(item.id, false)" @undo="item.unwanted = false" />
-        <PostCard v-else :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" @removed="removed" @unwanted="item.unwanted = true" />
+        <PostCard v-else :post="item" :surface="'home_' + TABS[tab]" :position="i + 1" :interest="tab === '추천' ? interestOf(item, interests) : ''" @removed="removed" @unwanted="item.unwanted = true" />
         <AdCard v-for="ad in ads.filter(slot => slot.after === item.id)" :key="ad.impression_token" v-model:hidden="ad.hidden" :ad="ad" :surface="'home_' + TABS[tab]" :position="i + 2" />
       </template>
       <p v-if="tab === '추천' && list.length && !cursor && !loading" class="empty muted">추천 게시물을 모두 봤어요. 새로고침하면 다른 게시물이 나와요.</p>
@@ -339,7 +339,7 @@ function removedHere(id, blocked) {
       </div>
       <template v-if="interests.length">
         <b class="muted">내 관심 태그</b>
-        <button v-for="tag in interests" :key="tag.name" class="row" @click="search('#' + tag.name)"><b class="grow">#{{ tag.name }}</b></button>
+        <button v-for="tag in interests.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)"><b class="grow">#{{ tag.name }}</b></button>
       </template>
       <b class="muted">지금 많이 쓰는 태그</b>
       <p v-if="!trending.length" class="muted">아직 집계된 태그가 없어요.</p>
