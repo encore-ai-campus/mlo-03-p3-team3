@@ -15,7 +15,7 @@ const props = defineProps({
 const emit = defineEmits(['hidden'])
 const creative = computed(() => props.ad.creative)
 const landing = computed(() => creative.value.landing)
-const link = computed(() => adLink(landing.value, creative.value.headline))
+const link = computed(() => adLink(landing.value, creative.value.headline, creative.value.image_url))
 const image = computed(() => ({ title: creative.value.headline, images: creative.value.image_url ? [creative.value.image_url] : [] }))
 
 // 좋아요·댓글·저장을 하는 글. 서버가 준비하지 못했으면 없다.

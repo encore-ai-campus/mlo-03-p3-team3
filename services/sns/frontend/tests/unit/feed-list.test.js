@@ -84,6 +84,16 @@ it('게시물·프로필 광고는 내부로 연결하고 URL 광고는 시연 �
   expect(['site', 'shop', 'recruit', 'event', '모르는 값'].map(label)).toEqual(Array(5).fill('시연용 가상 광고'))
 })
 
+it('짱구 광고는 해당 계정과 제목만 전용 상세로 연결하고 외부 이미지는 전달하지 않는다', () => {
+  const landing = { type: 'url', handle: 'eaos' }
+  const title = '짱구는 못말려'
+  const image = '/media/posts/2026/12/pending/abc123_t480.webp'
+  expect(list.adLink(landing, title, image).href).toBe('/?demo-ad=eaos#image=' + encodeURIComponent(image))
+  expect(list.adLink(landing, title, 'https://example.org/a.webp').href).toBe('/?demo-ad=eaos')
+  expect(list.adLink(landing, '다른 광고').href).toBe('/TMI-ad-preview.html?demo-ad=all')
+  expect(list.adLink({ ...landing, handle: 'other' }, title).href).toBe('/TMI-ad-preview.html?demo-ad=all')
+})
+
 it('등록된 URL 광고는 대응하는 TMI 미리보기 페이지로 연결한다', () => {
   const landing = { type: 'url', handle: 'ongyeol_knit', url: 'https://shop.example/item' }
   const title = '목이 편한 하프넥 니트'
