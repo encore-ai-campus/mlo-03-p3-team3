@@ -189,12 +189,16 @@ def test_search_is_rate_limited(client):
 # ---- 공개 트렌드 ----
 
 
-def test_trend_tags_show_only_approved_recent_tags(auth_client, client, engine):
+def test_trend_tags_hide_rejected_and_deleted(auth_client, client, engine, monkeypatch):
+    monkeypatch.setattr(service, "TREND_TAG_AUTHORS", 1)
     create(auth_client, tags=["맛집"])
     create(auth_client, tags=["맛집", "카페"])
     create(auth_client, tags=["비밀"])
-    approve_tags(engine, "맛집", "카페")
+    approve_tags(engine, "맛집")  # 카페는 심사 전이다
     with Session(engine) as session:
+        session.execute(
+            update(Hashtag).where(Hashtag.name == "비밀").values(review_status="rejected")
+        )
         session.execute(update(Post).where(Post.id == 1).values(status="deleted"))
         session.commit()
 
