@@ -5,12 +5,15 @@
 - 결과는 tmi_admin.user_interest_scores에 쓴다. 이 표는 이 작업만 쓴다.
 - 최근 7일에 본 글(post)도 함께 둔다. 추천 피드가 이미 본 글을 뒤로 보낼 때 쓴다.
 - 세는 규칙은 feed_daily와 같다. 그쪽 규칙을 바꾸면 여기도 바꾼다(test_user_interest_live.py).
+- 메모리에는 아직 바뀔 수 있는 최근 한 시간의 행동만 둔다. 그 앞은 회원과 글마다 합계 한 줄로
+  줄여 이 서버의 임시 파일(SQLite)에 둔다. 하루치를 모두 들고 있으면 회원이 늘 때 메모리를 넘는다.
 - 다시 켜면 읽은 위치를 버리고 골드 다음 날의 0시부터 새로 읽는다. 그래서 같은 값이 된다.
 """
 
 import os
+import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
@@ -40,6 +43,11 @@ CHECKPOINT = "user-interest-live"
 TOPICS = f"{TOPIC},tmi.comments.changed.v1"
 KST = timedelta(hours=9)
 REACT = timedelta(minutes=REACT_MINUTES)
+# 노출은 30분이 지나면 반응이 더 붙지 않는다. 늦게 오는 기록을 30분 더 기다린 뒤 합계로 줄인다.
+# 이보다 늦은 반응은 지금 관심도에서 빠지고, 다음 날 새벽 골드에는 들어간다.
+OPEN = REACT + timedelta(minutes=30)
+SLICE = 100  # 한 번에 계산하고 저장하는 회원 수
+CHUNKS = 16  # 묶음 하나를 드라이버가 나눠 받는 조각 수
 KEPT = 20  # 회원마다 태그와 글쓴이를 각각 이만큼만 둔다.
 MIN_SEEN = 3  # 이보다 적게 본 태그와 글쓴이는 저장하지 않는다.
 SEEN_DAYS = 7  # 본 글은 이만큼 기억한다. 추천의 인기 글 기간과 같다.
@@ -66,7 +74,10 @@ SAVE = text(
     f"VALUES ({', '.join(':' + name for name in COLUMNS)})"
 )
 CHECK = text("SELECT 1 FROM tmi_admin.user_interest_scores LIMIT 1")
-CLEAR = text("DELETE FROM tmi_admin.user_interest_scores")
+SAVED = text("SELECT DISTINCT user_id FROM tmi_admin.user_interest_scores")
+CLEAR = text("DELETE FROM tmi_admin.user_interest_scores WHERE user_id IN :ids").bindparams(
+    bindparam("ids", expanding=True)
+)
 REMOVE = text(
     "DELETE FROM tmi_admin.user_interest_scores WHERE user_id IN :ids AND interest_type <> 'post'"
 ).bindparams(bindparam("ids", expanding=True))
@@ -74,7 +85,9 @@ REMOVE_POSTS = text(
     "DELETE FROM tmi_admin.user_interest_scores "
     "WHERE user_id = :user AND interest_type = 'post' AND interest_id IN :ids"
 ).bindparams(bindparam("ids", expanding=True))
-LEFT = text("SELECT id FROM tmi.users WHERE status = 'withdrawn'")
+LEFT = text(
+    "SELECT id FROM tmi.users WHERE status = 'withdrawn' AND id IN :ids"
+).bindparams(bindparam("ids", expanding=True))
 POSTS = text(
     "SELECT id, author_id FROM tmi.posts WHERE id IN :ids AND status <> 'ad'"
 ).bindparams(bindparam("ids", expanding=True))
@@ -200,20 +213,43 @@ def interested(
 
 
 class Recent:
-    """골드에 아직 없는 날의 행동. 회원별로 메모리에 두고 event_id가 같으면 한 번만 센다."""
+    """골드에 아직 없는 날의 행동. event_id가 같으면 한 번만 센다.
 
-    def __init__(self) -> None:
+    seen, acts, opened는 최근 OPEN 동안의 것이고, 그 앞은 done에 회원과 글마다 합계로 둔다.
+    """
+
+    def __init__(self, about) -> None:
+        self.about = about  # 글 번호들 → (글쓴이, 태그)
+        self.newest = datetime.min
+        self.settled = datetime.min
         self.seen: dict[int, dict[str, Seen]] = defaultdict(dict)
         self.acts: dict[int, dict[str, Act]] = defaultdict(dict)
-        self.opened: dict[int, dict[str, str]] = defaultdict(dict)  # 상세 → 연 피드 노출
+        # 상세 → (연 피드 노출, 시각)
+        self.opened: dict[int, dict[str, tuple[str, datetime]]] = defaultdict(dict)
+        # 이름이 없는 SQLite 파일은 임시 폴더에 생기고 닫으면 지워진다.
+        # 메모리는 cache_size까지만 쓴다.
+        self.done = sqlite3.connect("", isolation_level=None, check_same_thread=False)
+        self.done.execute("PRAGMA cache_size = -32768")
+        self.done.execute("PRAGMA synchronous = OFF")
+        self.done.execute("PRAGMA journal_mode = OFF")
+        self.done.execute(
+            "CREATE TABLE done (user_id INTEGER, post_id INTEGER, day TEXT, seen INTEGER, "
+            "liked INTEGER, points REAL, PRIMARY KEY (user_id, post_id, day)) WITHOUT ROWID"
+        )
 
     def add(self, rows: Iterable, after: date) -> dict[int, set[int]]:
-        """after보다 뒤의 행동만 담고, 값이 바뀔 수 있는 회원과 그 글을 돌려준다."""
+        """after보다 뒤의 행동만 담고, 값이 바뀔 수 있는 회원과 그 글을 돌려준다.
+
+        시각 순으로 받는다.
+        """
         touched: dict[int, set[int]] = defaultdict(set)
         for row in rows:
             at, user, event = datetime.fromisoformat(row["at"]), row["user_id"], row["event_id"]
             if in_kst(at) <= after:
                 continue
+            self.newest = max(self.newest, at)
+            if self.newest - self.settled >= OPEN * 1.5:  # 밀린 기록을 읽는 동안에도 줄인다.
+                self.settle()
             if row["event_type"] == "post.exposed":
                 shown = timedelta(milliseconds=row["visible_ms"])
                 start = datetime.fromisoformat(row["started"]) if row["started"] else at - shown
@@ -221,7 +257,7 @@ class Recent:
                     row["impression_id"], start, at, row["post_id"], row["visible_ms"]
                 )
             elif row["event_type"] == "post.viewed":
-                self.opened[user][row["impression_id"]] = row["from_impression_id"]
+                self.opened[user][row["impression_id"]] = row["from_impression_id"], at
             else:
                 kind, added = ACTS[row["event_type"]]
                 item = {"follow": row["target_id"], "comment": row["comment_id"]}.get(
@@ -234,44 +270,128 @@ class Recent:
             posts = touched[user]
             if row["post_id"] is not None:
                 posts.add(row["post_id"])
+        self.settle()
         return touched
+
+    def settle(self) -> None:
+        """더 바뀌지 않을 노출을 합계로 줄이고, 그 노출에만 쓰이던 반응을 버린다."""
+        if self.newest == datetime.min:
+            return
+        until = self.settled = self.newest - OPEN
+        ready = [u for u, seen in self.seen.items() if any(s.start < until for s in seen.values())]
+        self.done.execute("BEGIN")
+        for first in range(0, len(ready), SLICE):
+            users = ready[first : first + SLICE]
+            authors, _ = self.about(self.open_posts(users))
+            for user in users:
+                closed = [
+                    (user, s.post_id, in_kst(s.ended).isoformat(), int(point > 0), point)
+                    for s, point in self.points(user, authors)
+                    if s.start < until
+                ]
+                self.done.executemany(
+                    "INSERT INTO done VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT DO UPDATE SET "
+                    "seen = seen + 1, liked = liked + excluded.liked, "
+                    "points = points + excluded.points",
+                    closed,
+                )
+                keep(self.seen, user, lambda s: s.start >= until)
+        self.done.execute("COMMIT")
+        for user in list(self.acts):
+            keep(self.acts, user, lambda act: act.at >= until)
+        for user in list(self.opened):
+            keep(self.opened, user, lambda opened: opened[1] >= until)
+
+    def points(self, user: int, authors: dict[int, int]) -> list[tuple[Seen, float]]:
+        opened = {detail: source for detail, (source, _) in self.opened.get(user, {}).items()}
+        return interested(
+            self.seen.get(user, {}).values(), self.acts.get(user, {}).values(), opened, authors
+        )
 
     def forget(self, until: date) -> None:
         """새 골드에 들어간 날을 버린다."""
         for user in list(self.seen):
-            left = {k: s for k, s in self.seen[user].items() if in_kst(s.ended) > until}
-            if left:
-                self.seen[user] = left
-            else:
-                del self.seen[user]
+            keep(self.seen, user, lambda s: in_kst(s.ended) > until)
         for user in list(self.acts):
-            left = {k: a for k, a in self.acts[user].items() if in_kst(a.at) > until}
-            if left:
-                self.acts[user] = left
-            else:
-                del self.acts[user]
+            keep(self.acts, user, lambda act: in_kst(act.at) > until)
         for user in list(self.opened):
             if user not in self.seen:
                 del self.opened[user]
+        self.done.execute("DELETE FROM done WHERE day <= ?", (until.isoformat(),))
 
-    def posts(self, users: Iterable[int]) -> set[int]:
+    def users(self) -> set[int]:
+        return set(self.seen) | {
+            user for (user,) in self.done.execute("SELECT DISTINCT user_id FROM done")
+        }
+
+    def open_posts(self, users: Iterable[int]) -> set[int]:
         return {s.post_id for user in users for s in self.seen.get(user, {}).values()}
 
-    def counts(self, users: Iterable[int], authors: dict, tags: dict) -> list[tuple]:
+    def counts(self, users: Iterable[int]) -> list[tuple]:
         """골드와 같은 모양: (회원, 종류, 번호, 본 수, 관심 수, 점수)"""
-        total: dict[tuple, list] = defaultdict(lambda: [0, 0, 0.0])
+        users = list(users)
+        open_authors, _ = self.about(self.open_posts(users))
+        found: list[tuple] = []
         for user in users:
-            acts = self.acts.get(user, {}).values()
-            seen = self.seen.get(user, {}).values()
-            for s, point in interested(seen, acts, self.opened.get(user, {}), authors):
-                about = [("author", authors[s.post_id]), ("post", s.post_id)]
-                about += [("tag", tag) for tag in tags.get(s.post_id, ())]
-                for kind, number in about:
-                    count = total[user, kind, number]
-                    count[0] += 1
-                    count[1] += point > 0
-                    count[2] += point
-        return [(*key, *count) for key, count in total.items()]
+            posts: dict[int, list] = defaultdict(lambda: [0, 0, 0.0])
+            for post, *count in self.done.execute(
+                "SELECT post_id, SUM(seen), SUM(liked), SUM(points) FROM done "
+                "WHERE user_id = ? GROUP BY post_id",
+                (user,),
+            ):
+                posts[post] = count
+            for s, point in self.points(user, open_authors):
+                plus(posts[s.post_id], (1, int(point > 0), point))
+            authors, tags = self.about(posts)
+            total: dict[tuple, list] = defaultdict(lambda: [0, 0, 0.0])
+            for post, count in posts.items():
+                if post not in authors:
+                    continue
+                plus(total["author", authors[post]], count)
+                plus(total["post", post], count)
+                for tag in tags.get(post, ()):
+                    plus(total["tag", tag], count)
+            found += [(user, *key, *count) for key, count in total.items()]
+        return found
+
+
+def keep(items: dict[int, dict], user: int, wanted) -> None:
+    """회원의 것 가운데 wanted인 것만 남긴다."""
+    left = {key: item for key, item in items[user].items() if wanted(item)}
+    if left:
+        items[user] = left
+    else:
+        del items[user]
+
+
+def plus(total: list, count: Iterable) -> None:
+    for place, number in enumerate(count):
+        total[place] += number
+
+
+def slices(items: Iterable[int]) -> Iterator[list[int]]:
+    ordered = sorted(items)
+    for first in range(0, len(ordered), SLICE):
+        yield ordered[first : first + SLICE]
+
+
+class Posts:
+    """글의 글쓴이와 태그를 기억해 1분마다 DB에 다시 묻지 않는다. 새 골드가 오면 비운다."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self.clear()
+
+    def clear(self) -> None:
+        self.authors: dict[int, int] = {}
+        self.tags: dict[int, list[int]] = {}
+
+    def __call__(self, posts: Iterable[int]) -> tuple[dict[int, int], dict[int, list[int]]]:
+        if unknown := {post for post in posts if post not in self.authors}:
+            authors, tags = subjects(self.engine, unknown)
+            self.authors |= authors
+            self.tags |= tags
+        return self.authors, self.tags
 
 
 def subjects(engine: Engine, posts: Iterable[int]) -> tuple[dict[int, int], dict[int, list[int]]]:
@@ -288,24 +408,19 @@ def subjects(engine: Engine, posts: Iterable[int]) -> tuple[dict[int, int], dict
     return authors, tags
 
 
-def save(engine: Engine, touched: dict[int, set[int]] | None, rows: list[dict]) -> int:
-    """회원의 태그와 글쓴이는 통째로, 글은 바뀐 것만 바꾼다. touched가 없으면 모두 바꾼다.
+def save(engine: Engine, users: list[int], posts: dict[int, set[int]] | None, rows: list[dict]):
+    """이 회원들의 태그와 글쓴이는 통째로, 글은 바뀐 것만 바꾼다. posts가 없으면 글도 모두 바꾼다.
 
-    읽는 쪽에는 한 번에 바뀐다.
+    회원 한 명의 값은 읽는 쪽에 한 번에 바뀐다.
     """
     now = utcnow()
     with engine.begin() as db:
-        left = set(db.scalars(LEFT))
+        left = set(db.scalars(LEFT, {"ids": users}))
         rows = [row | {"computed_at": now} for row in rows if row["user_id"] not in left]
-        if touched is None:
-            db.execute(CLEAR)
-        else:
-            ids = sorted(touched)
-            for first in range(0, len(ids), 1000):
-                db.execute(REMOVE, {"ids": ids[first : first + 1000]})
-            for user in ids:
-                if touched[user]:
-                    db.execute(REMOVE_POSTS, {"user": user, "ids": sorted(touched[user])})
+        db.execute(CLEAR if posts is None else REMOVE, {"ids": users})
+        for user in users if posts else ():
+            if posts[user]:
+                db.execute(REMOVE_POSTS, {"user": user, "ids": sorted(posts[user])})
         for first in range(0, len(rows), 1000):
             db.execute(SAVE, rows[first : first + 1000])
     return len(rows)
@@ -366,7 +481,8 @@ def parse(messages):
 class Live:
     def __init__(self, spark, lake: Lake, engine: Engine):
         self.spark, self.lake, self.engine = spark, lake, engine
-        self.recent = Recent()
+        self.about = Posts(engine)
+        self.recent = Recent(self.about)
         self.day, self.stamp, self.gold, self.posts = None, 0, None, None
         if not self.renew():
             raise SystemExit("골드의 관심 표가 없습니다. feed_daily를 먼저 실행하세요.")
@@ -408,9 +524,13 @@ class Live:
         return posts
 
     def write(self, batch, number: int) -> None:
-        touched = self.recent.add(batch.toLocalIterator(), self.day)
+        # 밀린 기록을 한꺼번에 읽어도 파티션 사이의 순서가 섞이지 않게 시각 순으로 받는다.
+        # 드라이버는 한 조각씩 통째로 받으므로 잘게 나눈다.
+        rows = batch.repartitionByRange(CHUNKS, "at").sortWithinPartitions("at")
+        touched = self.recent.add(rows.toLocalIterator(), self.day)
         if self.renew():
             self.recent.forget(self.day)
+            self.about.clear()
             touched = None
         saved = self.refresh(touched) if touched is None or touched else 0
         who = "all" if touched is None else len(touched)
@@ -418,24 +538,32 @@ class Live:
 
     def refresh(self, touched: dict[int, set[int]] | None = None) -> int:
         """골드에 최근 행동을 더해 점수를 다시 낸다. touched가 없으면 모든 회원이다."""
-        gold, posts = self.gold, self.posts
         if touched is not None:
-            chosen = self.spark.createDataFrame([(user,) for user in touched], "user_id BIGINT")
-            gold = gold.join(chosen, "user_id", "left_semi")
-            pairs = [(user, post) for user, some in touched.items() for post in some]
+            return sum(self.score(users, touched) for users in slices(touched))
+        members = self.gold.select("user_id").union(self.posts.select("user_id")).distinct()
+        everyone = {row.user_id for row in members.collect()} | self.recent.users()
+        with self.engine.begin() as db:
+            for gone in slices(set(db.scalars(SAVED)) - everyone):
+                db.execute(CLEAR, {"ids": gone})
+        return sum(self.score(users, None) for users in slices(everyone))
+
+    def score(self, users: list[int], touched: dict[int, set[int]] | None) -> int:
+        """회원 몇 명의 점수를 계산해 저장한다. 결과를 나눠 받아 메모리를 적게 쓴다."""
+        gold = self.gold.where(self.gold.user_id.isin(users))
+        posts = self.posts.where(self.posts.user_id.isin(users))
+        if touched is not None:
+            pairs = [(user, post) for user in users for post in touched[user]]
             changed = self.spark.createDataFrame(pairs, "user_id BIGINT, interest_id BIGINT")
             posts = posts.join(changed, ["user_id", "interest_id"], "left_semi")
-        who = self.recent.seen.keys() if touched is None else touched
-        authors, tags = subjects(self.engine, self.recent.posts(who))
         recent = [
             row
-            for row in self.recent.counts(who, authors, tags)
+            for row in self.recent.counts(users)
             if touched is None or row[1] != "post" or row[2] in touched[row[0]]
         ]
         gold.unionByName(posts).createOrReplaceTempView("gold")
         self.spark.createDataFrame(recent, RECENT).createOrReplaceTempView("recent")
         rows = [row.asDict() for row in self.spark.sql(SCORE_SQL).collect()]
-        return save(self.engine, touched, rows)
+        return save(self.engine, users, touched, rows)
 
 
 def start(live: Live, messages, folder: str):
