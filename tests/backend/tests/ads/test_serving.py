@@ -273,6 +273,7 @@ def test_feed_has_one_ad_and_same_items(auth_client, make_ad, engine):
         "landing": {
             "type": "profile",
             "handle": "brand1",
+            "avatar_url": None,
             "post_id": None,
             "url": None,
             "link_type": None,
@@ -537,6 +538,7 @@ def test_post_landing_must_be_visible_and_owned(client, brand, other_client, mak
     assert ads(client)[0]["creative"]["landing"] == {
         "type": "post",
         "handle": "brand1",
+        "avatar_url": None,
         "post_id": mine,
         "url": None,
         "link_type": None,
