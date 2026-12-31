@@ -267,7 +267,7 @@ erDiagram
 | posts | U06·U07·U09 | IDX(status, created_at, id), IDX(author_id, created_at, id) | 피드 커서는 `(created_at, id)`로 정렬합니다. `hidden`은 작성자에게만 사유와 함께 보입니다(R04). `background_color`는 사진 없는 글의 카드 배경색이고, 글자색은 화면이 밝기로 정합니다. |
 | comments | U10 | IDX(post_id, status, created_at, id), IDX(author_id, created_at), IDX(parent_id, created_at, id) | 게시물이 `active`가 아니면 새 댓글을 거부합니다(앱 검사). 답글은 한 단계만 두고 `parent_id`는 항상 원댓글을 가리킵니다(앱 검사). |
 | post_likes | U11 | PK(post_id, user_id), IDX(user_id, created_at) | 좋아요는 PUT, 취소는 DELETE입니다. 반복 요청에도 행은 1개뿐입니다. |
-| hashtags | U12·U15 | UK(name) | `review_status=approved`인 태그만 공개 인기 태그에 나옵니다(U15). |
+| hashtags | U12·U15 | UK(name) | `review_status=rejected`인 태그는 공개 인기 태그에 나오지 않습니다(U15). |
 | post_hashtags | U12 | PK(post_id, hashtag_id), IDX(hashtag_id, post_id) | 글을 수정하면 이 행들을 다시 계산합니다. 한 글에 최대 5개입니다. |
 | media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
 | bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
