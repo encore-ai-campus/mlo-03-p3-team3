@@ -2,7 +2,7 @@
 
 import os
 from argparse import ArgumentParser
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import search_conversion
 from ad_mart import session
@@ -254,19 +254,11 @@ def reused_ids(lake: Lake, starts, day: date) -> int:
     return other.join(today, "search_id", "left_semi").distinct().count()
 
 
-def build(lake: Lake, engine: Engine, day: date) -> int:
-    """그날 검색과 다음 날의 후속 행동까지 읽고, 품질 검사를 통과한 날짜만 저장한다."""
+def facts(lake: Lake, days: list[date], day: date, end: datetime):
+    """그날 검색 한 번에 한 행. end(UTC)까지의 후속 행동을 붙인다. (행, 함께 저장해 둔 표)를 준다."""
     from pyspark.sql import functions as F
 
     spark = lake.spark
-    if not complete(lake, day):
-        raise SystemExit(f"{day}의 검색 원천이 없습니다. lake_daily를 먼저 실행하세요.")
-    days = [day]
-    if complete(lake, day + ONE_DAY):
-        days.append(day + ONE_DAY)
-    elif day < yesterday():
-        raise SystemExit(f"{day} 다음 날의 lake_daily가 끝나지 않았습니다.")
-    require_silver(engine, input_days(lake, "searches", days))
     for name in SOURCES:
         frame = lake.read(f"{CLEAN}/{name}", input_days(lake, name, days), merge=True)
         if name == "post_exposures" and "exposed_at" not in frame.columns:
@@ -293,11 +285,28 @@ def build(lake: Lake, engine: Engine, day: date) -> int:
     clicks = spark.sql(CLICKS_SQL).cache()
     clicks.createOrReplaceTempView("clicks")
     spark.sql(AFTER_SQL).createOrReplaceTempView("after_click")
-    end = bounds(days[-1])[1].strftime("%Y-%m-%d %H:%M:%S")
     query = FACT_SQL.format(
-        end=end, day=day, current_list=listed is not None and listed >= day
+        end=end.strftime("%Y-%m-%d %H:%M:%S"),
+        day=day,
+        current_list=listed is not None and listed >= day,
     )
-    rows = spark.sql(query).cache()
+    return spark.sql(query), (starts, clicks)
+
+
+def build(lake: Lake, engine: Engine, day: date) -> int:
+    """그날 검색과 다음 날의 후속 행동까지 읽고, 품질 검사를 통과한 날짜만 저장한다."""
+    from pyspark.sql import functions as F
+
+    if not complete(lake, day):
+        raise SystemExit(f"{day}의 검색 원천이 없습니다. lake_daily를 먼저 실행하세요.")
+    days = [day]
+    if complete(lake, day + ONE_DAY):
+        days.append(day + ONE_DAY)
+    elif day < yesterday():
+        raise SystemExit(f"{day} 다음 날의 lake_daily가 끝나지 않았습니다.")
+    require_silver(engine, input_days(lake, "searches", days))
+    rows, (starts, clicks) = facts(lake, days, day, bounds(days[-1])[1])
+    rows = rows.cache()
     try:
         sizes = rows.selectExpr(
             "count(*) AS n", "count(DISTINCT search_id) AS ids"

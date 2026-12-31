@@ -1,0 +1,104 @@
+"""오늘 끝난 시간까지의 검색 품질을 낮 동안 잠정값으로 보여 주는 Spark 배치다.
+
+- 오늘 받은 이벤트를 정리해 TODAY_DIR에 두고 실행할 때마다 새로 쓴다. 확정 폴더는 읽기만 한다.
+- search_quality_hourly의 오늘 행은 모두 is_provisional=1이다. 다음 날 새벽 배치가 확정값으로 바꾼다.
+- 새벽 배치가 보는 실행 이력(lake_daily, search_daily)과 품질 검사 결과는 쓰지 않는다.
+- 다른 배치가 돌고 있으면 건너뛴다(run_batch.sh). 자세한 기준은 SEARCH_QUALITY_HOURLY.md에 있다.
+"""
+
+import os
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
+
+import search_daily
+import search_quality_hourly as quality
+from ad_mart import session
+from daily import bounds, no_events, recorded, show, utcnow, yesterday
+from lake import RAW, Lake
+from lake_daily import judged, received, refine
+from quality import missing_in_db
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
+
+JOB = "today_search"
+
+
+def today() -> date:
+    return yesterday() + timedelta(days=1)
+
+
+class Today(Lake):
+    """오늘 것만 따로 두고, 지난 날은 확정 폴더에서 읽는다. 지난 날은 쓰지 못한다."""
+
+    def __init__(self, lake: Lake, root: str, day: date):
+        self.past, self.day = lake, day
+        super().__init__(lake.spark, root)
+
+    def path(self, table: str, day: date | None = None) -> str:
+        return super().path(table, day) if day == self.day else self.past.path(table, day)
+
+    def write(self, frame, table: str, day: date | None, *by: str) -> None:
+        if day != self.day:
+            raise ValueError(f"오늘이 아닌 날은 쓰지 않습니다: {table} {day}")
+        super().write(frame, table, day, *by)
+
+    def read(self, table: str, days: Iterable[date], merge: bool = False):
+        days = list(days)
+        past = [day for day in days if day != self.day and self.past.has(table, day)]
+        found = [self.past.read(table, past, merge)] if past else []
+        if self.day in days:
+            reader = self.spark.read.option("basePath", f"{self.root}/{table}")
+            found.append(reader.parquet(self.path(table, self.day)))
+        first, *rest = found
+        for frame in rest:
+            first = first.unionByName(frame, allowMissingColumns=True)
+        return first
+
+    def clear(self) -> None:
+        self.fs.delete(self.hadoop.Path(self.root), True)
+
+
+def build(lake: Today, engine: Engine, day: date, now: datetime) -> int:
+    from pyspark.sql import functions as F
+
+    lake.clear()
+    messages = received(lake.spark, day).cache()
+    if messages.isEmpty():
+        raise no_events(day)
+    lake.write(messages, RAW, day, "event_type")
+    messages.unpersist()
+    rows = judged(lake.read(RAW, [day]), day).cache()
+    refine(lake, rows, [day], [day])
+    rows.unpersist()
+
+    # 아직 끝나지 않은 시간은 검색이 적은 것처럼 보이므로 뺀다.
+    hour = f"{now.replace(minute=0, second=0, microsecond=0)}"
+    facts, used = search_daily.facts(lake, [day], day, now)
+    facts = facts.where(F.col("searched_at") < F.lit(hour).cast("timestamp")).cache()
+    if not (count := facts.count()):
+        return 0
+    made = quality.aggregate(facts, day, count)
+    for frame in (facts, *used):
+        frame.unpersist()
+    if missing_in_db(engine, "tmi.search_keywords", (row["keyword_id"] for row in made)):
+        raise SystemExit(f"{day} 검색어 사전에 없는 번호가 있어 저장하지 않았습니다.")
+    if day != today():  # 자정을 넘겼으면 새벽 배치의 몫이다.
+        raise SystemExit(f"{day}이 끝나 잠정값을 저장하지 않았습니다.")
+    return quality.save(engine, day, [row | {"is_provisional": True} for row in made], utcnow())
+
+
+def main() -> None:
+    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
+    now, day = utcnow(), today()
+    if now.replace(minute=0, second=0, microsecond=0) <= bounds(day)[0].replace(tzinfo=None):
+        raise SystemExit("오늘 끝난 시간이 아직 없습니다.")
+    with recorded(engine, JOB, day) as run:
+        spark = session(f"tmi-today-search {day}")
+        lake = Today(Lake(spark, os.environ["LAKE_DIR"]), os.environ["TODAY_DIR"], day)
+        run["rows"] = build(lake, engine, day, now)
+        show(day, {"search_quality_hourly(잠정)": run["rows"]})
+        spark.stop()
+
+
+if __name__ == "__main__":
+    main()

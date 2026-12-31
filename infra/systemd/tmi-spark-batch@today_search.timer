@@ -1,0 +1,11 @@
+# 낮 동안 3시간마다 오늘의 검색 품질을 잠정값으로 갱신한다. 새벽 배치와 매시 00~13분을 피한다.
+[Unit]
+Description=TMI Spark batch timer (today_search)
+
+[Timer]
+OnCalendar=*-*-* 09,12,15,18,21:20:00 Asia/Seoul
+# 놓친 회차는 다음 회차가 같은 범위를 다시 계산하므로 뒤늦게 실행하지 않는다.
+Persistent=false
+
+[Install]
+WantedBy=timers.target
