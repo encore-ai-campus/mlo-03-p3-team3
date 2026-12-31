@@ -4,8 +4,8 @@ TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 
 
 [빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
-> [v0.32.4](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.32.4) 기준 · 2026-12-31
-> 콘텐츠 관제에서 안전 관제 Spark 배치의 기준일과 규칙별 적중, 사건, 확정, 오탐을 함께 확인할 수 있습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.33.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.33.0) 기준 · 2026-12-31
+> 관리자 계정 성장 분석에서 마감 전 이번 주에 미리 집계한 잠정 주를 고를 수 있고, 작성자 주간 배치에 손으로 한 번 돌리는 미리 보기 옵션을 더했습니다. 발행 지점과 소비처를 대조한 이벤트 목록 문서를 추가했습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 로컬에서 실행하기
 
