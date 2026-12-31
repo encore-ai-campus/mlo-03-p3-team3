@@ -39,6 +39,9 @@ pipeline {
             steps {
                 script {
                     env.TMI_STEP = 'PR labels'
+                    // 지난번에 전환을 마친 배포('frontend blue -> green (IP) 커밋'). 같은 커밋으로 또 시작했는지 볼 때 쓴다.
+                    def last = currentBuild.previousSuccessfulBuild?.description ?: ''
+                    env.TMI_LAST = last.startsWith('전환 완료 | ') ? last.substring('전환 완료 | '.length()) : ''
                     env.EXPECTED_SLOT = sh(returnStdout: true, script: 'python3 scripts/web_deploy.py decide "$TARGET" "$DEPLOY_SHA"').trim()
                     if (!(env.EXPECTED_SLOT in ['blue', 'green', 'skip'])) { env.TMI_FAIL_CODE = 'decision'; error('Invalid PR decision') }
                     env.DECISION = env.EXPECTED_SLOT == 'skip' ? 'skip' : 'deploy'
@@ -105,7 +108,11 @@ pipeline {
     post {
         success {
             script {
-                if (env.DECISION == 'skip') { currentBuild.description = "${params.TARGET} 배포 생략 | ${env.DEPLOY_SHA.take(8)}" }
+                if (env.DECISION == 'skip') {
+                    // 같은 커밋이 세 번째로 시작해도 알아보도록 배포한 기록을 이어 둔다.
+                    currentBuild.description = env.TMI_LAST?.endsWith(env.DEPLOY_SHA.take(8)) ? "전환 완료 | ${env.TMI_LAST}"
+                        : "${params.TARGET} 배포 생략 | ${env.DEPLOY_SHA.take(8)}"
+                }
             }
         }
         failure {

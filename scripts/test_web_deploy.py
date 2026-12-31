@@ -83,6 +83,23 @@ class DeployTest(unittest.TestCase):
         self.replies["stats"] = GREEN_ACTIVE
         self.assertIn("대기 슬롯 상태 불일치", self.failed("decide", "backend", SHA))
 
+    def test_second_run_of_a_finished_deploy_is_skipped(self):
+        done = f"backend blue -> green (192.0.2.2) {SHA[:8]}"
+        self.replies["stats"] = GREEN_ACTIVE
+        with patch.dict(os.environ, TMI_LAST=done):
+            self.assertEqual(self.run_main("decide", "backend", SHA), "skip")
+            # 되돌려서 green이 다시 대기 쪽이면 같은 커밋도 배포한다.
+            self.replies["stats"] = BLUE_ACTIVE
+            self.assertEqual(self.run_main("decide", "backend", SHA), "green")
+        self.replies["stats"] = GREEN_ACTIVE
+        for other in (
+            done.replace(SHA[:8], "b" * 8),
+            done.replace("blue -> green", "green -> blue"),
+            "",
+        ):
+            with patch.dict(os.environ, TMI_LAST=other):
+                self.assertIn("대기 슬롯 상태 불일치", self.failed("decide", "backend", SHA))
+
     def test_other_commits_are_skipped(self):
         self.assertEqual(self.run_main("decide", "frontend", SHA), "skip")
         self.replies["github"] = [pull(GOOD, merge_commit_sha="b" * 40)]
