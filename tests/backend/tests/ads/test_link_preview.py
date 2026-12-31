@@ -163,7 +163,7 @@ def test_kept_page_is_reused_when_the_site_starts_blocking(site, monkeypatch):  
 
 
 def test_dropped_connection_is_read_once_more(site, monkeypatch):  # noqa: F811
-    web = Web(monkeypatch, {URL: html(PAGE)})
+    web = Web(monkeypatch, {URL: html("<title>제목</title>")})
     real, calls = link_preview._Pinned.getresponse, []
 
     def flaky(self):
