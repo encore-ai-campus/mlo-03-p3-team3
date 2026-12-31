@@ -338,6 +338,15 @@ class FakeClient:
     def __init__(self, clock: VirtualClock, log: Log, rng: random.Random, visit: dict) -> None:
         self.clock, self.log, self.rng = clock, log, rng
         self.newcomer = visit["member"] if visit["join"] else None
+        # 지난 방문 뒤에 온 알림. 글 한두 개에 좋아요와 댓글이 붙은 정도로 지어낸다.
+        at = (clock.now() - timedelta(minutes=5)).isoformat()
+        self.alerts = [
+            {
+                "id": n, "type": kind, "target_type": "user" if kind == "follow" else "post",
+                "target_id": n + 1, "read": False, "created_at": at, "actor": {"handle": f"writer{n}"},
+            }
+            for n, kind in enumerate(rng.choices(("like", "comment", "follow"), (7, 2, 1), k=rng.randint(0, 3)))
+        ]  # fmt: skip
 
     def post(self, number: int) -> dict:
         rng = random.Random(f"fake-{number}")
@@ -375,6 +384,15 @@ class FakeClient:
     def page(self, count: int) -> list[dict]:
         return [self.post(int(5000 * self.rng.random() ** 2) + 1) for _ in range(count)]
 
+    def latest(self) -> list[dict]:
+        """2분에 하나씩 글이 올라온다고 보고, 같은 때에는 모두에게 같은 글을 준다."""
+        now = self.clock.now()
+        newest = int(now.timestamp() // 120)
+        return [
+            self.post(n) | {"created_at": datetime.fromtimestamp(n * 120, UTC).isoformat()}
+            for n in range(newest, newest - 20, -1)
+        ]
+
     def call(
         self, name: str, method: str, path: str, body=None, more: dict | None = None
     ) -> tuple[int, dict | None]:
@@ -388,12 +406,16 @@ class FakeClient:
         self.clock.sleep(ms / 1000)
         if name == "feed":
             ads = [self.ad()] if "ads=true" in path and self.rng.random() < 0.7 else []
-            return 200, {"items": self.page(20), "next_cursor": "next", "ads": ads}
+            new = "tab=latest" in path and "cursor=" not in path
+            return 200, {
+                "items": self.latest() if new else self.page(20), "next_cursor": "next", "ads": ads,
+            }  # fmt: skip
         if name == "search":
             found = self.page(self.rng.choice((0, 3, 20)))
             scope = "all" if "scope=all" in path else "other"
             more = "next" if "scope=posts" in path and len(found) == 20 else None
             return 200, {
+                "counts": {"posts": len(found), "users": 0, "tags": 0},
                 "items": [] if scope == "all" else found,
                 "sections": {"posts": found[:5]},
                 "next_cursor": more,
@@ -404,6 +426,17 @@ class FakeClient:
             return 200, post | {"media": [{"kind": kind}] if kind else []}
         if name == "profile":
             return 200, {"handle": "me"}
+        if name in ("alerts", "badge_alerts"):
+            return 200, {"items": self.alerts, "unread_count": len(self.alerts)}
+        if name == "read_alerts":
+            self.alerts = [a for a in self.alerts if a["id"] not in body.get("ids", [a["id"]])]
+            return 204, None
+        if name in ("trend_tags", "my_tags"):
+            return 200, {"items": [{"name": word} for word in ("카페", "여행", "운동", "독서")]}
+        if name in ("tag_posts", "bookmarks"):
+            return 200, {"items": self.page(20), "next_cursor": None}
+        if name == "fix_comment":
+            return 200, {"id": 1}
         if name in ("write", "comment", "reply", "report"):
             return 201, {"id": 1}
         if name == "events":
@@ -641,6 +674,8 @@ def day_plan(config: dict, day: date) -> list[dict]:
             visit["who"] = personas[visit["account"]]["persona_id"]
     if config.get("ads"):
         add_ads(visits, personas, plan_day.load("ad_traits.csv"))
+        for visit in visits:
+            visit["ad_effects"] = config.get("ad_effects")
     if more := addon(config):
         more.prepare(visits, personas, config, day)
     if firms := config.get("companies"):
@@ -705,13 +740,21 @@ def dry_run(config: dict, day: date, root: Path) -> Path:
         for row in groups.rows(plan_day.load("personas_v2.csv"), config["groups"], day):
             log.row("groups.csv", *row)
     visits = day_plan(config, day)
+    can = [name for name in features.KNOWN if name not in config.get("off", [])]
+    for visit in visits:
+        visit["can"] = can  # 서비스에 새 기능이 모두 배포됐다고 본다
     for row in life.rows(visits):
         log.row("life.csv", *row)
-    for visit in visits:
+    ads_today: dict[int, Counter[int]] = defaultdict(Counter)
+    for visit in visits:  # 다시 오기로 한 방문이 뒤에 더해진다
+        visit["ads_today"] = ads_today[visit["account"]]
         clock = VirtualClock(visit["start"])
         client = FakeClient(clock, log, random.Random(f"fake-{visit['id']}"), visit)
         visitor(visit, client, clock, log).run()
         log.visit(visit, visit["start"], clock.now().timestamp(), "done")
+        if back := visit.get("life") and life.come_back(visit, clock.now().timestamp(), visits):
+            visits.append(back)
+            log.row("life.csv", *life.rows([back])[0])
     return folder
 
 
@@ -790,6 +833,9 @@ def run(
         for account, action, post_id in rows(path.parent, path.name):
             if action in ("undislike", "unlike", "unbookmark"):
                 undone[int(account)].add(int(post_id))
+    ads_today: dict[str, Counter[int]] = defaultdict(Counter)  # 다시 켜도 이어서 센다
+    for visit_id, creative, *_ in rows(folder, "ads.csv"):
+        ads_today[visit_id.split("-")[1]][int(creative)] += 1
     claimed = folder / "claimed.txt"
     done = set(claimed.read_text(encoding="utf-8").split()) if claimed.exists() else set()
     waiting = deque(visit for visit in visits if visit["id"] not in done)
@@ -842,12 +888,17 @@ def run(
 
     visitor = getattr(addon(config), "Visitor", Visitor)
 
+    returning: deque[dict] = deque()  # 반응을 받아 다시 오기로 한 방문. 다시 켜면 잊는다
+
     def work(visit: dict) -> None:
         begin, result = time.time(), "error"
         try:
             visit["undone"] = undone[visit["account"]]
+            visit["ads_today"] = ads_today[visit["id"].split("-")[1]]
             visitor(visit, clients[visit["account"]], clock, log).run()
             result = "done"
+            if visit.get("back"):
+                returning.append(visit)
         except Stopped:
             result = "stopped"
         except Exception as error:  # 한 방문의 오류가 나머지를 멈추지 않게 한다
@@ -863,6 +914,11 @@ def run(
             break
         (root / "heartbeat").write_text(str(int(time.time())), encoding="utf-8")
         active = {account: thread for account, thread in active.items() if thread.is_alive()}
+        while returning:
+            if back := life.come_back(returning.popleft(), time.time(), visits):
+                visits.append(back)
+                log.row("life.csv", *life.rows([back])[0])
+                waiting = deque(sorted([*waiting, back], key=lambda visit: visit["start"]))
         begun = 0
         for visit in list(waiting):
             now = time.time()

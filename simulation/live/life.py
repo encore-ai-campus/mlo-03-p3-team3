@@ -44,6 +44,8 @@ MOODS = {"busy": (0.2, 0.5, 0.85), "usual": (0.6, 1.0, 1.0), "free": (0.2, 1.4, 
 CHECK_BACK = 0.5  # 글을 올린 뒤 반응을 보러 잠깐 다시 오는 비율
 LOVES = (2.0, 1.6, 1.3)  # 첫째, 둘째, 셋째 관심사 글에 반응하는 배수
 HATES = 0.3  # 싫어하는 소재의 글에 반응하는 배수
+# 글을 많이 쓰는 사람과 적게 쓰는 사람의 차이. 하루 세 개까지만 써서 전체는 조금 줄어든다
+WRITERS = 0.7
 SEARCH_SHARE = (6, 3, 1)  # 검색어를 관심사에서 고르는 비중
 FRIENDS = (5, 15)
 
@@ -115,6 +117,7 @@ def person(p: dict, seed: int, often: dict | None = None) -> dict:
         * math.sqrt(float(p.get("하루_좋아요수") or LIKES) / LIKES),
         "detail": rules.lognormal(rng, 0.3),
         "search": rules.lognormal(rng, 0.4),
+        "write": rules.lognormal(rng, WRITERS),
     }
 
 
@@ -257,7 +260,7 @@ def one_day(
         return []
     habit = scenario.HABITS[p["활동_유형"]]
     # 글은 게시 창에 가까운 방문에서 쓴다.
-    writes = posts_today(p, day, rng, social) if social else 0
+    writes = posts_today(p, day, rng, social * me["write"]) if social else 0
     low, high = plan_day.window(p.get("게시_창") or p["활동창"])
     near = sorted(range(len(times)), key=lambda n: abs(times[n][0] - (low + high) / 2))
     writing = set(near[:writes])
@@ -314,6 +317,7 @@ def one_day(
                 "pull": me["pull"],
                 "since": before,  # 이때부터 온 알림만 새 알림이다
                 "check": way == "check",
+                "bio": p.get("기존_자기소개") or "",
             },
         }
         if social:
@@ -359,6 +363,47 @@ def apply(
             visit["life"]["friends"] = close
         out += mine
     return sorted(out, key=lambda visit: (visit["start"], visit["id"]))
+
+
+def length(visit: dict) -> int:
+    return sum(map(sum, visit["life"]["stints"]))
+
+
+def come_back(visit: dict, now: float, visits: list[dict]) -> dict | None:
+    """반응을 받은 사람이 나중에 잠깐 다시 오는 방문. visits는 그날의 계획이다.
+
+    하루에 한 번만 하고, 그 사람의 다른 방문과 30분 넘게 떨어진 때에만 한다.
+    """
+    wanted = visit.pop("back", None)
+    base = visit["id"].rsplit("-", 1)[0]
+    if not wanted or visit["id"].endswith("-back"):
+        return None
+    start, gap = now + wanted, scenario.VISIT_GAP * 60
+    size = random.Random(f"back-{visit['id']}").randint(60, 240)
+    local = datetime.fromtimestamp(start, plan_day.KST)
+    if (
+        local.hour * 60 + local.minute > LAST - 5
+        or local.day != datetime.fromtimestamp(now, plan_day.KST).day
+    ):
+        return None
+    for other in visits:
+        if other["account"] == visit["account"] and other.get("life") and other is not visit:
+            if other["id"] == f"{base}-back":
+                return None
+            if other["start"] - gap < start + size and start < other["start"] + length(other) + gap:
+                return None
+    return (
+        visit
+        | {
+            "id": f"{base}-back",
+            "start": start,
+            "join": False,
+            "views": 20,
+            "queries": [],
+            "life": visit["life"] | {"stints": [[size, 0]], "since": now, "check": True},
+        }
+        | ({"social": visit["social"] | {"post": False}} if visit.get("social") else {})
+    )
 
 
 def rows(visits: list[dict]) -> list[tuple]:

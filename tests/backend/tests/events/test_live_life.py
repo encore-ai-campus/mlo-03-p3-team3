@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -173,26 +173,6 @@ def test_the_longer_they_stay_the_less_they_react(tmp_path):
     assert person.interest(cafe) < before * 0.6
 
 
-def test_new_alerts_open_the_post_and_old_ones_do_not(tmp_path):
-    class Alerts(Screen):
-        def call(self, name, *args):
-            got = super().call(name, *args)
-            if name != "alerts":
-                return got
-            row = {"target_type": "post", "target_id": 77, "read": False}
-            return 200, {
-                "items": [row | {"created_at": datetime.fromtimestamp(at, UTC).isoformat()}]
-            }
-
-    at = 1_799_999_000
-    for since, opened in ((at - 1, True), (at + 1, False)):
-        v = living([[60, 0]])
-        v["life"] |= {"since": since, "check": True}
-        client, *_ = browse(v, tmp_path, Alerts)
-        first = client.asked[: [name for _, name, *_ in client.asked].index("feed")]
-        assert (("post", "/api/posts/77") in [(name, path) for _, name, path, _ in first]) is opened
-
-
 # ---- 팔로잉 탭 ----
 
 
@@ -241,7 +221,7 @@ def test_server_accepts_a_long_visit(world, monkeypatch):  # noqa: F811
     assert {row[3] for row in live.rows(folder, "batches.csv")} == {"0"}
     assert {row[2] for row in live.rows(folder, "requests.csv")} <= {"200", "201", "202", "204"}
     names = Counter(row[1] for row in live.rows(folder, "requests.csv"))
-    assert names["alerts"] == 2 and names["badge_rooms"] > 2
+    assert names["badge_rooms"] > 2
     assert len(live.rows(folder, "life.csv")) == 2 and "몇 시간 머묾" in live.report(folder)
 
 
