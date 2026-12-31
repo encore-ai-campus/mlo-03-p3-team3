@@ -200,7 +200,10 @@ def sent(monkeypatch) -> list[dict]:
     return messages
 
 
-def test_every_page_records_what_was_shown_and_why(auth_client, other_client, engine, sent):
+def test_every_page_records_what_was_shown_and_why(
+    auth_client, other_client, engine, sent, monkeypatch
+):
+    monkeypatch.setattr(settings, "feed_interest_percent", 0)
     liked = set(add_posts(engine, "tester2", 5, likes=5))
     add_posts(engine, "tester2", 60, days_old=30)
 
