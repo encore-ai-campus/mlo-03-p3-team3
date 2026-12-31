@@ -75,6 +75,17 @@ SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합�
 
 ### 데이터 파이프라인과 Spark 자동 설치
 
+**지금은 Jenkins 없이 각 서버가 스스로 설치합니다.** [auto_install.sh](auto_install.sh)를 한 번 켜 두면 09~22시에 매시간 `main`을 확인합니다.
+
+| 서버 | 설치하는 것 | 확인 시각 |
+| --- | --- | --- |
+| `gateway` | Spark | 매시 28분 |
+| `fastapi-01` | 발행기, 컨슈머 | 매시 35분 |
+| `fastapi-02` | 발행기, 컨슈머 | 매시 45분 |
+
+- 바뀐 코드의 판단과 `hold.txt`의 쉬는 시간은 아래 Jenkins 방식과 같습니다. 설치에 실패한 커밋은 다시 설치하지 않고, `SparkBatchFailed` 경보로 알립니다.
+- 끌 때는 그 서버에서 `auto_install.sh off spark` 또는 `off data`를 실행합니다. 아래의 Jenkins 예약을 켜기 전에 먼저 끕니다.
+
 [Jenkinsfile.data](Jenkinsfile.data) 하나를 두 작업이 함께 씁니다. 지난번 성공한 빌드 뒤에 설치할 코드가 바뀌었을 때만 설치합니다([data_deploy.py](../../scripts/data_deploy.py)). 문서와 시험만 바뀌면 건너뜁니다.
 
 | 작업 설정 | `data-pipelines` | `spark` |
@@ -89,7 +100,6 @@ SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합�
 - 설치에 실패한 커밋은 저절로 다시 설치하지 않습니다. 원인을 고친 새 커밋을 올리거나 직접 `Build with Parameters`를 누릅니다. 쉬는 시간은 직접 눌러도 지킵니다.
 - 직접 누르면 `data`는 바뀐 코드가 없어도 다시 설치합니다. Spark는 같은 커밋이면 설치기가 `already installed`로 끝내므로 멈춘 실시간 작업을 살리지 못합니다.
 - 새 Spark 배치는 파일만 설치하고 예약은 켜지 않습니다.
-- **지금 Spark는 Jenkins 없이 설치합니다.** 공용 Jenkins에 `gateway`가 등록되지 않아, gateway가 [auto_install.sh](../spark/auto_install.sh)로 `main`을 직접 확인합니다. 바뀐 코드 판단과 쉬는 시간은 이 절과 같습니다. Jenkins의 `spark` 작업을 만들기 전에 `auto_install.sh off`로 먼저 끕니다.
 - 다음 변경은 준비를 마칠 때까지 `hold.txt`로 막습니다: `tmi-search-batch@*.timer` 내용, 먼저 필요한 DB 열과 권한, 체크포인트 이름, 앞 작업의 새 파일이 있어야 하는 배치.
 - Kafka 브로커와 Debezium은 여기서 설치하거나 다시 켜지 않습니다.
 

@@ -9,7 +9,7 @@
 | --- | --- |
 | [prepare_vm.sh](prepare_vm.sh) | `gateway`에 Kafka 연결 파일, Python 패키지, 접속 정보 폴더를 준비합니다 |
 | [install_spark.sh](../jenkins/install_spark.sh) | 새 코드를 설치하고, 실패하면 이전 코드로 되돌립니다 |
-| [auto_install.sh](auto_install.sh) | `main`의 Spark 코드가 바뀌면 gateway가 스스로 설치하게 합니다. 09~22시 매시 28분에 확인하고, [쉬는 시간](../jenkins/hold.txt)을 지킵니다. 켜기 `on`, 끄기 `off` |
+| [auto_install.sh](../jenkins/auto_install.sh) | `main`의 새 Spark 코드를 gateway가 스스로 설치합니다([설명](../jenkins/README.md#데이터-파이프라인과-spark-자동-설치)) |
 
 ## VM 크기
 
