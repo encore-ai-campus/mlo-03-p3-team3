@@ -126,6 +126,11 @@ def decide(target: str, sha: str) -> str:
         raise RuntimeError("Expected one deploy slot")
     slot = slots.pop().split()[-1]
     if standby(target) != slot:
+        # 한 번 병합해도 작업이 두 번 시작될 때가 있다. 방금 배포를 마친 커밋이면 조용히 끝낸다.
+        # 되돌린 뒤에는 이 슬롯이 다시 대기 쪽이라 여기 오지 않고 새로 배포한다.
+        last = os.environ.get("TMI_LAST", "")
+        if f"-> {slot} " in last and last.endswith(sha[:8]):
+            return "skip"
         raise RuntimeError(f"deploy: {target}: {slot} is not healthy standby")
     git("cat-file", "-e", f"{sha}:infra/jenkins/install_{target}.sh")
     return slot
