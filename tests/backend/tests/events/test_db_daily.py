@@ -5,8 +5,10 @@
 
 import json
 import re
+from contextlib import nullcontext
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import creator_weekly
 import db_daily as job
@@ -183,6 +185,46 @@ def test_a_finished_copy_never_changes(spark, store, db):
     assert made["clean/post_likes"] == 0
     later = rows(store, "clean/posts", DAY + timedelta(days=1))
     assert {row["post_status"] for row in later} == {"hidden"}
+
+
+def test_a_day_with_old_column_names_is_made_again_from_its_copy(spark, store, db):
+    """#518 전에 만든 날과 이름이 다르면 Hive에 함께 등록할 수 없다."""
+    fill(db)
+    job.run_day(spark, store, db, DAY)
+    old = store.read("raw/db_follows", [DAY]).drop("dt")
+    store.write(old, "clean/follows", DAY)
+    with db.begin() as connection:
+        connection.execute(text("DELETE FROM tmi.follows"))
+
+    assert job.run_day(spark, store, db, DAY)["clean/follows"] == 1
+    [follow] = rows(store, "clean/follows")
+    assert (follow["user_id"], follow["target_user_id"]) == (8, 7)
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_a_past_day_is_never_copied_from_todays_database(monkeypatch, copied):
+    ran = []
+    monkeypatch.setenv("ANALYTICS_DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("LAKE_DIR", "hdfs:///")
+    monkeypatch.setattr("sys.argv", ["db_daily", "--date", "2026-12-29"])
+    monkeypatch.setattr(job, "yesterday", lambda: DAY)
+    monkeypatch.setattr(job, "recorded", lambda *args: nullcontext({}))
+    monkeypatch.setattr(job, "session", lambda name: SimpleNamespace(stop=lambda: None))
+    monkeypatch.setattr(job, "Lake", lambda *args: SimpleNamespace(has=lambda *args: copied))
+    monkeypatch.setattr(job, "run_day", lambda *args: ran.append(args[-1]) or {})
+    if copied:
+        job.main()
+    else:
+        with pytest.raises(SystemExit, match="사본이 없습니다"):
+            job.main()
+    assert ran == ([date(2026, 12, 29)] if copied else [])
+
+
+def test_the_registry_keys_are_columns_the_job_writes():
+    registry = json.loads((ROOT / "contracts/lake/tables.json").read_text(encoding="utf-8"))
+    for table, (_, columns) in job.TABLES.items():
+        made = {column.split(" AS ")[-1] for column in columns.split(", ")}
+        assert set(registry[table.replace("/", ".")]["key"]) - {"dt"} <= made, table
 
 
 def test_a_copy_that_stopped_halfway_is_taken_again(spark, store, db, monkeypatch):

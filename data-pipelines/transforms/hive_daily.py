@@ -129,10 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     apply = os.environ.get(APPLY_ENV) == "1"
 
     import hive_catalog as hive
-    from pyspark.sql import SparkSession  # 운영 gateway에서만 있음
 
-    spark = SparkSession.builder.appName(f"tmi-hive-daily {day}").enableHiveSupport().getOrCreate()
-    spark.conf.set("spark.sql.session.timeZone", "UTC")
+    spark = hive.session(f"tmi-hive-daily {day}")
     spark.sparkContext.setLogLevel("WARN")
     try:
         outcomes = register_all(
