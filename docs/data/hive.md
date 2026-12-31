@@ -59,7 +59,7 @@ Metastore에는 표의 이름, 열, 폴더, 날짜만 있습니다. 데이터는
 | ---: | --- | --- |
 | 1 | 시험 환경에서 [5장](#5-시험할-것)을 모두 확인 | 운영은 그대로 |
 | 2 | `gateway`의 메모리를 늘릴지 정함. 6GB 가운데 [Spark 작업이 한도까지 쓰면 4.8GB](../../infra/spark/README.md#vm-크기)라, Metastore에 512MB를 주면 운영체제 몫이 0.6GB 아래로 줄어듦. **8GB 제안** | 늘리기 전에는 설치하지 않음 |
-| 3 | MariaDB에 데이터베이스와 계정을 만들고 백업 대상에 더함 | 새로 만든 것만 지움 |
+| 3 | MariaDB에 데이터베이스와 계정을 만듦. [백업 대신 다시 등록](#7-metastore를-잃었을-때) | 새로 만든 것만 지움 |
 | 4 | Java 8과 Hive 3.1.3 설치, `schematool`로 초기화, 서비스 시작 | 서비스를 끔. 배치는 아직 Hive를 쓰지 않음 |
 | 5 | 지금 있는 표를 등록하고 행 수를 견줌 | 표 등록만 지움. `EXTERNAL`이라 파일은 남음 |
 | 6 | `lake_daily`가 저장한 뒤 날짜를 등록하게 바꿈 | 이전 코드로 되돌림 |
@@ -118,3 +118,17 @@ Hive의 Parquet 표는 한 행만 고칠 수 없습니다. **값이 바뀐 날�
 - 날짜를 다시 쓰는 시간이 새벽 배치 시간을 넘김
 - 다시 쓰는 동안 빈 날짜가 화면이나 학습 자료에 나타남
 - 회원의 기록을 자주 지워야 함
+
+## 7. Metastore를 잃었을 때
+
+**백업하지 않고 다시 등록합니다.** Metastore에는 표 이름, 열, 폴더, 날짜만 있고 모두 HDFS 폴더와 [표 목록](../../contracts/lake/tables.json)에서 다시 만듭니다. 데이터는 HDFS에 그대로 있습니다. 손으로 만든 표나 뷰를 Metastore에만 두면 되살릴 수 없으므로 만들지 않습니다.
+
+1. Hive 서버에서 `tmi-hive-metastore`를 멈추고, 빈 `hive_metastore` 데이터베이스를 만들어 `schematool -dbType mysql -initSchema`로 초기화한 뒤 다시 켭니다. 망가진 데이터베이스는 다시 등록이 끝날 때까지 이름만 바꿔 둡니다.
+2. `gateway`의 Spark가 새 Metastore를 보는지 확인합니다. `spark.hadoop.hive.metastore.uris`가 없으면 Spark가 자기 폴더에 임시 Metastore를 만들어, 등록에 성공한 것처럼 보입니다.
+3. `hive_daily`와 같은 환경 변수(`HIVE_TABLES`, `HIVE_LAKE_BASE`, `HIVE_APPLY=1`)로 남아 있는 날을 앞에서부터 등록합니다.
+
+   ```bash
+   bash data-pipelines/transforms/run_batch.sh hive_daily --from <가장 오래된 날> --to <어제>
+   ```
+
+4. 표마다 `hive_catalog.py check`로 폴더와 견줍니다. 중간에 열이 바뀐 표가 있으면 3번이 그날에서 멈추므로 `HIVE_TABLES`에서 빼고, [등록 도구의 조건](../../data-pipelines/transforms/HIVE_CATALOG.md#매일-자동-등록)에 따라 바뀐 뒤의 날부터 등록합니다.
