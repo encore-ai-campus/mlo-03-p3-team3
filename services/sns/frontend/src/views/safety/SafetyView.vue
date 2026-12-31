@@ -270,9 +270,9 @@ form textarea { border-radius: 12px; }
 .blank { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; text-align: center; }
 .blank h2 { font-size: 20px; }
 .blank p { color: var(--muted); max-width: 320px; word-break: keep-all; text-wrap: balance; }
-.ring { width: 80px; height: 80px; margin-bottom: 8px; border: 2px solid; border-radius: 50%; display: grid; place-items: center; }
+.ring { width: 80px; height: 80px; margin-bottom: 8px; border-radius: 50%; background: #f3f5f7; display: grid; place-items: center; }
 .ring svg { width: 36px; height: 36px; stroke-width: 1.5; }
-.ring.good { color: #13714e; }
+.ring.good { background: #e8f5ee; color: #13714e; }
 .summary { display: flex; gap: 14px; margin-bottom: 24px; padding: 18px 20px; border-radius: 16px; background: #fff7e8; color: #834f0e; }
 .summary.bad { background: #fdeff1; color: #9f1239; }
 .summary svg { flex: none; }

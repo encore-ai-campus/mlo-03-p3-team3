@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { POST_COLORS, postColorStyle } from '../../src/components/common/postColor'
 
 it('저장한 색이 없거나 형식이 잘못되면 기본색을 쓴다', () => {
-  const base = { background: '#f6efdf', color: '#563d24' }
+  const base = { background: '#f3f5f7', color: '#1c1e21' }
   expect(postColorStyle(null)).toEqual(base)
   expect(postColorStyle(undefined)).toEqual(base)
   expect(postColorStyle('red;position:fixed')).toEqual(base)

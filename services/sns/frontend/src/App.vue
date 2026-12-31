@@ -20,8 +20,6 @@ const nav = { home: '홈', search: '검색', messages: '메시지', alerts: '알
 openSettingsForSafety()
 const route = ref(location.hash)
 const toast = ref(null)
-const postDeleted = ref(0)
-let postNoticeTimer
 let toastTimer
 const page = computed(() => route.value.split('/')[1] || 'home')
 const param = computed(() => {
@@ -56,7 +54,6 @@ const timer = setInterval(refreshCounts, 30000)
 onUnmounted(() => {
   window.removeEventListener('hashchange', navigate)
   clearInterval(timer)
-  clearTimeout(postNoticeTimer)
   clearTimeout(toastTimer)
 })
 watchEffect(() => {
@@ -71,8 +68,6 @@ async function enter() {
   location.hash = '/home'
 }
 async function logout() {
-  postDeleted.value = 0
-  clearTimeout(postNoticeTimer)
   await signOut()
   location.hash = '/login'
 }
@@ -91,9 +86,7 @@ function registered() {
 }
 
 function showPostDeleted() {
-  clearTimeout(postNoticeTimer)
-  postDeleted.value += 1
-  postNoticeTimer = setTimeout(() => { postDeleted.value = 0 }, 5000)
+  notify('게시물을 삭제했어요')
 }
 </script>
 
@@ -125,40 +118,17 @@ function showPostDeleted() {
       <SettingsView v-else-if="page === 'settings'" :section="param" @notify="notify" @logout="logout" @password-changed="passwordChanged" />
       <FeedView v-else :key="route" :page="page === 'search' && !param ? 'explore' : alerting ? 'home' : page" :param="param" @logout="logout" @post-deleted="showPostDeleted" />
     </div>
-    <div class="post-notice" role="status">
-      <span v-if="postDeleted" :key="postDeleted"><span aria-hidden="true">✓</span> 게시물을 삭제했어요.</span>
-    </div>
   </div>
 </template>
 
 <style scoped>
 .offline { min-height: 100dvh; align-content: center; }
 /* 화면 위에 잠깐 떴다 사라지는 알림 */
-.toast { position: fixed; z-index: 6; inset: calc(20px + env(safe-area-inset-top)) 16px auto; display: flex; justify-content: center; pointer-events: none; }
-.toast > div { display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 16px; border-radius: 14px; background: #202623; color: white; box-shadow: 0 8px 28px rgb(0 0 0 / .22); word-break: keep-all; animation: drop .25s cubic-bezier(.23, 1, .32, 1); }
-.toast svg { flex: none; color: #9ce1be; }
+.toast { position: fixed; z-index: 6; inset: auto 16px calc(24px + env(safe-area-inset-bottom)); display: flex; justify-content: center; pointer-events: none; }
+.toast > div { display: flex; align-items: center; gap: 8px; padding: 10px 16px 10px 12px; border-radius: 10px; background: #262626; color: white; box-shadow: 0 4px 14px rgb(0 0 0 / .18); word-break: keep-all; animation: drop .25s cubic-bezier(.23, 1, .32, 1); }
+.toast svg { flex: none; width: 18px; height: 18px; }
 .toast p { font-size: 13px; line-height: 1.5; }
-.toast b { display: block; font-size: 15px; }
-@keyframes drop { from { opacity: 0; transform: translateY(-16px); } }
+.toast b { display: block; font-size: 14px; font-weight: 600; }
+@keyframes drop { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .toast > div { animation: none; } }
-.post-notice {
-  position: fixed;
-  z-index: 6;
-  inset-inline: 16px;
-  bottom: calc(72px + env(safe-area-inset-bottom));
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.post-notice > span {
-  padding: 10px 16px;
-  border-radius: 10px;
-  background: #202623;
-  color: white;
-  box-shadow: 0 4px 14px rgb(0 0 0 / .18);
-}
-.post-notice [aria-hidden] { margin-inline-end: 4px; color: #9ce1be; }
-@media (min-width: 721px) {
-  .post-notice { justify-content: flex-end; inset-inline-end: 24px; bottom: 24px; }
-}
 </style>

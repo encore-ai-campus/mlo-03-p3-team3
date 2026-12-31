@@ -219,13 +219,13 @@ h1 { min-width: 0; font-size: 22px; }
 .counts { flex-wrap: wrap; gap: 4px 18px; }
 .bio { margin-top: 8px; white-space: pre-line; }
 .buttons { grid-column: 1 / -1; gap: 8px; }
-.buttons > * { flex: 1; min-height: 44px; border-radius: 12px; font-size: 15px; }
+.buttons > * { flex: 1; min-height: 44px; border-radius: 22px; font-size: 15px; }
 .filters { display: flex; justify-content: center; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .filters button { position: relative; width: min(50%, 300px); height: 52px; color: #8e8e8e; }
 .filters [aria-pressed=true] { color: black; }
 .filters [aria-pressed=true]::after { content: ''; position: absolute; bottom: -1px; left: 50%; width: 72px; height: 2px; background: black; transform: translateX(-50%); }
 .nothing { display: grid; justify-items: center; gap: 12px; padding: 64px 16px; text-align: center; }
-.nothing i { display: grid; place-items: center; width: 72px; height: 72px; border: 2px solid; border-radius: 50%; }
+.nothing i { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: #f3f5f7; }
 .nothing svg { width: 32px; height: 32px; stroke-width: 1.5; }
 .nothing h2 { font-size: 24px; }
 .tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
@@ -241,4 +241,7 @@ h1 { min-width: 0; font-size: 22px; }
   h1 { font-size: 20px; }
   .counts { gap: 4px 12px; }
 }
+/* 차단하기는 게시물의 삭제 확인과 같은 빨간 버튼이다. */
+.dialog > .danger { min-height: 44px; border-radius: 22px; background: #b42332; color: white; font-weight: 700; }
+.counts button { min-height: 32px; }
 </style>
