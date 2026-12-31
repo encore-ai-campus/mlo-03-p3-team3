@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import random
 import threading
-from datetime import UTC, date, datetime
+import uuid
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 import plan_day
@@ -39,30 +40,41 @@ SAVED = 0.04  # 저장한 글을 다시 보는 비율
 FIX_COMMENT, DROP_COMMENT = 0.02, 0.01  # 쓴 댓글을 고치거나 지우는 비율
 WHY = 0.01  # 본 광고의 안내를 여는 비율
 WRITE_BIO = 0.05  # 소개가 비어 있는 사람이 소개를 적는 비율
-BUZZ_HOURS, BUZZ_MINUTES = ((12, 13), (20, 22)), 30  # 하루 두 번, 한 글에 관심이 몰리는 때와 길이
+# 하루 두 번, 막 올라온 글 하나로 사람이 몰린다. 급상승은 5분에 10명 넘게 5초 이상 보고 직전 1시간의
+# 3배가 돼야 하므로, 늘 많이 보는 추천 맨 위의 글로는 생기지 않는다.
+BUZZ_HOURS, BUZZ_MINUTES = ((12, 13), (20.5, 22)), 10
+BUZZ_JOIN, BUZZ_LATE = 0.6, 7  # 그때 보고 있던 사람 중 가는 비율과, 늦게 가는 사람의 시간(분)
+BUZZ_OPEN = 0.5  # 그 글을 여는 비율
+BUZZ_FRESH = 60  # 이보다 오래된 글(분)로는 몰리지 않는다
 BUZZ_LOOK = (6, 20)  # 그 글을 보는 시간(초)
 
 
 class Buzz:
-    """정한 때에 추천 맨 위에 있던 글 하나로 이야기가 몰린다. 모든 방문이 함께 본다."""
+    """정한 때에 막 올라온 글 하나로 이야기가 몰린다. 모든 방문이 함께 본다."""
 
     def __init__(self) -> None:
         self.lock, self.posts = threading.Lock(), {}
 
-    def window(self, now: datetime) -> tuple[date, int] | None:
+    def window(self, now: datetime, late: float = 0) -> tuple[date, int] | None:
+        """지금이 몰리는 때면 그 이름. late분 뒤부터만 센다."""
         local = now.astimezone(plan_day.KST)
+        minute = local.hour * 60 + local.minute + local.second / 60
         for n, (low, high) in enumerate(BUZZ_HOURS):
             begin = random.Random(f"buzz-{local.date()}-{n}").uniform(low, high) * 60
-            if begin <= local.hour * 60 + local.minute < begin + BUZZ_MINUTES:
+            if begin + late <= minute < begin + BUZZ_MINUTES:
                 return local.date(), n
         return None
 
     def offer(self, now: datetime, items: list[dict]) -> None:
-        """추천 목록을 받은 사람 중 첫 사람의 맨 위 글이 그때의 글이 된다."""
+        """최신 탭을 받은 첫 사람의 맨 위 글이 그때의 글이 된다."""
         key = self.window(now)
-        if key and items:
+        fresh = [
+            item["id"] for item in items
+            if now - datetime.fromisoformat(item["created_at"]) < timedelta(minutes=BUZZ_FRESH)
+        ]  # fmt: skip
+        if key and fresh:
             with self.lock:
-                self.posts.setdefault(key, items[0]["id"])
+                self.posts.setdefault(key, fresh[0])
 
     def hot(self, now: datetime, post_id: int) -> bool:
         key = self.window(now)
@@ -136,6 +148,39 @@ class Explorer:
             self.log.row("suggested.csv", self.visit["id"], "tag")
             self.open_tag(tags[0])
         return None
+
+    # ---- 몰림 ----
+
+    def join_buzz(self) -> bool:
+        """이야기가 도는 글을 보러 최신 탭에 다녀온다. 갔으면 True. 그때마다 한 번만 정한다."""
+        now = self.clock.now()
+        key = BUZZ.window(now)
+        if not key or key in self.buzzed:
+            return False
+        mind = random.Random(f"buzz-{key}-{self.visit['account']}")
+        if mind.random() >= BUZZ_JOIN:
+            self.buzzed.add(key)
+            return False
+        if not BUZZ.window(now, mind.uniform(0, BUZZ_LATE)):
+            return False
+        self.buzzed.add(key)
+        page = self.get("feed", "/api/feed", tab="latest")
+        items = (page or {}).get("items", [])
+        BUZZ.offer(self.clock.now(), items)
+        place = next((n for n, i in enumerate(items) if i["id"] == BUZZ.posts.get(key)), None)
+        self.log.row("buzz.csv", self.visit["id"], key[1], BUZZ.posts.get(key, ""), place)
+        if place is None:
+            return True
+        came, self.surface = self.surface, "home_latest"
+        self.feed_request, self.links = page.get("feed_request_id"), "feed_request_id" in page
+        for position, post in enumerate(items[: place + 1], 1):
+            if position <= place:  # 그 글까지 빨리 내린다
+                ms = self.more.randrange(80, 500)
+                self.exposed(post, new_id(self.more), self.surface, position, ms, "scroll")
+            else:
+                self.look(post, position, "navigate")
+        self.surface = came
+        return True
 
     # ---- 태그와 프로필 ----
 
@@ -312,6 +357,10 @@ class Explorer:
         if self.more.random() < WHY:
             self.get("ad_why", "/api/ads/why", token=token)
             self.wait(self.more.randrange(2_000, 6_000))
+
+
+def new_id(rng: random.Random) -> str:
+    return str(uuid.UUID(int=rng.getrandbits(128), version=4))
 
 
 def actor(item: dict) -> str | None:

@@ -6,7 +6,6 @@ import json
 import math
 import random
 import sys
-import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -20,6 +19,7 @@ import memory  # noqa: E402
 import plan_day  # noqa: E402
 import rules  # noqa: E402
 import words  # noqa: E402
+from explore import new_id  # noqa: E402
 from make_events import HABITS, SESSION_PREFIX  # noqa: E402
 
 # 아래 비율은 실제 데이터가 쌓이기 전의 가정값이다.
@@ -201,10 +201,6 @@ def add_ads(visits: list[dict], personas: list[dict], traits: list[dict]) -> lis
     return visits
 
 
-def new_id(rng: random.Random) -> str:
-    return str(uuid.UUID(int=rng.getrandbits(128), version=4))
-
-
 def when(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
@@ -259,6 +255,7 @@ class Visitor(explore.Explorer):
         self.more = random.Random(f"more-{visit['id']}")  # explore.py가 쓰는 난수
         self.latest_alerts: dict | None = None  # 마지막으로 받은 알림
         self.home_tags: list[str] = []
+        self.buzzed: set = set()  # 갈지 정한 몰림
         self.away = False  # 피드 밖의 목록에서 글을 여는 중인지
         if self.life:
             self.set_life(self.life)
@@ -409,6 +406,8 @@ class Visitor(explore.Explorer):
         # 하루를 정해 둔 사람은 글 수가 아니라 시간으로 끝낸다. 글 수는 끝없이 도는 것만 막는다.
         most = views * 3 if self.life else views
         while position < most:
+            if self.life and self.join_buzz():
+                items, cursor, top = [], None, True  # 보던 탭으로 돌아오면 화면이 새로 부른다
             if not items:
                 if not (top or cursor) and self.surface == "home_following":
                     self.to_recommended()  # 팔로우한 사람의 글을 다 봤으면 추천 탭으로 옮긴다
@@ -417,14 +416,12 @@ class Visitor(explore.Explorer):
                     "feed", "/api/feed", tab=self.visit["tab"], cursor=cursor,
                     ads="true" if self.ads else None,
                 )  # fmt: skip
-                items, top_again, top = list(page["items"]) if page else [], not cursor, False
+                items, top = list(page["items"]) if page else [], False
                 self.feed_request = page.get("feed_request_id") if page else None
                 self.links = page is not None and "feed_request_id" in page
                 if items and not cursor:
                     self.newest = items[0]["id"]
                 slots = self.place_ads(page)
-                if self.life and top_again and self.surface == "home_recommended":
-                    explore.BUZZ.offer(self.clock.now(), items)
                 cursor = page["next_cursor"] if page else None
                 if not items and self.surface == "home_following" and not position:
                     # 팔로우한 사람이 없으면 추천 탭으로 옮겨 본다.
@@ -543,7 +540,7 @@ class Visitor(explore.Explorer):
             impression, ms, video = new_id(rng), self.dwell(post, 0.5, IDLE_MS), None
         self.tally("seen", post)
         says = self.wants_to_comment(post)
-        opens = says or rng.random() < habit.detail
+        opens = says or rng.random() < (explore.BUZZ_OPEN if buzz else habit.detail)
         self.exposed(
             post, impression, self.surface, position, ms, "navigate" if opens else leave, video
         )

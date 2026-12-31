@@ -384,6 +384,15 @@ class FakeClient:
     def page(self, count: int) -> list[dict]:
         return [self.post(int(5000 * self.rng.random() ** 2) + 1) for _ in range(count)]
 
+    def latest(self) -> list[dict]:
+        """2분에 하나씩 글이 올라온다고 보고, 같은 때에는 모두에게 같은 글을 준다."""
+        now = self.clock.now()
+        newest = int(now.timestamp() // 120)
+        return [
+            self.post(n) | {"created_at": datetime.fromtimestamp(n * 120, UTC).isoformat()}
+            for n in range(newest, newest - 20, -1)
+        ]
+
     def call(
         self, name: str, method: str, path: str, body=None, more: dict | None = None
     ) -> tuple[int, dict | None]:
@@ -397,7 +406,10 @@ class FakeClient:
         self.clock.sleep(ms / 1000)
         if name == "feed":
             ads = [self.ad()] if "ads=true" in path and self.rng.random() < 0.7 else []
-            return 200, {"items": self.page(20), "next_cursor": "next", "ads": ads}
+            new = "tab=latest" in path and "cursor=" not in path
+            return 200, {
+                "items": self.latest() if new else self.page(20), "next_cursor": "next", "ads": ads,
+            }  # fmt: skip
         if name == "search":
             found = self.page(self.rng.choice((0, 3, 20)))
             scope = "all" if "scope=all" in path else "other"

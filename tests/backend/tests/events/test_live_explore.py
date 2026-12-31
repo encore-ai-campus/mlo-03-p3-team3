@@ -256,3 +256,21 @@ def test_people_without_their_own_day_do_none_of_this(tmp_path):
     }
     assert not names & new
     assert not live.rows(folder, "wander.csv")
+
+
+def test_people_go_to_see_the_talked_about_post(world, monkeypatch):  # noqa: F811
+    """최신 탭에 다녀와서 그 글을 오래 보고, 보던 탭으로 돌아온다. 한 번만 간다."""
+    monkeypatch.setattr(explore, "BUZZ_JOIN", 1)
+    monkeypatch.setattr(explore.Buzz, "window", lambda self, now, late=0: ("오늘", 0))
+    calls = asked(monkeypatch)
+    v = living([[60, 0]], views=5, tab="recommended")
+    _, folder, _ = go(monkeypatch, world, [v])
+    clean(folder)
+    went = live.rows(folder, "buzz.csv")
+    assert len(went) == 1 and went[0][3] == "0"
+    events = [e for name, _, _, body, *_ in calls if name == "events" for e in body["events"]]
+    seen = [e["payload"] for e in events if e["event_type"] == "post.exposed"]
+    there = [p for p in seen if p["surface"] == "home_latest"]
+    assert [str(p["post_id"]) for p in there][:1] == [went[0][2]]
+    assert there[0]["visible_ms"] >= 5000
+    assert seen[-1]["surface"] == "home_recommended"
