@@ -56,7 +56,7 @@
 | --- | --- |
 | [infra/local/](../infra/local/README.md) | 세 앱과 MariaDB를 함께 실행하는 Docker Compose 환경 |
 | [infra/haproxy/](../infra/haproxy/README.md) · [infra/nginx/](../infra/nginx/README.md) | 안전·운영 영역의 HAProxy 라우팅, Nginx 가상 호스트와 미디어 설정 사본 |
-| [infra/jenkins/](../infra/jenkins/README.md) | Jenkins 작업이 호출하는 설치·패키징·전환 스크립트와 배포 절차. 작업 정의와 대상 서버 주소는 Jenkins에서 확인 |
+| [infra/jenkins/](../infra/jenkins/README.md) | Jenkins 작업이 호출하는 설치·패키징·전환 스크립트와 배포 절차. 대상 서버 주소와 시작 조건은 Jenkins에서 확인 |
 | [infra/systemd/](../infra/systemd/) | Outbox 발행기, MongoDB 컨슈머, Logstash, Spark 등의 서비스 유닛과 타이머. 앱 배포에 쓰는 `sns-fastapi` 원본 유닛은 대상 서버에서 관리 |
 | [infra/kafka/](../infra/kafka/README.md) · [infra/debezium/](../infra/debezium/README.md) | Kafka 토픽·권한 스크립트와 MariaDB Outbox 변경 이벤트 발행 설정 |
 | [infra/elasticsearch/](../infra/elasticsearch/README.md) · [infra/logstash/](../infra/logstash/README.md) | 검색 색인 설정·전환 방법과 Kafka에서 Elasticsearch로 게시물 변경을 반영하는 파이프라인 |
