@@ -148,6 +148,42 @@ def recorded(engine: Engine, job: str, day: date, *, backfill: bool = False) -> 
             )
 
 
+def session(name: str):
+    from pyspark.sql import SparkSession
+
+    spark = (
+        SparkSession.builder.appName(name)
+        .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.sql.shuffle.partitions", "4")
+        .getOrCreate()
+    )
+    spark.sparkContext.setLogLevel("WARN")
+    return spark
+
+
+def asked_day(doc: str, note: str = "한국 시간 날짜. 없으면 어제") -> date | None:
+    """--date로 받은 날. 없으면 None. 끝나지 않은 날은 거절한다."""
+    parser = ArgumentParser(description=doc.splitlines()[0])
+    parser.add_argument("--date", type=date.fromisoformat, help=note)
+    day = parser.parse_args().date
+    if day and day > yesterday():
+        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
+    return day
+
+
+@contextmanager
+def batch(job: str, day: date, app: str) -> Iterator[tuple[dict, object, Engine]]:
+    """실행을 기록하며 Spark를 켠다. (기록, spark, DB)를 준다.
+
+    실패하면 세션을 직접 닫지 않는다. 먼저 닫으면 YARN이 실패한 작업을 성공으로 적을 수 있다.
+    """
+    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
+    with recorded(engine, job, day) as run:
+        spark = session(app)
+        yield run, spark, engine
+        spark.stop()
+
+
 def insert(db: Connection, table: str, columns: tuple[str, ...], rows: list[dict]) -> None:
     statement = text(
         f"INSERT INTO tmi_admin.{table} ({', '.join(columns)}) "

@@ -6,16 +6,14 @@
 - 하루 회원 수(dau)는 members_daily.py가 확정한다. 실행 방법과 기준은 USAGE_HOURLY.md에 있다.
 """
 
-import os
-from argparse import ArgumentParser
 from datetime import date, datetime
 
-from daily import bounds, insert, no_events, recorded, show, utcnow, yesterday
+from daily import bounds, insert, no_events, show, utcnow
 from lake import Lake
 from lake_daily import save_checks
-from late import redo
-from silver import activity, rebuilt, require
-from sqlalchemy import bindparam, create_engine, text
+from late import recount
+from silver import activity, require
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
 from usage_hourly import FEED, SEARCH, places_of
 
@@ -139,33 +137,7 @@ def work(lake: Lake, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    from pyspark.sql import SparkSession
-
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date",
-        type=date.fromisoformat,
-        help="한국 시간 날짜. 없으면 어제와, lake_daily가 다시 만든 날",
-    )
-    asked = parser.parse_args().date
-    day = asked or last
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-usage-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
-        lake = Lake(spark, os.environ["LAKE_DIR"])
-        run["rows"] = work(lake, engine, day)
-        if asked is None:
-            redo(engine, JOB, rebuilt(engine, JOB, day), lambda past: work(lake, engine, past))
-        spark.stop()
+    recount(__doc__, JOB, "tmi-usage-daily", work)
 
 
 if __name__ == "__main__":

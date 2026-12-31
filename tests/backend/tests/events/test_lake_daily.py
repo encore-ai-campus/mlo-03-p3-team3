@@ -5,6 +5,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+import daily
 import lake
 import lake_daily as job
 import mart
@@ -288,7 +289,7 @@ def test_backfill_is_written_in_the_run_log(monkeypatch, split_db):
     for value in (None, "1"):
         if value:
             monkeypatch.setenv("IS_BACKFILL", value)
-        with job.recorded(engine, "lake_daily", DAY) as made:
+        with daily.recorded(engine, "lake_daily", DAY) as made:
             made["rows"] = 1
     with engine.connect() as connection:
         saved = connection.scalars(
