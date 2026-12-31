@@ -100,25 +100,31 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def send(embed: dict) -> None:
+    """디스코드에 한 건을 보내고 받았는지 확인한다. web_deploy.py도 함께 쓴다."""
+    url = os.environ["TMI_DISCORD_URL"].strip()
+    if not re.fullmatch(r"https://discord\.com/api/webhooks/[0-9]+/[a-zA-Z0-9_.-]+", url):
+        raise SystemExit("Invalid Discord webhook format")
+    body = json.dumps({"allowed_mentions": {"parse": []}, "embeds": [embed]}).encode()
+    headers = {"Content-Type": "application/json", "User-Agent": "TMI-Jenkins/1.0"}
+    try:
+        request = Request(f"{url}?wait=true", body, headers)
+        with build_opener(NoRedirect).open(request, timeout=5) as response:
+            json.load(response)["id"]
+    except Exception:
+        # 오류 문장에는 웹훅 주소가 들어갈 수 있어 옮기지 않는다.
+        raise SystemExit("Discord delivery unconfirmed") from None
+    print("Discord delivery confirmed")
+
+
 def notify(target: str, step: str) -> None:
     env = os.environ
-    url = env["TMI_DISCORD_URL"].strip()
-    if not re.fullmatch(r"https://discord\.com/api/webhooks/[0-9]+/[\w.-]+", url):
-        raise SystemExit("Invalid Discord webhook format")
     fields = [
         {"name": "실패 단계", "value": step},
         {"name": "바로가기", "value": f"[Jenkins 콘솔 · 내부망]({env['BUILD_URL']}console)"},
     ]
     title = f"TMI | {NAMES[target]} #{env['BUILD_NUMBER']} | 자동 설치 실패"
-    embed = {"title": title, "color": 15158332, "fields": fields}
-    body = json.dumps({"allowed_mentions": {"parse": []}, "embeds": [embed]}).encode()
-    headers = {"Content-Type": "application/json", "User-Agent": "TMI-Jenkins/1.0"}
-    try:
-        with build_opener(NoRedirect).open(Request(url, body, headers), timeout=5):
-            pass
-    except OSError:
-        # 오류 문장에는 웹훅 주소가 들어갈 수 있어 옮기지 않는다.
-        raise SystemExit("Discord delivery unconfirmed") from None
+    send({"title": title, "color": 15158332, "fields": fields})
 
 
 def main(args: list[str]) -> None:

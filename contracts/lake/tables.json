@@ -45,7 +45,7 @@
   "clean.post_media": {"row": "글에 붙은 사진과 영상. 유형과 파일 위치만", "job": "db_daily", "status": "built", "key": ["dt", "media_id"], "source": "raw.db_media_assets"},
   "clean.post_likes": {"row": "지금 켜져 있는 좋아요 하나의 하루", "job": "db_daily", "status": "built", "key": ["dt", "user_id", "post_id"], "source": "raw.db_post_likes"},
   "clean.bookmarks": {"row": "지금 켜져 있는 북마크 하나의 하루", "job": "db_daily", "status": "built", "key": ["dt", "user_id", "post_id"], "source": "raw.db_bookmarks"},
-  "clean.follows": {"row": "지금 맺은 팔로우 한 쌍의 하루", "job": "db_daily", "status": "built", "key": ["dt", "follower_id", "followee_id"], "source": "raw.db_follows"},
+  "clean.follows": {"row": "지금 맺은 팔로우 한 쌍의 하루", "job": "db_daily", "status": "built", "key": ["dt", "user_id", "target_user_id"], "source": "raw.db_follows"},
   "clean.feed_served": {"row": "추천 목록에 담긴 글 하나", "job": "lake_daily", "status": "built", "key": ["event_id", "post_id"]},
   "clean.post_feedback": {"row": "관심 없음을 한 번 누르거나 취소한 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.search_results": {"row": "검색 응답 한 쪽에서 반환한 글 한 순위", "job": "lake_daily", "status": "built", "key": ["event_id", "rank"], "request": 2},

@@ -1,0 +1,138 @@
+// 화면(TARGET=frontend)과 API(TARGET=backend)를 배포 PR의 라벨대로 대기 서버에 설치하고 전환한다.
+// 작업마다 다른 값(TARGET, HOSTS, HA_STATS, SITES)과 push 시작은 Jenkins 작업 설정에 둔다: infra/jenkins/README.md
+
+// 파일을 보내고 명령을 실행한다.
+def publish(String server, String files, String command, int timeoutMs) {
+    def folder = "team3-staging/${env.BUNDLE}"
+    sshPublisher(failOnError: true, continueOnError: false, publishers: [
+        sshPublisherDesc(configName: server, verbose: true, transfers: [
+            sshTransfer(sourceFiles: files, remoteDirectory: folder,
+                execCommand: "cd '${folder}' && ${command}", execTimeout: timeoutMs)
+        ])
+    ])
+    // 이 플러그인은 접속이나 원격 명령이 실패해도 예외 없이 빌드 결과만 FAILURE로 바꾼다.
+    if (currentBuild.currentResult != 'SUCCESS') { error("SSH step failed: ${env.TMI_STEP}") }
+}
+
+def switchHaproxy(String mode) {
+    publish('mlo-03-haproxy', "${env.BUNDLE}-switch.py",
+        "sudo -n python3 -I '${env.BUNDLE}-switch.py' ${mode} ${env.SLOT} ${env.BLUE_IP} ${env.GREEN_IP} ${params.SITES ?: ''}", 120000)
+}
+
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 25, unit: 'MINUTES')
+    }
+    stages {
+        stage('Checkout main') {
+            steps {
+                script {
+                    env.DEPLOY_SHA = checkout(scm).GIT_COMMIT
+                    env.BUNDLE = "team3-${params.TARGET}-${env.BUILD_NUMBER}-${env.DEPLOY_SHA}"
+                }
+            }
+        }
+        stage('Check labels') {
+            steps {
+                script {
+                    env.TMI_STEP = 'PR labels'
+                    env.EXPECTED_SLOT = sh(returnStdout: true, script: 'python3 scripts/web_deploy.py decide "$TARGET" "$DEPLOY_SHA"').trim()
+                    if (!(env.EXPECTED_SLOT in ['blue', 'green', 'skip'])) { env.TMI_FAIL_CODE = 'decision'; error('Invalid PR decision') }
+                    env.DECISION = env.EXPECTED_SLOT == 'skip' ? 'skip' : 'deploy'
+                    echo "deploy: ${params.TARGET} -> ${env.DECISION}"
+                }
+            }
+        }
+        stage('Package') {
+            when { environment name: 'DECISION', value: 'deploy' }
+            steps {
+                script { env.TMI_STEP = 'Package' }
+                sh 'python3 scripts/web_deploy.py package "$TARGET" "$DEPLOY_SHA" "$BUNDLE"'
+            }
+        }
+        stage('Select standby') {
+            when { environment name: 'DECISION', value: 'deploy' }
+            steps {
+                script {
+                    env.TMI_STEP = 'Select standby'
+                    env.SLOT = sh(returnStdout: true, script: 'python3 scripts/web_deploy.py standby "$TARGET"').trim()
+                    if (env.SLOT != env.EXPECTED_SLOT) {
+                        env.TMI_FAIL_CODE = 'slot'
+                        error("PR slot ${env.EXPECTED_SLOT} does not match HAProxy standby ${env.SLOT}. Deployment blocked.")
+                    }
+                    // HOSTS: '<blue SSH 이름>=<IP>,<green SSH 이름>=<IP>'
+                    def (blue, green) = params.HOSTS.tokenize(',').collect { it.trim().tokenize('=') }
+                    env.BLUE_IP = blue[1]
+                    env.GREEN_IP = green[1]
+                    env.DEST_SSH = env.SLOT == 'green' ? green[0] : blue[0]
+                    env.DEST_IP = env.SLOT == 'green' ? green[1] : blue[1]
+                    env.OLD = env.SLOT == 'green' ? 'blue' : 'green'
+                    env.TRANSITION = "${params.TARGET} ${env.OLD} -> ${env.SLOT} (${env.DEST_IP}) ${env.DEPLOY_SHA.take(8)}"
+                    currentBuild.description = "배포 예정 | ${env.TRANSITION}"
+                    echo env.TRANSITION
+                    env.TMI_STEP = 'HAProxy preflight'
+                    switchHaproxy('check')
+                }
+            }
+        }
+        stage('Deploy and verify standby') {
+            when { environment name: 'DECISION', value: 'deploy' }
+            steps {
+                script {
+                    env.TMI_STEP = 'Deploy and verify standby'
+                    publish(env.DEST_SSH, "${env.BUNDLE}.tar.gz,${env.BUNDLE}.sh",
+                        "bash '${env.BUNDLE}.sh' '${env.BUNDLE}.tar.gz' '${env.DEST_IP}' ${params.SITES ?: ''}", 600000)
+                    currentBuild.description = "대기 서버 검증 완료 | ${env.TRANSITION}"
+                }
+            }
+        }
+        stage('Switch HAProxy and verify') {
+            when { environment name: 'DECISION', value: 'deploy' }
+            steps {
+                script {
+                    env.TMI_STEP = 'Switch HAProxy and verify'
+                    switchHaproxy('switch')
+                    env.TMI_VERIFIED = 'yes'
+                    currentBuild.description = "전환 완료 | ${env.TRANSITION}"
+                    echo currentBuild.description
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                if (env.DECISION == 'skip') { currentBuild.description = "${params.TARGET} 배포 생략 | ${env.DEPLOY_SHA.take(8)}" }
+            }
+        }
+        failure {
+            script { currentBuild.description = "실패 | ${env.TRANSITION ?: params.TARGET} | Console Output 확인" }
+        }
+        cleanup {
+            script {
+                def state = currentBuild.currentResult
+                catchError(buildResult: 'SUCCESS', catchInterruptions: false, message: 'Report event unavailable') {
+                    def outcome = state in ['FAILURE', 'ABORTED', 'UNSTABLE'] ? state : 'UNKNOWN'
+                    if (state == 'SUCCESS' && env.DECISION == 'skip') { outcome = 'SKIP' }
+                    else if (state == 'SUCCESS' && env.TMI_VERIFIED == 'yes') { outcome = 'OK' }
+                    def elapsed = currentBuild.duration
+                    def record = [env.JOB_BASE_NAME, env.BUILD_NUMBER, currentBuild.startTimeInMillis + elapsed, outcome,
+                        env.SLOT ?: '-', elapsed, env.DEPLOY_SHA?.take(8) ?: '-'].join('|')
+                    build job: 'tmi-deploy-report', parameters: [string(name: 'EVENT', value: record)], wait: false, propagate: false, quietPeriod: 0
+                }
+                if (env.DECISION != 'skip' || state != 'SUCCESS') {
+                    catchError(buildResult: 'SUCCESS', catchInterruptions: false, message: 'Discord notification unavailable') {
+                        withCredentials([string(credentialsId: 'tmi-discord-deploy', variable: 'TMI_DISCORD_URL')]) {
+                            withEnv(["TMI_RESULT=${state}", "TMI_MS=${currentBuild.duration}"]) {
+                                sh 'set +x; python3 scripts/web_deploy.py notify "$TARGET"'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
