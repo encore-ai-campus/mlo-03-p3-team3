@@ -13,6 +13,7 @@ import feed_daily as job
 import lake
 import lake_daily
 import pytest
+import silver
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -65,6 +66,7 @@ class Feed:
         self.checks: dict = {}
         self.force: dict = {}
         monkeypatch.setattr(job, "save_checks", self.save)
+        monkeypatch.setattr(job, "require", lambda *_: None)  # 조건은 test_silver.py가 본다.
         monkeypatch.setattr(job, "yesterday", lambda: NEXT)
 
     def save(self, _engine, day, observed):
@@ -401,6 +403,7 @@ def test_members_come_from_the_copy_that_already_exists(feed):
     assert set(rows[0].asDict()) == set(re.findall(r"^\| `(\w+)`", part, re.M))
 
 
+@pytest.mark.slow
 def test_a_failed_day_keeps_what_was_saved(feed):
     feed.events(shown("a"))
     feed.run()
@@ -411,6 +414,7 @@ def test_a_failed_day_keeps_what_was_saved(feed):
     assert feed.fact().keys() == {"a"}
 
 
+@pytest.mark.slow
 def test_an_old_day_is_built_again_when_its_records_change(feed):
     old = DAY - timedelta(days=3)
     span = [old + timedelta(days=n) for n in range(5)]
@@ -429,6 +433,7 @@ def test_an_old_day_is_built_again_when_its_records_change(feed):
 def test_nothing_starts_before_the_daily_copy(feed, monkeypatch):
     feed.events(shown("a"))
     monkeypatch.setattr(job, "yesterday", lambda: NEXT + timedelta(days=1))
+    monkeypatch.setattr(job, "require", silver.require)
     with pytest.raises(SystemExit, match="lake_daily"):
         feed.run(NEXT + timedelta(days=1))
 

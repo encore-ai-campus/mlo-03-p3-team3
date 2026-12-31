@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   labels:
@@ -22,8 +23,12 @@ jobs:
           python-version: "3.12"
       - name: 라벨 규칙 확인
         env:
-          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
+          # 라벨은 PR이 열린 뒤 하나씩 붙는다. 다 붙기 전의 실행이 실패로 남지 않게 기다렸다가 지금 라벨을 읽는다.
+          sleep 20
+          LABELS=$(gh pr view "$PR" --json labels --jq '[.labels[].name]')
           python scripts/release_version.py check --head "$HEAD_REF" --labels "$LABELS" \
             --tags "$(git tag -l 'v*')" --readme README.md

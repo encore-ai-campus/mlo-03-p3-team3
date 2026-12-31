@@ -283,6 +283,7 @@ def test_week_attaches_activity_to_authors_and_excludes_the_agreed_cases(spark, 
     assert quality["DQ-CR03"]["passed"] is False  # 1/20 = 5%로 기준 1%를 넘음
 
 
+@pytest.mark.slow
 def test_week_is_the_same_when_run_again(spark, store):
     sample(spark, store)
     first, quality = job.week(spark, store, MONDAY)

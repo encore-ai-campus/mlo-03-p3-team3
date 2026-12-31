@@ -1,0 +1,4 @@
+# Spark 시험. 운영과 같은 버전이고 Java 17이 있어야 한다.
+-r requirements.txt
+
+pyspark==3.5.8
