@@ -5,9 +5,11 @@
 - clean/ad_ledger, clean/ad_catalog: 노출 번호로 이은 과금 기록과 그날의 소재 정보.
 - mart/fact_ad_impression, ad_daily, ad_fatigue_daily: 분석 표.
 - tmi_admin.activity_hourly: 광고주와 관리자 화면이 읽는 소재별 하루 숫자.
+- tmi_admin.moderation_incidents: 광고를 지나치게 많이 누른 회원(N09). 판단은 운영자가 한다.
 - 전환은 클릭 뒤 7일을 기다리므로 최근 9일을 매일 다시 만든다. 기준은 AD_MART.md에 있다.
 """
 
+import json
 import os
 from argparse import ArgumentParser
 from collections import Counter
@@ -285,6 +287,30 @@ DONE = "ad_mart_days"  # 광고가 하나도 없던 날과 만들지 않은 날�
 SHOWN_COLUMNS = ("bucket_start", "metric", "dimension", "value", "is_provisional", "computed_at")
 AUDIENCE = {False: "real", True: "virtual", None: "unknown"}
 # 나중에 더한 열. 그 전에 저장한 날에는 없으므로 비워서 읽는다.
+# N09: 관리자가 정책을 켰을 때만 본다. 몇 번 안 누른 회원의 클릭률은 우연일 수 있어 따지지 않는다.
+MIN_CLICKS = 5
+CLICKERS_SQL = f"""
+SELECT * FROM (
+  SELECT user_id, count_if(is_valid_click) AS clicks,
+         count_if(is_viewable OR is_valid_click) AS seen,
+         coalesce(sum(charged_amount), 0) AS spend,
+         min(CASE WHEN is_valid_click THEN clicked_at END) AS first_at
+  FROM fact WHERE user_id IS NOT NULL GROUP BY user_id) WHERE clicks >= {MIN_CLICKS}
+"""
+CLICK_POLICY = text(
+    "SELECT id, threshold, severity, created_at FROM tmi_admin.detection_policies "
+    "WHERE rule_code = 'N09' AND is_active = 1 AND target = 'user'"
+)
+KNOWN = text(
+    "SELECT dedup_key FROM tmi_admin.moderation_incidents WHERE dedup_key IN :names"
+).bindparams(bindparam("names", expanding=True))
+OPEN = text(
+    "INSERT INTO tmi_admin.moderation_incidents "
+    "(source, policy_id, target_type, target_id, severity, status, dedup_key, hit_count, "
+    "observed_value, threshold_value, evidence, first_event_at, detected_at) "
+    "VALUES ('anomaly_rule', :policy, 'user', :user, :severity, 'open', :key, :clicks, "
+    ":rate, :threshold, :evidence, :first, :now)"
+)
 ADDED = {"slot_index": "INT", "match_reason": "STRING", "is_personalized": "BOOLEAN"}
 # 광고 이벤트 말고 함께 읽는 clean의 표와, 나중에 더해 옛날 자료에 없을 수 있는 열.
 USED = {
@@ -434,6 +460,36 @@ def publish(engine: Engine, day: date, rows: list[dict]) -> int:
         db.execute(mine, {"bucket": bounds(day)[0].replace(tzinfo=None), "names": names})
         insert(db, "activity_hourly", SHOWN_COLUMNS, rows)
     return len(rows)
+
+
+def open_reviews(engine: Engine, day: date, rows: Iterable[dict]) -> int:
+    """본 광고에 비해 많이 누른 회원을 검토 대기열에 한 번만 올린다. 과금은 바꾸지 않는다."""
+    with engine.begin() as db:
+        policy = db.execute(CLICK_POLICY).first()
+        # 정책을 켜기 전에 끝난 날은 보지 않는다.
+        if policy is None or utc(policy.created_at) >= bounds(day)[1]:
+            return 0
+        found = {
+            f"{policy.id}:user:{row['user_id']}:{day}:0": row
+            for row in rows
+            if 100 * row["clicks"] >= policy.threshold * row["seen"]
+        }
+        known = set(db.scalars(KNOWN, {"names": list(found)})) if found else set()
+        new = [
+            {"key": key, "policy": policy.id, "user": row["user_id"], "severity": policy.severity}
+            | {"clicks": row["clicks"], "rate": round(100 * row["clicks"] / row["seen"], 1)}
+            | {"threshold": policy.threshold, "first": row["first_at"], "now": utcnow()}
+            | {
+                "evidence": json.dumps(
+                    {"date": str(day), "seen": row["seen"], "spend": int(row["spend"])}
+                )
+            }
+            for key, row in found.items()
+            if key not in known
+        ]
+        if new:
+            db.execute(OPEN, new)
+    return len(new)
 
 
 # ---- 날짜 ----
@@ -591,8 +647,11 @@ def build(
         shown = shown_rows(past, *([row.asDict() for row in rows] for rows in saved))
         try:
             made["activity_hourly"] = publish(engine, past, shown)
+            clickers = [row.asDict() for row in spark.sql(CLICKERS_SQL).collect()]
+            if reviews := open_reviews(engine, past, clickers):
+                made["moderation_incidents"] = reviews
         except SQLAlchemyError as error:  # 표는 이미 바꿨다. 나머지 날도 만들고 끝에서 알린다.
-            print(f"{past}: 화면용 숫자를 저장하지 못했습니다({type(error).__name__}).")
+            print(f"{past}: 화면용 숫자나 검토 대상을 저장하지 못했습니다({type(error).__name__}).")
             unpublished.append(str(past))
         yield past, made
     frame.unpersist()

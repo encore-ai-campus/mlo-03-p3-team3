@@ -77,6 +77,36 @@ def test_search_policy_requires_admin_and_is_only_run_by_the_stream(
     assert staff_client.get("/api/admin/incidents?source=anomaly_rule").json()["items"] == []
 
 
+def test_ad_click_policy_is_a_daily_rate_and_its_counts_are_shown(staff_client, engine):
+    from sqlalchemy.orm import Session
+
+    from tmi_admin.modules.moderation.models import Incident
+
+    set_user(engine, "tester1", role="admin")
+    policy = dict(RULE, rule_code="N09", target="user", terms=[], threshold=50)
+    assert staff_client.post(URL, json=policy | {"window_seconds": 3600}).status_code == 422
+    policy["window_seconds"] = 86400
+    assert staff_client.post(URL, json=policy | {"threshold": 101}).status_code == 422
+    created = staff_client.post(URL, json=policy).json()
+    assert staff_client.get(URL).json()["items"][0]["rule_code"] == "N09"
+    assert staff_client.post("/api/admin/detection/scans").json()["policies"] == 0
+    counts = {"date": "2026-12-31", "seen": 8, "spend": 500}
+    with Session(engine) as db:
+        db.add(
+            Incident(
+                policy_id=created["id"],
+                source="anomaly_rule",
+                target_type="user",
+                target_id=1,
+                hit_count=5,
+                evidence=counts,
+            )
+        )
+        db.commit()
+    (item,) = staff_client.get("/api/admin/incidents?source=anomaly_rule").json()["items"]
+    assert (item["rule"], item["count"], item["ads"]) == ("N09", 5, counts)
+
+
 def test_search_queue_only_shows_counts_and_policy_window(staff_client, engine):
     from sqlalchemy.orm import Session
 

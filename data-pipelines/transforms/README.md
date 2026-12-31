@@ -19,7 +19,7 @@
 | [데이터 레이크](LAKE_DAILY.md) · `lake_daily` | 이벤트 원본, 품질 검사, 분석 표, 가입 후 전환 | 매일 04:20 |
 | [시간별 이용 확정](USAGE_HOURLY.md#다음-날-확정하기) · `usage_daily` | 어제의 시간별 이용을 다시 센 값 | 매일 05:40 |
 | [글과 관계 사본](db_daily.py) · `db_daily` | 글·태그·첨부·좋아요·북마크·팔로우 사본 | 매일 05:50 |
-| [광고 노출 표와 학습 자료](AD_MART.md) · `ad_mart` | 노출, 클릭, 금액, 전환, 피로도. 학습 자료 생성은 별도 실행 | 매일 06:00 |
+| [광고 노출 표와 학습 자료](AD_MART.md) · `ad_mart`, `ad_training` | 노출, 클릭, 금액, 전환, 피로도와 클릭 예측 학습 자료 | 매일 06:00, 학습 자료는 월요일 08:40 |
 | [회원 일별 팩트와 이탈 자료](MEMBER_RETENTION.md) · `member_retention` | 회원 사본, 받은 반응, 회원 묶음 | 매일 06:14 |
 | [피드 노출과 관심](feed_daily.py) · `feed_daily` | 노출별 반응과 회원별 28일 관심 | 매일 06:20 |
 | [작성자 주간 성장](CREATOR_WEEKLY.md) · `creator_weekly` | 매일 제재 사본을 만들고 월요일에는 전전 주 확정·직전 주 잠정 결과를 게시 | 매일 06:30 |
@@ -29,7 +29,7 @@
 | [오늘의 검색 품질](SEARCH_QUALITY_HOURLY.md#낮의-잠정값) · `today_search` | 오늘 끝난 시간까지의 검색 품질과 지금까지의 [광고 성과](AD_MART.md#낮의-잠정값) 잠정치 | 09·12·15·18·21시 20분 |
 | [가상 회원 명단](VIRTUAL_MEMBERS.md) | 가입한 가상 회원의 번호 | Spark, 아직 예약하지 않음 |
 | [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
-| [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |
+| [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 04:00. 예약은 [따로 켭니다](#서버에서-켜기) |
 
 Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작업은 아래 순서로 켭니다. 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
 

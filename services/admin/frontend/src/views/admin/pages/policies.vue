@@ -5,8 +5,10 @@ import {api} from '../../../api/admin/session'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import {label,when} from '../format'
 defineOptions({name:'ConsolePolicies'})
-const rules={N01:'댓글 작성 빈도',N02:'게시글 작성 빈도',N04:'반복 검색',M02:'지정 표현 포함',M03:'링크 수'}
+const rules={N01:'댓글 작성 빈도',N02:'게시글 작성 빈도',N04:'반복 검색',N09:'광고 클릭률',M02:'지정 표현 포함',M03:'링크 수'}
 const code=ref('N01')
+const auto=['N04','N09'] // Spark가 스스로 검사하는 규칙
+const unit=key=>key==='N09'?'%':'회'
 const {data,error,busy,reload}=useResource(()=>'admin/policies')
 const quality=useResource(()=>'admin/quality')
 const versions=computed(()=>(data.value?.items||[]).filter(p=>p.rule_code===code.value))
@@ -19,8 +21,8 @@ const account=computed(()=>code.value.startsWith('N'))
 function fill(p){
   form.value={
     rule_code:code.value, base_version:versions.value[0]?.version||0,
-    threshold:p?.threshold??(account.value?30:1), target:account.value?'user':(p?.target||'post'),
-    active:p?.id===versions.value[0]?.id && !!p?.active, window_seconds:p?.window_seconds||60,
+    threshold:p?.threshold??(code.value==='N09'?50:account.value?30:1), target:account.value?'user':(p?.target||'post'),
+    active:p?.id===versions.value[0]?.id && !!p?.active, window_seconds:code.value==='N09'?86400:p?.window_seconds||60,
     severity:p?.severity||'medium', terms:(p?.terms||[]).join('\n'),reason:'',
   }
 }
@@ -46,7 +48,7 @@ async function run(scan){
   <section class="stack">
     <article class="panel stack">
       <div class="line"><h2>탐지 규칙</h2>
-        <button :disabled="busy || sending || !data?.items.some(p=>p.active && p.rule_code!=='N04')" @click="run(true)">활성 규칙 검사</button>
+        <button :disabled="busy || sending || !data?.items.some(p=>p.active && !auto.includes(p.rule_code))" @click="run(true)">활성 규칙 검사</button>
       </div>
       <small>검사 결과는 콘텐츠 관제와 이상 행동 탐지에서 검토합니다. 계정이나 게시물의 상태는 자동으로 바뀌지 않습니다.</small>
       <div class="tools"><div class="segment" role="group" aria-label="탐지 규칙"><button v-for="(name,key) in rules" :key="key"
@@ -94,7 +96,7 @@ async function run(scan){
           <thead><tr><th>버전</th><th>대상</th><th>기준</th><th>심각도</th><th class="act">설정</th></tr></thead>
           <tbody><tr v-for="p in versions" :key="p.id">
             <td>v{{ p.version }} <span v-if="p.active" class="tag ok">사용 중</span><br><small>{{ when(p.created_at) }}</small></td>
-            <td>{{ label(p.target) }}</td><td>{{ p.window_seconds }}초 · {{ p.threshold }}회</td>
+            <td>{{ label(p.target) }}</td><td>{{ p.window_seconds }}초 · {{ p.threshold }}{{ unit(p.rule_code) }}</td>
             <td>{{ label(p.severity) }}</td>
             <td class="act"><button :disabled="sending" @click="fill(p)">불러오기</button></td>
           </tr></tbody>
@@ -111,9 +113,11 @@ async function run(scan){
         </select></label>
         <small v-if="code==='N04'">회원별 검색 완료 횟수를 10초 단위로 확인합니다. 탭 변경과 재전송은 제외합니다.
           활성화하면 Spark에서 자동으로 검사하며 수동 검사에는 포함되지 않습니다. 서비스 오류는 Grafana에서 확인하세요.</small>
-        <label>조회 범위(초)<input v-model.number="form.window_seconds" type="number"
+        <small v-if="code==='N09'">하루에 광고를 5번 이상 누른 회원 가운데, 본 광고 대비 누른 비율이 기준 이상이면 검토 대기열에 올립니다.
+          매일 06:00에 자동으로 검사합니다. 과금은 바뀌지 않으며 취소는 광고비 화면에서 합니다.</small>
+        <label v-if="code!=='N09'">조회 범위(초)<input v-model.number="form.window_seconds" type="number"
           :min="code==='N04'?10:1" :step="code==='N04'?10:1" max="86400" required></label>
-        <label>최소 횟수<input v-model.number="form.threshold" type="number" :min="code==='N04'?2:1" max="100000" required></label>
+        <label>{{ code==='N09'?'클릭률 기준(%)':'최소 횟수' }}<input v-model.number="form.threshold" type="number" :min="code==='N04'?2:1" :max="code==='N09'?100:100000" required></label>
         <label v-if="code==='M02'">탐지 표현 · 한 줄에 하나<textarea v-model="form.terms" required /></label>
         <label>심각도<select v-model="form.severity">
           <option v-for="k in ['low','medium','high','critical']" :key="k" :value="k">{{ label(k) }}</option>

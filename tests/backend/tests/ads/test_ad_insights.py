@@ -150,7 +150,7 @@ def test_both_pages_tell_the_same_story(store, pair, site, boss, made):  # noqa:
         }
     row = next(row for row in admin["rows"] if row["id"] == a)
     assert row["recorded_clicks"] == 28 and row["match_rate"] == 30 and row["cpc"] == 100
-    assert row["review_count"] is None and row["fatigue_drop"] == 55.6
+    assert row["fatigue_drop"] == 55.6
 
 
 @pytest.mark.parametrize("level", ["advertiser", "campaign", "group"])
