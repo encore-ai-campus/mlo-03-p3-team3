@@ -10,6 +10,7 @@ import CommentRow from './CommentRow.vue'
 import CommentSkeleton from './CommentSkeleton.vue'
 import MentionMenu from './MentionMenu.vue'
 import MentionText from './MentionText.vue'
+import { inlineTags } from './mention'
 import { dropReplyTag, swapReplyTag } from './reply'
 import { contentType, useCover, useExposure } from '../../composables/exposure'
 
@@ -63,6 +64,11 @@ async function unfold() {
   }
   unfolded.value = true
 }
+// 본문에 #으로 적은 태그는 본문에서 누를 수 있으므로, 아래 태그 줄에는 따로 붙인 것만 보여 준다.
+const extraTags = computed(() => {
+  const written = inlineTags(body.value)
+  return (item.value.tags || []).filter(tag => !written.includes(tag))
+})
 // 접힌 글은 첫 줄의 앞부분만 보여 주고, 그 뒤에 바로 "… 더 보기"를 잇는다.
 const FOLD = 60
 const shown = computed(() => {
@@ -292,10 +298,10 @@ watch(menu, (now, before) => {
         <strong>{{ item.title }}</strong>
       </template>
       <div class="text">
-        <p><a v-if="!showTitle && author" class="by" :href="'#/profile/' + author.handle">{{ author.handle }}</a><MentionText :text="shown" /><template v-if="long">…
+        <p><a v-if="!showTitle && author" class="by" :href="'#/profile/' + author.handle">{{ author.handle }}</a><MentionText :text="shown" :tags="item.tags" /><template v-if="long">…
           <button class="fold" type="button" @click="unfold">더 보기</button></template></p>
       </div>
-      <a v-for="tag in long ? [] : item.tags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
+      <a v-for="tag in long ? [] : extraTags" :key="tag" class="tag" :href="'#/search/' + encodeURIComponent('#' + tag)">#{{ tag }} </a>
     </div>
     <div class="actions">
       <div class="row">
