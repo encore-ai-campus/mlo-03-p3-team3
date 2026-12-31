@@ -4,8 +4,8 @@ TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 
 
 [빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
-> [v0.35.1](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.35.1) 기준 · 2026-12-31
-> 피드의 광고 카드가 글 카드와 같은 모양으로 나오고, 광고주가 등록한 주소로 연결됩니다. 이름에 마우스를 올리면 프로필을 미리 볼 수 있습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.35.2](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.35.2) 기준 · 2026-12-31
+> 본문에 적은 해시태그가 두 번 보이거나 개수가 틀리던 것을 고쳤습니다. API를 더 빠른 서버로 되돌렸습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 로컬에서 실행하기
 
