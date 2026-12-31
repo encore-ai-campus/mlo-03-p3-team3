@@ -5,7 +5,8 @@ import { decisions, REVIEW } from '../../views/admin/ads'
 import { label, tone, when } from '../../views/admin/format'
 import ReviewForm from './ReviewForm.vue'
 
-const props = defineProps({ item: { type: Object, required: true } })
+// locked: 심사 권한이 없는 사람에게는 내용만 보여 준다.
+const props = defineProps({ item: { type: Object, required: true }, locked: Boolean })
 const emit = defineEmits(['done'])
 const steps = computed(() => decisions(props.item.review_status))
 const role = inject('consoleRole', null)
@@ -68,7 +69,8 @@ const review = (decision, reason) => api(`admin/ad-creatives/${props.item.id}/re
   </details>
   <p v-if="item.post_status && item.post_status !== 'active'" class="notice">연결된 게시글이 {{ label(item.post_status) }} 상태입니다.</p>
   <p v-if="item.detected.length" class="notice">탐지 규칙에 걸린 문구가 있습니다: {{ item.detected.map(rule => RULES[rule.rule_code] ?? rule.rule_code).join(', ') }}</p>
-  <ReviewForm v-if="steps.length" :steps="steps" :run="review" @done="name => emit('done', `'${item.headline}' 소재를 ${name}했습니다.`)" />
+  <small v-if="locked && steps.length">심사는 관리자와 운영자만 할 수 있습니다.</small>
+  <ReviewForm v-else-if="steps.length" :steps="steps" :run="review" @done="name => emit('done', `'${item.headline}' 소재를 ${name}했습니다.`)" />
   <small v-else>작성 중이거나 반려한 소재는 광고주가 고쳐서 다시 내면 새로 심사합니다.</small>
 </template>
 <style scoped>
