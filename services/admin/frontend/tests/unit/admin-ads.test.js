@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { campaignSteps, decisions, missingDays, reportRange, rowName, settleText, stopSteps, targetText } from '../../src/views/admin/ads'
+import { campaignSteps, decisions, invalidText, isTired, missingDays, reportRange, rowName, settleText, stopSteps, targetText } from '../../src/views/admin/ads'
 
 it('심사 상태마다 할 수 있는 결정만 준다', () => {
   const keys = status => decisions(status).map(([key]) => key)
@@ -54,4 +54,17 @@ it('전환이 확정된 날까지만 확정이라고 적는다', () => {
   expect(settleText({ total: { final: true } })).toBe('전환 확정')
   expect(settleText({ total: { final: false } })).toBe('전환 집계 중')
   expect(settleText({ total: { final: false }, final_until: '2026-12-22' })).toBe('전환 집계 중 · 2026-12-22 송출분까지 확정')
+})
+
+it('무효 클릭의 까닭을 적고 모르는 검토 후보는 0명으로 적지 않는다', () => {
+  const row = { invalid: 6, repeated: 4, duplicated: 2, reversed: 0 }
+  expect(invalidText({ ...row, review_count: null })).toBe('무효 클릭 6건 · 반복 4건 · 같은 노출 중복 2건 · 과금 취소 0건')
+  expect(invalidText({ ...row, review_count: 0 })).toContain('검토 후보 0명')
+})
+
+it('소재를 바꿀 때인지는 서버의 판단을 먼저 따른다', () => {
+  expect(isTired({ fatigue: { review: true }, fatigue_drop: 42.5 })).toBe(true)
+  expect(isTired({ fatigue: { review: false }, fatigue_drop: 30.1 })).toBe(false)
+  expect(isTired({ fatigue_drop: 42.5 })).toBe(true)
+  expect(isTired({ fatigue: null, fatigue_drop: null })).toBe(false)
 })

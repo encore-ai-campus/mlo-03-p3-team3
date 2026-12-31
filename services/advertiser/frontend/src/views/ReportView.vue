@@ -87,7 +87,7 @@ const waiting = computed(() => items.value?.some(item => !item.results))
       </table>
       <p class="sub note">클릭률은 화면에서 본 횟수 가운데 클릭한 비율이에요.<template v-if="waiting"> '-'는 아직 집계되지 않은 숫자예요.</template><template v-if="total > items.length"> 많이 내보낸 {{ items.length }}개만 보여 줘요.</template></p>
     </template>
-    <CreativeCompare v-if="analysis" :analysis="analysis" :last="last" @retry="load" />
+    <CreativeCompare v-if="analysis" :analysis="analysis" :first="from" :last="last" @retry="load" />
   </section>
 </template>
 <style scoped>

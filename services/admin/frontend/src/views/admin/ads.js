@@ -31,6 +31,13 @@ export const campaignSteps = status => ({ draft: [END], active: [PAUSE, END], pa
 export const rowName = (unit, row) => row.id == null ? '미연결' : row.name || unit + ' #' + row.id
 // 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
 export const missingDays = data => (data.missing_days ?? []).filter(day => !data.since || day >= data.since)
+// 4번째부터 유효 노출률이 30% 넘게 떨어진 소재. 옛 응답에는 하락률만 있다.
+export const isTired = row => row.fatigue?.review ?? row.fatigue_drop > 30
+// 유효 클릭에서 빠진 까닭. 모르는 값은 적지 않는다.
+export const invalidText = row => [
+  ['무효 클릭', row.invalid, '건'], ['반복', row.repeated, '건'], ['같은 노출 중복', row.duplicated, '건'],
+  ['과금 취소', row.reversed, '건'], ['검토 후보', row.review_count, '명'],
+].filter(([, count]) => count != null).map(([title, count, unit]) => `${title} ${count.toLocaleString('ko-KR')}${unit}`).join(' · ')
 export function settleText(data) {
   if (data.total?.final) return '전환 확정'
   return '전환 집계 중' + (data.final_until ? ' · ' + data.final_until + ' 송출분까지 확정' : '')

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useResource } from '../../api/admin/resource'
-import { missingDays, reportRange, rowName, settleText } from '../../views/admin/ads'
+import { invalidText, isTired, missingDays, reportRange, rowName, settleText } from '../../views/admin/ads'
 import { when } from '../../views/admin/format'
 import RequestStatus from './RequestStatus.vue'
 
@@ -90,11 +90,11 @@ const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') :
           </div>
           <small>관심사 일치율은 사유가 기록된 {{ format(total.known) }}건 기준입니다. 일반 송출과 대체 송출은 구분되지 않습니다.</small>
           <small>하루 첫 노출과 4회차 이후의 유효 노출률을 비교합니다. 두 구간 모두 50건 이상일 때만 표시합니다.</small>
-          <p v-for="row in data.rows.filter(item => item.fatigue_drop > 30)" :key="row.id" class="warn">{{ rowName(unit, row) }} · 반복 노출 시 유효 노출률이 {{ row.fatigue_drop }}% 낮아졌습니다. 소재 교체나 노출 횟수 조정을 검토하세요.</p>
+          <p v-for="row in data.rows.filter(isTired)" :key="row.id" class="warn">{{ rowName(unit, row) }} · 반복 노출 시 유효 노출률이 {{ row.fatigue_drop }}% 낮아졌습니다. 소재 교체나 노출 횟수 조정을 검토하세요.</p>
           <details v-if="candidates.length">
-            <summary>클릭 검토 후보 {{ candidates.length }}개</summary>
-            <p>기간 내 캠페인별로 유효 노출 20회 이상, 유효 클릭률 50% 이상인 회원을 검토 대상으로 표시합니다. 과금은 자동 취소하지 않습니다.</p>
-            <p v-for="row in candidates" :key="row.id">{{ rowName(unit, row) }} · 무효 클릭 {{ row.invalid }}건 · 반복 판정 {{ row.repeated }}건 · 취소 {{ row.reversed }}건 · 검토 후보 {{ row.review_count }}명</p>
+            <summary>무효 클릭·검토 대상 {{ candidates.length }}개</summary>
+            <p v-if="candidates.some(row => row.review_count != null)">기간 내 캠페인별로 유효 노출 20회 이상, 유효 클릭률 50% 이상인 회원을 검토 대상으로 표시합니다. 과금은 자동 취소하지 않습니다.</p>
+            <p v-for="row in candidates" :key="row.id">{{ rowName(unit, row) }} · {{ invalidText(row) }}</p>
           </details>
         </template>
       </template>

@@ -4,7 +4,7 @@ import { barWidth, compareText, countText, creativeName, dayText, leader, missin
 import AdThumb from './AdThumb.vue'
 
 // 소재마다 한 줄. 클릭·팔로우·좋아요 막대를 같은 자리에 놓아 위아래로 견준다.
-const props = defineProps({ analysis: { type: Object, required: true }, last: { type: String, required: true } })
+const props = defineProps({ analysis: { type: Object, required: true }, first: { type: String, required: true }, last: { type: String, required: true } })
 const emit = defineEmits(['retry'])
 const COLUMNS = { clicks: '클릭', follows: '팔로우', likes: '좋아요' }
 const items = computed(() => props.analysis.items ?? [])
@@ -22,6 +22,7 @@ const best = computed(() => Object.fromEntries(Object.keys(columns.value).map(ke
     <div v-else-if="analysis.state === 'unavailable'" class="alert" role="alert">소재 비교 자료를 읽지 못했어요. <button class="btn line" @click="emit('retry')">다시 시도</button></div>
     <p v-else-if="analysis.state === 'missing'" class="quiet">이 기간에는 집계된 자료가 없어요.<template v-if="analysis.since"> 자료는 {{ dayText(analysis.since) }}부터 있어요.</template><template v-else> 하루가 끝나면 다음 날 아침에 집계해요.</template></p>
     <template v-else>
+      <p v-if="analysis.since > first" class="sub">{{ dayText(analysis.since) }}부터 집계했어요. 그 전의 광고는 들어 있지 않아요.</p>
       <p v-if="missing.length" class="quiet">{{ missing.map(dayText).slice(0, 5).join(', ') }}{{ missing.length > 5 ? ` 등 ${missing.length}일` : '' }} 자료가 빠져 있어 실제보다 적게 보여요.</p>
       <p v-if="!items.length" class="quiet">집계된 날에 실제 회원에게 나간 광고가 없어요.</p>
       <template v-else>
@@ -43,11 +44,12 @@ const best = computed(() => Object.fromEntries(Object.keys(columns.value).map(ke
               </dl>
               <dl class="facts num">
                 <div><dt>전환율</dt><dd>{{ row.cvr == null ? '-' : row.cvr + '%' }}</dd></div>
-                <div><dt>가상 광고비</dt><dd>{{ wonText(row.spend) }}</dd></div>
+                <div><dt>가상 광고비</dt><dd>{{ row.spend == null ? '기록 없음' : wonText(row.spend) }}</dd></div>
                 <div><dt>전환당 가상 비용</dt><dd>{{ wonText(row.cpa) }}</dd></div>
               </dl>
               <p v-if="row.invalid_clicks" class="sub num">클릭 {{ countText(row.invalid_clicks) }}회는 위 숫자와 광고비에서 뺐어요.<template v-if="row.repeat_clicks"> 그중 {{ countText(row.repeat_clicks) }}회는 같은 회원이 30초 안에 거듭 누른 클릭이에요.</template></p>
               <p v-if="row.fatigue?.review" class="why">같은 회원에게 네 번째 보일 때부터 제대로 본 비율이 처음보다 {{ row.fatigue.drop_pct }}% 낮아졌어요. 사진이나 문구를 바꿔 보세요.</p>
+              <p v-else-if="row.fatigue === null" class="sub">자료가 모자라 소재를 바꿀 때인지는 아직 판단하지 않았어요.</p>
               <div v-if="row.campaign_id" class="actions">
                 <a class="btn" :class="{ pri: row.fatigue?.review }" :href="`#/ads/${row.campaign_id}/creative/${row.creative_id}`" :aria-label="creativeName(row) + ' 소재 고치기'">소재 고치기</a>
                 <a class="btn" :href="`#/ads/${row.campaign_id}/budget`" :aria-label="creativeName(row) + ' 예산 고치기'">예산 고치기</a>
