@@ -4,8 +4,8 @@ TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 
 
 [빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
-> [v0.36.2](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.36.2) 기준 · 2026-12-31
-> 오늘의 광고 성과를 3시간마다 보여 주고, 광고를 지나치게 많이 누른 회원을 관리자가 검토할 수 있습니다. 추천 피드는 회원의 관심을 반영합니다. 댓글의 신고·수정·삭제는 옵션 창에서 합니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.36.3](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.36.3) 기준 · 2026-12-31
+> 오늘의 광고 성과를 3시간마다 보여 주고, 광고를 지나치게 많이 누른 회원을 관리자가 검토할 수 있습니다. 추천 피드는 회원의 관심을 반영합니다. 댓글의 신고·수정·삭제는 옵션 창에서 합니다. 관리자는 광고 심사부터 송출 확인까지 광고 처리 화면 하나에서 끝냅니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 로컬에서 실행하기
 
