@@ -28,6 +28,12 @@ function openCreative(group, row) {
   form.value = creativeForm(row)
   editing.value = { kind: 'creative', group, row, before: { ...form.value } }
 }
+function openById(id) {
+  const group = props.groups.find(item => item.creatives.some(row => row.creative_id === id))
+  if (group) openCreative(group, group.creatives.find(row => row.creative_id === id))
+  return Boolean(group)
+}
+defineExpose({ openById })
 async function save() {
   const { kind, group, row, before } = editing.value
   if (kind === 'group') {

@@ -28,6 +28,8 @@ const page = computed(() => {
   return MENU[name] || name === 'profile' ? name : 'dashboard'
 })
 const state = computed(() => route.value.split('/')[2] || '')
+// 성과에서 바로 여는 수정 창. budget 또는 creative/<소재 번호>
+const wish = computed(() => route.value.split('/').slice(3))
 
 async function load() {
   error.value = null
@@ -124,7 +126,7 @@ watchEffect(() => {
       <BillingView v-else-if="page === 'billing'" @expired="expire" />
       <ProfileView v-else-if="page === 'profile'" @changed="account.advertiser = $event" @notify="notify" @password-changed="passwordChanged" @expired="expire" />
       <NewAdView v-else-if="state === 'new'" @created="load" @expired="expire" />
-      <DetailView v-else-if="/^\d+$/.test(state)" :id="state" :key="state" @changed="replace" @notify="notify" @expired="expire" />
+      <DetailView v-else-if="/^\d+$/.test(state)" :id="state" :key="state" :wish="wish" @changed="replace" @notify="notify" @expired="expire" />
       <AdsView v-else :items="account.items" :state="state" @changed="replace" @notify="notify" @expired="expire" />
     </div>
   </div>

@@ -216,6 +216,12 @@
 | `reach` | BIGINT | 유효 노출을 받은 회원 수. 날짜끼리 더하지 않음 |
 | `hides` | BIGINT | 숨긴 수 |
 | `spend` | BIGINT | 과금 금액(가상 원). CPM 광고만 있으면 NULL |
+| `follow_conversions`, `like_conversions` | BIGINT | 전환한 클릭을 먼저 한 행동으로 나눈 수. 더하면 `conversions` |
+| `repeat_clicks`, `duplicate_clicks`, `reversed_clicks` | BIGINT | 무효 클릭의 이유. 30초 안에 같은 소재의 다른 노출을 누름, 같은 노출을 거듭 누름, 운영자가 과금을 취소함. 더하면 `invalid_clicks` |
+| `net_charges`, `recovered` | BIGINT | 금액이 남은 노출 수, 과금 기록으로 되살린 노출 수 |
+| `interest_matches`, `known_matches` | BIGINT | 관심사로 뽑힌 수, 뽑힌 이유가 관심사나 일반인 수(일치율의 분모) |
+
+`follow_conversions`부터는 2026-12-31에 더한 열입니다. 그 전에 만든 날에는 없어 NULL로 읽힙니다.
 
 ### `mart.ad_fatigue_daily`
 

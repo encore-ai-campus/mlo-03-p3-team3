@@ -273,12 +273,9 @@ def test_shipped_config_is_ready_but_does_nothing():
 
 def test_only_deployed_features_are_used(world, monkeypatch):  # noqa: F811
     config, _ = world
-    assert live.abilities(config) == ["search_click", "not_interested", "started_at", "question"]
-    assert live.abilities(config | {"off": ["question"]}) == [
-        "search_click",
-        "not_interested",
-        "started_at",
-    ]
+    every = list(live.features.KNOWN)
+    assert live.abilities(config) == every
+    assert live.abilities(config | {"off": ["question"]}) == [n for n in every if n != "question"]
     with pytest.raises(SystemExit):
         live.abilities(config | {"off": ["없는 기능"]})
     old = {"components": {"schemas": {"ReactionSet": {"enum": ["heart", "like"]}}}}
