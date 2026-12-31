@@ -8,6 +8,7 @@ from ad_mart import session, typed, utc
 from daily import bounds, insert, recorded, show, utcnow, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import LATE_DAYS, days_between
+from silver import require
 from sqlalchemy import create_engine, text
 
 JOB = "safety_daily"
@@ -86,7 +87,14 @@ SILVER_CANDIDATES = {
     },
 }
 SILVER_REQUIRED = {
-    "incidents": {"incident_id", "target_type", "target_id", "status", "detected_at", "hit_count"},
+    "incidents": {
+        "incident_id",
+        "target_type",
+        "target_id",
+        "status",
+        "detected_at",
+        "hit_count",
+    },
     "reports": {"id", "incident_id", "created_at"},
     "appeals": {"action_id", "status", "created_at"},
 }
@@ -125,14 +133,18 @@ def project_candidates(frame, table, candidates):
         value = F.col(source) if source is not None else F.lit(None)
         selected.append(value.cast(data_type).alias(canonical))
     if missing:
-        raise SystemExit(f"Silver {table} 필수 후보 열이 없습니다: {', '.join(missing)}")
+        raise SystemExit(
+            f"Silver {table} 필수 후보 열이 없습니다: {', '.join(missing)}"
+        )
     return frame.select(*selected)
 
 
 def silver(incidents, reports, appeals):
     from pyspark.sql import functions as F
 
-    incidents = project_candidates(incidents, "incidents", SILVER_CANDIDATES["incidents"])
+    incidents = project_candidates(
+        incidents, "incidents", SILVER_CANDIDATES["incidents"]
+    )
     reports = project_candidates(reports, "reports", SILVER_CANDIDATES["reports"])
     appeals = project_candidates(appeals, "appeals", SILVER_CANDIDATES["appeals"])
     totals = reports.groupBy("incident_id").agg(
@@ -274,6 +286,9 @@ def preserve_counts(current, previous, day):
 
 
 def run_day(spark, lake, engine, day: date):
+    # 지난 사건 상태는 다시 뜰 수 없어 먼저 저장한다.
+    incidents, reports, appeals = snapshot(spark, lake, engine, day)
+    require(lake, engine, day, EXPOSURES)
     days = [
         d
         for d in days_between(day - timedelta(days=KEEP_DAYS[CLEAN] - 1), day)
@@ -290,7 +305,6 @@ def run_day(spark, lake, engine, day: date):
     exposures = events.selectExpr(
         "post_id", "event_id", "user_id", f"{clock} AS seen_at"
     )
-    incidents, reports, appeals = snapshot(spark, lake, engine, day)
     cases = silver(incidents, reports, appeals)
     count = incidents.count()
     if not count:

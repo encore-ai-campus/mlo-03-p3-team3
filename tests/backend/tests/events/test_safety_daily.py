@@ -170,9 +170,9 @@ def test_silver_uses_available_candidate_column_names(spark):
     (case,) = job.silver(incidents, reports, appeals).collect()
 
     assert case.incident_id == 1 and case.target_id == 9
-    assert case.action_id == 5 and case.appeal_status == 'reversed'
+    assert case.action_id == 5 and case.appeal_status == "reversed"
     assert case.report_count == case.reporter_count == 1
-    assert case.reason_code == 'spam'
+    assert case.reason_code == "spam"
 
 
 def test_silver_fails_with_missing_required_candidate(spark):
@@ -222,6 +222,7 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
         ):
             db.exec_driver_sql(statement)
     lake = MemoryLake(spark)
+    monkeypatch.setattr(job, "require", lambda *_: None)  # DQ 조건은 test_silver.py가 검증한다.
     for _ in range(2):
         assert job.run_day(spark, lake, sources, DAY) == {job.CASES: 1, job.FACT: 1}
         row = lake.frames[job.FACT, DAY].first()
@@ -237,7 +238,16 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
     set_user(engine, "tester1", role="operator")
     data = staff_client.get("/api/admin/quality").json()
     assert data["policies"] == {"N01": dict(incidents=1, hits=3, actioned=0, dismissed=1)}
-    lake.frames.pop((job.EXPOSURES, DAY))
+    exposures = lake.frames.pop((job.EXPOSURES, DAY))
     with pytest.raises(SystemExit, match="실버"):
         job.run_day(spark, lake, sources, DAY)
     assert staff_client.get("/api/admin/quality").json() == data
+    lake.frames = {(job.EXPOSURES, DAY): exposures}
+
+    def refuse(*_):
+        raise SystemExit("DQ-C04")
+
+    monkeypatch.setattr(job, "require", refuse)
+    with pytest.raises(SystemExit, match="DQ-C04"):
+        job.run_day(spark, lake, sources, DAY)
+    assert lake.has(job.CASES, DAY) and not lake.has(job.FACT, DAY)
