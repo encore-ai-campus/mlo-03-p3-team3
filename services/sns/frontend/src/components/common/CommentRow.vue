@@ -31,7 +31,7 @@ defineEmits(['reply', 'edit', 'remove', 'report'])
 .body { flex: 1; min-width: 0; }
 time { margin-left: 6px; }
 p { padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tools { display: flex; gap: 12px; margin-top: 4px; }
-.tools button { min-width: 0; min-height: 24px; padding: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.tools { display: flex; gap: 4px; margin: 2px 0 0 -4px; }
+.tools button { min-width: 0; min-height: 28px; padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .gone { padding: 8px 0; }
 </style>

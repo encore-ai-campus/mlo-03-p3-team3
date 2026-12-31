@@ -56,7 +56,7 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 | 작업 | 하는 일 |
 | --- | --- |
 | `members_daily`, `trend_daily`, `usage_daily` | 마지막으로 센 뒤 `lake_daily`가 다시 만든 날(최근 7일)도 계산합니다. 그제는 매일 다시 셉니다 |
-| `content_hourly` | 지난 24시간에 도착한 가장 오래된 기록의 시간부터 셉니다 |
+| `content_hourly` | 지난번 성공한 뒤에 도착한 가장 오래된 기록의 시간부터 셉니다 |
 | `lake_daily` | 새로 받은 기록이 일어난 날을 모두 다시 만듭니다 |
 
 - 다시 계산한 날은 `pipeline_runs`에 한 줄 더 남습니다. 로그에는 `입력이 바뀌어 다시 계산합니다`가 나옵니다.

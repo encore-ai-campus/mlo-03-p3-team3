@@ -1,7 +1,7 @@
 // 사진 없는 글 카드의 배경색. 서버에는 배경색(#rrggbb)만 저장하고 글자색은 여기서 정한다.
 // 기본색은 null로 저장해, 나중에 기본 디자인이 바뀌면 함께 바뀐다.
 export const POST_COLORS = [
-  { label: '기본', value: null, background: '#f6efdf', color: '#563d24' },
+  { label: '기본', value: null, background: '#f3f5f7', color: '#1c1e21' },
   { label: '파랑', value: '#e8eeff', background: '#e8eeff', color: '#0b3ba8' },
   { label: '민트', value: '#e3f4ee', background: '#e3f4ee', color: '#0f4535' },
   { label: '분홍', value: '#fce9ef', background: '#fce9ef', color: '#74233d' },

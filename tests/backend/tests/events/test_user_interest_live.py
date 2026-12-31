@@ -87,7 +87,7 @@ def test_live_counts_equal_the_batch(feed, spark, db):
             "detail", TODAY + timedelta(hours=3, seconds=9), from_impression_id="from-detail"
         ),
         shown("again", TODAY + timedelta(hours=3, seconds=60), ms=900),
-        like(TODAY + timedelta(hours=3, seconds=90), impression_id="detail"),
+        like(TODAY + timedelta(hours=3, seconds=90), impression_id="detail", event_seq=9003),
         message(
             "bookmark.added", TODAY + timedelta(hours=3, seconds=91), post_id=1, impression_id="x"
         ),
@@ -130,12 +130,14 @@ def test_live_counts_equal_the_batch(feed, spark, db):
             for r in found
         }
 
-    recent = job.Recent()
+    recent = job.Recent(job.Posts(db))
     rows = rows_of(spark, shown("old"), *after, after[0])  # 어제 것과 두 번 온 것도 들어온다.
+    rows.sort(key=lambda row: row["at"])  # write()처럼 시각 순으로 넣는다.
     assert set(recent.add(rows, DAY)) == {ME, 900}
-    authors, tags = job.subjects(db, recent.posts(recent.seen))
+    # 최근 것만 메모리에 둔다.
+    assert {s.impression_id for s in recent.seen[ME].values()} == {"hidden"}
     total = gold(DAY)
-    for *key, seen, liked, points in recent.counts(recent.seen, authors, tags):
+    for *key, seen, liked, points in recent.counts(recent.users()):
         if key[1] == "post":  # 골드에는 없다. 아래 시험에서 따로 본다.
             continue
         before = total.get(tuple(key), (0, 0, 0))
@@ -232,7 +234,7 @@ def test_a_new_gold_replaces_the_actions_it_already_has(live, feed, spark, db):
     live.write(batches(spark, *bodies), 0)
     put(feed, NEXT, [("tag", 10, 15, 8), ("author", 7, 20, 10), ("author", 8, 5, 0)])
     live.write(batches(spark, shown("last", TODAY)), 1)
-    assert live.day == NEXT and not live.recent.seen
+    assert live.day == NEXT and not live.recent.users()
     assert saved(db)[ME, "tag", 10]["impression_count"] == 15
 
 
@@ -275,6 +277,16 @@ def test_the_stream_starts_over_every_time(live, feed, spark, db, tmp_path):
         finally:
             query.stop()
         assert saved(db)[ME, "tag", 10]["impression_count"] == 15
+
+
+def test_settled_actions_do_not_stay_in_memory(live, spark, db):
+    """한 시간이 지난 행동은 합계로 줄이고, 뒤에 온 행동은 그 합계에 더한다."""
+    hours = [shown(f"h{n}", TODAY + timedelta(hours=n), post_id=2, ms=300) for n in range(4)]
+    live.write(batches(spark, *hours), 0)
+    assert len(live.recent.seen[ME]) == 1
+    late = shown("late", TODAY + timedelta(minutes=5), post_id=2, ms=300)
+    live.write(batches(spark, late), 1)  # 늦게 온 노출도 센다.
+    assert saved(db)[ME, "tag", 10]["impression_count"] == 15
 
 
 def test_reads_both_topics_from_the_day_after_the_gold():
