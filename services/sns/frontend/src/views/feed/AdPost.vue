@@ -36,8 +36,10 @@ const { end, click } = useAdExposure(card, () => ({
 }))
 useCover(() => menu.value)
 
+const burst = ref(false)
 async function like() {
   const on = !post.value.liked_by_me
+  burst.value = on
   const show = liked => {
     post.value.liked_by_me = liked
     post.value.like_count += liked ? 1 : -1
@@ -120,7 +122,7 @@ watch(menu, (now, before) => {
     </div>
     <div v-if="post" class="actions">
       <div class="row">
-        <button aria-label="좋아요" :aria-pressed="post.liked_by_me" @click="like"><UserIcon name="heart" /></button>
+        <button aria-label="좋아요" :class="{ burst }" :aria-pressed="post.liked_by_me" @click="like"><UserIcon name="heart" /></button>
         <span v-if="post.like_count" class="num" :aria-label="'좋아요 ' + post.like_count + '개'">{{ post.like_count }}</span>
         <a class="talk" :href="'#/post/' + post.id" :aria-label="post.comment_count ? '댓글 ' + post.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="post.comment_count" class="num">{{ post.comment_count }}</span></a>
         <button aria-label="저장" :aria-pressed="post.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
@@ -182,6 +184,9 @@ article { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px;
 .actions button:last-child { margin-left: auto; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
+.actions .burst svg { animation: like-pop .3s var(--ease-out); }
+@keyframes like-pop { 40% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .actions .burst svg { animation: none; } }
 .copy { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .by { margin-right: 6px; font-weight: 700; }
 .dialog { text-align: center; }

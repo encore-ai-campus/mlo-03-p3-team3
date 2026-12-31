@@ -159,8 +159,11 @@ function resetForm() {
   comment.value = ''
 }
 
+// 방금 누른 좋아요만 하트가 튄다. 이미 좋아요한 글을 불러올 때는 튀지 않는다.
+const burst = ref(false)
 async function like() {
   const on = !item.value.liked_by_me
+  burst.value = on
   item.value.liked_by_me = on
   item.value.like_count += on ? 1 : -1
   const ok = await attempt(() => posts.like(item.value.id, on, exposure.current()).then(() => true))
@@ -307,7 +310,7 @@ watch(menu, (now, before) => {
     </div>
     <div class="actions">
       <div class="row">
-        <button aria-label="좋아요" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
+        <button aria-label="좋아요" :class="{ burst }" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
         <span v-if="item.like_count" class="num" :aria-label="'좋아요 ' + item.like_count + '개'">{{ item.like_count }}</span>
         <a class="talk" :href="'#/post/' + item.id" :aria-label="item.comment_count ? '댓글 ' + item.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="item.comment_count" class="num">{{ item.comment_count }}</span></a>
         <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
@@ -429,6 +432,9 @@ article:not(.detail) .photo.text { aspect-ratio: 16 / 9; }
 .talk .num { margin: 0 10px 0 0; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
+.actions .burst svg { animation: like-pop .3s var(--ease-out); }
+@keyframes like-pop { 40% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .actions .burst svg { animation: none; } }
 .copy, .comments, .write, .error { order: 2; }
 .copy strong { margin-left: 6px; font-weight: 400; }
 .copy p { white-space: pre-wrap; }
@@ -437,6 +443,10 @@ article:not(.detail) .photo.text { aspect-ratio: 16 / 9; }
 /* 답글은 원댓글의 글자 위치에 맞춰 한 단계만 들여 쓴다. */
 .replies { margin-left: 44px; --size: 24px; }
 .unfold { display: flex; align-items: center; gap: 16px; min-height: 32px; padding: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* 펼친 답글은 위에서 이어져 내려오듯 나타난다. */
+.replies :deep(.comment) { animation: reply-in .22s var(--ease-out); }
+@keyframes reply-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .replies :deep(.comment) { animation: none; } }
 .unfold::before { content: ''; width: 24px; border-top: 1px solid currentColor; opacity: .5; }
 .replying { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 16px; background: #f3f4f6; }
 .replying span { overflow-wrap: anywhere; }
@@ -466,16 +476,18 @@ form { position: relative; --size: 32px; }
   .detail > :not(.photo) { padding-inline: 12px; }
 }
 @media(min-width: 920px) {
-  .detail { display: grid; grid-template-columns: minmax(0, 800px) minmax(320px, 30%); grid-template-rows: auto auto 1fr auto auto; border: 1px solid var(--line); padding: 0 16px 0 0; column-gap: 18px; }
+  .detail { display: grid; grid-template-columns: minmax(0, 800px) minmax(320px, 30%); grid-template-rows: auto auto minmax(0, 1fr) auto auto; min-height: min(600px, 94dvh); max-height: 94dvh; border: 1px solid var(--line); padding: 0 16px 0 0; column-gap: 18px; }
   .detail .author { min-height: 62px; border-bottom: 1px solid var(--line); }
   .detail .copy { margin: 12px 0; max-height: 26dvh; overflow: auto; }
   .detail .write { border-top: 1px solid var(--line); }
   .detail form { min-height: 60px; margin-top: 0; }
-  .detail .photo { grid-area: 1 / 1 / 6 / 2; align-self: center; }
+  .detail .photo { grid-area: 1 / 1 / 6 / 2; align-self: center; max-height: calc(94dvh - 2px); }
   .detail .actions { order: 3; padding: 10px 0; border-top: 1px solid var(--line); }
   .detail .write { order: 4; }
-  .detail .comments { max-height: 40dvh; overflow: auto; }
-  /* 안내 줄만큼 목록을 줄여 입력창이 밀려나지 않게 한다. */
-  .detail.answering .comments { max-height: calc(40dvh - 52px); }
+  /* 댓글은 글과 아이콘 줄 사이의 남는 높이를 모두 쓴다. 스크롤 막대는 얇게, 마우스를 올렸을 때만 보인다. */
+  /* contain: 댓글이 많아도 창 높이는 사진에 맞추고, 댓글은 그 안에서 스크롤한다. */
+  .detail .comments { contain: size; min-height: 0; overflow: auto; }
+  .detail .comments, .detail .copy { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .detail .comments:hover, .detail .copy:hover { scrollbar-color: #c7c7c7 transparent; }
 }
 </style>

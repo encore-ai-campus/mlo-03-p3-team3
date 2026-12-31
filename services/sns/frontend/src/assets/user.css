@@ -107,6 +107,11 @@ input.switch:disabled { cursor: default; }
 .shade { position: fixed; inset: 0; z-index: 5; background: #0009; display: grid; place-items: center; padding: 14px; }
 .dialog { background: white; width: min(420px,100%); padding: 24px; border-radius: 14px; display: grid; gap: 16px; max-height: 92dvh; overflow: auto; }
 .empty { padding: 46px 12px; text-align: center; }
+/* 창은 어두운 배경이 먼저 깔리고 상자가 살짝 커지며 나타난다. 글 상세(.single)는 닫기 단추가 화면에 고정이라 배경과 함께 흐려지기만 한다. */
+.shade { animation: appear .15s ease-out; }
+.shade > :not(.single) { animation: rise .2s var(--ease-out); }
+@keyframes rise { from { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .shade > :not(.single) { animation: appear .15s ease-out; } }
 @media(max-width: 720px) {
   :root { --side: 0px; }
   .content { padding: 8px 12px 90px; }
