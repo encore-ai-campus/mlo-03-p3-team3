@@ -27,6 +27,7 @@ LAYERS = ("raw", "clean", "mart", "ai")
 TWO_LEVEL = {"raw.events"}
 # 표 목록. Spark 배포 묶음에 contracts/가 없을 수 있어 환경 변수나 --registry로도 받는다.
 REGISTRY_ENV = "TMI_LAKE_REGISTRY"
+METASTORE_ENV = "HIVE_METASTORE_URI"
 REGISTRY = Path(__file__).resolve().parents[2] / "contracts/lake/tables.json"
 # Hive에서 따로 쓰는 낱말이라 이름으로 쓸 때 백틱이 꼭 필요한 것(M6). 모든 이름을 백틱으로 감싸므로
 # 목록은 시험에서 빠뜨리지 않았는지 보는 데만 쓴다.
@@ -535,6 +536,23 @@ def register_day(
     return steps
 
 
+def session(name: str):
+    """Metastore 주소가 없으면 멈춘다. 그대로 두면 임시 Metastore에 등록하고 성공으로 끝난다."""
+    from pyspark.sql import SparkSession  # 운영 gateway에서만 있음
+
+    builder = SparkSession.builder.appName(name).enableHiveSupport()
+    if uri := os.environ.get(METASTORE_ENV):
+        builder = builder.config("spark.hadoop.hive.metastore.uris", uri)
+    spark = builder.getOrCreate()
+    if not spark.sparkContext._jsc.hadoopConfiguration().get("hive.metastore.uris"):
+        spark.stop()
+        raise CatalogError(
+            f"Metastore 주소가 없습니다. {METASTORE_ENV}=thrift://<주소>:9083을 주세요"
+        )
+    spark.conf.set("spark.sql.session.timeZone", "UTC")  # M7
+    return spark
+
+
 def main(argv: list[str], runner: Callable[[str], None] | None = None) -> int:
     import argparse
 
@@ -552,10 +570,7 @@ def main(argv: list[str], runner: Callable[[str], None] | None = None) -> int:
     tables = registry(registry_path(args.registry))
     table_comment(table, tables)  # 목록에 없거나 만들지 않은 표는 Spark를 켜기 전에 멈춘다
 
-    from pyspark.sql import SparkSession  # 운영 gateway에서만 있음
-
-    spark = SparkSession.builder.enableHiveSupport().getOrCreate()
-    spark.conf.set("spark.sql.session.timeZone", "UTC")  # M7
+    spark = session("tmi-hive-catalog")
     folder = day_folder(base, table, day)
     if not ready(spark, folder):
         raise CatalogError(f"{folder}: _SUCCESS가 없어 등록하지 않습니다")
