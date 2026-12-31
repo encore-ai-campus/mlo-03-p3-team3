@@ -17,10 +17,11 @@ const audience = ref('real')
 // 지나온 위 단계. 마지막 항목의 번호로 거른다.
 const trail = ref([])
 const period = computed(() => new URLSearchParams(reportRange(props.days)))
+const results = computed(() => new URLSearchParams(reportRange(props.days, Date.now(), true)))
 const overview = useResource(() => 'admin/ads/health?' + period.value, () => props.revision)
 const { data, busy, error, reload } = useResource(() => {
   const parent = trail.value.at(-1)
-  return 'admin/ads/reports/mart?' + period.value + '&level=' + level.value + '&audience=' + audience.value + (parent ? '&parent_id=' + parent.id : '')
+  return 'admin/ads/reports/mart?' + results.value + '&level=' + level.value + '&audience=' + audience.value + (parent ? '&parent_id=' + parent.id : '')
 }, () => props.revision)
 
 const jobs = { ad_performance: '전체 성과', ad_mart: '회원 구분 성과' }
@@ -136,7 +137,7 @@ watch(level, () => {
       <p v-if="!total?.served" class="panel"><span class="tag">0건</span> 집계된 날짜에 {{ AUDIENCES[audience] }}에게 나간 광고가 없습니다.</p>
       <template v-else>
         <MetricCards :items="cards" />
-        <small>{{ settleText(data) }}<template v-if="data.since"> · 자료는 {{ data.since }}부터 있습니다</template> · 전환은 유효 클릭 후 7일 이내의 팔로우나 좋아요이며, 둘 다 하면 먼저 한 것만 셉니다. 금액은 모두 가상 금액입니다.</small>
+        <small>{{ settleText(data) }}<template v-if="data.since"> · 자료는 {{ data.since }}부터 있습니다</template><template v-if="data.through"> · {{ data.through }}까지 셌고, 오늘은 낮에 3시간마다 더합니다</template> · 전환은 유효 클릭 후 7일 이내의 팔로우나 좋아요이며, 둘 다 하면 먼저 한 것만 셉니다. 금액은 모두 가상 금액입니다.</small>
         <SeriesPanel v-if="data.daily" :title="'날짜별 ' + SERIES[series][0]" :unit="SERIES[series][1]" :rows="trend" :compare="false">
           <small v-if="pendingText(trend, missing.length)">{{ pendingText(trend, missing.length) }}</small>
           <div class="segment" role="group" aria-label="추이 지표"><button v-for="([title], key) in SERIES" :key="key" :aria-pressed="series === key" @click="series = key">{{ title }}</button></div>

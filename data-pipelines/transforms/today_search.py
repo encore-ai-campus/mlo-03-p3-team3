@@ -1,5 +1,6 @@
 """오늘 끝난 시간까지의 검색 품질을 낮 동안 잠정값으로 보여 주는 Spark 배치다.
 
+- 같은 기록으로 오늘의 광고 성과(today_ads.py)도 넣는다. Kafka는 한 번만 읽는다.
 - 오늘 받은 이벤트를 정리해 TODAY_DIR에 두고 실행할 때마다 새로 쓴다. 확정 폴더는 읽기만 한다.
 - search_quality_hourly의 오늘 행은 모두 is_provisional=1이다. 다음 날 새벽 배치가 확정값으로 바꾼다.
 - 새벽 배치가 보는 실행 이력(lake_daily, search_daily)과 품질 검사 결과는 쓰지 않는다.
@@ -15,6 +16,7 @@ from urllib.parse import urlsplit
 
 import search_daily
 import search_quality_hourly as quality
+import today_ads
 from ad_mart import session
 from daily import bounds, no_events, recorded, show, utcnow, yesterday
 from lake import RAW, Lake
@@ -96,17 +98,35 @@ def build(lake: Today, engine: Engine, day: date, now: datetime) -> int:
     return quality.save(engine, day, [row | {"is_provisional": True} for row in made], utcnow())
 
 
+def save_ads(lake: Today, engine: Engine, day: date) -> int:
+    rows = today_ads.measure(lake, engine, day)
+    if day != today():  # 자정을 넘겼으면 새벽 배치의 몫이다.
+        raise SystemExit(f"{day}이 끝나 잠정값을 저장하지 않았습니다.")
+    return today_ads.mart.publish(engine, day, rows)
+
+
 def main() -> None:
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
     now, day = utcnow(), today()
     if now.replace(minute=0, second=0, microsecond=0) <= bounds(day)[0].replace(tzinfo=None):
         raise SystemExit("오늘 끝난 시간이 아직 없습니다.")
-    with recorded(engine, JOB, day) as run:
-        spark = session(f"tmi-today-search {day}")
-        lake = Today(Lake(spark, os.environ["LAKE_DIR"]), os.environ["TODAY_DIR"], day)
-        run["rows"] = build(lake, engine, day, now)
-        show(day, {"search_quality_hourly(잠정)": run["rows"]})
-        spark.stop()
+    spark = session(f"tmi-today-search {day}")
+    lake = Today(Lake(spark, os.environ["LAKE_DIR"]), os.environ["TODAY_DIR"], day)
+    lake.clear()  # 정리에 실패했을 때 광고가 지난 회차의 기록을 읽지 않게 한다.
+    failed = None
+    try:
+        with recorded(engine, JOB, day) as run:
+            run["rows"] = build(lake, engine, day, now)
+            show(day, {"search_quality_hourly(잠정)": run["rows"]})
+    except SystemExit as reason:  # 검색만 저장하지 못했다. 광고는 따로 계산한다.
+        failed = reason
+    if lake.has(today_ads.mart.EVENTS, day):
+        with recorded(engine, today_ads.JOB, day) as run:
+            run["rows"] = save_ads(lake, engine, day)
+            show(day, {"ad_mart(잠정)": run["rows"]})
+    spark.stop()
+    if failed:
+        raise failed
 
 
 if __name__ == "__main__":
