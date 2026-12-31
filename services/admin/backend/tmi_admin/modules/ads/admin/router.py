@@ -64,11 +64,13 @@ def dashboard(user: AdStaff, db: Db, days: Annotated[int, Query(ge=1, le=90)] = 
 @router.get("/ads/reports/mart")
 def mart_report(
     user: ReportReader,
+    db: Db,
     window: Window,
     level: report.Level = "campaign",
     audience: mart.Audience = "real",
+    parent_id: RowId = None,
 ) -> dict:
-    return mart.read(*report._days(window.start, window.end), level, audience)
+    return mart.read(db, *report._days(window.start, window.end), level, audience, parent_id)
 
 
 @router.get("/ads/health")
