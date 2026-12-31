@@ -21,6 +21,7 @@ from lake_daily import days_between, save_checks
 from silver import require
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 JOB = "ad_mart"
 WINDOW_DAYS = 7  # 기획서 4.15: 클릭 뒤 이 안의 팔로우와 좋아요가 전환이다.
@@ -565,7 +566,7 @@ def build(
         .collect()
     }
     gap = money_gap(charges(engine, first - timedelta(days=1), newest), found)
-    broken = {}
+    broken, unpublished = {}, []
     for past in sorted(ready):
         if past > day:
             continue
@@ -581,12 +582,18 @@ def build(
             made[name] = lake.read(f"{MART}/{name}", [past]).count()
         saved = [lake.read(f"{MART}/{name}", [past]).collect() for name in TABLES]
         shown = shown_rows(past, *([row.asDict() for row in rows] for rows in saved))
-        made["activity_hourly"] = publish(engine, past, shown)
+        try:
+            made["activity_hourly"] = publish(engine, past, shown)
+        except SQLAlchemyError as error:  # 표는 이미 바꿨다. 나머지 날도 만들고 끝에서 알린다.
+            print(f"{past}: 화면용 숫자를 저장하지 못했습니다({type(error).__name__}).")
+            unpublished.append(str(past))
         yield past, made
     frame.unpersist()
     ads.unpersist()
     if broken:
         raise SystemExit(f"중요한 검사가 실패해 광고 표를 바꾸지 않았습니다: {broken}")
+    if unpublished:  # 실패로 끝내야 다시 실행한다. 그때 같은 날을 다시 쓴다.
+        raise SystemExit(f"화면용 숫자를 저장하지 못한 날이 있습니다: {unpublished}")
 
 
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
