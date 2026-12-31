@@ -130,6 +130,17 @@ class SwitchWebTest(unittest.TestCase):
             self.assertRegex(changed, f"10.0.0.2:{port} check backup\n")
             self.assertRegex(changed, f"10.0.0.3:{port} check\n")
 
+    def test_old_frontend_job_can_still_cut_and_extend_this_file(self):
+        """Jenkins의 frontend 작업을 Jenkinsfile.web으로 바꾼 뒤 지운다."""
+        source = PATH.read_text(encoding="utf-8").split("\nif __name__ ==")[0]
+        source += "\nSERVICES = {'8080': 'www', '8081': 'admin', '8082': 'ads'}\n"
+        old = {"__name__": "old"}
+        with mock.patch.dict(sys.modules, {"fcntl": mock.Mock()}):
+            exec(compile(source, "old", "exec"), old)
+        ips = {"blue": "10.0.0.2", "green": "10.0.0.3"}
+        self.assertEqual(len(old["find"](CONFIG, ips)), 3)
+        self.assertEqual(old["change"](CONFIG, ips, "green"), self.run_main("switch"))
+
     def test_restores_when_the_site_shows_the_old_page(self):
         self.new = b"old"
         with self.assertRaisesRegex(RuntimeError, SITES[0]):

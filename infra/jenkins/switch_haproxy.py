@@ -29,8 +29,10 @@ WEB_PORTS = ("8080", "8081", "8082")  # SNS, 관리자, 광고주
 SECTIONS = ("global", "defaults", "frontend", "backend", "listen")
 
 
-def find(text: str, ips: dict[str, str], services: dict[str, str] = SERVICES) -> dict[str, dict]:
+def find(text: str, ips: dict[str, str], services: dict | None = None) -> dict[str, dict]:
     """backend마다 {port, blue: (줄, 서버 이름, backup 여부), green: (...)}를 찾는다."""
+    # 기본값을 SERVICES로 적으면 굳어 버린다. 옛 frontend 작업은 파일을 잘라 쓰며 SERVICES를 바꾼다.
+    services = services or SERVICES
     found: dict[str, dict] = {}
     section = None
     for number, line in enumerate(text.splitlines()):
@@ -56,7 +58,7 @@ def find(text: str, ips: dict[str, str], services: dict[str, str] = SERVICES) ->
     return found
 
 
-def change(text: str, ips: dict[str, str], target: str, services: dict[str, str] = SERVICES) -> str:
+def change(text: str, ips: dict[str, str], target: str, services: dict | None = None) -> str:
     """target을 사용 중으로, 반대쪽을 backup으로 바꾼다. 지금 상태가 섞여 있으면 멈춘다."""
     old = "green" if target == "blue" else "blue"
     lines = text.splitlines(keepends=True)
