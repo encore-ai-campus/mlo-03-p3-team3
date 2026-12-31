@@ -43,6 +43,8 @@ DISLIKE = 0.02  # 넘긴 추천 글에 관심 없음을 누르는 비율. 가정
 LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
 BOOKMARK = {"CURATOR": 0.05}  # 상세를 연 글을 저장하는 비율
 BOOKMARK_OTHER = 0.01
+CARD_OPEN = 0.5  # 새 피드 카드에서도 읽으러 상세까지 가는 비율. 나머지는 피드에서 읽는다(가정값)
+CUT = 120  # 목록이 주는 본문 길이. 넘으면 끝이 …로 잘린다
 IDLE_MS = 60_000  # 화면은 입력이 없으면 60초까지만 센다
 DETAIL_MS = 180_000
 BATCH, SEND_SECONDS, SEND_TRIES = 20, 30, 3
@@ -234,6 +236,7 @@ class Visitor(explore.Explorer):
         self.session = SESSION_PREFIX + new_id(self.rng)[8:]
         self.surface = f"home_{visit['tab']}"
         self.feed_request: str | None = None  # 지금 보는 추천 목록의 번호. 추천 탭에만 있다
+        self.card = random.Random(f"card-{visit['id']}") if visit.get("card") else None
         self.links = False  # 서버가 상세 열람에서 이전 노출 번호를 받는지
         self.seen: Counter[int] = Counter()
         self.touched: set[tuple[str, int]] = set()
@@ -554,11 +557,21 @@ class Visitor(explore.Explorer):
         self.tally("seen", post)
         says = self.wants_to_comment(post)
         opens = says or rng.random() < (explore.BUZZ_OPEN if buzz else habit.detail)
+        # 새 카드는 말풍선과 ⋯로만 상세에 간다. 댓글을 쓰거나 몰린 글을 보러 가는 것은 그대로다
+        stays = bool(self.card and opens and not says and not buzz)
+        stays = stays and self.card.random() >= CARD_OPEN
+        opens = opens and not stays
+        unfolds = stays and len(post.get("excerpt") or "") > CUT
+        if unfolds:
+            ms = min(DETAIL_MS, ms + self.dwell(post, 1.5, DETAIL_MS))
         self.exposed(
-            post, impression, self.surface, position, ms, "navigate" if opens else leave, video
-        )
+            post, impression, self.surface, position, ms, "navigate" if opens else leave, video,
+            unfolds=unfolds,
+        )  # fmt: skip
         if opens:
             self.detail(post, says, impression)
+        elif stays:
+            self.after_reading(post, post, impression, came=True)
         like = habit.like * self.interest(post)
         if self.social:  # 평균은 그대로 두고 인기 있는 글에 몰리게 한다
             pull = random.Random(f"like-{post['id']}")
@@ -600,11 +613,17 @@ class Visitor(explore.Explorer):
             self.log.touch(self.visit, action, post_id)
 
     def exposed(
-        self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None
-    ) -> None:
-        """ms만큼 머문 뒤 사라진 노출 하나."""
+        self, post: dict, impression: str, surface: str, position, ms: int, reason: str, video=None,
+        *, unfolds: bool = False,
+    ) -> None:  # fmt: skip
+        """ms만큼 머문 뒤 사라진 노출 하나. unfolds면 도중에 '더 보기'를 누른다(이벤트는 없다)."""
         started = self.clock.now().isoformat(timespec="milliseconds")
-        self.wait(ms)
+        if unfolds:
+            self.wait(ms // 4)
+            self.get("unfold", f"/api/posts/{post['id']}")
+            self.wait(ms - ms // 4)
+        else:
+            self.wait(ms)
         self.seen[post["id"]] += 1
         self.emit(
             "post.exposed",
@@ -848,6 +867,14 @@ class Visitor(explore.Explorer):
         )
         ms = self.dwell(post, 1.5, DETAIL_MS)
         self.exposed(full, impression, "post_detail", None, ms, "navigate")
+        comment = (lambda: self.write_comment(full, comments, impression)) if says else None
+        self.after_reading(post, full, impression, came=bool(came), comment=comment, ad=ad)
+        return full
+
+    def after_reading(
+        self, post: dict, full: dict, impression: str, *, came: bool, comment=None, ad=False
+    ) -> None:
+        """글을 다 읽은 뒤 저장하고, 댓글을 쓰고, 작성자나 태그로 옮겨 간다."""
         save = BOOKMARK.get(self.visit["type"], BOOKMARK_OTHER)
         if self.social:
             save = max(save, rules.ASSUMED["save"])
@@ -856,14 +883,13 @@ class Visitor(explore.Explorer):
         if self.rng.random() < save:
             if self.touch("bookmark", full, impression, ad=ad) and came:
                 self.tally("bookmark", post)
-        if says and not full.get("is_mine"):
-            self.write_comment(full, comments, impression)
+        if comment and not full.get("is_mine"):
+            comment()
             self.tally("comment", post)
         if self.social:
             self.follow(full)
         if self.life and not ad:
             self.after_detail(full)
-        return full
 
     # ---- 글과 댓글 (visit에 social이 있을 때만) ----
 
