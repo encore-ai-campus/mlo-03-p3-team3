@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useResource } from '../../api/admin/resource'
-import { AD_UNITS, childLevel, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows } from '../../views/admin/ads'
+import { AD_UNITS, childLevel, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows, tiredText } from '../../views/admin/ads'
 import { when } from '../../views/admin/format'
 import { display } from '../../views/admin/numbers'
 import ListPager from './ListPager.vue'
@@ -22,7 +22,7 @@ const { data, busy, error, reload } = useResource(() => {
   return 'admin/ads/reports/mart?' + period.value + '&level=' + level.value + '&audience=' + audience.value + (parent ? '&parent_id=' + parent.id : '')
 }, () => props.revision)
 
-const jobs = { ad_performance: '기존 성과', ad_mart: 'Spark 광고' }
+const jobs = { ad_performance: '간단 집계', ad_mart: '상세 집계' }
 const states = { missing: '미집계', running: '진행 중', success: '완료', failed: '실패', error: '오류', pass: '통과', fail: '불일치' }
 const checks = { 'DQ-S05': '원장 잔액', 'DQ-S06': '클릭 과금', 'DQ-S09': '노출별 금액', 'DQ-U05': '노출 중복' }
 const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') : '—'
@@ -32,20 +32,22 @@ const missing = computed(() => missingDays(data.value))
 const cards = computed(() => [
   { name: '유효 클릭', value: total.value.clicks, unit: '건', hint: `무효 ${display(total.value.invalid)} · 그중 반복 ${display(total.value.repeated)}` },
   { name: '전환', value: total.value.conversions, unit: '건', hint: `팔로우 ${display(total.value.follows)} · 좋아요 ${display(total.value.likes)}` },
-  { name: '귀속 금액(가상)', value: total.value.spend, unit: '원', hint: total.value.spend == null ? 'CPM이 섞여 금액 기록 없음' : '무효 클릭 제외' },
-  { name: '전환당 비용(가상)', value: total.value.cpa, unit: '원', hint: `전환율 ${display(total.value.cvr)}${total.value.cvr == null ? '' : '%'}` },
+  { name: '가상 광고비', value: total.value.spend, unit: '원', hint: total.value.spend == null ? 'CPM이 섞여 금액 기록 없음' : '무효 클릭 제외' },
+  { name: '전환당 가상 비용', value: total.value.cpa, unit: '원', hint: `전환율 ${display(total.value.cvr)}${total.value.cvr == null ? '' : '%'}` },
 ])
-const SERIES = { clicks: ['유효 클릭', '건'], follows: ['팔로우', '건'], likes: ['좋아요', '건'], conversions: ['전환', '건'], spend: ['가상 금액', '원'] }
+const SERIES = { clicks: ['유효 클릭', '건'], follows: ['팔로우', '건'], likes: ['좋아요', '건'], conversions: ['전환', '건'], spend: ['가상 광고비', '원'] }
 const series = ref('clicks')
 // 빠진 날은 0이 아니라 값이 없는 막대로 남긴다.
 const trend = computed(() => [...(data.value?.daily ?? []), ...missing.value.map(date => ({ date }))]
   .sort((a, b) => a.date.localeCompare(b.date))
   .map(day => ({ label: day.date, value: day[series.value], provisional: day.final === false })))
 
+// 처음에는 판단에 쓰는 열만 보이고, 나머지는 묶음을 바꿔 본다.
 const VIEWS = {
-  result: ['성과', { clicks: '유효 클릭', follows: '팔로우', likes: '좋아요', conversions: '전환', cvr: 'CVR(%)', spend: '귀속 금액(가상 원)', cpa: 'CPA(가상 원)' }],
-  reach: ['노출', { served: '송출', exposed: '노출', viewable: '유효 노출', reach: '도달', frequency: '빈도', ctr: 'CTR(%)', fatigue_drop: '반복 노출 하락(%)', match_rate: '관심사 일치율(%)', hide_rate: '숨김률(%)' }],
-  clicks: ['클릭 점검', { recorded_clicks: '전체 클릭', clicks: '유효', invalid: '무효', repeated: '반복', duplicated: '같은 노출 중복', reversed: '과금 취소', net_charges: '순과금', cpc: 'CPC(가상 원)' }],
+  result: ['성과', { clicks: '유효 클릭', follows: '팔로우', likes: '좋아요', cvr: '전환율(%)', spend: '가상 광고비(원)', fatigue_drop: '소재 교체' }],
+  cost: ['비용', { conversions: '전환', spend: '가상 광고비(원)', cpa: '전환당 비용(원)', net_charges: '광고비를 받은 클릭', cpc: '클릭당 비용(원)' }],
+  reach: ['노출', { served: '내보냄', exposed: '화면에 나옴', viewable: '유효 노출', reach: '본 회원', frequency: '회원당 횟수', ctr: '클릭률(%)', fatigue_drop: '반복 노출 하락(%)', match_rate: '관심사 일치(%)', hide_rate: '숨김(%)' }],
+  clicks: ['클릭 점검', { recorded_clicks: '전체 클릭', clicks: '유효', invalid: '무효', repeated: '반복', duplicated: '같은 노출 중복', reversed: '과금 취소' }],
 }
 const view = ref('result')
 const columns = computed(() => VIEWS[view.value][1])
@@ -124,7 +126,7 @@ watch(level, () => {
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <template v-if="data">
     <div v-if="data.state === 'unavailable'" class="panel line" role="alert">광고 성과 자료를 읽지 못했습니다. <button @click="reload">다시 시도</button></div>
-    <p v-else-if="data.state === 'unconfigured'" class="panel"><span class="tag warn">연결 전</span> Spark 광고 자료가 아직 연결되지 않았습니다. 아래 기존 성과 리포트는 볼 수 있습니다.</p>
+    <p v-else-if="data.state === 'unconfigured'" class="panel"><span class="tag warn">연결 전</span> 상세 집계 자료가 아직 연결되지 않았습니다. 아래 간단 집계는 볼 수 있습니다.</p>
     <p v-else-if="data.state === 'missing'" class="panel"><span class="tag warn">집계 전</span> 이 기간은 아직 집계되지 않았습니다. 0건이라는 뜻이 아닙니다.<template v-if="data.since"> 자료는 {{ data.since }}부터 있습니다.</template></p>
     <template v-else>
       <p v-if="missing.length" class="panel"><span class="tag warn">수집 늦음</span> {{ missing.length }}일이 집계되지 않아 실제보다 적게 보입니다. {{ missing.join(', ') }}</p>
@@ -149,23 +151,25 @@ watch(level, () => {
               <thead><tr>
                 <th class="name" :aria-sort="direction('name')"><button @click="sort('name')">{{ AD_UNITS[level] }}{{ arrow('name') }}</button></th>
                 <th v-for="(title, key) in columns" :key="key" class="number" :aria-sort="direction(key)"><button @click="sort(key)">{{ title }}{{ arrow(key) }}</button></th>
-                <th>전환 상태</th>
+                <th v-if="view === 'result'">전환 상태</th>
               </tr></thead>
               <tbody>
                 <tr v-for="row in shown" :key="row.id ?? 'unknown'">
                   <td class="name">
                     <button v-if="next && row.id != null" class="down" :title="AD_UNITS[next] + ' 보기'" @click="down(row)">{{ rowName(AD_UNITS[level], row) }} ›</button><template v-else>{{ rowName(AD_UNITS[level], row) }}</template>
-                    <small>{{ row.name && row.id != null ? '#' + row.id : '' }} <span v-if="isTired(row)" class="tag warn">소재 바꿀 때</span></small>
+                    <small>{{ row.name && row.id != null ? '#' + row.id : '' }}</small>
                   </td>
-                  <td v-for="(title, key) in columns" :key="key" class="number">{{ display(row[key]) }}</td>
-                  <td>{{ row.final ? '확정' : '집계 중' }}</td>
+                  <td v-for="(title, key) in columns" :key="key" class="number"><span v-if="view === 'result' && key === 'fatigue_drop'" :class="isTired(row) ? 'tag warn' : 'muted'">{{ tiredText(row) }}</span><template v-else>{{ display(row[key]) }}</template></td>
+                  <td v-if="view === 'result'">{{ row.final ? '확정' : '집계 중' }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <ListPager v-if="found.length > SIZE" v-model="page" :total="found.length" :size="SIZE" />
-          <small v-if="view === 'reach'">반복 노출 하락은 하루 첫 노출과 4회차 이후의 유효 노출률 차이입니다. 두 구간 모두 50건 이상일 때만 계산하며, —는 문제없음이 아니라 판단 전입니다.</small>
-          <small v-else-if="view === 'clicks'">반복은 같은 회원이 30초 안에 같은 소재를 다시 누른 클릭입니다. 무효 클릭은 유효 클릭과 금액에서 빠집니다.</small>
+          <small v-if="view === 'result'">소재 교체는 같은 회원에게 네 번째 보일 때부터 유효 노출률이 30% 넘게 떨어지면 '바꿀 때'입니다. 자료가 모자라면 '판단 전'으로 둡니다.</small>
+          <small v-else-if="view === 'reach'">반복 노출 하락은 하루 첫 노출과 네 번째 이후의 유효 노출률 차이입니다. 두 구간 모두 50건 이상일 때만 계산합니다.</small>
+          <small v-else-if="view === 'cost'">모두 가상 금액입니다. 무효 클릭에는 광고비를 받지 않습니다.</small>
+          <small v-else>반복은 같은 회원이 30초 안에 같은 소재를 다시 누른 클릭입니다. 무효 클릭은 유효 클릭과 금액에서 빠집니다.</small>
         </article>
       </template>
     </template>
@@ -176,6 +180,7 @@ watch(level, () => {
 summary { cursor: pointer; color: var(--accent); }
 .state { gap: 8px; }
 .days { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-top: 12px; }
+th, td { padding-inline: 12px; }
 td { height: 40px; padding-block: 5px; }
 th button { padding: 0; border: 0; background: none; font-size: 13px; }
 .name { position: sticky; left: 0; min-width: 190px; max-width: 280px; background: white; white-space: normal; overflow-wrap: anywhere; }

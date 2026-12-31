@@ -94,7 +94,7 @@ const won = (row, key) => sides.value.length === 2 && clearWinner(...sides.value
               <p v-else-if="row.fatigue === null" class="sub">소재를 바꿀 때인지 판단하기엔 자료가 모자라요.</p>
               <p v-if="row.campaign_id" class="actions">
                 <a class="btn" :class="{ pri: row.fatigue?.review }" :href="`#/ads/${row.campaign_id}/creative/${row.creative_id}`" :aria-label="creativeName(row) + ' 소재 고치기'">소재 고치기</a>
-                <a class="btn" :class="{ pri: !row.fatigue?.review && won(row, 'follows') }" :href="`#/ads/${row.campaign_id}/budget`" :aria-label="creativeName(row) + ' 예산 고치기'">예산 고치기</a>
+                <a class="btn" :class="{ pri: !row.fatigue?.review && row.final && won(row, 'follows') }" :href="`#/ads/${row.campaign_id}/budget`" :aria-label="creativeName(row) + ' 예산 고치기'">예산 고치기</a>
               </p>
               <a v-else class="btn" href="#/ads">광고 목록</a>
             </td>

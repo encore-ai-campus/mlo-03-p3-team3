@@ -33,6 +33,8 @@ export const rowName = (unit, row) => row.id == null ? '미연결' : row.name ||
 export const missingDays = data => (data?.missing_days ?? []).filter(day => !data.since || day >= data.since)
 // 4번째부터 유효 노출률이 30% 넘게 떨어진 소재. 옛 응답에는 하락률만 있다.
 export const isTired = row => row.fatigue?.review ?? row.fatigue_drop > 30
+// 소재 교체 칸의 글자. 값이 없으면 문제없음이 아니라 판단 전이다.
+export const tiredText = row => isTired(row) ? '바꿀 때' : row.fatigue_drop == null ? '판단 전' : '이상 없음'
 export const AD_UNITS = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }
 export const childLevel = level => Object.keys(AD_UNITS)[Object.keys(AD_UNITS).indexOf(level) + 1] ?? null
 // 이름이나 번호로 찾고 정렬한다. 모르는 값은 0으로 보지 않고 늘 맨 뒤에 둔다.
@@ -57,7 +59,7 @@ export function freshness(job) {
 }
 export function settleText(data) {
   if (data.total?.final) return '전환 확정'
-  return '전환 집계 중' + (data.final_until ? ' · ' + data.final_until + ' 송출분까지 확정' : '')
+  return '전환 집계 중' + (data.final_until ? ' · ' + data.final_until + '에 내보낸 광고까지 확정' : '')
 }
 
 const DAY = 86400000

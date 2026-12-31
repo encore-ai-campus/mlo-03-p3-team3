@@ -51,7 +51,7 @@ const waiting = computed(() => items.value?.some(item => !item.results))
     </div>
     <CreativeCompare :from="from" :until="until" @expired="emit('expired')" />
     <header class="all">
-      <div><h2>전체 숫자</h2><p class="sub">실제 회원과 가상 회원을 합친 집계예요.</p></div>
+      <div><h2>전체 숫자</h2><p class="sub">실제 회원과 가상 회원을 합쳐 오늘까지 센 숫자라 위 비교와 클릭 수가 달라요.</p></div>
       <select v-model="unit" class="pick" aria-label="나누어 보기"><option v-for="(label, key) in UNITS" :key="key" :value="key">{{ label }}</option></select>
     </header>
     <p v-if="aggregation === 'unavailable'" class="alert">노출과 클릭을 조회하지 못했어요. 송출과 광고비는 확인할 수 있어요.</p>

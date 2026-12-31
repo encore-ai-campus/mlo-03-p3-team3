@@ -34,9 +34,11 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
       <button class="with-icon" @click="reload(); revision++"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
     <AdInsights v-model:level="level" :days="days" :revision="revision" />
+    <details class="stack simple">
+    <summary>간단 집계 보기 · 실제 회원과 가상 회원을 합친 숫자</summary>
     <div class="line">
-      <h2>기존 성과 리포트 · 회원 구분 없음</h2>
-      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />기존 리포트 CSV</a>
+      <small>위 광고 성과는 회원을 나누고 팔로우와 좋아요까지 셉니다. 이 표는 회원을 나누지 않은 노출과 클릭만 있어 숫자가 다릅니다.</small>
+      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />간단 집계 CSV</a>
     </div>
     <small>비용은 단가로 계산한 값입니다. 실제 가상 거래는 광고비 메뉴에서 확인하세요.</small>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -53,7 +55,10 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
         <small>유효 노출은 화면에 충분히 보인 횟수이고, CTR은 유효 노출 대비 클릭입니다. 마지막 집계 {{ when(data.freshness.computed_at) }}</small>
       </article>
     </template>
+    </details>
   </section>
 </template>
 <style scoped>
+summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.simple > * + * { margin-top: 18px; }
 </style>
