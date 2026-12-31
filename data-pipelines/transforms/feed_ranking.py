@@ -7,19 +7,15 @@
 - 폴더는 /ai/feed_ranking/v=<만든 날짜>다. 다 만든 버전은 고치지 않는다.
 """
 
-import json
 import os
-from argparse import ArgumentParser
 from datetime import date, timedelta
 
-from ad_mart import session
-from ad_training import split_days
-from daily import KST, recorded, show, utcnow, yesterday
+from ad_training import asked_days, save_card, split_days
+from daily import KST, batch, show, utcnow
 from db_daily import HASHTAGS, MEDIA, POSTS
 from feed_daily import CONTENT_SQL, FACT, INTEREST, REACT_MINUTES, settled
 from lake import AI, Lake
 from lake_daily import days_between, save_checks
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 JOB = "feed_ranking"
@@ -184,32 +180,16 @@ def make(spark, lake: Lake, engine: Engine, days: list[date], version: date) -> 
         "sources": [FACT, INTEREST, POSTS, HASHTAGS, MEDIA],
     }
     rows.unpersist()
-    # 설명이 있어야 다 만든 버전이다. 도중에 멈추면 같은 날 다시 만들 수 있다.
-    out = lake.fs.create(path, True)
-    out.write(bytearray(json.dumps(card, ensure_ascii=False, indent=2), "utf-8"))
-    out.close()
-    return card
+    return save_card(lake, path, card)
 
 
 def main() -> None:
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday() - timedelta(days=1)
-    parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="마지막 날. 없으면 그제"
-    )
-    parser.add_argument("--days", type=int, default=DAYS, help=f"며칠 치. 없으면 {DAYS}")
-    args = parser.parse_args()
-    if args.date > last or args.days < 1:
-        raise SystemExit("다음 날의 정리까지 끝난 날만 쓸 수 있습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, args.date) as run:
-        spark = session(f"tmi-feed-ranking {args.date}")
-        days = days_between(args.date - timedelta(days=args.days - 1), args.date)
+    days = asked_days(__doc__, DAYS)
+    with batch(JOB, days[-1], f"tmi-feed-ranking {days[-1]}") as (run, spark, engine):
         version = (utcnow() + KST).date()
         card = make(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, days, version)
         run["rows"] = card["rows"]
-        show(args.date, {"행": card["rows"], "관심": card["positives"]})
-        spark.stop()
+        show(days[-1], {"행": card["rows"], "관심": card["positives"]})
 
 
 if __name__ == "__main__":

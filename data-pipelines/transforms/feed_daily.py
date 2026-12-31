@@ -6,19 +6,15 @@
 - 자정을 넘긴 반응이 있어 어제와 그제를 매일 다시 만든다. 그제 값부터 확정이다.
 """
 
-import os
-from argparse import ArgumentParser
 from collections.abc import Iterator
 from datetime import date, timedelta
 
-from ad_mart import session
-from daily import FAKE_IDS, SIMULATED, fake, recorded, show, utcnow, yesterday
+from daily import FAKE_IDS, SIMULATED, fake, yesterday
 from db_daily import HASHTAGS, MEDIA, POSTS
-from lake import CLEAN, MART, Lake
+from lake import CLEAN, MART, Lake, run_days
 from lake_daily import LATE_DAYS, days_between, save_checks
 from member_retention import MEMBERS
 from silver import require
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from virtual_members import TABLE as VIRTUAL
 
@@ -234,8 +230,11 @@ def read(lake: Lake, name: str, days: list[date]):
 def latest(lake: Lake, table: str, day: date) -> date | None:
     """그날까지의 가장 새 사본."""
     return next(
-        (past for past in reversed(days_between(day - timedelta(days=30), day))
-         if lake.has(table, past)),
+        (
+            past
+            for past in reversed(days_between(day - timedelta(days=30), day))
+            if lake.has(table, past)
+        ),
         None,
     )
 
@@ -408,23 +407,7 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date
 
 
 def main() -> None:
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date", type=date.fromisoformat, default=last, help="한국 시간 날짜. 없으면 어제"
-    )
-    day = parser.parse_args().date
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = session(f"tmi-feed-daily {day}")
-        started = utcnow()
-        for past, made in run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day):
-            run["rows"] += sum(made.values())
-            show(past, made)
-        print(f"{(utcnow() - started).seconds}초 걸렸습니다.")
-        spark.stop()
+    run_days(__doc__, JOB, "tmi-feed-daily", run_day)
 
 
 if __name__ == "__main__":

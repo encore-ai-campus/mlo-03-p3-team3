@@ -10,11 +10,10 @@ import os
 from argparse import ArgumentParser
 from datetime import date
 
-from ad_mart import session, typed, utc
-from daily import recorded, show, utcnow, yesterday
+from ad_mart import typed, utc
+from daily import batch, show, utcnow, yesterday
 from lake import CLEAN, RAW_ROOT, Lake
 from lake_daily import save_checks
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 JOB = "db_daily"
@@ -146,9 +145,7 @@ def main() -> None:
         help="없으면 어제. 지난 날은 이미 뜬 사본으로 clean만 다시 만든다",
     )
     day = parser.parse_args().date
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = session(f"tmi-db-daily {day}")
+    with batch(JOB, day, f"tmi-db-daily {day}") as (run, spark, engine):
         lake = Lake(spark, os.environ["LAKE_DIR"])
         copied = all(lake.has(f"{RAW_ROOT}/{name}", day) for name in COPIES)
         if day != yesterday() and not copied:
@@ -158,7 +155,6 @@ def main() -> None:
         made = run_day(spark, lake, engine, day)
         run["rows"] = sum(made.values())
         show(day, made)
-        spark.stop()
 
 
 if __name__ == "__main__":

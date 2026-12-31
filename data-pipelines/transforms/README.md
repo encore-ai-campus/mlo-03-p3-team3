@@ -33,6 +33,15 @@
 
 Spark 작업은 [실행 환경 안내](../../infra/spark/README.md), Python 작업은 아래 순서로 켭니다. 다시 계산하거나 값이 다른 이유를 찾을 때는 [재처리 안내](../workflows/README.md)를 봅니다.
 
+새 하루 배치는 아래 함수로 시작합니다. 인자, Spark 설정, 실행 이력, Kafka 읽기를 작업마다 다시 쓰지 않습니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| [`daily.asked_day`, `daily.batch`](daily.py) | `--date`를 받아 끝나지 않은 날을 거절하고, Spark를 켜고 실행 이력을 남깁니다 |
+| [`lake.run_days`](lake.py) | 날마다 표를 만드는 HDFS 배치 전체. `run_day`만 작성합니다 |
+| [`late.recount`](late.py) | 어제와, `lake_daily`가 다시 만든 날을 clean에서 세는 배치 전체. `work`만 작성합니다 |
+| [`post_surge.kafka_since`](post_surge.py) | 정한 시각부터 도착한 기록을 한 번 읽습니다 |
+
 ## 검색 배치 예약
 
 [Gateway 정식 설치기](../../infra/spark/README.md)를 적용하면 `tmi-search-batch@<예약 이름>.timer`가 같은 이름의 서비스에서 `run_batch.sh --scheduled <예약 이름>`을 호출합니다. 모든 시각은 한국 시간입니다. 아래 `D`는 실행일 기준 어제입니다.

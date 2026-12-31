@@ -3,8 +3,11 @@
 이름과 규칙은 docs/data의 초안을 따른다. 이벤트 종류와 필수 값은 contracts/events와 같아야 한다.
 """
 
-from collections.abc import Iterable
+import os
+from collections.abc import Callable, Iterable
 from datetime import date, timedelta
+
+from daily import asked_day, batch, show, utcnow, yesterday
 
 RAW_ROOT = "raw"
 RAW = f"{RAW_ROOT}/events"
@@ -284,3 +287,14 @@ class Lake:
                 self.fs.delete(item.getPath(), True)
                 old.append(saved)
         return old
+
+
+def run_days(doc: str, job: str, app: str, run_day: Callable) -> None:
+    """run_day(spark, lake, engine, day)가 주는 (날, {표: 행 수})를 기록하는 하루 배치."""
+    day = asked_day(doc) or yesterday()
+    with batch(job, day, f"{app} {day}") as (run, spark, engine):
+        started = utcnow()
+        for past, made in run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day):
+            run["rows"] += sum(made.values())
+            show(past, made)
+        print(f"{(utcnow() - started).seconds}초 걸렸습니다.")

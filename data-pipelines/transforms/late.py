@@ -9,8 +9,8 @@ import os
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 
-from daily import fake, recorded
-from post_surge import kafka_options
+from daily import asked_day, batch, fake, recorded, yesterday
+from post_surge import kafka_since
 from sqlalchemy.engine import Engine
 
 
@@ -25,6 +25,20 @@ def redo(engine: Engine, job: str, days: Iterable[date], work: Callable[[date], 
             print(reason)
 
 
+def recount(doc: str, job: str, app: str, work: Callable) -> None:
+    """어제와, lake_daily가 다시 만든 날을 clean에서 세는 배치. --date가 있으면 그날만 센다."""
+    from lake import Lake
+    from silver import rebuilt
+
+    asked = asked_day(doc, "한국 시간 날짜. 없으면 어제와, lake_daily가 다시 만든 날")
+    day = asked or yesterday()
+    with batch(job, day, f"{app} {day}") as (run, spark, engine):
+        lake = Lake(spark, os.environ["LAKE_DIR"])
+        run["rows"] = work(lake, engine, day)
+        if asked is None:
+            redo(engine, job, rebuilt(engine, job, day), lambda past: work(lake, engine, past))
+
+
 # ---- Spark ----
 
 
@@ -32,12 +46,7 @@ def arrived(spark, group: str, topics: str, since: datetime):
     """그 시각 뒤에 Kafka에 도착한 기록이 일어난 시각(at)."""
     from pyspark.sql import functions as F
 
-    options = kafka_options(os.environ, group) | {
-        "subscribe": topics,
-        "startingTimestamp": str(int(since.timestamp() * 1000)),
-        "startingOffsetsByTimestampStrategy": "latest",
-    }
-    messages = spark.read.format("kafka").options(**options).load()
+    messages = kafka_since(spark, group, topics, since)
     return happened(
         messages.where(F.col("timestamp") >= F.lit(since.isoformat()).cast("timestamp"))
     )

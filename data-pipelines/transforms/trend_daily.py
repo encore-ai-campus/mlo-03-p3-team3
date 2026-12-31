@@ -7,21 +7,19 @@
 - 실행 방법과 기준은 TREND_DAILY.md에 있다.
 """
 
-import os
 import re
-from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, timedelta
 from itertools import combinations
 from math import log
 
-from daily import KST, bounds, insert, no_events, recorded, show, yesterday
+from daily import KST, bounds, insert, no_events, show, yesterday
 from lake import CLEAN, Lake
-from late import redo
+from late import recount
 from search_rank_hourly import ranking_minutes
-from silver import problem, rebuilt, require
-from sqlalchemy import bindparam, create_engine, text
+from silver import problem, require
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
 JOB = "trend_daily"
@@ -245,33 +243,7 @@ def work(lake: Lake, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    from pyspark.sql import SparkSession
-
-    parser = ArgumentParser(description=__doc__.splitlines()[0])
-    last = yesterday()
-    parser.add_argument(
-        "--date",
-        type=date.fromisoformat,
-        help="한국 시간 날짜. 없으면 어제와, lake_daily가 다시 만든 날",
-    )
-    asked = parser.parse_args().date
-    day = asked or last
-    if day > last:
-        raise SystemExit("아직 끝나지 않은 날은 계산하지 않습니다.")
-    engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
-    with recorded(engine, JOB, day) as run:
-        spark = (
-            SparkSession.builder.appName(f"tmi-trend-daily {day}")
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "4")
-            .getOrCreate()
-        )
-        spark.sparkContext.setLogLevel("WARN")
-        lake = Lake(spark, os.environ["LAKE_DIR"])
-        run["rows"] = work(lake, engine, day)
-        if asked is None:
-            redo(engine, JOB, rebuilt(engine, JOB, day), lambda past: work(lake, engine, past))
-        spark.stop()
+    recount(__doc__, JOB, "tmi-trend-daily", work)
 
 
 if __name__ == "__main__":
