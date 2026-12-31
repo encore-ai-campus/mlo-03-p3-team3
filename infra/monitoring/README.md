@@ -26,7 +26,7 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 | `ConsumerDelayed` | 5분 전 메시지를 아직 읽지 못함 | 받는 쪽 DB, 컨슈머 로그 |
 | `EventsQuarantined` | 격리 토픽에 새 메시지가 들어옴 | `tmi.dlq.quarantined.v1` |
 | `SparkStreamStopped`, `SparkStreamStuck` | Spark 실시간 작업이 10분 꺼져 있거나, 이벤트가 오는데 처리하지 않음 | `journalctl -u tmi-spark-cluster@<작업>` |
-| `SparkBatchFailed`, `SparkBatchLate` | 배치가 실패하거나 예약 시각에 돌지 않음 | `journalctl -u tmi-spark-batch@<작업>`, 그 결과를 읽는 뒤 배치 |
+| `SparkBatchFailed`, `SparkBatchLate` | 배치가 실패하거나 예약 시각에 돌지 않음 | `journalctl -u <경보에 나온 이름>`, 그 결과를 읽는 뒤 배치. API 서버의 `tmi-daily@`는 실패만 알립니다 |
 | `HdfsUnhealthy` | 저장 서버가 꺼지거나 블록을 읽지 못함 | `hdfs dfsadmin -report` |
 | `ClusterMetricsMissing` | Spark·HDFS 값이 10분 끊김 | 모니터링 서버의 `cluster` 수집기 |
 | `ServerDown`, `DiskLow` | 서버가 5분 응답하지 않거나 디스크가 15%보다 적음 | 그 서버 |

@@ -82,11 +82,11 @@ groups:
 
       - alert: SparkBatchFailed
         # YARN은 배치가 오류로 끝나도 성공으로 적을 때가 있어 systemd의 결과를 본다.
-        expr: node_systemd_unit_state{name=~"tmi-(spark|search)-batch@.+[.]service", state="failed"} == 1
+        expr: node_systemd_unit_state{name=~"tmi-(daily|(spark|search)-batch)@.+[.]service", state="failed"} == 1
         for: 2m
         labels: {severity: warning}
         annotations:
-          summary: "Spark 배치가 실패함: {{ $labels.name }}. 이 결과를 읽는 뒤 배치도 확인"
+          summary: "배치가 실패함: {{ $labels.name }}. 이 결과를 읽는 뒤 배치도 확인"
 
       - alert: SparkBatchLate
         expr: tmi_spark_state{job_id!~"usage_hourly|abuse_watch|post_surge|user_interest_live"} == 4

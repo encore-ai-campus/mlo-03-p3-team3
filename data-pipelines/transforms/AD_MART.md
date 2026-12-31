@@ -5,7 +5,7 @@
 | 작업 | 만드는 것 | 실행 |
 | --- | --- | --- |
 | [ad_mart.py](ad_mart.py) | 광고 DB 사본, `ad_ledger`, `ad_catalog`, `fact_ad_impression`, `ad_daily`, `ad_fatigue_daily` | 매일 06:00 |
-| [ad_training.py](ad_training.py) | `/ai/ad_click_training/v=<만든 날짜>`와 설명 파일 `_card.json` | 필요할 때 사람이 |
+| [ad_training.py](ad_training.py) | `/ai/ad_click_training/v=<만든 날짜>`와 설명 파일 `_card.json` | 월요일 08:40 |
 
 ## 매일 하는 일
 
@@ -34,7 +34,7 @@
 
 ## 학습 자료 만들기
 
-`gateway`에서 [again](../workflows/README.md#다시-계산하기)으로 실행합니다. 날짜는 마지막 날이고, 다음 날의 정리까지 끝나 있어야 합니다.
+매주 월요일에 그제까지 28일로 새 버전을 만듭니다. 다른 기간이 필요하면 `gateway`에서 [again](../workflows/README.md#다시-계산하기)으로 실행합니다. 날짜는 마지막 날이고, 다음 날의 정리까지 끝나 있어야 합니다.
 
 ```bash
 again ad_training --date 2027-01-20 --days 28
