@@ -40,7 +40,7 @@ SNS·관리자·광고주는 **같은 계층 안에서 세 앱을 함께** 배�
 
 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
 
-SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합니다(`WEB_CONCURRENCY`, [install_backend.sh](install_backend.sh)). 채팅 알림과 빈도 제한 횟수는 [peers.py](../../services/sns/backend/tmi_sns/common/peers.py)가 두 프로세스에 함께 전합니다. 프로세스마다 메모리 약 100MB와 DB 연결 최대 15개를 더 씁니다.
+SNS는 서버의 코어 수만큼, 많아도 4개까지 프로세스를 띄웁니다(`WEB_CONCURRENCY`, [install_backend.sh](install_backend.sh)). 채팅 알림과 빈도 제한 횟수는 [peers.py](../../services/sns/backend/tmi_sns/common/peers.py)가 모든 프로세스에 함께 전합니다. 프로세스마다 메모리 약 100MB와 DB 연결 최대 15개를 더 쓰고, MariaDB가 받는 연결은 모두 151개입니다.
 
 ### 화면과 API 자동 배포
 
