@@ -78,3 +78,54 @@ export function reportRange(days, now = Date.now(), withToday = false) {
   const today = Math.floor((now + 9 * 3600000) / DAY) * DAY - 9 * 3600000
   return { from: new Date(today - days * DAY).toISOString(), to: new Date(withToday ? today + DAY : today).toISOString() }
 }
+
+// 광고 처리 화면. 소재 심사 → 캠페인 승인 → 크레딧 → 송출 확인 순서로 한 단계씩 연다.
+export const FLOW = { creative: '소재 심사', campaign: '캠페인 승인', credit: '크레딧 지급', delivery: '송출 확인' }
+export const allCreatives = row => row.groups.flatMap(group => group.creatives)
+export const pendingCreatives = row => allCreatives(row).filter(creative => creative.review_status === 'pending')
+export const shortBalance = row => row.low_balance || row.delivery_reasons.includes('광고주 잔액 부족')
+// 지금 해야 할 단계. 반려됐거나 광고주가 다시 내야 하는 캠페인은 더 할 일이 없다.
+export function flowStep(row) {
+  if (row.review_status === 'PENDING') return pendingCreatives(row).length ? 'creative' : 'campaign'
+  if (row.review_status !== 'APPROVED') return 'closed'
+  return shortBalance(row) ? 'credit' : 'delivery'
+}
+// 막힌 이유를 풀 수 있는 단계. 없는 이유는 광고주가 고치거나 기다려야 한다.
+const FIX = { '광고주 잔액 부족': 'credit', '송출 가능한 승인 소재 없음': 'creative' }
+const WAIT = '시간대별 예산 배분 대기'
+const HELD = {
+  PAUSED: '광고주가 멈춰 둔 광고입니다.', SUSPENDED: '강제 중단됐거나 광고주 계정이 정지돼 있습니다.',
+  ENDED: '집행 기간이 끝났습니다.', EXHAUSTED: '예산이나 잔액이 모자라 멈췄습니다.',
+}
+// 송출 확인 단계에 보일 말. done이면 이 광고에서 더 할 일이 없다. 시작일이 남은 광고는 예약된 것으로 끝낸다.
+export function deliveryCheck(row, starts = row.starts_at) {
+  const blocks = row.delivery_reasons.filter(reason => reason !== WAIT).map(reason => ({ reason, step: FIX[reason] ?? null }))
+  if (row.delivery_status === 'ACTIVE') {
+    return { done: !blocks.length, blocks, text: blocks.length ? '진행 중이지만 내보낼 수 없습니다.'
+      : row.delivery_reasons.length ? '송출 중 · 오늘 예산을 시간대별로 나눠 쓰는 중이라 잠시 쉽니다.' : '송출 중' }
+  }
+  if (row.delivery_status === 'NOT_STARTED') return { done: true, blocks, text: `시작 전 · ${starts}에 시작합니다.` }
+  return { done: false, blocks, text: HELD[row.delivery_status] ?? CAMPAIGN[row.delivery_status] }
+}
+// 한 건씩 차례로 보낸다. 실패한 것은 이유와 함께 남기고 나머지는 그대로 처리한다.
+async function each(rows, work) {
+  const result = { done: [], failed: [] }
+  for (const row of rows) {
+    try {
+      await work(row)
+      result.done.push(row)
+    } catch (err) {
+      result.failed.push({ ...row, reason: err.message })
+    }
+  }
+  return result
+}
+// 심사자가 본 버전으로 승인한다. 그사이 내용이 바뀐 소재는 서버가 409로 막는다.
+export const approveCreatives = (creatives, send) => each(creatives.map(({ id, headline, version }) => ({ id, name: headline, version })), row =>
+  send(`admin/ad-creatives/${row.id}/review`, { method: 'PATCH', body: { decision: 'approved', review_version: row.version, reason: '' } }))
+// 목록에서 고른 캠페인은 소재 심사가 모두 끝난 것만 승인한다.
+export const approveCampaigns = (rows, send) => each(rows.map(({ id, name }) => ({ id, name })), async row => {
+  const waiting = pendingCreatives(await send('admin/ad-campaigns/' + row.id)).length
+  if (waiting) throw new Error(`심사하지 않은 소재가 ${waiting}개 있습니다.`)
+  await send(`admin/ad-campaigns/${row.id}/review`, { method: 'PATCH', body: { decision: 'approved', reason: '' } })
+})
