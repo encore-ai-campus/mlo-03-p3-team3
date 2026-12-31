@@ -6,57 +6,47 @@
 import json
 import re
 import sqlite3
-import sys
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import feed_daily
 import pytest
-from sqlalchemy import create_engine, event, text
+import user_interest_live as job
+from sqlalchemy import text
+
+from tests.batch import make
+from tests.events import test_feed_daily as batch
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import feed_daily  # noqa: E402
-import user_interest_live as job  # noqa: E402
 
-from tests.events import test_feed_daily as batch  # noqa: E402
 
 AUTHOR, DAY, ME, NEXT, NOON = batch.AUTHOR, batch.DAY, batch.ME, batch.NEXT, batch.NOON
 like, message, seconds, shown = batch.like, batch.message, batch.seconds, batch.shown
-feed, spark = batch.feed, batch.spark  # 배치 시험의 준비를 그대로 쓴다.
+feed = batch.feed  # 배치 시험의 준비를 그대로 쓴다.
 TODAY = NOON + timedelta(days=1)
 TAGS = ((1, 10, "여행"), (1, 12, feed_daily.SOURCE_TAG), (2, 10, "여행"), (2, 11, "바다"))
 SQL = (ROOT / "database/migrations/033_add_user_interest_scores.sql").read_text("utf-8")
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     sqlite3.register_adapter(Decimal, str)  # SQLite에는 DECIMAL이 없다.
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{tmp_path / name}.db' AS {name}")
-
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as made:
-        for table in (
-            "tmi.users (id, status)",
-            "tmi.posts (id, author_id, status)",
-            "tmi.hashtags (id, name)",
-            "tmi.post_hashtags (post_id, hashtag_id)",
-            f"tmi_admin.user_interest_scores ({', '.join(job.COLUMNS)}, "
-            "PRIMARY KEY (user_id, interest_type, interest_id))",
-        ):
-            made.execute(text(f"CREATE TABLE {table}"))
+        make(made, "tmi.users", "id, status")
+        make(made, "tmi.posts", "id, author_id, status")
+        make(made, "tmi.hashtags", "id, name")
+        make(made, "tmi.post_hashtags", "post_id, hashtag_id")
+        key = "user_id, interest_type, interest_id"
+        make(made, "tmi_admin.user_interest_scores", ", ".join(job.COLUMNS), key)
         for post in ((1, AUTHOR, "active"), (2, 8, "active"), (3, AUTHOR, "ad")):
             made.execute(text(f"INSERT INTO tmi.posts VALUES {post}"))
         for number, name in {tag: name for _, tag, name in TAGS}.items():
             made.execute(text(f"INSERT INTO tmi.hashtags VALUES {number, name}"))
         for post, number, _ in TAGS:
             made.execute(text(f"INSERT INTO tmi.post_hashtags VALUES {post, number}"))
-    yield engine
-    engine.dispose()
+    return engine
 
 
 def saved(engine) -> dict:
@@ -97,7 +87,7 @@ def test_live_counts_equal_the_batch(feed, spark, db):
             "detail", TODAY + timedelta(hours=3, seconds=9), from_impression_id="from-detail"
         ),
         shown("again", TODAY + timedelta(hours=3, seconds=60), ms=900),
-        like(TODAY + timedelta(hours=3, seconds=90), impression_id="detail"),
+        like(TODAY + timedelta(hours=3, seconds=90), impression_id="detail", event_seq=9003),
         message(
             "bookmark.added", TODAY + timedelta(hours=3, seconds=91), post_id=1, impression_id="x"
         ),
@@ -140,12 +130,14 @@ def test_live_counts_equal_the_batch(feed, spark, db):
             for r in found
         }
 
-    recent = job.Recent()
+    recent = job.Recent(job.Posts(db))
     rows = rows_of(spark, shown("old"), *after, after[0])  # 어제 것과 두 번 온 것도 들어온다.
+    rows.sort(key=lambda row: row["at"])  # write()처럼 시각 순으로 넣는다.
     assert set(recent.add(rows, DAY)) == {ME, 900}
-    authors, tags = job.subjects(db, recent.posts(recent.seen))
+    # 최근 것만 메모리에 둔다.
+    assert {s.impression_id for s in recent.seen[ME].values()} == {"hidden"}
     total = gold(DAY)
-    for *key, seen, liked, points in recent.counts(recent.seen, authors, tags):
+    for *key, seen, liked, points in recent.counts(recent.users()):
         if key[1] == "post":  # 골드에는 없다. 아래 시험에서 따로 본다.
             continue
         before = total.get(tuple(key), (0, 0, 0))
@@ -242,7 +234,7 @@ def test_a_new_gold_replaces_the_actions_it_already_has(live, feed, spark, db):
     live.write(batches(spark, *bodies), 0)
     put(feed, NEXT, [("tag", 10, 15, 8), ("author", 7, 20, 10), ("author", 8, 5, 0)])
     live.write(batches(spark, shown("last", TODAY)), 1)
-    assert live.day == NEXT and not live.recent.seen
+    assert live.day == NEXT and not live.recent.users()
     assert saved(db)[ME, "tag", 10]["impression_count"] == 15
 
 
@@ -285,6 +277,16 @@ def test_the_stream_starts_over_every_time(live, feed, spark, db, tmp_path):
         finally:
             query.stop()
         assert saved(db)[ME, "tag", 10]["impression_count"] == 15
+
+
+def test_settled_actions_do_not_stay_in_memory(live, spark, db):
+    """한 시간이 지난 행동은 합계로 줄이고, 뒤에 온 행동은 그 합계에 더한다."""
+    hours = [shown(f"h{n}", TODAY + timedelta(hours=n), post_id=2, ms=300) for n in range(4)]
+    live.write(batches(spark, *hours), 0)
+    assert len(live.recent.seen[ME]) == 1
+    late = shown("late", TODAY + timedelta(minutes=5), post_id=2, ms=300)
+    live.write(batches(spark, late), 1)  # 늦게 온 노출도 센다.
+    assert saved(db)[ME, "tag", 10]["impression_count"] == 15
 
 
 def test_reads_both_topics_from_the_day_after_the_gold():

@@ -1,46 +1,25 @@
 """유형별 게시글과 반응 (transforms/content_hourly.py). Spark 없이 시간 계산과 저장만 본다."""
 
-import re
-import sys
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
+import content_hourly as content
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import content_hourly as content  # noqa: E402
+from tests.batch import columns, make
 
 NOW = datetime(2026, 12, 28, 3, 10)
 HOUR = datetime(2026, 12, 28, 2)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
-
-
-def columns() -> list[str]:
-    body = INSTALL[INSTALL.index("CREATE TABLE `content_hourly`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tmi.media_assets (post_id INTEGER, kind)"))
-        connection.execute(
-            text(
-                f"CREATE TABLE tmi_admin.content_hourly ({', '.join(columns())}, "
-                "PRIMARY KEY (bucket_start, content_type))"
-            )
-        )
-    yield engine
-    engine.dispose()
+        make(connection, "tmi.media_assets", "post_id INTEGER, kind")
+        make(connection, "tmi_admin.content_hourly", key="bucket_start, content_type")
+        make(connection, "tmi_admin.pipeline_runs", "job, status, is_backfill, started_at")
+    return engine
 
 
 def counted(hour: datetime, kind: str, posts: int) -> dict:
@@ -57,7 +36,7 @@ def saved(engine) -> dict[tuple[str, str], int]:
 
 
 def test_every_column_of_the_installed_table_is_filled():
-    assert list(content.COLUMNS) == columns()
+    assert list(content.COLUMNS) == columns("content_hourly")
 
 
 def test_only_finished_hours_are_counted():
@@ -66,6 +45,33 @@ def test_only_finished_hours_are_counted():
     # 한국 시간 28일은 아직 진행 중이고 27일은 끝났다.
     assert content.hours(date(2026, 12, 28), NOW) == (datetime(2026, 12, 27, 15), ended)
     assert content.hours(date(2026, 12, 27), NOW)[1] == datetime(2026, 12, 27, 15)
+
+
+@pytest.mark.parametrize(
+    "runs, expected",
+    [
+        ([], NOW - timedelta(days=1)),
+        ([("success", 0, NOW - timedelta(hours=1))], NOW - timedelta(minutes=70)),
+        # 실패와 손으로 다시 계산한 것은 지난번으로 치지 않는다.
+        (
+            [
+                ("success", 0, NOW - timedelta(hours=3)),
+                ("failed", 0, NOW - timedelta(hours=1)),
+                ("success", 1, NOW - timedelta(hours=1)),
+            ],
+            NOW - timedelta(minutes=190),
+        ),
+        ([("success", 0, NOW - timedelta(days=3))], NOW - timedelta(days=1)),
+    ],
+)
+def test_only_what_arrived_after_the_last_success_is_read(db, runs, expected):
+    with db.begin() as connection:
+        for status, again, at in runs:
+            connection.execute(
+                text("INSERT INTO tmi_admin.pipeline_runs VALUES (:job, :status, :again, :at)"),
+                {"job": content.JOB, "status": status, "again": again, "at": str(at)},
+            )
+    assert content.since(db, NOW) == expected
 
 
 def test_a_video_wins_over_images_and_posts_without_files_are_left_out(db):

@@ -23,5 +23,5 @@ it('이용자 트래픽은 같은 조건으로 갱신을 요청하고 활동 집
   for (const value of [23, 5, 37, 101]) {
     expect(markup).toMatch(new RegExp('<strong[^>]*>' + value + '</strong>'))
   }
-  expect(markup).toMatch(/<td[^>]*>17<\/td>/)
+  expect(markup).toContain('data-tip="월요일 0시 · 17명"')
 })

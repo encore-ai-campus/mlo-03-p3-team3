@@ -60,6 +60,44 @@
 - DQ-CR03·04 경고는 `quality_warning`에 `{check_id, severity, status}` 목록으로 남고 화면에 함께 보입니다.
 - 주 종료 뒤 365일이 지난 주는 지표와 게시 상태를 함께 지웁니다. 심사와 감사 기록은 지우지 않습니다(730일, 승인된 보존 작업).
 
+## 마감 전 잠정 주 미리 보기 (`--preview-week-end`, 손 실행 전용)
+
+정기 실행(옵션 없음, `--date`)은 그대로 일요일 마감 주만 게시합니다. 타이머와 `run_batch.sh`의 날짜 범위 실행에는 이 옵션을 넣지 않습니다. 원천이 아직 한 달력 주를 채우지 못했을 때 화면을 미리 보려고 손으로 한 번 실행합니다.
+
+```bash
+bash run_batch.sh creator_weekly --preview-week-end 2026-12-31
+```
+
+- 그날까지 7일(예: 12-25~12-31)을 **그날이 든 달력 주의 월요일**(`dt`·`week_start`=12-28)로 셉니다. DB의 월요일 검사(`WEEKDAY(week_start)=0`)와 게시 번호·지문·롤백 규칙은 정기 주와 같습니다. `is_final`은 늘 `false`입니다.
+- 정기 경로와 다른 점(옵션 경로에서만): 일요일 대신 **마감일**의 `clean.users`·`clean.follows`·`clean.posts`(마감일 이후) 사본을 씁니다. 지난주 팔로우 사본을 읽지 않아 `lost_follower_count`·`follower_net`은 NULL입니다. 이전 확정 주와 비교하지 않아 `engagement_change_ratio`는 NULL, `engagement_up_streak_weeks`는 0, `history_week_count`는 1입니다. 7일이 두 달력 주에 걸치므로 받은 좋아요·북마크는 7일 전체에서 (회원, 글) 쌍을 한 번 셉니다.
+- 완화하지 않은 조건: 필수 7일의 clean 표·조치 사본, 마감일 회원 사본, 마감일 `raw/events`·`clean/events`, 마감 뒤 시작한 마감일 `lake_daily` 성공과 7일의 중요 검사, DQ-CR01·02 통과. 하나라도 없으면 멈추고 기존 게시를 그대로 둡니다.
+- 조치 사본을 뜨거나 지우지 않고, 다른 주를 다시 계산하지 않으며, 보존 기간 정리도 하지 않습니다. 그 주에 정기 게시본이 이미 있으면 덮지 않습니다. 같은 원천으로 다시 돌리면 게시 번호가 그대로입니다.
+- 마감일은 완료 정보 `source_versions.preview_week_end`에 남아 지문에 들어갑니다. 게시 단계는 이 값으로 7일과 회원 사본의 날을 확인합니다. 실행 기록은 `pipeline_runs`의 `creator_weekly_preview`(마감일)와 `creator_weekly_serving`(월요일)입니다.
+- 나중 정기 실행: 그 주가 확정 대상이 되는 다음다음 월요일(12-28 주는 1월 11일) 실행이 더 높은 번호의 확정본으로 Gold와 MariaDB를 바꿉니다. 미리 보기 게시본은 잠정이라 다른 주의 이력(반응률 변화·꾸준함)에 쓰이지 않습니다.
+
+되돌리기는 MariaDB와 HDFS를 **함께** 지웁니다. 한쪽만 지우면 다음 게시에서 같은 번호에 다른 지문이 되어 멈춥니다. 정기 게시본(번호가 더 높고 `preview_week_end`가 없는 완료 정보)이 생긴 뒤에는 지우지 않습니다. 잠정 주는 심사할 수 없어 `creator_reviews`에 행이 없습니다.
+
+```sql
+START TRANSACTION;
+SELECT publication_id, is_final, source_fingerprint FROM tmi_admin.creator_weekly_publications
+ WHERE week_start = '2026-12-28' FOR UPDATE;  -- is_final = 0, 번호·지문이 미리 보기 실행과 같은지 확인
+DELETE FROM tmi_admin.creator_weekly WHERE week_start = '2026-12-28';
+DELETE FROM tmi_admin.creator_weekly_publications WHERE week_start = '2026-12-28' AND is_final = 0;
+DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = '2026-12-28'
+   AND check_id IN ('DQ-CR01', 'DQ-CR02', 'DQ-CR03', 'DQ-CR04');
+COMMIT;
+-- 선택. 실행 이력은 남겨도 됩니다.
+DELETE FROM tmi_admin.pipeline_runs WHERE (job = 'creator_weekly_preview' AND partition_dt = '2026-12-31')
+   OR (job = 'creator_weekly_serving' AND partition_dt = '2026-12-28');
+```
+
+```bash
+export HADOOP_CONF_DIR=/etc/hadoop
+hdfs dfs -ls hdfs:///mart/fact_creator_week/dt=2026-12-28/_generations
+hdfs dfs -cat 'hdfs:///mart/fact_creator_week/dt=2026-12-28/_generations/*/_publication.json' | grep -o '"preview_week_end":"[^"]*"'  # 모든 번호가 미리 보기인지
+hdfs dfs -rm -r hdfs:///mart/fact_creator_week/dt=2026-12-28
+```
+
 ## 받은 반응 공용 함수 (`mart.received`)
 
 `fact_member_day`(요청서 5)와 `fact_creator_week`가 함께 씁니다(표 규칙 T7).
@@ -113,4 +151,4 @@ WHERE r.is_added AND r.reaction_type = 'like' AND r.user_id != p.author_id
 cd tests/backend && python -m pytest tests/events/test_creator_weekly.py
 ```
 
-사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. Gold의 저장·롤링·품질 시험은 `tests/events/test_creator_weekly_gold.py`에 있습니다. 관리자 제공 표 게시는 `tests/events/test_creator_weekly_serving.py`(완료 정보 검증, 격리 MariaDB가 있으면 주 교체·동시 게시·심사 경합)와 `tests/events/test_creator_weekly_serving_gold.py`(pyspark와 격리 MariaDB가 모두 있을 때, 실제 Gold 게시본 → MariaDB, 재실행·확정 승격·실패 뒤 채우기)에 있습니다. 격리 MariaDB는 `CREATOR_TEST_ADMIN_URL`(`tmi`, 소유 계정)과 `CREATOR_TEST_LOADER_URL`(`tmi_admin`, [게시 계정 권한](../../infra/local/creator-weekly-grants.sql))로 넘기며 `127.0.0.1`만 받습니다. [Phase 4 측정과 재현](../../docs/design/creator-growth-phase4-record.md)
+사본을 뜨는 시험과 `week()`·`received()` 시험은 pyspark와 Java가 있을 때만 돕니다. Gold의 저장·롤링·품질 시험은 `tests/events/test_creator_weekly_gold.py`에 있습니다. `--preview-week-end`는 `tests/events/test_creator_weekly_preview.py`(옵션 분기·게시 검증, pyspark가 있으면 7일 집계, 격리 MariaDB가 있으면 월요일 키 게시와 확정본 교체)에 있습니다. 관리자 제공 표 게시는 `tests/events/test_creator_weekly_serving.py`(완료 정보 검증, 격리 MariaDB가 있으면 주 교체·동시 게시·심사 경합)와 `tests/events/test_creator_weekly_serving_gold.py`(pyspark와 격리 MariaDB가 모두 있을 때, 실제 Gold 게시본 → MariaDB, 재실행·확정 승격·실패 뒤 채우기)에 있습니다. 격리 MariaDB는 `CREATOR_TEST_ADMIN_URL`(`tmi`, 소유 계정)과 `CREATOR_TEST_LOADER_URL`(`tmi_admin`, [게시 계정 권한](../../infra/local/creator-weekly-grants.sql))로 넘기며 `127.0.0.1`만 받습니다. [Phase 4 측정과 재현](../../docs/design/creator-growth-phase4-record.md)

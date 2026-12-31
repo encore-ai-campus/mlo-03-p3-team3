@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clickRate, creativeForm, creativeOf, dayEnd, dayStart, daysLeft, kstDay, lastDays, needsSubmit, nextDay, periodText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
+import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clearWinner, clickRate, creativeForm, creativeName, creativeOf, dayEnd, dayRows, dayStart, daysLeft, judge, kstDay, lastDays, lockedText, missingDays, needsSubmit, nextDay, periodText, pickPair, settleText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -121,4 +121,54 @@ it('광고 유형에 맞는 연결만 보내고, 고칠 때는 바뀐 것만 보
   expect(edit({ type: 'profile' })).toEqual({ landing_type: 'profile' })
   expect(adType({ landing_type: 'profile', link_type: 'site' }).button).toBe('프로필 보기')
   expect(creativeForm().type).toBe('site')
+})
+
+const A = { creative_id: 1, name: '소재 A', clicks: 120, follows: 4, final: false }
+const B = { creative_id: 2, name: '소재 B', clicks: 40, follows: 15, final: false }
+
+it('클릭이 적어도 팔로우가 많은 소재를 알려 준다', () => {
+  expect(judge(A, B).text).toBe("'소재 B' 소재가 클릭은 적지만 팔로우는 더 많아요.")
+  expect(judge({ ...A, follows: 30 }, B).text).toBe("'소재 A' 소재가 클릭도 팔로우도 더 많아요.")
+  expect(judge({ ...A, clicks: 42 }, B).text).toContain('클릭은 비슷해요')
+})
+
+it('건수가 적거나 차이가 작으면 단정하지 않는다', () => {
+  expect(judge({ ...A, follows: 1 }, { ...B, follows: 5 })).toEqual({ early: true, text: '팔로우가 모두 6건이라 어느 소재가 나은지 말하기엔 일러요.' })
+  expect(judge({ ...A, follows: 3 }, { ...B, follows: 9 }).early).toBe(true)
+  expect(clearWinner({ clicks: 0 }, { clicks: 0 }, 'clicks')).toBe(null)
+  // 팔로우가 없는 옛 응답이거나 견줄 소재가 하나면 문장을 만들지 않는다
+  expect(judge({ creative_id: 1, clicks: 5 }, { creative_id: 2, clicks: 3 })).toBe(null)
+  expect(judge(A)).toBe(null)
+  expect(creativeName({ creative_id: 9 })).toBe('소재 #9')
+})
+
+it('클릭이 많은 소재와 팔로우가 많은 소재를 먼저 놓고, 고른 소재는 지킨다', () => {
+  const C = { creative_id: 3, clicks: 80, follows: 2 }
+  expect(pickPair([C, A, B])).toEqual([1, 2])
+  expect(pickPair([C, A, B], [3, 9])).toEqual([3, 1])
+  expect(pickPair([{ ...A, follows: 90 }, C, B])).toEqual([1, 2])
+  expect(pickPair([A])).toEqual([1])
+  expect(pickPair([])).toEqual([])
+})
+
+it('확정 전이면 확정되는 날을, 빠진 날이 있으면 그 이유를 적는다', () => {
+  expect(settleText({ items: [A], final_until: '2026-12-21' }, '2026-12-30')).toBe('12월 21일에 나간 광고까지 확정됐어요. 이 기간은 1월 8일쯤 확정돼요.')
+  expect(settleText({ items: [A], missing_days: ['2026-12-29'] }, '2026-12-30')).toBe('빠진 날의 자료가 채워져야 나머지도 확정돼요.')
+  expect(settleText({ items: [{ ...A, final: true }] }, '2026-12-30')).toBe('')
+  expect(settleText({ items: [] }, '2026-12-30')).toBe('')
+  expect(missingDays({ missing_days: ['2026-12-27', '2026-12-30'], since: '2026-12-29' })).toEqual(['2026-12-30'])
+})
+
+it('고칠 수 없는 광고는 이유를 알린다', () => {
+  expect(lockedText({ state: 'active', review_status: 'APPROVED' })).toBe('')
+  expect(lockedText({ state: 'paused', review_status: 'PENDING' })).toContain('심사 중')
+  expect(lockedText({ state: 'ended', review_status: 'APPROVED' })).toContain('끝난 광고')
+  expect(lockedText({ state: 'suspended', review_status: 'SUSPENDED' })).toContain('운영팀')
+})
+
+it('집계된 날의 0과 집계되지 않은 날을 구분한다', () => {
+  const result = { since: '2026-12-28', missing_days: ['2026-12-30'], items: [{ date: '2026-12-29', clicks: 4, spend: null }] }
+  expect(dayRows(result, '2026-12-20', '2026-12-30')).toEqual([
+    { date: '2026-12-28', clicks: 0, spend: 0 }, { date: '2026-12-29', clicks: 4, spend: null }, { date: '2026-12-30', clicks: null, spend: null },
+  ])
 })

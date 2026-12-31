@@ -48,6 +48,9 @@ logger = logging.getLogger("app.search")
 MAX_QUERY_LENGTH = 50
 SECTION_SIZE = 5
 TREND_TAG_LIMIT = 10
+TREND_TAG_AUTHORS = 5  # 서로 다른 작성자가 이만큼 쓴 태그만 인기 태그에 올린다(TR06)
+# 연락처나 주소로 보이는 태그. 관리자 API의 PRIVATE과 같은 규칙이다.
+PRIVATE_TAG = re.compile(r"(?i)\d(?:[\s()._/‐‑‒–—―−-]*\d){6}|@|https?:|www\.")
 # 개수는 여기까지만 센다. 넘으면 counts_capped에 범위 이름을 넣고 화면은 "100+"로 보여 준다.
 COUNT_CAP = 100
 # 인기순은 최신 일치 글 이만큼만 다시 정렬한다. 전체를 정렬하면 DB CPU가 결과 수에 비례해 늘어난다.
@@ -417,7 +420,7 @@ def record_search(bind, record: SearchRecord) -> None:
 
 
 def trend_tags(db: Session, viewer: User | None) -> TrendTagsResponse:
-    """승인 태그의 최근 24시간 공개 글 수. 집계 테이블이 생기면 그쪽에서 읽도록 바꾼다."""
+    """반려하지 않은 태그의 최근 24시간 공개 글 수(#692). 집계 테이블이 생기면 거기서 읽는다."""
     now = utcnow()
     since = now - timedelta(hours=24)
     hidden = blocked_user_ids(db, viewer.id if viewer else None)
@@ -426,16 +429,19 @@ def trend_tags(db: Session, viewer: User | None) -> TrendTagsResponse:
         .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
         .with_only_columns(Hashtag.name, func.count(Post.id))
         .where(
-            Hashtag.review_status == "approved",
+            Hashtag.review_status != "rejected",
             Post.created_at >= since,
             Post.created_at <= now,
         )
         .group_by(Hashtag.id, Hashtag.name)
+        .having(func.count(Post.author_id.distinct()) >= TREND_TAG_AUTHORS)
         .order_by(func.count(Post.id).desc(), Hashtag.name)
-        .limit(TREND_TAG_LIMIT)
     )
+    shown = [(name, count) for name, count in rows if not PRIVATE_TAG.search(name)]
     return TrendTagsResponse(
-        items=[TrendTag(name=name, post_count_24h=count) for name, count in rows],
+        items=[
+            TrendTag(name=name, post_count_24h=count) for name, count in shown[:TREND_TAG_LIMIT]
+        ],
         computed_at=now,
     )
 

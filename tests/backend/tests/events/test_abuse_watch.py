@@ -1,17 +1,16 @@
 """반복 활동 탐지 정책과 Spark 입력, 사건 저장을 확인한다."""
 
 import json
-import re
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import abuse_watch as abuse
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import abuse_watch as abuse  # noqa: E402
 
 NOON = datetime(2026, 12, 28, 12)
 COMMENTS = abuse.Policy(7, "N01", 60, 30, "high", NOON - timedelta(days=1))
@@ -123,26 +122,12 @@ def test_every_event_and_its_person_are_in_the_contracts():
 
 
 @pytest.fixture
-def db(tmp_path):
-    install = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{(tmp_path / 'admin').as_posix()}.db' AS tmi_admin")
-
+def db(split_db):
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
         for table in ("moderation_incidents", "detection_policies"):
-            body = install[install.index(f"CREATE TABLE `{table}`") :]
-            names = re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-            connection.execute(
-                text(
-                    f"CREATE TABLE tmi_admin.{table} "
-                    f"(id INTEGER PRIMARY KEY, {', '.join(names[1:])})"
-                )
-            )
-    yield engine
-    engine.dispose()
+            make(connection, f"tmi_admin.{table}")
+    return engine
 
 
 def test_an_incident_is_made_once_and_only_its_count_goes_up(db):

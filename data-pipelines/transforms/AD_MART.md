@@ -5,7 +5,7 @@
 | 작업 | 만드는 것 | 실행 |
 | --- | --- | --- |
 | [ad_mart.py](ad_mart.py) | 광고 DB 사본, `ad_ledger`, `ad_catalog`, `fact_ad_impression`, `ad_daily`, `ad_fatigue_daily` | 매일 06:00 |
-| [ad_training.py](ad_training.py) | `/ai/ad_click_training/v=<만든 날짜>`와 설명 파일 `_card.json` | 필요할 때 사람이 |
+| [ad_training.py](ad_training.py) | `/ai/ad_click_training/v=<만든 날짜>`와 설명 파일 `_card.json` | 월요일 08:40 |
 
 ## 매일 하는 일
 
@@ -16,9 +16,33 @@
 
 유효 노출과 무효 클릭의 기준값은 [ad_performance.py](ad_performance.py)의 것을 불러 씁니다. 관리자 리포트는 지금도 그 작업의 결과를 씁니다.
 
+## 화면이 읽는 숫자
+
+날마다 표를 만든 뒤 `ad_daily`와 `ad_fatigue_daily`의 숫자를 `tmi_admin.activity_hourly`에 넣습니다. [광고주와 관리자 API](../../docs/design/api-spec-admin.md#37-광고-집계와-심사-보조-조회)는 이 행만 더합니다. 두 서버가 HDFS에 접속하거나 파일을 받을 필요가 없습니다.
+
+| 열 | 값 |
+| --- | --- |
+| `bucket_start` | 그날 한국 시간 0시 |
+| `metric` | `ad_mart_<ad_daily의 열>`, 피로도는 `ad_mart_first_exposed`(첫 노출)와 `ad_mart_later_exposed`(4번째부터) 등 네 개 |
+| `dimension` | `<real, virtual, unknown>:<소재 번호>` |
+| `is_provisional` | 그 소재의 그날 전환이 아직 확정되지 않았는지 |
+
+- 0은 넣지 않습니다. 금액만 0과 모름이 달라 0도 넣고, 모르면(CPM) 행이 없습니다.
+- `ad_mart_days`는 그날을 만들었다는 표지입니다. 광고가 없던 날과 빠진 날을 구분합니다.
+- DB에 넣지 못해도 HDFS의 표는 그대로 둡니다. 작업은 실패로 끝나고, 다시 실행하면 같은 날을 다시 넣습니다.
+- 날마다 그날의 `ad_mart_` 행만 통째로 바꿉니다. 지난날을 채우려면 `ad_mart`를 [그 날짜로 다시 실행](../workflows/README.md#다시-계산하기)합니다.
+
+## 이상 클릭 검토(N09)
+
+관리자가 [탐지 정책](../../docs/design/api-spec-admin.md#광고-클릭률-정책n09)을 켜면, 하루에 유효 클릭이 5번 이상이고 본 광고 대비 누른 비율이 기준 이상인 회원을 검토 대기열에 올립니다. 비회원은 보지 않습니다.
+
+- 같은 회원의 같은 날은 한 번만 올리고, 닫은 사건을 다시 열지 않습니다. 정책을 켜기 전에 끝난 날은 보지 않습니다.
+- **과금은 바꾸지 않습니다.** 관리자가 광고비 화면에서 취소하면 다음 날 06:00에 그 클릭이 무효(`reversed`)로 바뀝니다.
+- 권한은 [abuse_watch](ABUSE_WATCH.md#켜기)가 쓰는 것과 같아 더할 것이 없습니다.
+
 ## 학습 자료 만들기
 
-`gateway`에서 [again](../workflows/README.md#다시-계산하기)으로 실행합니다. 날짜는 마지막 날이고, 다음 날의 정리까지 끝나 있어야 합니다.
+매주 월요일에 그제까지 28일로 새 버전을 만듭니다. 다른 기간이 필요하면 `gateway`에서 [again](../workflows/README.md#다시-계산하기)으로 실행합니다. 날짜는 마지막 날이고, 다음 날의 정리까지 끝나 있어야 합니다.
 
 ```bash
 again ad_training --date 2027-01-20 --days 28
@@ -54,3 +78,12 @@ cd tests/backend && python -m pytest tests/ads/test_ad_mart.py
 ```
 
 표를 실제로 만드는 시험은 `pyspark==3.5.8`과 Java 17이 있을 때만 돕니다. **CI에는 없어 건너뜁니다.** 이 코드를 고치면 Spark가 있는 곳에서 돌려 봅니다.
+
+## 낮의 잠정값
+
+[today_ads.py](today_ads.py)는 09·12·15·18·21시 20분에 오늘 지금까지의 광고 성과를 같은 자리에 넣습니다. [`today_search`](SEARCH_QUALITY_HOURLY.md#낮의-잠정값)가 정리한 오늘의 기록을 이어서 읽으므로 따로 켜지 않습니다. 세는 기준은 위와 같습니다.
+
+- 오늘 행은 모두 `is_provisional=1`이고 화면에 집계 중으로 나옵니다. 다음 날 06:00에 `ad_mart`가 확정한 값으로 바꿉니다.
+- 어제까지의 행은 고치지 않습니다. 오늘 생긴 지난 클릭의 전환도 새벽에 들어갑니다.
+- 본 회원 수와 회원당 횟수(`ad_reach_daily`)에는 오늘을 넣지 않습니다.
+- 거래 기록이 맞지 않으면 저장하지 않습니다. 실행 이력에는 `today_ads`로 남습니다.

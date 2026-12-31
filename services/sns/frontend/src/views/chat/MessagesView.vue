@@ -944,7 +944,7 @@ form button svg { width: 19px; }
   .chat .back { display: none; }
   .ahead { display: grid; align-content: start; padding-top: 96px; }
   .blank { display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
-  .blank i { display: grid; place-items: center; width: 96px; height: 96px; margin-bottom: 8px; border: 2px solid; border-radius: 50%; }
+  .blank i { display: grid; place-items: center; width: 96px; height: 96px; margin-bottom: 8px; border-radius: 50%; background: #f3f5f7; }
   .blank i svg { width: 44px; height: 44px; }
   .blank h2 { font-size: 20px; }
   .blank p { margin-bottom: 8px; color: var(--muted); }

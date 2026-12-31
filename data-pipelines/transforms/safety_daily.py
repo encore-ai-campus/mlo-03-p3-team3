@@ -8,6 +8,7 @@ from ad_mart import session, typed, utc
 from daily import bounds, insert, recorded, show, utcnow, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake
 from lake_daily import LATE_DAYS, days_between
+from silver import require
 from sqlalchemy import create_engine, text
 
 JOB = "safety_daily"
@@ -51,6 +52,53 @@ COPIES = {
     ),
 }
 
+# Silver의 표준 열 이름을 앞에 두고, 구형 Bronze 사본에서 쓰인 이름을 뒤에 둔다.
+# 원천 DB에서 조회할 때는 COPIES가 표준 이름으로 저장하지만, 이미 쌓인 Bronze는
+# 재수집하기 전까지 이전 열 이름으로 남을 수 있다.
+SILVER_CANDIDATES = {
+    "incidents": {
+        "incident_id": ("BIGINT", ("incident_id", "id")),
+        "target_type": ("STRING", ("target_type", "object_type")),
+        "target_id": ("BIGINT", ("target_id", "object_id")),
+        "author_id": ("BIGINT", ("author_id", "creator_id")),
+        "policy_id": ("BIGINT", ("policy_id", "detection_policy_id")),
+        "source": ("STRING", ("source", "detection_source")),
+        "rule_code": ("STRING", ("rule_code", "policy_code")),
+        "severity": ("STRING", ("severity", "risk_level")),
+        "status": ("STRING", ("status", "incident_status")),
+        "first_event_at": ("TIMESTAMP", ("first_event_at", "first_seen_at")),
+        "detected_at": ("TIMESTAMP", ("detected_at", "created_at")),
+        "hit_count": ("INT", ("hit_count", "hits")),
+        "action_id": ("BIGINT", ("action_id", "moderation_action_id")),
+        "actioned_at": ("TIMESTAMP", ("actioned_at", "action_at")),
+    },
+    "reports": {
+        "id": ("BIGINT", ("id", "report_id")),
+        "incident_id": ("BIGINT", ("incident_id", "moderation_incident_id")),
+        "reporter_id": ("BIGINT", ("reporter_id", "user_id")),
+        "reason_code": ("STRING", ("reason_code", "reason")),
+        "created_at": ("TIMESTAMP", ("created_at", "reported_at")),
+    },
+    "appeals": {
+        "action_id": ("BIGINT", ("action_id", "moderation_action_id")),
+        "status": ("STRING", ("status", "appeal_status")),
+        "created_at": ("TIMESTAMP", ("created_at", "appealed_at")),
+        "decided_at": ("TIMESTAMP", ("decided_at", "resolved_at")),
+    },
+}
+SILVER_REQUIRED = {
+    "incidents": {
+        "incident_id",
+        "target_type",
+        "target_id",
+        "status",
+        "detected_at",
+        "hit_count",
+    },
+    "reports": {"id", "incident_id", "created_at"},
+    "appeals": {"action_id", "status", "created_at"},
+}
+
 
 def snapshot(spark, lake, engine, day):
     from pyspark.sql import functions as F
@@ -70,25 +118,49 @@ def snapshot(spark, lake, engine, day):
     return frames
 
 
+def project_candidates(frame, table, candidates):
+    """첫 번째로 존재하는 후보 열을 Silver 표준 열과 타입에 맞춘다."""
+    from pyspark.sql import functions as F
+
+    selected = []
+    missing = []
+    required = SILVER_REQUIRED[table]
+    for canonical, (data_type, names) in candidates.items():
+        source = next((name for name in names if name in frame.columns), None)
+        if source is None and canonical in required:
+            missing.append(f"{canonical} ({' / '.join(names)})")
+            continue
+        value = F.col(source) if source is not None else F.lit(None)
+        selected.append(value.cast(data_type).alias(canonical))
+    if missing:
+        raise SystemExit(
+            f"Silver {table} 필수 후보 열이 없습니다: {', '.join(missing)}"
+        )
+    return frame.select(*selected)
+
+
 def silver(incidents, reports, appeals):
     from pyspark.sql import functions as F
 
+    incidents = project_candidates(
+        incidents, "incidents", SILVER_CANDIDATES["incidents"]
+    )
+    reports = project_candidates(reports, "reports", SILVER_CANDIDATES["reports"])
+    appeals = project_candidates(appeals, "appeals", SILVER_CANDIDATES["appeals"])
     totals = reports.groupBy("incident_id").agg(
         F.min("created_at").alias("first_reported_at"),
         F.min_by("reason_code", F.struct("created_at", "id")).alias("reason_code"),
         F.count("*").cast("int").alias("report_count"),
         F.countDistinct("reporter_id").cast("int").alias("reporter_count"),
     )
-    decisions = appeals.selectExpr(
+    decisions = appeals.select(
         "action_id",
-        "status AS appeal_status",
-        "created_at AS appealed_at",
-        "decided_at AS appeal_decided_at",
+        F.col("status").alias("appeal_status"),
+        F.col("created_at").alias("appealed_at"),
+        F.col("decided_at").alias("appeal_decided_at"),
     )
     return (
-        incidents.drop("dt")
-        .withColumnRenamed("id", "incident_id")
-        .join(totals, "incident_id", "left")
+        incidents.join(totals, "incident_id", "left")
         .join(decisions, "action_id", "left")
         .fillna(0, ["report_count", "reporter_count"])
     )
@@ -214,6 +286,9 @@ def preserve_counts(current, previous, day):
 
 
 def run_day(spark, lake, engine, day: date):
+    # 지난 사건 상태는 다시 뜰 수 없어 먼저 저장한다.
+    incidents, reports, appeals = snapshot(spark, lake, engine, day)
+    require(lake, engine, day, EXPOSURES)
     days = [
         d
         for d in days_between(day - timedelta(days=KEEP_DAYS[CLEAN] - 1), day)
@@ -230,7 +305,6 @@ def run_day(spark, lake, engine, day: date):
     exposures = events.selectExpr(
         "post_id", "event_id", "user_id", f"{clock} AS seen_at"
     )
-    incidents, reports, appeals = snapshot(spark, lake, engine, day)
     cases = silver(incidents, reports, appeals)
     count = incidents.count()
     if not count:

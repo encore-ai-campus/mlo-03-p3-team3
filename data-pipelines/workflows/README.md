@@ -40,7 +40,8 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 
 | 작업 | 다시 계산할 수 있는 날 | 원본 |
 | --- | --- | --- |
-| `members_daily`, `content_hourly`, `trend_daily`, `usage_daily` | 최근 5일 | Kafka |
+| `content_hourly` | 최근 5일 | Kafka |
+| `members_daily`, `trend_daily`, `usage_daily` | `clean`이 있는 날(최대 180일). 그날의 `lake_daily`가 먼저 성공해야 합니다 | HDFS의 `clean` |
 | `lake_daily` | 최근 30일. Kafka에서 지워졌으면 HDFS의 `raw`로 정리와 분석 표만 다시 만듭니다 | Kafka, HDFS |
 | `ad_mart` | 최근 180일. 그날부터 앞의 9일을 함께 만듭니다. 소재 정보는 복사해 둔 것을 씁니다 | HDFS의 `clean`, 거래 기록은 DB |
 | `post_dwell`, `ad_performance` | 최근 29일 | MongoDB. 실행은 [하루 단위 집계](../transforms/README.md#서버에서-켜기) |
@@ -54,12 +55,12 @@ again lake_daily --from 2026-12-25 --to 2026-12-27
 
 | 작업 | 하는 일 |
 | --- | --- |
-| `members_daily`, `trend_daily`, `usage_daily` | 어제 새벽 4시 뒤에 도착했는데 그 전날이나 더 앞에 일어난 기록이 있으면 그날도 계산합니다 |
-| `content_hourly` | 지난 24시간에 도착한 가장 오래된 기록의 시간부터 셉니다 |
+| `members_daily`, `trend_daily`, `usage_daily` | 마지막으로 센 뒤 `lake_daily`가 다시 만든 날(최근 7일)도 계산합니다. 그제는 매일 다시 셉니다 |
+| `content_hourly` | 지난번 성공한 뒤에 도착한 가장 오래된 기록의 시간부터 셉니다 |
 | `lake_daily` | 새로 받은 기록이 일어난 날을 모두 다시 만듭니다 |
 
-- 다시 계산한 날은 `pipeline_runs`에 한 줄 더 남습니다. 로그에는 `늦게 도착한 기록이 있어 다시 계산합니다`가 나옵니다.
-- Kafka에 남은 최근 5일까지만 합니다. `--date`로 날짜를 정하면 그날만 계산합니다.
+- 다시 계산한 날은 `pipeline_runs`에 한 줄 더 남습니다. 로그에는 `입력이 바뀌어 다시 계산합니다`가 나옵니다.
+- `content_hourly`는 Kafka에 남은 최근 5일까지만 합니다. `--date`로 날짜를 정하면 그날만 계산합니다.
 - 늦게 온 원인은 `event_outbox`의 보내지 않은 행과 발행기에서 찾습니다.
 
 ## 값이 DB와 다를 때

@@ -65,7 +65,7 @@ const results = computed(() => [
         </dl>
         <p v-if="data.aggregation === 'unavailable'" class="alert">노출과 클릭을 조회하지 못했어요.</p>
         <p v-else-if="!data.results" class="sub">본 횟수와 클릭은 집계가 끝나면 채워져요.</p>
-        <p v-else class="sub">실제 회원과 가상 회원을 구분하지 않은 집계입니다.</p>
+        <p v-else class="sub">본 횟수와 클릭은 시뮬레이션을 뺀 회원만 세요. 내보낸 횟수와 광고비는 모든 회원이에요.</p>
       </div>
     </div>
 
@@ -103,9 +103,6 @@ const results = computed(() => [
 </template>
 <style scoped>
 header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
-.period { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--soft); }
-.period button { min-height: 36px; padding: 0 16px; border-radius: 7px; font-weight: 500; }
-.period [aria-pressed=true] { background: white; font-weight: 700; }
 .retry { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .retry .btn { color: black; }
 .wait { height: 330px; margin-bottom: 40px; }

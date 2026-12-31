@@ -9,18 +9,19 @@ import { POST_COLORS } from '../../components/common/postColor'
 import UserAvatar from '../../components/common/UserAvatar.vue'
 import UserIcon from '../../components/common/UserIcon.vue'
 import WritingTopics from './WritingTopics.vue'
-import { composeTags, withTopic, stillApproved } from './writingTopics'
+import { composeTags, typedOnly, withTopic, stillApproved } from './writingTopics'
 import { MAX_IMAGES, pickImages } from './images'
 
 const props = defineProps({ edit: Boolean, param: { type: String, default: '' } })
 const original = ref(null)
+const savedLabels = ref([])
 const blocked = ref(false)
 const title = ref('')
 const content = ref('')
 const contentField = ref(null)
 const labels = ref(props.edit ? '' : props.param)
 const topic = ref(null)
-const typedTags = computed(() => composeTags(labels.value, content.value, original.value?.tags))
+const typedTags = computed(() => composeTags(labels.value, content.value, savedLabels.value))
 const tags = computed(() => withTopic(typedTags.value, topic.value))
 const error = ref('')
 const warning = ref(false)
@@ -49,7 +50,8 @@ if (props.edit) {
     original.value = post
     title.value = post.title
     content.value = post.content
-    labels.value = post.tags.join(' ')
+    savedLabels.value = typedOnly(post.tags, post.content)
+    labels.value = savedLabels.value.join(' ')
     if (POST_COLORS.some(item => item.value === post.background_color)) {
       presetColor.value = post.background_color
     } else if (post.background_color) {
@@ -260,4 +262,7 @@ header h2 { font-size: 16px; text-align: center; }
   .preview-media { max-width: 240px; }
 }
 @media(prefers-reduced-motion: reduce) { .swatches label:active input { transform: none; } }
+/* 글자만 있는 버튼도 누르기 쉬운 높이를 준다. */
+.blue { min-height: 36px; padding-inline: 8px; }
+.photo-link { margin-left: -8px; }
 </style>

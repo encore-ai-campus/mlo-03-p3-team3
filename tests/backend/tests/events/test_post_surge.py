@@ -1,16 +1,16 @@
 """최근 5분 관심 급증 게시물 (#261, transforms/post_surge.py). Spark 없이 판단과 저장만 본다."""
 
 import re
-import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import post_surge as surge
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
+
+from tests.batch import make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import post_surge as surge  # noqa: E402
 
 END = datetime(2026, 12, 24, 12, 0)
 SQL = (ROOT / "database/migrations/020_post_surge_5m.sql").read_text(encoding="utf-8")
@@ -27,24 +27,12 @@ def hour(post_id: int, interested: int) -> list[dict]:
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-    path = (tmp_path / "analytics.db").as_posix()
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        connection.execute(f"ATTACH DATABASE '{path}' AS tmi_admin")
-
+def db(split_db):
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
-        columns = ", ".join(surge.COLUMNS)
-        connection.execute(
-            text(
-                f"CREATE TABLE tmi_admin.post_surge_5m ({columns}, "
-                "PRIMARY KEY (window_end, post_id))"
-            )
-        )
-    yield engine
-    engine.dispose()
+        listed = ", ".join(surge.COLUMNS)
+        make(connection, "tmi_admin.post_surge_5m", listed, "window_end, post_id")
+    return engine
 
 
 def found(engine) -> dict:

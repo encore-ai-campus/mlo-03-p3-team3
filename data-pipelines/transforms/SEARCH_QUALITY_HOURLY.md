@@ -1,6 +1,6 @@
 # 검색어와 시간별 검색 품질
 
-[검색 품질 배치](search_quality_hourly.py)는 [요청서 2의 SRC-D2](../../docs/planning/data-requests/02-search-content-gap.md)를 위해 검색을 시작한 **UTC 정각과 검색어 번호**마다 한 행을 저장합니다. 일별 Gold를 시간별로 나누므로 실시간 지표가 아닙니다. 품질 표에는 검색어 원문, 검색 번호, 회원 번호를 저장하지 않습니다.
+[검색 품질 배치](search_quality_hourly.py)는 [요청서 2의 SRC-D2](../../docs/planning/data-requests/02-search-content-gap.md)를 위해 검색을 시작한 **UTC 정각과 검색어 번호**마다 한 행을 저장합니다. 일별 Gold를 시간별로 나누므로 실시간 지표가 아닙니다. 오늘 값은 [낮의 잠정값](#낮의-잠정값)으로 먼저 보여 줍니다. 품질 표에는 검색어 원문, 검색 번호, 회원 번호를 저장하지 않습니다.
 
 ## 표 결정과 실행 순서
 
@@ -26,6 +26,23 @@ bash data-pipelines/transforms/run_batch.sh search_quality_hourly
 bash data-pipelines/transforms/run_batch.sh search_daily --date 2026-12-28
 bash data-pipelines/transforms/run_batch.sh search_quality_hourly --date 2026-12-28
 ```
+
+## 낮의 잠정값
+
+[today_search.py](today_search.py)는 09·12·15·18·21시 20분에 오늘 0시부터 **끝난 시간까지**의 검색을 다시 셉니다. 오늘 받은 이벤트를 정리하고 검색별로 이은 뒤 같은 표에 저장합니다. 계산은 새벽 배치와 같은 코드를 씁니다.
+
+| 구분 | 새벽 확정 | 낮의 잠정값 |
+| --- | --- | --- |
+| 대상 | 어제까지 | 오늘만 |
+| 표시 | 관찰이 끝나면 `is_provisional=0` | 모든 행이 `is_provisional=1` |
+| 파일 | `raw`, `clean`, `mart` | `/user/tmi-spark/today`. 실행할 때마다 지우고 다시 씀 |
+| 실행 이력 | `lake_daily`, `search_daily`, `search_quality_hourly` | `today_search` |
+| 품질 검사 이력 | 남김 | 남기지 않음. 중복, 건수, 검색어 번호가 맞지 않으면 저장하지 않음 |
+
+- 다음 날 07:28의 `search_quality_hourly`가 그날 행을 확정값으로 모두 바꿉니다. 낮 실행이 없었거나 실패했어도 결과는 같습니다.
+- 다른 배치가 돌고 있으면 건너뛰고, 20분이 지나면 멈춥니다. 다음 회차가 같은 범위를 다시 계산합니다.
+- 21시 20분 뒤의 검색은 다음 날 새벽에 나옵니다.
+- 확정 자료가 필요한 배치와 [Hive 등록](HIVE_CATALOG.md)은 `/user/tmi-spark/today`를 읽지 않습니다.
 
 ## 지표 해석
 

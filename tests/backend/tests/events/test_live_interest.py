@@ -3,7 +3,7 @@
 import json
 import random
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -178,3 +178,100 @@ def test_report_shows_both_rates(world, monkeypatch):  # noqa: F811
     likes = sum(row[1] == "like" for row in live.rows(folder, "touches.csv"))
     assert likes == sum(row[2] + row[3] for row in rows.values())
     assert "관심사 글 50.0%" in live.report(folder)
+
+
+# ---- 소재마다 다른 광고 반응 ----
+
+
+def show_ads(effects, times=400, creative=1, again=0):
+    """한 회원이 그날 again번 본 소재를 한 번 더 보는 일을 여러 번 해 본다."""
+    ad = {
+        "creative": {
+            "id": creative, "headline": "원두", "body": "커피",
+            "landing": {"type": "url", "url": "x", "handle": "shop", "post_id": None},
+        },
+        "impression_token": "t", "post": {"id": 9},
+    }  # fmt: skip
+    trait = {key: "0" for key in scenario.AD_KEYS} | {"무관심_클릭": "0.3", "머무는_배수": "1"}
+    did, won = Counter(), Counter()
+    for number in range(times):
+        log = Mock()
+        seen = {"ads_today": Counter({creative: again}), "ad_effects": effects, "social": SOCIAL}
+        one = visit(number) | {"ads": trait} | seen
+        user = scenario.Visitor(one, Feed(number), scenario.VirtualClock(0), log)
+        user.touch = lambda what, *_a, **_k: won.update([what])
+        user.follow_to = lambda *_a: won.update(["follow"])
+        user.look_ad(ad, 1)
+        did.update(log.row.call_args_list[-1].args[-1].split("+"))
+        assert user.ads_today[creative] == again + 1
+    return did, won
+
+
+def test_only_some_creatives_wear_out():
+    tired = {"tired": {"share": 0.3, "fast": 0.25, "slow": 0.03}}
+    fast = [n for n in range(1, 200) if scenario.wear(tired, n) == 0.25]
+    assert 40 < len(fast) < 80 and scenario.wear({}, fast[0]) == 0
+    slow = next(n for n in range(1, 200) if n not in fast)
+
+    def drop(creative):
+        first, later = (show_ads(tired, 600, creative, n)[0]["viewed"] for n in (0, 4))
+        return 1 - later / first
+
+    assert drop(fast[0]) > 0.45 and drop(slow) < 0.25
+    assert show_ads({}, 300, again=0)[0] == show_ads({}, 300, again=9)[0]
+
+
+def test_appeal_changes_only_the_named_creative():
+    hit, fan = {"click": 1.4, "follow": 0.3, "like": 0.3}, {"click": 0.6, "follow": 5, "like": 4}
+    effects = {"appeal": {"1": hit, "2": fan}}
+    (plain, plain_won), (many, few_won), (few, many_won) = (
+        show_ads(*args) for args in (({}, 1500), (effects, 1500, 1), (effects, 1500, 2))
+    )
+    assert many["clicked"] > plain["clicked"] * 1.2 > few["clicked"] * 1.5
+    assert (many["clicked"] + few["clicked"]) / 2 == pytest.approx(plain["clicked"], rel=0.15)
+    for what in ("follow", "like"):
+        assert many_won[what] / few["clicked"] > 4 * few_won[what] / many["clicked"]
+    assert plain_won["like"] == 0  # 매력을 정하지 않은 링크 광고는 전과 같다
+    assert show_ads(effects, 300, 3)[0] == show_ads({}, 300, 3)[0]
+
+
+# ---- 새 피드 카드 ----
+
+
+def test_new_card_reads_in_the_feed(monkeypatch, quiet):
+    monkeypatch.setattr(scenario, "CUT", 40)  # 시험용 글은 짧다
+    went, wrote, saved, unfolded = Counter(), Counter(), Counter(), 0
+    for number in range(240):
+        for card in (False, True):
+            _, feed, log = browse(number, social=SOCIAL, card=card)
+            names = Counter(call[0] for call in feed.calls)
+            went[card] += names["post"]
+            wrote[card] += names["comment"]
+            saved[card] += names["bookmark"]
+            assert card or not names["unfold"]
+            unfolded += names["unfold"]
+            for name, method, path, _ in feed.calls:
+                if name == "unfold":
+                    assert method == "GET"
+                    assert len(feed.posts[int(path.rsplit("/", 1)[1])]["excerpt"]) > 40
+    assert unfolded > 100
+    assert went[True] < went[False] * 0.8
+    for count in (wrote, saved):
+        assert count[True] == pytest.approx(count[False], rel=0.2)
+
+
+def test_unfolding_leaves_no_event(monkeypatch, quiet):
+    monkeypatch.setattr(scenario, "CUT", 40)
+    monkeypatch.setattr(scenario, "CARD_OPEN", 0)
+    user, feed, _ = browse(3, card=True)  # 댓글을 쓰지 않으니 상세로 갈 일이 없다
+    names = Counter(call[0] for call in feed.calls)
+    sent = " ".join(call[3] for call in feed.calls if call[0] == "events")
+    assert names["unfold"] and not names["post"] and not names["comments"]
+    assert "post.exposed" in sent and "post.viewed" not in sent
+
+
+def test_new_card_starts_on_its_day(config):
+    plain = live.day_plan(config, DAY)
+    assert live.day_plan(config | {"new_card": (DAY + timedelta(1)).isoformat()}, DAY) == plain
+    on = live.day_plan(config | {"new_card": DAY.isoformat()}, DAY)
+    assert all(visit.pop("card") for visit in on) and on == plain

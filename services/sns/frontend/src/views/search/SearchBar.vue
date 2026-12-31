@@ -120,7 +120,7 @@ label:focus-within { background: #e6e6e6; }
 label svg { width: 18px; height: 18px; flex: none; }
 input { font-size: 15px; color: #000; }
 input::placeholder { color: #8e8e8e; }
-.clear { min-width: 24px; min-height: 24px; width: 24px; height: 24px; border-radius: 50%; background: #c7c7c7; color: white; font-size: 14px; }
+.clear { min-width: 24px; min-height: 24px; width: 24px; height: 24px; border-radius: 50%; background: #737373; color: white; font-size: 14px; }
 /* 펼침 상자: 얇은 테두리와 아래로 길게 퍼지는 옅은 그림자(uiverse Cirrus cloud search 참고) */
 .dropdown { position: absolute; z-index: 3; left: 0; right: 0; top: 52px; background: white; border: 1px solid #efefef; border-radius: 16px; box-shadow: 0 1px 1px rgba(0,0,0,.03), 0 18px 36px -22px rgba(0,0,0,.22); padding: 16px; display: grid; gap: 8px; }
 .suggestions { padding: 8px; gap: 0; max-height: min(340px, 50dvh); overflow-y: auto; }

@@ -1,7 +1,7 @@
 """관리자 통계의 DAU·WAU·MAU와 재방문율. 하루에 한 번, 어제 것을 계산하는 Spark 배치다.
 
-- Kafka의 행동 토픽에서 그날 활동한 회원 번호만 뽑아 저장소(HDFS)에 하루에 한 조각씩 남긴다.
-  행동 원본은 Kafka에 7일, MongoDB에 30일만 있어 새벽에 계산하면 MAU의 첫날이 이미 줄어 있다.
+- lake_daily가 정리한 clean에서 그날 활동한 회원 번호만 뽑아 저장소(HDFS)에 하루에 한 조각씩
+  남긴다. clean이 없거나 중요한 검사에 실패한 날은 계산하지 않는다.
 - activity_hourly: 그날 23시(한국 시간) 자리에 dau, wau, mau를 쓴다.
 - retention_cohort: 1일, 7일, 30일 전에 가입한 회원 중 그날 활동한 사람을 센다.
 - 다시 실행해도 결과가 같다. 실행 방법과 기준은 MEMBERS_DAILY.md에 있다.
@@ -11,23 +11,11 @@ import os
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
-from daily import (
-    SERVED,
-    asked_day,
-    batch,
-    bounds,
-    fake,
-    no_events,
-    show,
-    utcnow,
-    yesterday,
-)
-from post_surge import TOPIC, kafka_since
+from daily import SERVED, asked_day, batch, bounds, no_events, show, utcnow, yesterday
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 JOB = "members_daily"
-GROUP = "tmi-spark-members"
 WINDOWS = {"dau": 1, "wau": 7, "mau": 30}
 RETURNS = (1, 7, 30)
 IN_KAFKA = timedelta(days=6)  # 토픽은 7일을 둔다. 지워지기 시작한 날을 읽지 않게 하루를 뺀다.
@@ -91,25 +79,12 @@ def save(
 # ---- Spark ----
 
 
-def members_of(messages, day: date):
-    """그날 활동한 회원 번호. 서버가 내보낸 기록(SERVED)은 활동이 아니다."""
+def members_of(events):
+    """활동한 회원 번호. 서버가 내보낸 기록(SERVED)은 활동이 아니다."""
     from pyspark.sql import functions as F
 
-    schema = (
-        "event_type STRING, occurred_at TIMESTAMP, session_id STRING, "
-        "payload STRUCT<user_id: BIGINT>"
-    )
-    event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    start, end = (F.lit(at.strftime("%Y-%m-%d %H:%M:%S")).cast("timestamp") for at in bounds(day))
-    return (
-        messages.select(event)
-        .where((F.col("e.occurred_at") >= start) & (F.col("e.occurred_at") < end))
-        .where(~F.col("e.event_type").isin(*SERVED))
-        .where(~F.expr(fake("e.session_id", "e.payload.user_id")))
-        .select(F.col("e.payload.user_id").alias("user_id"))
-        .where(F.col("user_id").isNotNull())
-        .distinct()
-    )
+    acted = F.col("user_id").isNotNull() & ~F.col("event_type").isin(*SERVED)
+    return events.where(acted).select("user_id").distinct()
 
 
 class Store:
@@ -132,13 +107,14 @@ class Store:
         return self.spark.read.schema("user_id BIGINT").parquet(*map(self.path, days))
 
 
-def collect(spark, store: Store, day: date) -> None:
-    """Kafka에 남아 있는 날은 다시 뽑고, 지난 날은 남겨 둔 조각을 쓴다."""
-    if not readable(day, utcnow()):
-        if store.has(day):
-            return
-        raise SystemExit(f"{day}의 기록은 Kafka에서 지워졌고 남겨 둔 것도 없어 계산하지 않습니다.")
-    members = members_of(kafka_since(spark, GROUP, TOPIC, bounds(day)[0]), day).cache()
+def collect(lake, store: Store, engine: Engine, day: date) -> None:
+    """clean에서 그날의 회원을 다시 뽑는다. clean이 생기기 전의 날은 남겨 둔 조각을 쓴다."""
+    from silver import EVENTS, activity, require  # lake_daily.py가 이 파일의 readable을 쓴다.
+
+    if day < yesterday() and not lake.has(EVENTS, day) and store.has(day):
+        return
+    require(lake, engine, day)
+    members = members_of(activity(lake, day)).cache()
     if members.isEmpty():
         raise no_events(day)
     store.write(day, members)
@@ -165,23 +141,26 @@ def work(store: Store, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    from late import late_days, redo  # late.py가 이 파일의 readable을 쓴다.
+    from lake import Lake
+    from late import redo
+    from silver import rebuilt
 
-    asked = asked_day(__doc__, "한국 시간 날짜. 없으면 어제와, 늦은 기록이 온 날")
+    asked = asked_day(__doc__, "한국 시간 날짜. 없으면 어제와, lake_daily가 다시 만든 날")
     day = asked or yesterday()
     with batch(JOB, day, f"tmi-members-daily {day}") as (run, spark, engine):
         store = Store(spark, os.environ["MEMBER_DAYS_DIR"])
-        late = late_days(spark, GROUP, TOPIC, day) if asked is None else []
+        lake = Lake(spark, os.environ["LAKE_DIR"])
+        collect(lake, store, engine, day)
+        late = rebuilt(engine, JOB, day) if asked is None else []
         for past in late:
             try:
-                collect(spark, store, past)
-            except SystemExit as reason:  # 회원의 활동이 아닌 기록만 늦게 왔다.
+                collect(lake, store, engine, past)
+            except SystemExit as reason:  # 그날의 clean만 쓸 수 없다. 남겨 둔 조각은 그대로다.
                 print(reason)
         # 늦은 날이 바뀌면 그날을 포함하는 뒤의 WAU와 MAU도 달라진다.
         after = window(day, (day - late[0]).days + 1)[:0:-1] if late else []
         after = [past for past in after if store.has(past)]
         redo(engine, JOB, after, lambda past: work(store, engine, past))
-        collect(spark, store, day)
         run["rows"] = work(store, engine, day)
 
 

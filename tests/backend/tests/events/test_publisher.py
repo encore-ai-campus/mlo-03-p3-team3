@@ -275,9 +275,10 @@ class Delivered:
 
 class AckConsumer:
     def __init__(self, records):
-        self.records, self.committed = records, []
+        self.records, self.committed, self.waited = records, [], None
 
     def consume(self, num_messages, timeout):
+        self.waited = timeout
         batch, self.records = self.records, []
         return batch
 
@@ -323,3 +324,13 @@ def test_cdc_rows_already_delivered_are_confirmed_not_resent(engine, kafka, monk
     assert all(r.published_at is not None for r in rows(engine))
     assert len(kafka.received) == len(dropped)  # 완료 기록은 다시 보내지 않는다.
     assert consumer.committed[0].offset == 100
+
+
+@pytest.mark.parametrize("every, wait", [(0, 0.1), (10, 5)])
+def test_cdc_ack_waits_long_only_when_debezium_sends_everything(monkeypatch, every, wait):
+    """Python도 보내는 동안(되돌린 때 포함)에는 발행이 확인 때문에 늦어지지 않는다."""
+    monkeypatch.setattr(publisher.settings, "outbox_cdc_all_min_id", every)
+    consumer = AckConsumer([])
+    publisher.mark_cdc_delivered(None, consumer)
+    assert consumer.waited == wait
+    assert consumer.committed == []

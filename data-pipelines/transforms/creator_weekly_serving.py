@@ -78,6 +78,7 @@ class CompletedWeek:
     checks: Mapping[str, float | None]
     gold_counts: Mapping[str, int] | None = None
     gold_nulls: Mapping[str, int] | None = None
+    preview_end: date | None = None  # --preview-week-end로 만든 잠정 주의 마지막 날
 
 
 def require(valid: bool, message: str) -> None:
@@ -89,9 +90,25 @@ def bounded_integer(value: object, maximum: int, minimum: int = 0) -> bool:
     return type(value) is int and minimum <= value <= maximum
 
 
+def covered_days(monday: date, preview_end: date | None) -> tuple[date, ...]:
+    """정기 주는 월~일, 미리 보기는 마감일까지 7일. 마감일은 monday 주 안에 있어야 한다."""
+    if preview_end is None:
+        return tuple(monday + timedelta(days=n) for n in range(7))
+    require(
+        timedelta(0) <= preview_end - monday < timedelta(days=7),
+        "미리 보기 마감일이 게시 주 안에 없습니다.",
+    )
+    return tuple(preview_end - timedelta(days=n) for n in range(6, -1, -1))
+
+
 def validate(manifest: CompletedWeek, last_closed: date) -> None:
     monday = manifest.week_start
-    sunday = monday + timedelta(days=6)
+    days = covered_days(monday, manifest.preview_end)
+    sunday = days[-1]  # 미리 보기에서는 마감일
+    require(
+        manifest.preview_end is None or not manifest.is_final,
+        "미리 보기는 잠정으로만 게시합니다.",
+    )
     require(
         monday.weekday() == 0 and timedelta(days=0) <= last_closed - sunday < timedelta(days=365),
         "완료된 보존 범위 내 기준 주만 게시할 수 있습니다.",
@@ -108,7 +125,7 @@ def validate(manifest: CompletedWeek, last_closed: date) -> None:
         "Gold 완료본 형식이 올바르지 않습니다.",
     )
     require(
-        manifest.complete_days == tuple(monday + timedelta(days=n) for n in range(7))
+        manifest.complete_days == days
         and manifest.member_snapshot == sunday
         and bool(manifest.source_versions),
         "필수 7일, 회원 사본 또는 원천 버전 확인이 완료되지 않았습니다.",
@@ -403,9 +420,11 @@ def completed_manifest(info: Mapping) -> CompletedWeek:
     """Gold의 원천 증빙과 게시 정보를 제공 트랜잭션 입력으로 변환한다."""
     try:
         monday = date.fromisoformat(info["week_start"])
-        days = tuple(monday + timedelta(days=offset) for offset in range(7))
-        sunday = days[-1]
         versions = info["source_versions"]
+        preview = versions.get("preview_week_end")
+        preview_end = None if preview is None else date.fromisoformat(preview)
+        days = covered_days(monday, preview_end)
+        sunday = days[-1]
         partitions = versions["partitions"]
         proof = versions["daily_proof"]
         receive_day = date.fromisoformat(proof["receive_day"])
@@ -474,6 +493,7 @@ def completed_manifest(info: Mapping) -> CompletedWeek:
             checks=checks,
             gold_counts=contents["counts"],
             gold_nulls=contents["null_counts"],
+            preview_end=preview_end,
         )
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError("Gold 완료 정보에 필수 필드가 없거나 형식이 다릅니다.") from error

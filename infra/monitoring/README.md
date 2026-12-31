@@ -25,10 +25,17 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 | `ConsumerDown` | 검색·댓글·채팅·행동 컨슈머가 2분 동안 꺼짐 | 그 컨슈머의 로그 |
 | `ConsumerDelayed` | 5분 전 메시지를 아직 읽지 못함 | 받는 쪽 DB, 컨슈머 로그 |
 | `EventsQuarantined` | 격리 토픽에 새 메시지가 들어옴 | `tmi.dlq.quarantined.v1` |
+| `SparkStreamStopped`, `SparkStreamStuck` | Spark 실시간 작업이 10분 꺼져 있거나, 이벤트가 오는데 처리하지 않음 | `journalctl -u tmi-spark-cluster@<작업>` |
+| `SparkBatchFailed`, `SparkBatchLate` | 배치가 실패하거나 예약 시각에 돌지 않음 | `journalctl -u <경보에 나온 이름>`, 그 결과를 읽는 뒤 배치. API 서버의 `tmi-daily@`는 실패만 알립니다 |
+| `HdfsUnhealthy` | 저장 서버가 꺼지거나 블록을 읽지 못함 | `hdfs dfsadmin -report` |
+| `ClusterMetricsMissing` | Spark·HDFS 값이 10분 끊김 | 모니터링 서버의 `cluster` 수집기 |
+| `ServerDown`, `DiskLow` | 서버가 5분 응답하지 않거나 디스크가 15%보다 적음 | 그 서버 |
+| `ExporterDown` | 수집기가 10분 꺼져 그 서버의 다른 경보도 울리지 않음 | 그 서버의 exporter 서비스 |
 
 - 발행기의 완료 확인 그룹 `tmi-outbox-cdc-ack`도 밀림을 봅니다. 발행기를 처음 켜면 지난 기록을 훑는 10여 분 동안 한 번 울릴 수 있습니다.
 - 켜져 있지만 Kafka가 거절해 못 보낸 이벤트는 잡지 못합니다. `event_outbox.last_error`에서 확인합니다.
 - 모니터링 서버가 꺼지면 알림도 오지 않습니다.
+- 새 Spark 작업은 따로 적지 않습니다. gateway에서 켜면 수집기가 예약 시각을 읽어 화면과 경보에 넣고, 끄면 뺍니다.
 
 설치(모니터링 서버, Prometheus 2.45와 Alertmanager 0.26에서 시험):
 

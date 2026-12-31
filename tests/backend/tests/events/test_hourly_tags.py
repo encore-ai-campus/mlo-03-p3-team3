@@ -1,14 +1,10 @@
 """같은 한국 날짜의 태그를 시간별로 집계한다. 게시물 원문은 쓰지 않는다."""
 
 import json
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
+import hourly_tags as tags
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
-import hourly_tags as tags  # noqa: E402
 
 START = datetime(2026, 12, 28, 15)  # 한국 시간 자정
 
@@ -77,8 +73,7 @@ def test_publish_and_repair():
         totals = [(START, "영상", n, 5), (START, "검색", 10, 8)]
         assert tags.publish(engine, hours, totals, now) == 1
     assert tags.publish(engine, hours, [], now - tags.HOUR) == 0
-    with pytest.raises(SystemExit):
-        tags.publish(engine, [], [], now)
+    assert tags.publish(engine, [], [], now) == 0  # 글이 없는 시간은 실패가 아니다.
     with pytest.raises(IntegrityError):
         tags.publish(engine, hours, totals * 2, now)
     with engine.begin() as db:

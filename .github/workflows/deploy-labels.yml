@@ -1,4 +1,4 @@
-# develop → main 배포 PR의 라벨 규칙과 README 기준 버전 검사. Jenkins가 이 라벨로 배포 대상·슬롯을 정한다.
+# develop → main 배포 PR에 배포할 색을 붙이고 라벨 규칙과 README 기준 버전을 검사한다. Jenkins가 이 라벨로 배포한다.
 name: Deploy labels
 
 on:
@@ -8,10 +8,18 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
+
+# 라벨마다 따로 돌면 덜 붙은 때의 실패가 남는다. 마지막 실행만 남긴다.
+concurrency:
+  group: deploy-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   labels:
     name: deploy labels
+    # 병합한 뒤에 본문이나 라벨을 고치면 다음 버전과 비교해 실패하므로 열린 PR만 본다.
+    if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,8 +30,25 @@ jobs:
           python-version: "3.12"
       - name: 라벨 규칙 확인
         env:
-          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
+          # 라벨은 PR이 열린 뒤 하나씩 붙는다. 다 붙기 전의 실행이 실패로 남지 않게 기다렸다가 지금 라벨을 읽는다.
+          sleep 20
+          labels() { gh pr view "$PR" --json labels --jq '[.labels[].name]'; }
+          LABELS=$(labels)
+          # 색은 사람이 고르지 않는다. 직전에 배포한 색의 반대를 붙인다.
+          SLOT=$(gh pr list --base main --state merged --limit 50 --json number,labels,mergedAt |
+            python scripts/deploy_slot.py --labels "$LABELS")
+          if [ -n "$SLOT" ]; then
+            gh pr edit "$PR" --add-label "deploy: $SLOT"
+            for other in blue green; do
+              if [ "$other" != "$SLOT" ] && jq -e --arg l "deploy: $other" 'index($l)' <<< "$LABELS" > /dev/null; then
+                gh pr edit "$PR" --remove-label "deploy: $other"
+              fi
+            done
+            LABELS=$(labels)
+          fi
           python scripts/release_version.py check --head "$HEAD_REF" --labels "$LABELS" \
             --tags "$(git tag -l 'v*')" --readme README.md

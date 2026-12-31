@@ -6,6 +6,7 @@
 - 사유 문장, 운영자, 멱등 키는 읽지 않는다. 실행 방법은 CREATOR_WEEKLY.md에 있다.
 - 월요일에는 mart.fact_creator_week에 전전 주를 확정하고 직전 주를 잠정으로 쓴다.
 - 검증한 주는 creator_weekly_serving이 tmi_admin.creator_weekly에 주 단위로 바꿔 넣는다.
+- --preview-week-end는 손으로만 쓰는 옵션이다. 그 날까지 7일을 그 날이 든 주의 잠정 게시본 하나로 쓴다.
 """
 
 import os
@@ -31,10 +32,12 @@ from daily import bounds, fake, recorded, show, yesterday
 from lake import CLEAN, KEEP_DAYS, MART, RAW, RAW_ROOT, Lake
 from lake_daily import CHECKS, LATE_DAYS, save_checks, status_of
 from mart import acts, received, received_rows
+from silver import CRITICAL as DAILY_CRITICAL
 from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
 
 JOB = "creator_weekly"
+PREVIEW_JOB = "creator_weekly_preview"  # 정기 실행 이력과 섞지 않는다
 DAYS = 7  # 한 주. 멈췄던 날도 이 안이면 다음 실행이 채운다.
 ACTIONS = f"{RAW_ROOT}/db_moderation_actions"
 CLEAN_EVENTS = f"{CLEAN}/events"
@@ -87,8 +90,6 @@ COUNTS = (
     "received_like_count received_bookmark_count received_comment_count received_follow_count "
     "sanction_count"
 ).split()
-# lake_daily 자체의 중요 검사. 같은 저장소를 사용하는 다른 배치의 실패는 이 주를 막지 않는다.
-DAILY_CRITICAL = ("DQ-U03", "DQ-C03", "DQ-C04")
 DAILY_CHECK_RESULTS = text(
     "SELECT runs.id, runs.partition_dt, runs.check_id, runs.status, runs.run_at "
     "FROM tmi_admin.dq_check_runs AS runs "
@@ -112,15 +113,37 @@ def week_days(monday: date) -> list[date]:
     return [monday + timedelta(days=n) for n in range(7)]
 
 
+def preview_days(end: date) -> list[date]:
+    """--preview-week-end의 7일. 게시 키는 마지막 날이 든 달력 주의 월요일(preview_key)이다."""
+    return [end - timedelta(days=n) for n in range(6, -1, -1)]
+
+
+def preview_key(end: date) -> date:
+    return end - timedelta(days=end.weekday())
+
+
+def window(monday: date, preview_end: date | None) -> list[date]:
+    """읽을 7일. 정기 실행은 월~일, 미리 보기는 마감일까지 7일이다."""
+    if preview_end is None:
+        return week_days(monday)
+    if monday != preview_key(preview_end):
+        raise ValueError(f"미리 보기 마감일 {preview_end}은 {monday} 주에 없습니다.")
+    return preview_days(preview_end)
+
+
 def saved_days(lake: Lake, table: str) -> list[date]:
     """다 쓴 날을 오래된 것부터."""
     found = lake.fs.globStatus(lake.hadoop.Path(lake.path(table) + "/dt=*/_SUCCESS")) or []
     return sorted(date.fromisoformat(item.getPath().getParent().getName()[3:]) for item in found)
 
 
-def missing(lake: Lake, monday: date) -> list[str]:
-    """이 주를 셀 수 없게 하는 빈 원천. 회원 사본이 없으면 운영자를 거를 수 없어 멈춘다."""
-    days, sunday = week_days(monday), monday + timedelta(days=6)
+def missing(lake: Lake, monday: date, preview_end: date | None = None) -> list[str]:
+    """이 주를 셀 수 없게 하는 빈 원천. 회원 사본이 없으면 운영자를 거를 수 없어 멈춘다.
+
+    미리 보기는 일요일 대신 마감일의 글·팔로우·회원 사본을 요구한다. 필수 7일은 같다.
+    """
+    days = window(monday, preview_end)
+    sunday = days[-1]
     gaps = [
         f"{CLEAN}/{table} {day}"
         for table in sorted(SOURCE_TABLES)
@@ -290,20 +313,22 @@ def sanctions(lake: Lake, days: list[date], posts):
     )
 
 
-def week(spark, lake: Lake, monday: date):
+def week(spark, lake: Lake, monday: date, preview_end: date | None = None):
     """한 주(월~일)의 작성자별 수와 품질 기록. 원천이 비었으면 ValueError.
 
     가상 회원은 거르지 않고, 운영자와 광고 글, 자기 글에 한 활동은 뺀다. 같은 원천이면 몇 번을
-    다시 돌려도 같은 값이다.
+    다시 돌려도 같은 값이다. preview_end가 있으면 그날까지 7일을 monday 키로 세고, 지난주
+    팔로우 사본을 읽지 않아 잃은 팔로워는 NULL이다.
     """
     from pyspark.sql import functions as F
 
     if monday.weekday() != 0:
         # 다른 요일부터 7일을 읽으면 두 달력 주가 섞여 (dt, author_id)가 겹친다.
         raise ValueError(f"주는 월요일부터 셉니다: {monday}")
-    if gaps := missing(lake, monday):
+    if gaps := missing(lake, monday, preview_end):
         raise ValueError("원천이 비었습니다: " + ", ".join(gaps))
-    days, sunday = week_days(monday), monday + timedelta(days=6)
+    days = window(monday, preview_end)
+    sunday = days[-1]  # 미리 보기에서는 마감일
     posts = authors(lake, sunday).cache()
 
     seen = linked(lake, days, posts).cache()
@@ -335,6 +360,9 @@ def week(spark, lake: Lake, monday: date):
         .cache()
     )
     counted = gave.where("reason IS NULL OR reason = 'self'")  # 자기 반응은 received()가 뺀다
+    if preview_end is not None:
+        # 미리 보기 7일은 두 달력 주에 걸친다. 한 키로 묶어 좋아요·북마크 쌍을 한 번만 센다.
+        counted = counted.withColumn("dt", F.lit(monday))
     got = (
         received(lake, days, posts, "week", rows=counted)
         .withColumnRenamed("user_id", "author_id")
@@ -365,7 +393,8 @@ def week(spark, lake: Lake, monday: date):
         .agg(F.count("*").alias("sanction_count"))
     )
 
-    now, before = followers(lake, sunday), followers(lake, sunday - timedelta(days=7))
+    now = followers(lake, sunday)
+    before = None if preview_end else followers(lake, sunday - timedelta(days=7))
     base = now.withColumnRenamed("count", "follower_count")
     if before is not None:
         base = base.join(
@@ -490,12 +519,15 @@ def decimal_ratio():
     return F.udf(rounded_ratio, "decimal(7,4)")
 
 
-def growth(lake: Lake, frame, monday: date, final: bool, history: dict):
-    """게시된 확정 달력 주를 사용한다. 관측 가능한 주의 빠진 작성자는 활동이 0이다."""
+def growth(lake: Lake, frame, monday: date, final: bool, history: dict, end: date | None = None):
+    """게시된 확정 달력 주를 사용한다. 관측 가능한 주의 빠진 작성자는 활동이 0이다.
+
+    end는 회원 사본의 날이다. 정기 실행은 그 주 일요일, 미리 보기는 마감일이다.
+    """
     from pyspark.sql import functions as F
 
     prior = prior_weeks(monday)
-    sunday = monday + timedelta(days=6)
+    sunday = end or monday + timedelta(days=6)
     joined = lake.read(USERS, [sunday]).selectExpr("user_id AS author_id", "joined_date")
     frame = frame.join(joined, "author_id", "left").withColumn(
         "joined_date",
@@ -681,17 +713,25 @@ def weekly_sources(lake: Lake, days: list[date], receive_day: date) -> dict:
     }
 
 
-def build_week(spark, lake: Lake, engine: Engine, monday: date, final: bool) -> int:
-    """원천과 품질이 확인된 주만 새 게시본을 연다."""
+def build_week(
+    spark, lake: Lake, engine: Engine, monday: date, final: bool, preview_end: date | None = None
+) -> int:
+    """원천과 품질이 확인된 주만 새 게시본을 연다.
+
+    preview_end가 있으면 그날까지 7일의 잠정 게시본이다. 마감일 사본을 쓰고 이전 확정 주를
+    읽지 않아 잃은 팔로워·반응률 변화율은 NULL, 연속 상승은 0, 관측 주는 1이다.
+    """
     if monday.weekday() != 0:
         raise ValueError(f"주는 월요일부터 셉니다: {monday}")
-    sunday = monday + timedelta(days=6)
+    if preview_end is not None and final:
+        raise ValueError("미리 보기는 확정으로 게시하지 않습니다.")
+    sunday = window(monday, preview_end)[-1]
     if sunday <= yesterday() - timedelta(days=KEEP_DAYS[MART]):
         raise ValueError(f"보존 기간이 지난 주입니다: {monday}")
     previous = publication(lake, monday)
     if previous and previous["is_final"] and not final:
         return 0
-    days = week_days(monday)
+    days = window(monday, preview_end)
     receive_day = sunday + timedelta(days=LATE_DAYS) if final else sunday
     if unfinished := [
         str(day) for day in sorted({*days, receive_day}) if not lake.has(CLEAN_EVENTS, day)
@@ -699,12 +739,14 @@ def build_week(spark, lake: Lake, engine: Engine, monday: date, final: bool) -> 
         raise ValueError("clean/events가 끝나지 않은 날: " + ", ".join(unfinished))
     if not lake.has(RAW, receive_day):
         raise ValueError(f"{receive_day}의 마지막 수신 raw/events가 끝나지 않았습니다.")
-    if gaps := missing(lake, monday):
+    if gaps := missing(lake, monday, preview_end):
         raise ValueError("원천이 비었습니다: " + ", ".join(gaps))
     proof = daily_proof(engine, days, receive_day)
     sources = weekly_sources(lake, days, receive_day)
 
     def finalized_history():
+        if preview_end is not None:
+            return {}  # 미리 보기는 지난 확정 주와 비교하지 않는다
         return {
             day: manifest
             for day in prior_weeks(monday)
@@ -721,13 +763,13 @@ def build_week(spark, lake: Lake, engine: Engine, monday: date, final: bool) -> 
         ):
             raise ValueError("주간 집계 중에 원천이나 확정 이력이 바뀌었습니다.")
 
-    base, quality = week(spark, lake, monday)
+    base, quality = week(spark, lake, monday, preview_end)
     # 숨김·제재는 참고 지표다. 이 기록만으로 작성자 행을 만들지 않는다.
     starters = [name for name in COUNTS if name not in ("hidden_post_count", "sanction_count")]
     base = base.where(
         " OR ".join(f"{name} > 0" for name in starters) + " OR lost_follower_count != 0"
     )
-    frame = growth(lake, base, monday, final, history).cache()
+    frame = growth(lake, base, monday, final, history, preview_end).cache()
     try:
         summary = contents(frame, monday, final)
         observed = {
@@ -759,6 +801,9 @@ def build_week(spark, lake: Lake, engine: Engine, monday: date, final: bool) -> 
                 day.isoformat(): manifest["source_fingerprint"] for day, manifest in history.items()
             },
         }
+        if preview_end is not None:
+            # 지문에 들어가 정기 게시본과 섞이지 않고, 게시 단계가 7일과 회원 사본의 날을 안다.
+            versions["preview_week_end"] = preview_end.isoformat()
         fingerprint = digest([METRIC_VERSION, final, versions, summary["data_fingerprint"]])
         if previous and previous["source_fingerprint"] == fingerprint:
             validate_sources()
@@ -833,19 +878,56 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
     return result
 
 
+def run_preview(spark, lake: Lake, engine: Engine, end: date) -> dict[str, int]:
+    """마감일까지 7일을 그 날이 든 주의 잠정 게시본 하나로 Gold와 MariaDB에 쓴다.
+
+    정기 실행과 달리 조치를 뜨거나 지우지 않고 다른 주도 다시 보지 않는다. 그 주에 정기 게시본이
+    있으면 덮지 않는다. 같은 원천으로 다시 돌리면 같은 게시 번호를 그대로 둔다.
+    """
+    monday = preview_key(end)
+    previous = publication(lake, monday)
+    if previous and "preview_week_end" not in previous["source_versions"]:
+        raise SystemExit(f"{monday} 주에 정기 게시본이 있어 미리 보기로 덮지 않습니다.")
+    try:
+        made = build_week(spark, lake, engine, monday, False, end)
+        published = serving.publish_completed(engine, lake, publication(lake, monday))
+    except ValueError as error:
+        raise SystemExit(f"{monday} 미리 보기 게시를 멈췄습니다: {error}") from error
+    return {f"{FACT}/dt={monday}": made, f"{serving.TABLE}/{monday}": published}
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     last = yesterday()
-    parser.add_argument(
+    when = parser.add_mutually_exclusive_group()
+    when.add_argument(
         "--date",
         type=date.fromisoformat,
         default=last,
         help="마지막으로 뜰 날. 없으면 어제",
     )
-    day = parser.parse_args().date
+    when.add_argument(
+        "--preview-week-end",
+        type=date.fromisoformat,
+        help="손으로만 쓴다. 이 날까지 7일을 이 날이 든 주의 잠정 게시본으로 한 번 쓴다",
+    )
+    args = parser.parse_args()
+    day = args.date
+    if args.preview_week_end is not None:
+        day = args.preview_week_end
     if day > last:
         raise SystemExit("아직 끝나지 않은 날은 뜨지 않습니다.")
     engine = create_engine(os.environ["ANALYTICS_DATABASE_URL"])
+    if args.preview_week_end is not None:
+        with recorded(engine, PREVIEW_JOB, day, backfill=True) as run:
+            spark = session(f"tmi-creator-weekly preview {day}")
+            try:
+                made = run_preview(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
+                run["rows"] = sum(made.values())
+                show(day, made)
+            finally:
+                spark.stop()
+        return
     with recorded(engine, JOB, day, backfill=day != last) as run:
         spark = session(f"tmi-creator-weekly {day}")
         try:

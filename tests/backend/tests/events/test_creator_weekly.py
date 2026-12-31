@@ -5,26 +5,19 @@
 
 import json
 import re
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import creator_weekly as job
 import pytest
-from sqlalchemy import create_engine, event, text
+from daily import bounds
+from sqlalchemy import text
+
+from tests.batch import columns, make
 
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import creator_weekly as job  # noqa: E402
-import lake  # noqa: E402
-from daily import bounds  # noqa: E402
 
 DAY = date(2026, 12, 27)  # 일요일
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
-
-
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
 
 
 def kst(day: date, hour: float) -> str:
@@ -32,20 +25,12 @@ def kst(day: date, hour: float) -> str:
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(split_db):
     """설치 SQL과 열이 같은 DB. 없는 열을 읽으면 여기서 실패한다."""
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        path = (tmp_path / "tmi_admin").as_posix()
-        connection.execute(f"ATTACH DATABASE '{path}.db' AS tmi_admin")
-
-    listed = ", ".join(columns("moderation_actions"))
+    engine = split_db("tmi_admin")
     with engine.begin() as connection:
-        connection.execute(text(f"CREATE TABLE tmi_admin.moderation_actions ({listed})"))
-    yield engine
-    engine.dispose()
+        make(connection, "tmi_admin.moderation_actions")
+    return engine
 
 
 def act(db, number: int, at: str, kind: str = "hide", target: str = "post") -> None:
@@ -76,20 +61,6 @@ def test_the_copy_is_registered_to_this_job():
 
 
 # ---- Spark ----
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    made = job.session("test-creator-weekly")
-    made.sparkContext.setLogLevel("ERROR")
-    yield made
-    made.stop()
-
-
-@pytest.fixture
-def store(spark, tmp_path) -> lake.Lake:
-    return lake.Lake(spark, (tmp_path / "lake").as_uri())
 
 
 def ids(store, day: date) -> set[int]:
@@ -312,6 +283,7 @@ def test_week_attaches_activity_to_authors_and_excludes_the_agreed_cases(spark, 
     assert quality["DQ-CR03"]["passed"] is False  # 1/20 = 5%로 기준 1%를 넘음
 
 
+@pytest.mark.slow
 def test_week_is_the_same_when_run_again(spark, store):
     sample(spark, store)
     first, quality = job.week(spark, store, MONDAY)

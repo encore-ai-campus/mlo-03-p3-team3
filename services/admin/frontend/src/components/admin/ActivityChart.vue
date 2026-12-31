@@ -7,6 +7,8 @@ const compared = computed(() => props.rows.some(p => p.previous != null))
 const waiting = computed(() => props.rows.some(p => p.provisional))
 const max = computed(() => axisMax(Math.max(0, ...props.rows.flatMap(p => [p.value || 0, p.previous || 0]))))
 const total = computed(() => props.rows.reduce((sum, p) => sum + (p.value || 0), 0))
+// 직전 기간 막대만 그려져 있으면 '기록 없음' 문구가 막대와 겹치므로 아무 막대도 없을 때만 보여 준다.
+const blank = computed(() => !props.rows.some(p => p.value || p.previous))
 // 막대가 몇 개 없으면 날짜를 모두 막대 가운데에 적는다.
 const few = computed(() => props.rows.length <= 10)
 const ticks = computed(() => {
@@ -48,7 +50,7 @@ const high = value => ({ height: 100 * value / max.value + '%' })
             <i v-else-if="compared"></i>
             <span v-if="ticks[i]">{{ ticks[i] }}</span>
           </button>
-          <p v-if="empty && !total" class="none"><span class="note">{{ empty }}</span></p>
+          <p v-if="empty && blank" class="none"><span class="note">{{ empty }}</span></p>
         </div>
         <div class="scale" aria-hidden="true"><span>{{ display(max) }}</span><span>{{ display(max / 2) }}</span><span>0</span></div>
       </div></div>
@@ -63,7 +65,7 @@ const high = value => ({ height: 100 * value / max.value + '%' })
   </article>
 </template>
 <style scoped>
-.chart {--now:var(--accent);--before:#aab6c8}
+.chart {--now:var(--accent);--before:#8590a0}
 .guide {min-height:22px}
 .legend {display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:#434954}
 .legend span {display:inline-flex;align-items:center;gap:7px}

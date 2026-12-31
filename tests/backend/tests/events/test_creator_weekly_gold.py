@@ -11,7 +11,6 @@ from time import perf_counter
 import pytest
 from sqlalchemy import create_engine, event, text
 
-from tests.events import test_creator_weekly as phase3
 from tests.events.test_creator_weekly import (
     FOLLOWS,
     MONDAY,
@@ -25,14 +24,11 @@ from tests.events.test_creator_weekly import (
 )
 
 # isort: split
-import creator_publication as gold  # noqa: E402
-import daily  # noqa: E402
-import lake_daily  # noqa: E402
-from lake_daily import save_checks, status_of  # noqa: E402
-from mart import build as build_daily  # noqa: E402
-
-spark = phase3.spark
-store = phase3.store
+import creator_publication as gold
+import daily
+import lake_daily
+from lake_daily import save_checks, status_of
+from mart import build as build_daily
 
 FUTURE = MONDAY + timedelta(weeks=1)
 FACT_SUNDAY = FUTURE + timedelta(days=6)
@@ -255,6 +251,7 @@ def read_quality(engine, monday):
         }
 
 
+@pytest.mark.slow
 def test_monday_overwrites_provisional_with_final_and_uses_the_new_value(
     spark, store, quality_db, tmp_path, monkeypatch
 ):

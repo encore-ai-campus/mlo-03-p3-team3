@@ -1,15 +1,13 @@
 """검색 예약의 한국 날짜, 재실행 차단, 선행 작업 상태를 임시 DB에서 확인한다."""
 
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import search_schedule as schedule
 from sqlalchemy import create_engine, event, text
 
 TRANSFORMS = Path(__file__).resolve().parents[4] / "data-pipelines/transforms"
-sys.path.insert(0, str(TRANSFORMS))
-import search_schedule as schedule  # noqa: E402
 
 DAY = date(2026, 12, 30)
 PREVIOUS = DAY - timedelta(days=1)

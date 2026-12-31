@@ -1,6 +1,6 @@
 """빈도 제한 (BE-CORE-09).
 
-초기 구현은 프로세스 메모리 카운터라서 FastAPI 2대면 서버마다 따로 센다.
+프로세스 메모리 카운터라서 FastAPI 2대면 서버마다 따로 센다. 한 서버의 프로세스끼리는 함께 센다.
 공유 저장소(Redis 또는 DB)는 API 명세 Q-3 결정 후 이 모듈 안에서만 바꾼다.
 """
 
@@ -9,6 +9,7 @@ import time
 from collections import defaultdict, deque
 from threading import Lock
 
+from tmi_sns.common.peers import peers
 from tmi_sns.core.errors import AppError
 
 
@@ -38,6 +39,10 @@ class RateLimiter:
                 )
 
     def hit(self, key: str, window: float) -> None:
+        self.record(key, window)
+        peers.send("hit", key, window)
+
+    def record(self, key: str, window: float) -> None:
         now = time.monotonic()
         with self._lock:
             self._prune(key, window, now).append(now)
@@ -53,3 +58,4 @@ class RateLimiter:
 
 
 limiter = RateLimiter()
+peers.on("hit", limiter.record)

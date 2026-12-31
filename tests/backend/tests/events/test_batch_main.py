@@ -7,18 +7,15 @@ import importlib
 import re
 import sys
 from datetime import date, datetime
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
+import daily
+import lake
+import late
 import pytest
+import silver
 from sqlalchemy import create_engine, event, text
-
-TRANSFORMS = Path(__file__).resolve().parents[4] / "data-pipelines/transforms"
-sys.path.insert(0, str(TRANSFORMS))
-import daily  # noqa: E402
-import lake  # noqa: E402
-import late  # noqa: E402
 
 NOW = datetime(2026, 12, 30, 20)  # 한국 시간 12월 31일 05시
 DAY, BEFORE, LATE = date(2026, 12, 30), date(2026, 12, 29), date(2026, 12, 28)
@@ -91,6 +88,7 @@ def snapshot(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("IS_BACKFILL", raising=False)
     monkeypatch.setattr(daily, "utcnow", lambda: NOW)
     monkeypatch.setattr(lake.Lake, "__init__", lambda self, spark, root: log.append(("lake", root)))
+    monkeypatch.setattr(lake.Lake, "has", lambda self, *args: True)
     monkeypatch.setattr(lake.Lake, "prune", lambda self, *args: log.append(("prune", *args)))
 
     from sqlalchemy.engine import Engine
@@ -132,9 +130,9 @@ def snapshot(tmp_path, monkeypatch, capsys):
         elif name in TRAINING:
             put("make", {"rows": 7, "positives": 3, "labels": {"click": {"positives": 2}}})
         elif name in AGAIN:
-            found = call("late_days", [LATE, BEFORE])
-            monkeypatch.setattr(late, "late_days", found)
-            monkeypatch.setattr(job, "late_days", found, raising=False)
+            found = call("rebuilt", [LATE, BEFORE])
+            monkeypatch.setattr(silver, "rebuilt", found)
+            monkeypatch.setattr(job, "rebuilt", found, raising=False)
             put("work", 4)
         if name == "lake_daily":
             monkeypatch.setattr(job.mart, "save_funnel", call("save_funnel", 5))
@@ -143,6 +141,7 @@ def snapshot(tmp_path, monkeypatch, capsys):
             store = SimpleNamespace(has=lambda day: True)
             monkeypatch.setattr(job, "Store", lambda spark, root: log.append(("s", root)) or store)
         elif name == "content_hourly":
+            put("since", datetime(2026, 12, 30, 18, 5))
             put("oldest", datetime(2026, 12, 29, 3, 20))
             events = MagicMock()
             events.cache().select().distinct().collect.return_value = [SimpleNamespace(post_id=9)]
@@ -208,7 +207,7 @@ def test_late_days_are_counted_only_without_a_date(snapshot, name):
     assert sorted(run[1] for run in found.runs) == ["2026-12-28", "2026-12-29", "2026-12-30"]
     snapshot.log.clear()
     asked = snapshot(name, "--date", str(BEFORE))
-    assert kinds(asked, "work") == [(BEFORE,)] and not kinds(asked, "late_days")
+    assert kinds(asked, "work") == [(BEFORE,)] and not kinds(asked, "rebuilt")
     assert asked.runs[-1][:2] == (name, str(BEFORE)) and len(asked.runs) == 4
 
 
@@ -229,23 +228,15 @@ def test_failure_is_recorded(snapshot, name):
     assert (("stop",) in found.log) == (name in ("creator_weekly", "safety_daily"))
 
 
-def test_kafka_reads_start_at_the_asked_day(snapshot, monkeypatch):
+def test_kafka_reads_start_at_the_asked_time(snapshot, monkeypatch):
     import content_hourly
     import lake_daily
-    import members_daily
-    import trend_daily
-    import usage_daily
 
     log = snapshot.log
     spark = Spark(log, stop_at_read=True)
-    store = SimpleNamespace(has=lambda day: False)
-    for job in (members_daily, trend_daily, usage_daily, lake_daily):
-        monkeypatch.setattr(job, "utcnow", lambda: NOW)
+    monkeypatch.setattr(lake_daily, "utcnow", lambda: NOW)
     since = daily.bounds(DAY)[0]
     for read in (
-        lambda: members_daily.collect(spark, store, DAY),
-        lambda: trend_daily.work(spark, None, DAY),
-        lambda: usage_daily.work(spark, None, DAY),
         lambda: lake_daily.received(spark, DAY),
         lambda: late.arrived(spark, "g", "a,b", since),
     ):
@@ -254,13 +245,8 @@ def test_kafka_reads_start_at_the_asked_day(snapshot, monkeypatch):
     snapshot("content_hourly")
     found = [entry[1] for entry in log if entry[0] == "kafka"]
     millis = str(int(since.timestamp() * 1000))
-    activity = "tmi.activity.recorded.v1"
-    first = str(int(since.timestamp() * 1000) - 4 * 86_400_000)  # Kafka에서 읽을 수 있는 가장 앞날
     topics = ",".join(lake.TOPICS)
     assert [(o["kafka.group.id"], o["subscribe"], o["startingTimestamp"]) for o in found] == [
-        (members_daily.GROUP, activity, millis),
-        (trend_daily.GROUP, f"tmi.posts.changed.v1,{activity}", first),
-        (usage_daily.GROUP, activity, millis),
         (lake_daily.GROUP, topics, millis),
         ("g", "a,b", millis),
         (content_hourly.GROUP, content_hourly.TOPICS, "1798513200000"),

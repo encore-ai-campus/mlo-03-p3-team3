@@ -34,7 +34,6 @@ def _list(name: str) -> list[str]:
 @dataclass
 class Settings:
     database_url: str | None = None
-    ad_mart_root: str | None = None
     session_cookie_name: str = "tmi_session"
     session_ttl_days: int = 14
     cookie_secure: bool = True
@@ -52,7 +51,6 @@ class Settings:
 def load_settings() -> Settings:
     settings = Settings(
         database_url=getenv("DATABASE_URL") or None,
-        ad_mart_root=getenv("AD_MART_ROOT") or None,
         session_ttl_days=_int("SESSION_TTL_DAYS", 14),
         session_cookie_name=getenv("SESSION_COOKIE_NAME", "tmi_session"),
         cookie_secure=_bool("COOKIE_SECURE", True),

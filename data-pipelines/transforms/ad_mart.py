@@ -4,20 +4,25 @@
   사진 위치는 db_daily가 뜬 raw/db_media_assets에서 읽는다.
 - clean/ad_ledger, clean/ad_catalog: 노출 번호로 이은 과금 기록과 그날의 소재 정보.
 - mart/fact_ad_impression, ad_daily, ad_fatigue_daily: 분석 표.
+- tmi_admin.activity_hourly: 광고주와 관리자 화면이 읽는 소재별 하루 숫자.
+- tmi_admin.moderation_incidents: 광고를 지나치게 많이 누른 회원(N09). 판단은 운영자가 한다.
 - 전환은 클릭 뒤 7일을 기다리므로 최근 9일을 매일 다시 만든다. 기준은 AD_MART.md에 있다.
 """
 
+import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from ad_performance import LARGE_RATIO, MAX_NTH, REPEAT_CLICK, VIEW_MS, VIEW_RATIO
-from daily import FAKE_IDS, SIMULATED, bounds, fake, yesterday
+from daily import FAKE_IDS, SIMULATED, bounds, fake, insert, utcnow, yesterday
 from daily import session as session  # 이 이름으로 가져다 쓰는 작업이 있다.
 from lake import CLEAN, KEEP_DAYS, MART, RAW_ROOT, Lake, run_days
 from lake_daily import days_between, save_checks
-from sqlalchemy import text
+from silver import require
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 JOB = "ad_mart"
 WINDOW_DAYS = 7  # 기획서 4.15: 클릭 뒤 이 안의 팔로우와 좋아요가 전환이다.
@@ -250,7 +255,15 @@ SELECT creative_id, campaign_id, advertiser_id, is_virtual, count(*) AS served,
        sum(click_count) - count_if(is_valid_click) AS invalid_clicks,
        count_if(is_converted) AS conversions, bool_and(is_conversion_final) AS is_conversion_final,
        count(DISTINCT CASE WHEN is_viewable THEN user_id END) AS reach,
-       count_if(is_hidden) AS hides, sum(charged_amount) AS spend
+       count_if(is_hidden) AS hides, sum(charged_amount) AS spend,
+       count_if(is_converted AND conversion_type = 'follow') AS follow_conversions,
+       count_if(is_converted AND conversion_type = 'like') AS like_conversions,
+       count_if(invalid_reason = 'repeat') AS repeat_clicks,
+       sum(click_count) - count_if(is_clicked) AS duplicate_clicks,
+       count_if(invalid_reason = 'reversed') AS reversed_clicks,
+       count_if(charged_amount > 0) AS net_charges, count_if(is_recovered) AS recovered,
+       count_if(match_reason = 'interest') AS interest_matches,
+       count_if(match_reason IN ('interest', 'general')) AS known_matches
 FROM fact GROUP BY creative_id, campaign_id, advertiser_id, is_virtual
 """
 FATIGUE_SQL = f"""
@@ -259,7 +272,44 @@ SELECT creative_id, is_virtual, least(user_day_nth, {MAX_NTH}) AS nth, count(*) 
 FROM fact WHERE is_exposed GROUP BY creative_id, is_virtual, least(user_day_nth, {MAX_NTH})
 """
 TABLES = {"ad_daily": DAILY_SQL, "ad_fatigue_daily": FATIGUE_SQL}
+
+# 화면이 읽는 숫자. activity_hourly의 metric은 ad_mart_<이름>, dimension은 real:17처럼 쓴다.
+# 0은 넣지 않는다. 금액은 0과 모름(NULL)이 달라 0도 넣고, 모르면 행이 없다.
+SHOWN = (
+    *("served", "exposed", "viewable", "clicks", "conversions", "hides", "spend"),
+    *("follow_conversions", "like_conversions", "net_charges", "recovered"),
+    *("repeat_clicks", "duplicate_clicks", "reversed_clicks", "interest_matches", "known_matches"),
+)
+BANDS = ("first_exposed", "first_viewable", "later_exposed", "later_viewable")
+LATER = 4  # 요청서 4 ADS-F3: 첫 노출과 4번째부터의 유효 노출률을 견준다.
+DONE = "ad_mart_days"  # 광고가 하나도 없던 날과 만들지 않은 날을 구분하는 표지
+SHOWN_COLUMNS = ("bucket_start", "metric", "dimension", "value", "is_provisional", "computed_at")
+AUDIENCE = {False: "real", True: "virtual", None: "unknown"}
 # 나중에 더한 열. 그 전에 저장한 날에는 없으므로 비워서 읽는다.
+# N09: 관리자가 정책을 켰을 때만 본다. 몇 번 안 누른 회원의 클릭률은 우연일 수 있어 따지지 않는다.
+MIN_CLICKS = 5
+CLICKERS_SQL = f"""
+SELECT * FROM (
+  SELECT user_id, count_if(is_valid_click) AS clicks,
+         count_if(is_viewable OR is_valid_click) AS seen,
+         coalesce(sum(charged_amount), 0) AS spend,
+         min(CASE WHEN is_valid_click THEN clicked_at END) AS first_at
+  FROM fact WHERE user_id IS NOT NULL GROUP BY user_id) WHERE clicks >= {MIN_CLICKS}
+"""
+CLICK_POLICY = text(
+    "SELECT id, threshold, severity, created_at FROM tmi_admin.detection_policies "
+    "WHERE rule_code = 'N09' AND is_active = 1 AND target = 'user'"
+)
+KNOWN = text(
+    "SELECT dedup_key FROM tmi_admin.moderation_incidents WHERE dedup_key IN :names"
+).bindparams(bindparam("names", expanding=True))
+OPEN = text(
+    "INSERT INTO tmi_admin.moderation_incidents "
+    "(source, policy_id, target_type, target_id, severity, status, dedup_key, hit_count, "
+    "observed_value, threshold_value, evidence, first_event_at, detected_at) "
+    "VALUES ('anomaly_rule', :policy, 'user', :user, :severity, 'open', :key, :clicks, "
+    ":rate, :threshold, :evidence, :first, :now)"
+)
 ADDED = {"slot_index": "INT", "match_reason": "STRING", "is_personalized": "BOOLEAN"}
 # 광고 이벤트 말고 함께 읽는 clean의 표와, 나중에 더해 옛날 자료에 없을 수 있는 열.
 USED = {
@@ -362,6 +412,83 @@ def reversed_since(engine: Engine, day: date) -> date | None:
     with engine.connect() as db:
         oldest = db.scalar(query, {"start": start, "end": end})
     return (utc(oldest) + timedelta(hours=9)).date() if oldest else None
+
+
+def shown_rows(day: date, daily: Iterable[dict], fatigue: Iterable[dict]) -> list[dict]:
+    """소재의 하루를 숫자 하나에 한 행으로 편다.
+
+    소재 목록에 없던 기록이 섞이면 ad_daily에 같은 소재가 두 행일 수 있어 더한다.
+    """
+    base = {"bucket_start": bounds(day)[0].replace(tzinfo=None), "computed_at": utcnow()}
+    found: Counter = Counter()
+    provisional: dict[str, bool] = {}
+    unknown = set()  # 금액을 모르는 행이 하나라도 있으면 그날 그 소재의 금액도 모른다.
+    for row in daily:
+        owner = f"{AUDIENCE[row['is_virtual']]}:{row['creative_id']}"
+        provisional[owner] = provisional.get(owner, False) or not row["is_conversion_final"]
+        if row["spend"] is None:
+            unknown.add(owner)
+        for name in SHOWN:
+            if row[name] or (name == "spend" and row[name] is not None):
+                found[owner, name] += int(row[name])
+    for row in fatigue:
+        band = "first" if row["nth"] == 1 else "later" if row["nth"] >= LATER else None
+        if band:
+            owner = f"{AUDIENCE[row['is_virtual']]}:{row['creative_id']}"
+            for name in ("exposed", "viewable"):
+                if row[name]:
+                    found[owner, f"{band}_{name}"] += row[name]
+    rows = [
+        base
+        | {"metric": f"ad_mart_{name}", "dimension": owner}
+        | {"value": value, "is_provisional": provisional[owner]}
+        for (owner, name), value in found.items()
+        if name != "spend" or owner not in unknown
+    ]
+    done = {"metric": DONE, "dimension": "done", "value": len(rows), "is_provisional": False}
+    return [*rows, base | done]
+
+
+def publish(engine: Engine, day: date, rows: list[dict]) -> int:
+    """화면이 읽는 그날의 숫자를 통째로 바꾼다. 다른 작업이 쓴 지표는 건드리지 않는다."""
+    mine = text(
+        "DELETE FROM tmi_admin.activity_hourly WHERE bucket_start = :bucket AND metric IN :names"
+    ).bindparams(bindparam("names", expanding=True))
+    names = [DONE, *(f"ad_mart_{name}" for name in (*SHOWN, *BANDS))]
+    with engine.begin() as db:
+        db.execute(mine, {"bucket": bounds(day)[0].replace(tzinfo=None), "names": names})
+        insert(db, "activity_hourly", SHOWN_COLUMNS, rows)
+    return len(rows)
+
+
+def open_reviews(engine: Engine, day: date, rows: Iterable[dict]) -> int:
+    """본 광고에 비해 많이 누른 회원을 검토 대기열에 한 번만 올린다. 과금은 바꾸지 않는다."""
+    with engine.begin() as db:
+        policy = db.execute(CLICK_POLICY).first()
+        # 정책을 켜기 전에 끝난 날은 보지 않는다.
+        if policy is None or utc(policy.created_at) >= bounds(day)[1]:
+            return 0
+        found = {
+            f"{policy.id}:user:{row['user_id']}:{day}:0": row
+            for row in rows
+            if 100 * row["clicks"] >= policy.threshold * row["seen"]
+        }
+        known = set(db.scalars(KNOWN, {"names": list(found)})) if found else set()
+        new = [
+            {"key": key, "policy": policy.id, "user": row["user_id"], "severity": policy.severity}
+            | {"clicks": row["clicks"], "rate": round(100 * row["clicks"] / row["seen"], 1)}
+            | {"threshold": policy.threshold, "first": row["first_at"], "now": utcnow()}
+            | {
+                "evidence": json.dumps(
+                    {"date": str(day), "seen": row["seen"], "spend": int(row["spend"])}
+                )
+            }
+            for key, row in found.items()
+            if key not in known
+        ]
+        if new:
+            db.execute(OPEN, new)
+    return len(new)
 
 
 # ---- 날짜 ----
@@ -487,6 +614,7 @@ def build(
     first = first_day(day, reversed_since(engine, day))
     ready = {past for past in days_between(first, newest) if lake.has(EVENTS, past)}
     copy(spark, lake, engine, days_between(first - timedelta(days=1), newest), day)
+    require(lake, engine, day, EVENTS)  # 소재 사본은 나중에 다시 뜰 수 없어 먼저 저장한다.
     frame, ads = impressions(spark, lake, first, day, newest, ready)
     frame = frame.cache()
     counted = frame.groupBy("dt").agg(
@@ -500,7 +628,7 @@ def build(
         .collect()
     }
     gap = money_gap(charges(engine, first - timedelta(days=1), newest), found)
-    broken = {}
+    broken, unpublished = {}, []
     for past in sorted(ready):
         if past > day:
             continue
@@ -514,25 +642,34 @@ def build(
         for name, query in TABLES.items():
             lake.write(spark.sql(query), f"{MART}/{name}", past)
             made[name] = lake.read(f"{MART}/{name}", [past]).count()
+        saved = [lake.read(f"{MART}/{name}", [past]).collect() for name in TABLES]
+        shown = shown_rows(past, *([row.asDict() for row in rows] for rows in saved))
+        try:
+            made["activity_hourly"] = publish(engine, past, shown)
+            clickers = [row.asDict() for row in spark.sql(CLICKERS_SQL).collect()]
+            if reviews := open_reviews(engine, past, clickers):
+                made["moderation_incidents"] = reviews
+        except SQLAlchemyError as error:  # 표는 이미 바꿨다. 나머지 날도 만들고 끝에서 알린다.
+            print(f"{past}: 화면용 숫자나 검토 대상을 저장하지 못했습니다({type(error).__name__}).")
+            unpublished.append(str(past))
         yield past, made
     frame.unpersist()
     ads.unpersist()
     if broken:
         raise SystemExit(f"중요한 검사가 실패해 광고 표를 바꾸지 않았습니다: {broken}")
+    if unpublished:  # 실패로 끝내야 다시 실행한다. 그때 같은 날을 다시 쓴다.
+        raise SystemExit(f"화면용 숫자를 저장하지 못한 날이 있습니다: {unpublished}")
 
 
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
-    if not lake.has(EVENTS, day):
-        raise SystemExit(f"{day}의 정리가 끝나지 않았습니다. lake_daily를 먼저 실행하세요.")
     # 소재 정보는 한 번 저장하면 바꾸지 않는다. 사진 위치가 빈 채로 남지 않게 먼저 본다.
     if not lake.has(CATALOG, day) and not lake.has(MEDIA, media_day(day)):
         raise SystemExit(f"{media_day(day)}의 첨부 사본이 없습니다. db_daily를 먼저 실행하세요.")
     if save_checks(engine, day, ledger_checks(engine, day)):
         raise SystemExit("거래 기록의 합계와 잔액이 달라 광고 표를 바꾸지 않았습니다.")
     # 지난날을 다시 만들 때도 그 뒤에 온 클릭과 전환을 모두 본다.
-    newest = max(
-        past for past in days_between(day, max(day, yesterday())) if lake.has(EVENTS, past)
-    )
+    after = days_between(day, max(day, yesterday()))
+    newest = max((past for past in after if lake.has(EVENTS, past)), default=day)
     yield from build(spark, lake, engine, day, newest)
     copies = [f"{RAW_ROOT}/{name}" for name in COPIES]
     for table in [*copies, LEDGER, CATALOG, FACT, *(f"{MART}/{name}" for name in TABLES)]:

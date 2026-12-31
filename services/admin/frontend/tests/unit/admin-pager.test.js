@@ -25,6 +25,11 @@ describe('페이지 이동', () => {
     expect(button(markup, '맨 앞 페이지')).not.toContain('disabled')
     expect(button(markup, '3페이지')).toContain('aria-current="page"')
   })
+  it('한 페이지뿐이면 전체 건수만 알린다', async () => {
+    const markup = await draw({ modelValue: 1, total: 3, size: 10 })
+    expect(markup).toContain('전체 3건')
+    expect(markup).not.toContain('페이지 중')
+  })
   it('나눌 값이 없으면 비율을 만들지 않는다', () => {
     expect([percent(3, 200), percent(0, 200), percent(3, 0)]).toEqual([1.5, 0, null])
   })

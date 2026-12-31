@@ -26,15 +26,23 @@ _TOUCH_INTERVAL = timedelta(minutes=5)
 Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
-def _session_from_cookie(request: HTTPConnection, db: Session) -> UserSession | None:
+def _session_from_cookie(
+    request: HTTPConnection, db: Session
+) -> tuple[UserSession | None, User | None]:
+    """세션과 그 회원. 모든 요청이 거치므로 한 번에 읽는다."""
     token = request.cookies.get(settings.session_cookie_name)
     if not token:
-        return None
-    return db.scalar(select(UserSession).where(UserSession.token_hash == token_hash(token)))
+        return None, None
+    found = db.execute(
+        select(UserSession, User)
+        .outerjoin(User, User.id == UserSession.user_id)
+        .where(UserSession.token_hash == token_hash(token))
+    ).one_or_none()
+    return found.tuple() if found else (None, None)
 
 
 def _resolve_user(request: HTTPConnection, db: Session, required: bool) -> User | None:
-    session = _session_from_cookie(request, db)
+    session, user = _session_from_cookie(request, db)
     if session is None or session.revoked_at is not None:
         if required:
             raise auth_required()
@@ -46,7 +54,6 @@ def _resolve_user(request: HTTPConnection, db: Session, required: bool) -> User 
             raise AppError(401, "SESSION_EXPIRED", "로그인이 만료되었습니다. 다시 로그인해 주세요.")
         return None
 
-    user = db.get(User, session.user_id)
     if user is None or user.status == "withdrawn":
         if required:
             raise auth_required()

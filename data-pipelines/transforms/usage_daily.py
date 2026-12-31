@@ -1,6 +1,6 @@
 """시간별 이용의 확정값. 하루에 한 번, 어제 것을 처음부터 다시 세는 Spark 배치다.
 
-- usage_hourly.py가 1분마다 쓴 잠정값을 지우고, 같은 기준으로 다시 센 값을 넣는다.
+- usage_hourly.py가 1분마다 쓴 잠정값을 지우고, clean에서 같은 기준으로 다시 센 값을 넣는다.
 - 1분 집계는 늦게 온 기록을 빼고 사람 수를 어림한다. 여기서는 모두 넣고 정확히 센다.
 - 두 값이 1%보다 다르면 품질 검사 DQ-S08에 남긴다. 1분 집계가 기록을 빠뜨렸다는 뜻이다.
 - 하루 회원 수(dau)는 members_daily.py가 확정한다. 실행 방법과 기준은 USAGE_HOURLY.md에 있다.
@@ -9,15 +9,15 @@
 from datetime import date, datetime
 
 from daily import bounds, insert, no_events, show, utcnow
+from lake import Lake
 from lake_daily import save_checks
 from late import recount
-from post_surge import TOPIC, kafka_since
+from silver import activity, require
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
-from usage_hourly import FEED, SEARCH, events_in, places_of
+from usage_hourly import FEED, SEARCH, places_of
 
 JOB = "usage_daily"
-GROUP = "tmi-spark-usage-daily"
 HOURLY = ("active_users", "sessions", FEED)
 ACTIVITY = ("bucket_start", "metric", "dimension", "value", "is_provisional", "computed_at")
 SEARCHES = (
@@ -105,15 +105,9 @@ def save(engine: Engine, day: date, rows: list[dict], now: datetime) -> float | 
 # ---- Spark ----
 
 
-def count(messages, day: date) -> list[dict]:
+def count(events) -> list[dict]:
     from pyspark.sql import functions as F
 
-    start, end = (F.lit(at.strftime("%Y-%m-%d %H:%M:%S")).cast("timestamp") for at in bounds(day))
-    events = (
-        events_in(messages)
-        .where((F.col("at") >= start) & (F.col("at") < end))
-        .dropDuplicates(["event_id"])
-    )
     counted = (
         places_of(events)
         .where(F.col("kind").isin(*HOURLY, SEARCH))
@@ -129,8 +123,9 @@ def count(messages, day: date) -> list[dict]:
     return [row | {"bucket": datetime.fromisoformat(row["bucket"])} for row in rows]
 
 
-def work(spark, engine: Engine, day: date) -> int:
-    rows = count(kafka_since(spark, GROUP, TOPIC, bounds(day)[0]), day)
+def work(lake: Lake, engine: Engine, day: date) -> int:
+    require(lake, engine, day)
+    rows = count(activity(lake, day))
     if not rows:
         raise no_events(day)
     found = save(engine, day, rows, utcnow())
@@ -142,7 +137,7 @@ def work(spark, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    recount(__doc__, JOB, "tmi-usage-daily", GROUP, TOPIC, work)
+    recount(__doc__, JOB, "tmi-usage-daily", work)
 
 
 if __name__ == "__main__":

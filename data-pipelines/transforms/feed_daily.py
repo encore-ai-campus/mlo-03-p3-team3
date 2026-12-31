@@ -14,6 +14,7 @@ from db_daily import HASHTAGS, MEDIA, POSTS
 from lake import CLEAN, MART, Lake, run_days
 from lake_daily import LATE_DAYS, days_between, save_checks
 from member_retention import MEMBERS
+from silver import require
 from sqlalchemy.engine import Engine
 from virtual_members import TABLE as VIRTUAL
 
@@ -47,8 +48,15 @@ NEW_TABLES = {
     "user_id BIGINT, post_id BIGINT, impression_id STRING",
 }
 SOURCES = (
-    "post_exposures", "post_views", "reactions", "comment_changes", "relations",
-    "video_watches", "post_changes", "feed_served", "post_feedback",
+    "post_exposures",
+    "post_views",
+    "reactions",
+    "comment_changes",
+    "relations",
+    "video_watches",
+    "post_changes",
+    "feed_served",
+    "post_feedback",
 )
 
 # 가장 새 사본의 글과, 사본을 뜬 뒤에 쓴 글.
@@ -229,8 +237,11 @@ def read(lake: Lake, name: str, days: list[date]):
 def latest(lake: Lake, table: str, day: date) -> date | None:
     """그날까지의 가장 새 사본."""
     return next(
-        (past for past in reversed(days_between(day - timedelta(days=30), day))
-         if lake.has(table, past)),
+        (
+            past
+            for past in reversed(days_between(day - timedelta(days=30), day))
+            if lake.has(table, past)
+        ),
         None,
     )
 
@@ -370,8 +381,7 @@ def build_interest(spark, lake: Lake, engine: Engine, day: date) -> int:
 def run_day(spark, lake: Lake, engine: Engine, day: date) -> Iterator[tuple[date, dict[str, int]]]:
     from pyspark.sql import functions as F
 
-    if not lake.has(EXPOSURES, day):
-        raise SystemExit(f"{day}의 정리가 끝나지 않았습니다. lake_daily를 먼저 실행하세요.")
+    require(lake, engine, day, EXPOSURES)
     copied = latest(lake, POSTS, yesterday())
     if copied is None or (day == yesterday() and copied != day):
         raise SystemExit("어제의 글 사본이 없습니다. db_daily를 먼저 실행하세요.")

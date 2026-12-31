@@ -1,10 +1,13 @@
-import { offers } from '../showcase/offers'
-
 // 이어 붙일 때 이미 있는 항목은 뺀다. 스크롤하는 동안 새 글이 올라오면 경계의 글이 겹칠 수 있다.
 export function appendNew(list, items) {
   const key = item => item.id ?? item.handle ?? item.name
   const seen = new Set(list.map(key))
   return [...list, ...items.filter(item => !seen.has(key(item)))]
+}
+
+// 추천 글에 달린 내 관심 태그 하나. 관심이 큰 순서로 온 목록에서 먼저 맞는 것을 쓴다.
+export function interestOf(item, interests) {
+  return interests.find(tag => item.tags?.includes(tag.name))?.name || ''
 }
 
 // 광고마다 바로 앞에 올 글을 정한다. 그 글이 이미 위쪽 목록에 있으면 자리가 없으므로 뺀다.
@@ -16,12 +19,11 @@ export function placeAds(list, page) {
   })
 }
 
-export function adLink({ type, handle, post_id }, headline) {
-  if (type === 'url') {
-    const matched = offers.some(([owner, , title]) => owner === handle && title === headline)
-    const demoHandle = matched ? handle : 'all'
-    return { href: '/TMI-ad-preview.html?demo-ad=' + encodeURIComponent(demoHandle), label: '시연용 가상 광고', demo: true }
-  }
+const LINK_LABELS = { shop: '구매하러 가기', recruit: '지원하기', event: '신청하기' }
+
+// 광고주가 등록한 주소는 새 탭으로 연다.
+export function adLink({ type, handle, post_id, url, link_type }) {
+  if (type === 'url') return { href: url, label: LINK_LABELS[link_type] ?? '자세히 보기', target: '_blank', rel: 'noopener noreferrer' }
   return type === 'post' ? { href: '#/post/' + post_id, label: '게시물 보기' } : { href: '#/profile/' + handle, label: '프로필 보기' }
 }
 

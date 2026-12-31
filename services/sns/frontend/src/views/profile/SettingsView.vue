@@ -179,7 +179,7 @@ async function leave() {
       </nav>
       <p v-if="!groups.length" class="none" role="status">찾는 설정이 없어요.</p>
     </section>
-    <section v-if="section" class="pane" :class="{ broad: ['actions', 'withdraw'].includes(section) }">
+    <section v-if="section" class="pane" :class="{ broad: section === 'actions' }">
       <a v-if="!wide" class="back-link" href="#/settings"><UserIcon name="back" />설정</a>
       <h1 ref="heading" tabindex="-1">{{ labelOf(section) }}</h1>
       <SafetyView v-if="SAFETY[section]" :key="section" :only="SAFETY[section]" />
@@ -232,10 +232,10 @@ async function leave() {
         <template v-else-if="section === 'devices'">
           <p>모르는 기기가 있으면 로그아웃하고 비밀번호를 바꿔 주세요.</p>
           <div class="row session">
-            <strong class="grow">웹 브라우저 · 이 기기</strong>
-            <span>현재 기기</span>
+            <UserIcon name="device" />
+            <strong class="grow">웹 브라우저 · 이 기기<small>현재 기기</small></strong>
+            <button class="signout" @click="emit('logout')">로그아웃</button>
           </div>
-          <button class="danger" @click="emit('logout')">현재 기기 로그아웃</button>
         </template>
         <template v-else-if="section === 'withdraw'">
           <div class="row photo-card">
@@ -308,6 +308,11 @@ h1:focus { outline: none; }
 .submit { min-height: 44px; }
 .photo-menu { width: min(400px, calc(100% - 28px)); padding: 0; border: 0; border-radius: 20px; text-align: center; color: inherit; }
 .photo-menu::backdrop { background: #0009; }
+.photo-menu[open] { animation: menu-in .2s var(--ease-out); }
+.photo-menu[open]::backdrop { animation: backdrop-in .15s ease-out; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes backdrop-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .photo-menu[open] { animation: backdrop-in .15s ease-out; } }
 .photo-menu h2 { padding: 28px 16px 24px; }
 .photo-menu button { display: block; width: 100%; min-height: 48px; border-top: 1px solid var(--line); }
 .photo-menu button:focus-visible { outline-offset: -4px; }
@@ -316,23 +321,26 @@ h1:focus { outline: none; }
 .photo-menu p { padding: 0 24px 24px; color: var(--muted); }
 .pane.broad { width: min(100%, 848px); }
 .ask { margin-top: 16px; font-size: 16px; }
-.effects { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
-.effects li { display: grid; gap: 10px; align-content: start; }
-.effects svg { stroke-width: 1.8; }
+.effects { display: grid; margin: 0; padding: 4px 20px; border: 1px solid var(--line); border-radius: 16px; list-style: none; }
+.effects li { display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: center; padding: 16px 0; }
+.effects li + li { border-top: 1px solid #efefef; }
+.effects svg { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 50%; background: #f3f5f7; stroke-width: 1.8; }
 .effects p { color: #555; word-break: keep-all; text-wrap: pretty; }
 .effects b { display: block; color: #000; font-size: 15px; }
 .ending { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
 .ending p { color: var(--muted); }
-.leave { min-height: 40px; padding: 0 20px; border-radius: 8px; background: #d9263a; color: white; font-weight: 700; }
-.session { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-.session span { color: #13714e; }
+.leave { min-height: 40px; padding: 0 20px; border-radius: 20px; background: #d9263a; color: white; font-weight: 700; }
+.session { gap: 14px; border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px; }
+.session svg { box-sizing: content-box; flex: none; width: 20px; height: 20px; padding: 10px; border-radius: 50%; background: #f3f5f7; }
+.session strong { display: grid; font-size: 15px; line-height: 1.4; }
+.session small { color: #13714e; font-weight: 400; }
+.signout { flex: none; min-height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 18px; color: var(--error); font-weight: 700; }
+.signout:hover { opacity: 1; background: #fff5f5; }
 .danger { justify-self: start; font-weight: bold; }
 @media (max-width: 720px) {
   .settings-page { display: block; min-height: 0; padding-bottom: 80px; }
   .list { position: static; height: auto; padding: 20px 8px; border-right: 0; }
   .pane { padding: 8px 16px 24px; }
-  .effects { gap: 20px; }
-  .effects li { grid-template-columns: 24px 1fr; gap: 14px; }
   .leave { width: 100%; min-height: 44px; }
   .pane h1 { margin: 8px 0 20px; }
 }

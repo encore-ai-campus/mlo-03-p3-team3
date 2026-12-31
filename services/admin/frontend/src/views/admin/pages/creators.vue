@@ -6,13 +6,18 @@ import CreatorDetail from '../../../components/admin/CreatorDetail.vue'
 import { creatorId, listPath, useCreators } from '../../../api/admin/creators'
 import { display } from '../numbers'
 import { when } from '../format'
-import { authorName, change, checkLabel, percent, reviewLabels, signed, sorts, weekOptions, weekRange } from '../creators'
+import { authorName, change, checkLabel, percent, reviewLabels, signed, sorts, weekOptions, weekRange, withPreview } from '../creators'
 
 defineOptions({ name: 'ConsoleCreators' })
-const weeks = weekOptions(Date.now())
+const closedWeeks = weekOptions(Date.now())
+// 기준 주 없이 물으면 늘 받는 응답이라, 상세 화면에서도 미리 보기 주를 알 수 있다.
+const probe = useCreators(() => listPath({ limit: 1 }), () => {})
+const preview = computed(() => probe.data.value?.preview_week ?? null)
+const weeks = computed(() => withPreview(closedWeeks, preview.value))
 const params = () => new URLSearchParams(location.hash.split('?')[1] || '')
-const hashWeek = () => weeks.includes(params().get('week')) ? params().get('week') : weeks[0]
+const hashWeek = () => weeks.value.includes(params().get('week')) ? params().get('week') : weeks.value[0]
 const week = ref(hashWeek())
+watch(preview, () => { week.value = hashWeek() })
 const author = ref(creatorId(params().get('author')))
 function sync() {
   week.value = hashWeek()
@@ -64,7 +69,7 @@ const cards = computed(() => [
   <section class="stack">
     <div class="panel tools controls">
       <label>주 <select v-model="week">
-        <option v-for="w in weeks" :key="w" :value="w">{{ weekRange(w) }}</option>
+        <option v-for="w in weeks" :key="w" :value="w">{{ weekRange(w) }}{{ w === preview ? ' (마감 전 미리 보기)' : '' }}</option>
       </select></label>
       <template v-if="!author">
         <label>정렬 <select v-model="sort"><option v-for="[key, name] in sorts" :key="key" :value="key">{{ name }}순</option></select></label>
@@ -93,6 +98,7 @@ const cards = computed(() => [
             <small v-if="!missing">집계 {{ when(data.computed_at) }} KST · 지표 {{ data.metric_version }}</small>
           </div>
           <small v-if="provisional">늦게 도착한 기록이 반영되고 품질 검사가 끝나면 확정됩니다.</small>
+          <small v-if="data.week_start === preview">마감 전에 손으로 집계한 미리 보기입니다. 집계한 7일이 표시한 주와 다를 수 있고, 지난주 비교 값은 비어 있습니다.</small>
         </div>
         <div v-if="data.quality_warning?.checks?.length" class="panel stack" role="alert">
           <strong>데이터 품질 경고</strong>

@@ -23,6 +23,7 @@ PAGE = """<html><head><title>문서 제목</title>
 @pytest.fixture(autouse=True)
 def fresh(tmp_path, monkeypatch):
     limiter.reset()
+    link_preview._KEPT.clear()
     monkeypatch.setattr(settings, "media_root", str(tmp_path))
 
 
@@ -138,6 +139,42 @@ def test_unreadable_page_is_a_plain_error(site, monkeypatch, page):  # noqa: F81
     web = Web(monkeypatch, {URL: page})
     assert (ask(site).status_code, ask(site).json()["code"]) == (422, "LINK_UNREADABLE")
     assert set(web.asked) == {URL}
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_site_that_blocks_bots_says_to_write_it_yourself(site, monkeypatch, status):  # noqa: F811
+    Web(monkeypatch, {URL: (status, {"Content-Type": "text/html"}, b"")})
+    answer = ask(site)
+    assert (answer.status_code, answer.json()["code"]) == (422, "LINK_REFUSED")
+    assert "직접 넣어" in answer.json()["detail"]
+
+
+def test_kept_page_is_reused_when_the_site_starts_blocking(site, monkeypatch):  # noqa: F811
+    cover = (200, {"Content-Type": "image/png"}, png())
+    pages = {URL: html(PAGE), "https://shop.example/cover.png": cover}
+    web = Web(monkeypatch, pages)
+    first = ok(ask(site))
+    # 한 번 읽힌 뒤부터 막는 사이트
+    pages[URL] = (403, {"Content-Type": "text/html"}, b"")
+    again = ok(ask(site))
+    assert (again["headline"], again["body"]) == (first["headline"], first["body"])
+    assert again["media_id"] and again["image_url"]
+    assert web.asked.count(URL) == 1
+
+
+def test_dropped_connection_is_read_once_more(site, monkeypatch):  # noqa: F811
+    web = Web(monkeypatch, {URL: html("<title>제목</title>")})
+    real, calls = link_preview._Pinned.getresponse, []
+
+    def flaky(self):
+        calls.append(self.url)
+        if len(calls) == 1:
+            raise ConnectionResetError
+        return real(self)
+
+    monkeypatch.setattr(link_preview._Pinned, "getresponse", flaky)
+    assert ask(site).status_code == 200
+    assert web.asked[:2] == [URL, URL]
 
 
 def test_only_advertisers_and_only_so_often(site, monkeypatch):  # noqa: F811

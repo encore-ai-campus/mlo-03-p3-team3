@@ -141,3 +141,60 @@ export const dateText = value => new Date(value).toLocaleDateString('ko-KR', { t
 export function snsUrl(host = location.hostname, configured = import.meta.env.VITE_SNS_URL) {
   return configured || 'https://' + host.replace(/^ads\./, 'www.')
 }
+
+// 소재별 전환 비교. 새 필드(name, follows, final_until 등)가 없는 옛 응답에서도 읽는다.
+export const creativeName = row => row.name || '소재 #' + row.creative_id
+export const AUDIENCES = { virtual: '가상 회원(시뮬레이션)', real: '실제 회원' }
+// 처음에는 클릭이 가장 많은 소재와 팔로우가 가장 많은 소재를 놓는다. 이미 고른 소재가 남아 있으면 그대로 둔다.
+export function pickPair(items, before = []) {
+  const kept = before.filter(id => items.some(row => row.creative_id === id))
+  const most = key => [...items].sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0))
+  const order = [most('clicks')[0], ...most(items.some(row => row.follows != null) ? 'follows' : 'conversions'), ...items]
+  return [...new Set([...kept, ...order.filter(Boolean).map(row => row.creative_id)])].slice(0, 2)
+}
+// 우연으로 보기 어려울 만큼 차이가 날 때만 더 많은 쪽을 고른다(두 건수의 차이가 표준오차의 1.96배 이상).
+const ENOUGH = 10
+export function clearWinner(a, b, key) {
+  if (a[key] == null || b[key] == null) return null
+  const sum = a[key] + b[key]
+  return sum >= ENOUGH && Math.abs(a[key] - b[key]) >= 1.96 * Math.sqrt(sum) ? (a[key] > b[key] ? a : b) : null
+}
+// 두 소재를 견준 한 문장. early는 아직 판단하기 이르다는 뜻이다.
+export function judge(a, b) {
+  if (!a || !b || a.follows == null || b.follows == null) return null
+  const sum = a.follows + b.follows
+  if (sum < ENOUGH) return { early: true, text: `팔로우가 모두 ${sum}건이라 어느 소재가 나은지 말하기엔 일러요.` }
+  const follows = clearWinner(a, b, 'follows')
+  if (!follows) return { early: true, text: '팔로우 차이가 크지 않아 어느 소재가 낫다고 말하기 어려워요.' }
+  const clicks = clearWinner(a, b, 'clicks')
+  const name = `'${creativeName(follows)}'`
+  if (!clicks) return { text: `${name} 소재에서 팔로우가 더 많이 나왔어요. 클릭은 비슷해요.` }
+  return { text: clicks === follows ? `${name} 소재가 클릭도 팔로우도 더 많아요.` : `${name} 소재가 클릭은 적지만 팔로우는 더 많아요.` }
+}
+
+const addDays = (day, count) => new Date(Date.parse(day) + count * DAY).toISOString().slice(0, 10)
+// 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
+export const missingDays = analysis => (analysis?.missing_days ?? []).filter(day => !analysis.since || day >= analysis.since)
+// 날짜별 막대의 하루하루. 집계가 끝난 날에 항목이 없으면 실제 0이고, 집계되지 않은 날은 null이다.
+export function dayRows(result, first, last) {
+  const found = Object.fromEntries(result.items.map(item => [item.date, item]))
+  const rows = []
+  for (let date = result.since > first ? result.since : first; date <= last; date = nextDay(date)) {
+    const gap = result.missing_days.includes(date)
+    rows.push({ date, clicks: gap ? null : found[date]?.clicks ?? 0, spend: gap ? null : found[date] ? found[date].spend : 0 })
+  }
+  return rows
+}
+// 다음 날까지 누를 수 있고 7일을 기다린 뒤 아침에 집계하므로, 마지막 날에서 9일 뒤에 확정된다.
+export function settleText(analysis, last) {
+  if (!analysis.items?.length || analysis.items.every(row => row.final)) return ''
+  const done = analysis.final_until ? `${dayText(analysis.final_until)}에 나간 광고까지 확정됐어요. ` : ''
+  return done + (missingDays(analysis).length ? '빠진 날의 자료가 채워져야 나머지도 확정돼요.' : `이 기간은 ${dayText(addDays(last, 9))}쯤 확정돼요.`)
+}
+
+// 고칠 수 없는 이유. 고칠 수 있으면 비어 있다.
+export function lockedText(item) {
+  if (canEdit(item)) return ''
+  if (item.state === 'ended') return '끝난 광고라 고칠 수 없어요.'
+  return item.state === 'suspended' ? '운영팀이 중단한 광고라 고칠 수 없어요.' : '심사 중이라 지금은 고칠 수 없어요.'
+}

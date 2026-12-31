@@ -1,48 +1,29 @@
 """DAU·WAU·MAU와 재방문율 (transforms/members_daily.py). Spark 없이 날짜 계산과 저장만 본다."""
 
 import re
-import sys
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
+import members_daily as members
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import members_daily as members  # noqa: E402
+from tests.batch import columns, make, rows
 
 DAY = date(2026, 12, 27)
-INSTALL = (ROOT / "database/schema/install.sql").read_text(encoding="utf-8")
 KEYS = {
     "activity_hourly": "bucket_start, metric, dimension",
     "retention_cohort": "cohort_date, day_n",
 }
 
 
-def columns(table: str) -> list[str]:
-    body = INSTALL[INSTALL.index(f"CREATE TABLE `{table}`") :]
-    return re.findall(r"^    `(\w+)`", body[: body.index("PRIMARY KEY")], re.M)
-
-
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine("sqlite://")
-
-    @event.listens_for(engine, "connect")
-    def attach(connection, _record):
-        for name in ("tmi", "tmi_admin"):
-            connection.execute(f"ATTACH DATABASE '{(tmp_path / name).as_posix()}.db' AS {name}")
-
+def db(split_db):
+    engine = split_db("tmi", "tmi_admin")
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tmi.users (id INTEGER, role, created_at)"))
+        make(connection, "tmi.users", "id INTEGER, role, created_at")
         for table, key in KEYS.items():
-            names = ", ".join(columns(table))
-            connection.execute(
-                text(f"CREATE TABLE tmi_admin.{table} ({names}, PRIMARY KEY ({key}))")
-            )
-    yield engine
-    engine.dispose()
+            make(connection, f"tmi_admin.{table}", key=key)
+    return engine
 
 
 def join(engine, *people: tuple[int, str, datetime]) -> None:
@@ -51,12 +32,6 @@ def join(engine, *people: tuple[int, str, datetime]) -> None:
             text("INSERT INTO tmi.users VALUES (:id, :role, :at)"),
             [{"id": number, "role": role, "at": at} for number, role, at in people],
         )
-
-
-def rows(engine, table: str) -> list[dict]:
-    with engine.connect() as connection:
-        found = connection.execute(text(f"SELECT * FROM tmi_admin.{table}")).mappings()
-        return [dict(row) for row in found]
 
 
 def test_statements_fill_every_column_of_the_installed_tables():

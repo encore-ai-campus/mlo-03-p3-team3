@@ -12,7 +12,7 @@ from mongodb.activity import (
     activity_document,
     load_contracts,
 )
-from mongodb.consumer import DLQ_TOPIC, InvalidEvent, consumer_client, process_batch
+from mongodb.consumer import DLQ_TOPIC, InvalidEvent, consumer_client, process_batch, run
 from mongodb.event_wire import CONTRACTS
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 
@@ -200,6 +200,26 @@ class ConsumerTests(unittest.TestCase):
         config = client.call_args.args[0]
         self.assertIs(config["enable.auto.commit"], False)
         self.assertIs(config["enable.auto.offset.store"], False)
+
+    def test_run_waits_five_seconds_and_commits_before_the_next_read(self):
+        steps, stopping = Mock(), Mock(side_effect=[False] * 3 + [True])
+        steps.consume.side_effect = [[self.message]]
+        steps.commit.return_value = []
+        run(steps, self.producer, TOPIC, steps.save, stopping)
+        steps.consume.assert_called_once_with(num_messages=200, timeout=5)
+        self.assertEqual(
+            [call[0] for call in steps.method_calls],
+            ["subscribe", "consume", "save", "commit", "close"],
+        )
+
+    def test_records_read_while_stopping_are_left_for_the_next_start(self):
+        stopped = []
+        self.consumer.consume.side_effect = lambda **_: stopped.append(1) or [self.message]
+        handler = Mock()
+        run(self.consumer, self.producer, TOPIC, handler, lambda: bool(stopped))
+        handler.assert_not_called()
+        self.consumer.commit.assert_not_called()
+        self.consumer.close.assert_called_once_with()
 
     def test_failed_partition_rewinds_without_blocking_other_partition(self):
         good = record(example("like.added"), offset=5)

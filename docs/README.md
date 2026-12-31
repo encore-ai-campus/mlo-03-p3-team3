@@ -49,7 +49,7 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 
 | 확인할 내용 | 문서와 계약 |
 | --- | --- |
-| 이벤트 발생 조건과 필드 | [이벤트 로그](design/event-log.md) · [Kafka 이벤트 명세](design/kafka-event-spec.md) · [JSON 스키마](../contracts/events/) |
+| 이벤트 발생 조건과 필드 | [이벤트 목록](design/event-catalog.md) · [이벤트 로그](design/event-log.md) · [Kafka 이벤트 명세](design/kafka-event-spec.md) · [JSON 스키마](../contracts/events/) |
 | 발행과 적재 | [Debezium](../infra/debezium/README.md) · [Python 발행기](../data-pipelines/ingestion/kafka/README.md) · [MongoDB 컨슈머](../data-pipelines/ingestion/mongodb/README.md) |
 | 실행 주기와 선행 조건 | [스트리밍·배치 목록](../data-pipelines/transforms/README.md) · [검색 배치 예약](../data-pipelines/transforms/README.md#검색-배치-예약) |
 | 데이터 레이크 | [저장과 품질 검사](../data-pipelines/transforms/LAKE_DAILY.md) · [테이블 목록과 상태](../contracts/lake/tables.json) · [골드·학습 데이터 사전](data/gold-dictionary.md) |

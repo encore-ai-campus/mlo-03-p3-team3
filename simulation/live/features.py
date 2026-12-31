@@ -17,6 +17,13 @@ KNOWN: dict[str, Callable[[dict, dict], bool]] = {
     "not_interested": lambda paths, shapes: "/api/posts/{post_id}/hide" in paths,
     # 노출이 시작된 시각. 관심 없음과 같은 날 더했다. 옛 서버는 모르는 값이 든 기록을 버린다
     "started_at": lambda paths, shapes: "/api/posts/{post_id}/hide" in paths,
+    # 검색창의 자동완성, 결과가 없을 때의 맞춤법 제안과 다른 검색어
+    "autocomplete": lambda paths, shapes: "/api/search/autocomplete" in paths,
+    "suggestions": lambda paths, shapes: (
+        {"/api/search/corrections", "/api/search/reformulations"} <= paths.keys()
+    ),
+    # 홈 옆의 내 관심 태그
+    "interest_tags": lambda paths, shapes: "/api/me/interest-tags" in paths,
     # 채팅의 물음표 공감
     "question": lambda paths, shapes: "question" in str(shapes.get("ReactionSet")),
 }

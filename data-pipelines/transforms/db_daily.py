@@ -122,8 +122,10 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
         raise SystemExit("사본에 겹친 번호가 있어 clean의 표를 만들지 않았습니다.")
     made = {}
     for table, (source, columns) in TABLES.items():
-        if not lake.has(table, day):
-            lake.write(copied[source].selectExpr(*columns.split(", ")), table, day)
+        frame = copied[source].selectExpr(*columns.split(", "))
+        # 열 이름이 바뀌기 전에 만든 날은 사본에서 다시 만든다. 섞이면 Hive에 등록할 수 없다.
+        if not lake.has(table, day) or lake.read(table, [day]).drop("dt").columns != frame.columns:
+            lake.write(frame, table, day)
         made[table] = lake.read(table, [day]).count()
     lost = sum(abs(sizes[source].n - made[table]) for table, (source, _) in TABLES.items())
     if save_checks(engine, day, {"DQ-C10": lost}):
@@ -135,10 +137,22 @@ def run_day(spark, lake: Lake, engine: Engine, day: date) -> dict[str, int]:
 
 
 def main() -> None:
-    ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
-    day = yesterday()
+    parser = ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        default=yesterday(),
+        help="없으면 어제. 지난 날은 이미 뜬 사본으로 clean만 다시 만든다",
+    )
+    day = parser.parse_args().date
     with batch(JOB, day, f"tmi-db-daily {day}") as (run, spark, engine):
-        made = run_day(spark, Lake(spark, os.environ["LAKE_DIR"]), engine, day)
+        lake = Lake(spark, os.environ["LAKE_DIR"])
+        copied = all(lake.has(f"{RAW_ROOT}/{name}", day) for name in COPIES)
+        if day != yesterday() and not copied:
+            raise SystemExit(
+                f"{day}의 사본이 없습니다. 지금 DB를 지난 날의 사본으로 남기지 않습니다."
+            )
+        made = run_day(spark, lake, engine, day)
         run["rows"] = sum(made.values())
         show(day, made)
 

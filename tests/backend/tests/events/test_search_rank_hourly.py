@@ -1,29 +1,14 @@
 """순위의 분 단위 중복 제거와 품질의 검색별 원본을 구분한다."""
 
 import json
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import search_rank_hourly as job
 from sqlalchemy import create_engine, text
-
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "data-pipelines/transforms"))
-import search_rank_hourly as job  # noqa: E402
-from ad_mart import session  # noqa: E402
 
 AT = datetime(2026, 12, 28, 15)
 HOUR = timedelta(hours=1)
-
-
-@pytest.fixture(scope="module")
-def spark():
-    pytest.importorskip("pyspark")
-    created = session("search-rank-test")
-    created.sparkContext.setLogLevel("ERROR")
-    yield created
-    created.stop()
 
 
 def fact(number, second, who=1, term=71, scope="posts"):
@@ -272,4 +257,8 @@ def test_slow_kafka_read_does_not_replace_newer_provisional_result(rank_engine, 
 
     monkeypatch.setattr(job, "aggregate", aggregate_during_newer_run)
     job.recent(rank_engine, spark, AT, AT + HOUR)
+    assert [row[1:] for row in stored(rank_engine)] == [(0, 0, 0, 1), (71, 15, 7, 1)]
+    # 활동이 없는 시간은 실패가 아니고 저장한 값도 그대로다.
+    monkeypatch.setattr(job, "coverage", lambda *args: [])
+    assert job.recent(rank_engine, spark, AT, AT + HOUR) == 0
     assert [row[1:] for row in stored(rank_engine)] == [(0, 0, 0, 1), (71, 15, 7, 1)]

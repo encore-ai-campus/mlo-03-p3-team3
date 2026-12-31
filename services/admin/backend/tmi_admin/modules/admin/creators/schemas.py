@@ -44,6 +44,11 @@ def latest_closed_week() -> date:
     return today - timedelta(days=today.weekday() + 7)
 
 
+def open_week() -> date:
+    """아직 끝나지 않은 이번 주의 월요일. 게시된 잠정 주(손 실행 미리 보기)가 있을 때만 고른다."""
+    return latest_closed_week() + timedelta(weeks=1)
+
+
 def oldest_week() -> date:
     # 최신 마감 주의 시작은 오늘로부터 7~13일 전이다. 실제 KST 오늘로 보존 경계를 계산한다.
     threshold = datetime.now(KST).date() - timedelta(days=365 + 7)
@@ -55,7 +60,8 @@ def parse_week(value: str) -> date:
     if not isinstance(value, str) or not WEEK_PATTERN.fullmatch(value):
         raise ValueError("Invalid week")
     result = date.fromisoformat(value)
-    if result.weekday() or result > latest_closed_week():
+    # 이번 주는 형식만 받고, 게시된 잠정 주인지는 라우터가 DB로 확인한다(service.require_week).
+    if result.weekday() or result > open_week():
         raise ValueError("Invalid week")
     return result
 
@@ -168,6 +174,7 @@ class CreatorSummary(BaseModel):
 
 
 class CreatorList(WeekPublication):
+    preview_week: date | None  # 마감 전 이번 주에 게시된 잠정 주. 없으면 null
     applied_filters: AppliedFilters
     summary: CreatorSummary | None
     items: list[CreatorWeekResponse]

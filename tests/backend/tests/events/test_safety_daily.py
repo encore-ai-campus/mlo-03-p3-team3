@@ -147,6 +147,41 @@ def test_safety_case_grain_and_cutoff(spark):
     assert (pending.pre_action_exposure_count, pending.pre_action_viewer_count) == (3, 2)
 
 
+def test_silver_uses_available_candidate_column_names(spark):
+    incidents = spark.sql("""
+        SELECT 1 AS id, 'post' AS object_type, 9 AS object_id, 3 AS creator_id,
+               2 AS detection_policy_id, 'report' AS detection_source, 'N01' AS policy_code,
+               'high' AS risk_level, 'actioned' AS incident_status,
+               timestamp '2026-12-28 15:00:00' AS first_seen_at,
+               timestamp '2026-12-28 15:00:00' AS created_at, 3 AS hits,
+               5 AS moderation_action_id,
+               timestamp '2026-12-28 15:00:01' AS action_at
+    """)
+    reports = spark.sql("""
+        SELECT 7 AS report_id, 1 AS moderation_incident_id, 42 AS user_id, 'spam' AS reason,
+               timestamp '2026-12-28 15:00:00' AS reported_at
+    """)
+    appeals = spark.sql("""
+        SELECT 5 AS moderation_action_id, 'reversed' AS appeal_status,
+               timestamp '2026-12-29 01:00:00' AS appealed_at,
+               timestamp '2026-12-29 02:00:00' AS resolved_at
+    """)
+
+    (case,) = job.silver(incidents, reports, appeals).collect()
+
+    assert case.incident_id == 1 and case.target_id == 9
+    assert case.action_id == 5 and case.appeal_status == "reversed"
+    assert case.report_count == case.reporter_count == 1
+    assert case.reason_code == "spam"
+
+
+def test_silver_fails_with_missing_required_candidate(spark):
+    incidents = spark.sql("SELECT 1 AS id")
+
+    with pytest.raises(SystemExit, match="Silver incidents 필수 후보 열이 없습니다"):
+        job.silver(incidents, None, None)
+
+
 class MemoryLake:
     """로컬 HDFS 대신 날짜별 Spark 프레임을 보관한다."""
 
@@ -187,6 +222,7 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
         ):
             db.exec_driver_sql(statement)
     lake = MemoryLake(spark)
+    monkeypatch.setattr(job, "require", lambda *_: None)  # DQ 조건은 test_silver.py가 검증한다.
     for _ in range(2):
         assert job.run_day(spark, lake, sources, DAY) == {job.CASES: 1, job.FACT: 1}
         row = lake.frames[job.FACT, DAY].first()
@@ -202,7 +238,16 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
     set_user(engine, "tester1", role="operator")
     data = staff_client.get("/api/admin/quality").json()
     assert data["policies"] == {"N01": dict(incidents=1, hits=3, actioned=0, dismissed=1)}
-    lake.frames.pop((job.EXPOSURES, DAY))
+    exposures = lake.frames.pop((job.EXPOSURES, DAY))
     with pytest.raises(SystemExit, match="실버"):
         job.run_day(spark, lake, sources, DAY)
     assert staff_client.get("/api/admin/quality").json() == data
+    lake.frames = {(job.EXPOSURES, DAY): exposures}
+
+    def refuse(*_):
+        raise SystemExit("DQ-C04")
+
+    monkeypatch.setattr(job, "require", refuse)
+    with pytest.raises(SystemExit, match="DQ-C04"):
+        job.run_day(spark, lake, sources, DAY)
+    assert lake.has(job.INCIDENTS, DAY) and not lake.has(job.FACT, DAY)

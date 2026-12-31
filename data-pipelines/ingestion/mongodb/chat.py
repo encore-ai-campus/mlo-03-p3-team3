@@ -1,27 +1,16 @@
 """Kafka 채팅 메시지의 최신 상태를 tmi.chat_messages에 저장한다."""
 
-import logging
-import os
-import signal
 from datetime import UTC
-from threading import Event
 from uuid import UUID
 
 from bson.codec_options import CodecOptions
-from pymongo import MongoClient, ReadPreference, ReturnDocument
+from pymongo import ReadPreference, ReturnDocument
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
-from .consumer import (
-    ConsumerError,
-    InvalidEvent,
-    consumer_client,
-    kafka_config,
-    quarantine_client,
-    run,
-)
-from .event_wire import bson_id, decode, utc_date, validate_contract
+from .consumer import InvalidEvent, serve
+from .event_wire import bson_id, read_event, utc_date
 from .event_wire import load_contracts as load_event_contracts
 
 TOPIC = "tmi.chat.changed.v1"
@@ -29,7 +18,6 @@ GROUP = "tmi-mongo-chat"
 EVENT_TYPES = ("message.created", "message.updated", "message.deleted", "message.captured")
 ROOM_SEQ_INDEX = {"room_id": 1, "seq": 1}
 EVENT_METADATA = ("event_id", "event_type", "occurred_at")
-logger = logging.getLogger(__name__)
 
 
 def load_contracts() -> dict:
@@ -37,16 +25,10 @@ def load_contracts() -> dict:
 
 
 def chat_document(message, contracts) -> dict | None:
-    event = decode(message.value())
-    event_type = event.get("event_type")
-    if not isinstance(event_type, str) or not event_type:
-        raise InvalidEvent("invalid_envelope")
-    if event_type not in contracts:
+    event = read_event(message, contracts, 1)
+    if event is None:
         return None
-    if type(event.get("schema_version")) is not int or event["schema_version"] != 1:
-        raise InvalidEvent("unsupported_schema_version")
-
-    event = validate_contract(message, event, contracts[event_type])
+    event_type = event["event_type"]
     payload = event["payload"]
     if payload["message_id"] != event["aggregate_id"]:
         raise InvalidEvent("aggregate_id_mismatch")
@@ -138,34 +120,7 @@ def chat_collection(client):
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO)
-    stopping = Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stopping.set())
-    uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        logger.error("MONGODB_URI 환경변수가 필요합니다.")
-        return 1
-    try:
-        config = kafka_config()
-        with MongoClient(uri, timeoutMS=3_000) as client:
-            store = ChatStore(chat_collection(client))
-            run(
-                consumer_client(config, GROUP),
-                quarantine_client(config),
-                TOPIC,
-                store,
-                stopping.is_set,
-            )
-    except ConsumerError as exc:
-        logger.error("%s", exc)
-        return 1
-    except Exception:  # noqa: BLE001
-        logger.error(
-            "채팅 이벤트 컨슈머가 중단됐습니다. 접속 설정과 Kafka·MongoDB 상태를 확인하세요."
-        )
-        return 1
-    return 0
+    return serve("채팅", GROUP, TOPIC, lambda client: ChatStore(chat_collection(client)))
 
 
 if __name__ == "__main__":

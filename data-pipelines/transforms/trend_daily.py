@@ -2,6 +2,7 @@
 
 - trend_keywords_hourly: 그날 0시(한국 시간) 자리에 태그(content)와 검색어(search)의 하루 값을 쓴다.
 - trend_cooccurrence_daily: 같은 글에 함께 달린 태그
+- lake_daily가 정리한 clean을 읽는다. clean이 없거나 중요한 검사에 실패한 날은 계산하지 않는다.
 - 작성자나 검색한 회원이 5명보다 적은 말과, 연락처로 보이는 말은 저장하지 않는다.
 - 실행 방법과 기준은 TREND_DAILY.md에 있다.
 """
@@ -13,19 +14,17 @@ from datetime import date, timedelta
 from itertools import combinations
 from math import log
 
-from daily import KST, bounds, insert, no_events, show, utcnow
+from daily import KST, bounds, insert, no_events, show, yesterday
+from lake import CLEAN, Lake
 from late import recount
-from members_daily import readable
-from post_surge import kafka_since
-from search_rank_hourly import kafka_searches, ranking_minutes
+from search_rank_hourly import ranking_minutes
+from silver import problem, require
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
 JOB = "trend_daily"
-GROUP = "tmi-spark-trend"
-POSTS = "tmi.posts.changed.v1"
-ACTIVITY = "tmi.activity.recorded.v1"
-BASELINE = 4  # 비교할 앞의 날 수. Kafka가 7일만 두므로 어제 앞으로 온전히 남은 날은 이만큼이다.
+POSTS = "tmi.posts.changed.v1"  # hourly_tags.py가 읽는 토픽
+BASELINE = 4  # 비교할 앞의 날 수. 바꾸면 점수가 달라져 지난 값과 견줄 수 없다.
 MIN_PEOPLE = 5
 MIN_BEFORE = 10  # 전날 이보다 적으면 증가율을 믿기 어려워 비워 둔다(기획서 §4.6).
 MIN_PAIR = 3
@@ -152,42 +151,39 @@ def local_day(at):
     return F.to_date(at + F.expr(f"INTERVAL {KST.seconds // 3600} HOURS"))
 
 
-def posts_of(messages, first: date, last: date):
+def posts_of(lake: Lake, first: date, last: date):
     """지금 공개된 글. 글마다 가장 새 버전만 본다. 숨기거나 지운 글은 빠진다."""
     from pyspark.sql import functions as F
 
-    schema = (
-        "event_type STRING, payload STRUCT<post_id: BIGINT, author_id: BIGINT, status: STRING, "
-        "version: BIGINT, tags: ARRAY<STRING>, created_at: TIMESTAMP>"
-    )
-    event = F.from_json(F.col("value").cast("string"), schema).alias("e")
-    newest = F.max_by(F.struct("author_id", "status", "tags", "created_at"), "version").alias("p")
+    # 끝은 자르지 않는다. 그 뒤에 숨기거나 지운 글도 알아야 뺄 수 있다.
+    span = [first + timedelta(days=n) for n in range((max(last, yesterday()) - first).days + 1)]
+    newest = F.max_by(
+        F.struct("event_id", "author_id", "post_status", "post_created_at"), "content_version"
+    ).alias("p")
+    tags = lake.read(f"{CLEAN}/post_change_tags", span).groupBy("event_id")
     return (
-        messages.where(F.col("topic") == POSTS)
-        .select(event)
-        .select("e.payload.*")
-        .where(F.col("post_id").isNotNull() & F.col("version").isNotNull())
+        lake.read(f"{CLEAN}/post_changes", span)
         .groupBy("post_id")
         .agg(newest)
         .select("p.*")
-        .where((F.col("status") == "active") & F.col("author_id").isNotNull())
-        .select(
-            local_day(F.col("created_at")).alias("day"),
-            "author_id",
-            F.array_distinct("tags").alias("tags"),
-        )
+        .where(F.col("post_status") == "active")
+        .withColumn("day", local_day(F.col("post_created_at")))
         .where(F.col("day").between(F.lit(first), F.lit(last)))
+        .join(tags.agg(F.collect_set("tag_name").alias("tags")), "event_id", "left")
+        .select(
+            "day", "author_id", F.coalesce("tags", F.array().cast("array<string>")).alias("tags")
+        )
     )
 
 
-def searches_of(messages, first: date, last: date):
+def searches_of(lake: Lake, days: Iterable[date]):
     """검색 순위에 쓰는 검색. 같은 회원이 같은 말을 1분 안에 다시 찾으면 한 번이다."""
     from pyspark.sql import functions as F
 
-    start = bounds(first)[0].replace(tzinfo=None)
-    end = bounds(last)[1].replace(tzinfo=None)
-    events = kafka_searches(messages.where(F.col("topic") == ACTIVITY))
-    return ranking_minutes(events, start, end).select(
+    days = sorted(days)
+    start, end = (at.replace(tzinfo=None) for at in (bounds(days[0])[0], bounds(days[-1])[1]))
+    searches = lake.read(f"{CLEAN}/searches", days).withColumnRenamed("occurred_at", "searched_at")
+    return ranking_minutes(searches, start, end).select(
         local_day(F.col("minute")).alias("day"),
         F.col("user_id").alias("who"),
         F.col("keyword_id").alias("term"),
@@ -207,18 +203,20 @@ def per_day(rows) -> dict[date, dict]:
     return found
 
 
-def work(spark, engine: Engine, day: date) -> int:
+def work(lake: Lake, engine: Engine, day: date) -> int:
     from pyspark.sql import functions as F
 
-    past = [day - timedelta(days=back) for back in range(1, BASELINE + 1)]
-    past = [other for other in past if readable(other, utcnow())]
-    first = min([day, *past])
-    # 끝을 자르지 않고 읽는다. 그 뒤에 숨기거나 지운 글도 알아야 뺄 수 있다.
-    messages = kafka_since(spark, GROUP, f"{POSTS},{ACTIVITY}", bounds(first)[0])
-    posts = posts_of(messages, first, day).cache()
+    require(lake, engine, day)
+    past = []
+    for other in (day - timedelta(days=back) for back in range(1, BASELINE + 1)):
+        if reason := problem(lake, engine, other):
+            print(f"{other}과는 비교하지 않습니다: {reason}")
+        else:
+            past.append(other)
+    posts = posts_of(lake, min([day, *past]), day).cache()
     tags = posts.select("day", F.col("author_id").alias("who"), F.explode("tags").alias("term"))
     content = per_day(tags)
-    ids = per_day(searches_of(messages, first, day))
+    ids = per_day(searches_of(lake, [day, *past]))
     terms = names(engine, {number for found in ids.values() for number in found})
     search = {
         when: {terms[number]: value for number, value in found.items() if number in terms}
@@ -245,7 +243,7 @@ def work(spark, engine: Engine, day: date) -> int:
 
 
 def main() -> None:
-    recount(__doc__, JOB, "tmi-trend-daily", GROUP, f"{POSTS},{ACTIVITY}", work)
+    recount(__doc__, JOB, "tmi-trend-daily", work)
 
 
 if __name__ == "__main__":

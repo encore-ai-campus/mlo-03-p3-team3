@@ -9,6 +9,7 @@
 | --- | --- |
 | [prepare_vm.sh](prepare_vm.sh) | `gateway`에 Kafka 연결 파일, Python 패키지, 접속 정보 폴더를 준비합니다 |
 | [install_spark.sh](../jenkins/install_spark.sh) | 새 코드를 설치하고, 실패하면 이전 코드로 되돌립니다 |
+| [auto_install.sh](../jenkins/auto_install.sh) | `main`의 새 Spark 코드를 gateway가 스스로 설치합니다([설명](../jenkins/README.md#데이터-파이프라인과-spark-자동-설치)) |
 
 ## VM 크기
 
@@ -20,7 +21,7 @@
 | `hdfs-master-01`~`03` | 1 | 2GB | 19GB | 파일 위치와 작업 배정 관리 |
 | `hdfs-worker-01`~`03` | 2 | 4GB | 40GB | 파일 저장과 계산 |
 
-- `gateway`에서는 작업마다 메모리를 1.2GB까지 씁니다. 항상 켜 두는 작업 3개와 배치 1개가 한도까지 써도 4.8GB입니다.
+- `gateway`에서는 메모리를 항상 켜 두는 작업마다 2GB, 배치는 1.2GB까지 씁니다. 실제로는 켜 두는 작업 3개가 하나에 0.4~0.8GB를 쓰고, `user_interest_live`는 하루 관심 이벤트가 150만 건일 때 약 1.4GB입니다. VM에는 8GB를 줍니다.
 - **`gateway`가 꺼지면 Spark 작업이 모두 멈춥니다.** 다시 켜면 항상 켜 두는 작업은 멈춘 곳부터 이어서 읽습니다.
 - 밀린 기록은 한 번에 모두 읽습니다. 나눠 읽으면 파티션마다 시각이 달라 뒤처진 기록이 버려집니다. 5일치 30만 건으로 시험했고, 이보다 훨씬 많이 밀리면 실행기 메모리부터 확인합니다.
 - VM이 있는 PC는 항상 켜 두고 절전을 끕니다. 멈춘 동안의 기록은 Kafka 보존 기간(7일) 안이면 다시 켰을 때 이어서 읽습니다.
@@ -114,7 +115,7 @@ systemctl list-jobs
 /opt/hadoop/bin/yarn application -list
 ```
 
-[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 12개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 14개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
 
 ```sql
 SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
@@ -171,16 +172,18 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | 1분 | 도배를 빨리 알립니다 |
 | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 1분 | 최근 5분의 변화를 봅니다 |
 | [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
-| [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | 하루가 끝나야 셀 수 있습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
-| [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | 앞 배치가 실패해 다시 하더라도 대부분 끝난 뒤입니다. |
-| [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 05:20 | 1~2분 걸려 가장 깁니다. 짧은 배치를 먼저 끝냅니다. |
-| [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | 화면에는 이미 잠정값이 있어 가장 급하지 않습니다. |
+| [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | `lake_daily`가 정리한 표를 읽습니다. |
+| [`today_search`](../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md#낮의-잠정값) | 09·12·15·18·21시 20분 | 오늘의 검색 품질과 광고 성과를 잠정값으로 보여 줍니다. 확정 폴더와 이력은 쓰지 않습니다. |
+| [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | `lake_daily`가 정리한 표를 읽습니다. 관리자 화면은 05:20부터 지연으로 표시합니다. |
+| [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 04:20 | 뒤의 배치가 모두 이 결과를 읽어 가장 먼저 돕니다. 자정 전에 받은 기록만 모으므로 일찍 돌아도 빠지지 않습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
+| [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | `lake_daily`가 정리한 표를 읽습니다. 화면에는 이미 잠정값이 있어 급하지 않습니다. |
 | [`db_daily`](../systemd/tmi-spark-batch@db_daily.timer) | 매일 05:50 | `member_retention` 전에 DB 사본을 준비합니다. |
 | [`ad_mart`](../../data-pipelines/transforms/AD_MART.md) | 매일 06:00 | `lake_daily`가 정리한 표를 읽습니다. 다시 하더라도 끝났을 때입니다. |
 | [`member_retention`](../../data-pipelines/transforms/MEMBER_RETENTION.md) | 매일 06:14 | `db_daily`(05:50)의 글 사본 뒤, 회원 사본을 읽는 `feed_daily`(06:20)와 `creator_weekly`(06:30) 앞입니다. |
 | [`feed_daily`](../systemd/tmi-spark-batch@feed_daily.timer) | 매일 06:20 | 회원 사본을 읽습니다. |
 | [`creator_weekly`](../../data-pipelines/transforms/CREATOR_WEEKLY.md) | [매일 06:30](../systemd/tmi-spark-batch@creator_weekly.timer) | 매일 제재 사본을 만들고 월요일에는 전전 주를 확정한 뒤 직전 주의 잠정 결과를 게시합니다. |
 | [`feed_ranking`](../systemd/tmi-spark-batch@feed_ranking.timer) | 월요일 06:40 | 주 1회 실행합니다. |
+| [`ad_training`](../../data-pipelines/transforms/AD_MART.md#학습-자료-만들기) | 월요일 08:40 | 주 1회면 28일 자료가 충분히 새롭습니다. 아침 배치를 피합니다. |
 | [`safety_daily`](../../data-pipelines/transforms/SAFETY_DAILY.md) | [매일 06:50](../systemd/tmi-spark-batch@safety_daily.timer) | `lake_daily`의 정제 결과와 DB 사건 정보를 사용합니다. |
 
 검색은 [별도 예약표](#검색-배치-이관)를 따릅니다. 일반 배치 간격은 `infra/systemd/tmi-spark-batch@<작업>.timer`의 `OnCalendar`를 고치고 다시 배포하면 바뀝니다. 스트리밍의 1분은 `usage_hourly.py`의 `processingTime`입니다.
@@ -201,18 +204,19 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 ### 앞 작업 확인
 
-일반 배치는 앞 작업이 끝나야 생기는 HDFS의 `_SUCCESS`를 작업 안에서 확인합니다. 검색 예약처럼 `run_batch.sh`에서 이력까지 확인하는 검사는 아직 넣지 않았습니다. **`member_retention`과 `creator_weekly`는 나중에 되살릴 수 없는 DB 사본부터 뜨므로, 실행 전에 막으면 그날 사본을 잃습니다.**
+`clean`을 읽는 배치는 [silver.py](../../data-pipelines/transforms/silver.py)의 `require`로 그날의 `lake_daily`가 성공했고 중요 품질 검사(`DQ-U03`, `C03`, `C04`)를 통과했는지 확인합니다. 아니면 결과를 바꾸지 않고 실패로 끝납니다. **나중에 되살릴 수 없는 DB 사본은 확인하기 전에 뜹니다.** `run_batch.sh`에서 미리 막으면 그날 사본을 잃습니다.
 
-| 작업 | 지금 확인하는 것 | 이력 검사를 더할 때 |
-| --- | --- | --- |
-| `ad_mart` | `lake_daily`의 `clean/ad_events` | `lake_daily` 성공. 소재 사본을 뜬 뒤에 검사 |
-| `feed_daily` | `lake_daily`의 `clean/post_exposures`, `db_daily`의 글 사본 | `lake_daily`와 `db_daily` 성공. 시작할 때 검사 |
-| `feed_ranking` | 확정된 `feed_daily` 결과의 날 수 | 필요 없음. 빠진 날은 빼고 만듦 |
-| `safety_daily` | `lake_daily`의 `clean/post_exposures` | `lake_daily` 성공. 사건 사본을 뜬 뒤에 검사 |
-| `member_retention` | 글 사본, 회원의 활동일 | 회원 사본을 뜬 뒤에 검사 |
-| `creator_weekly` | 월요일에 `lake_daily`의 최신 성공 이력까지 확인 | 이미 있음 |
+| 작업 | 확인하는 것 |
+| --- | --- |
+| `members_daily`, `trend_daily`, `usage_daily` | `require` |
+| `ad_mart` | 첨부 사본, 소재 사본을 뜬 뒤 `require` |
+| `feed_daily` | `require`, `db_daily`의 글 사본 |
+| `safety_daily` | 사건 사본을 뜬 뒤 `require`, 노출 기록이 빠진 날이 없는지 |
+| `feed_ranking` | 확정된 `feed_daily` 결과의 날 수. 빠진 날은 빼고 만듭니다 |
+| `member_retention` | 글 사본, 회원의 활동일 |
+| `creator_weekly` | 월요일에 `lake_daily`의 최신 성공 이력과 한 주의 품질 검사 |
 
-남은 틈은 하나입니다. `lake_daily`가 중요 품질 검사에서 실패해도 `clean`은 이미 완성돼, 이를 읽는 작업이 그대로 돕니다. 막으려면 대상일의 최신 `pipeline_runs`가 `success`인지 보는 함수를 `daily.py`에 두고 위 위치에서 부릅니다. 예약 실행에만 적용하고 날짜를 지정한 복구는 막지 않습니다. 막힌 작업은 10분 간격으로 세 번까지만 다시 시도하므로, 그 뒤의 복구 절차와 함께 넣어야 합니다.
+막힌 작업은 10분 간격으로 세 번까지 시도합니다. 그 뒤에는 `lake_daily`를 고쳐 다시 돌리고 [그날을 다시 계산](../../data-pipelines/workflows/README.md#다시-계산하기)합니다. 날짜를 지정한 실행도 같은 조건을 봅니다.
 
 ### 동시 실행 시험 절차
 

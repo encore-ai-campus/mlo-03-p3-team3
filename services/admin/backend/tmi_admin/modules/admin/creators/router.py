@@ -76,6 +76,7 @@ def get_creators(
     minimum = default if min_active_weeks is None else min_active_weeks
     which_week = requested_week(week, latest_closed_week())
     service.start_transaction(db)
+    service.require_week(db, which_week)
     return service.list_weeks(
         db, which_week, sort, minimum, hide_sanctioned == "true", limit, cursor
     )
@@ -96,6 +97,7 @@ def get_reviews(
     target = author_id_value(author_id)
     private = user.role != "analyst"
     service.start_transaction(db)
+    service.require_week(db, week)
     return service.list_reviews(db, week, target, limit, cursor, private)
 
 
@@ -111,6 +113,7 @@ def get_author(
     target = author_id_value(author_id)
     end = requested_week(until, latest_closed_week())
     service.start_transaction(db)
+    service.require_week(db, end)
     return service.author_detail(db, target, end, weeks)
 
 
@@ -138,6 +141,8 @@ def post_review(
     ):
         raise invalid_request()
     target = author_id_value(author_id)
+    service.start_transaction(db)
+    service.require_week(db, body.week_start)
     result, created = service.submit_review(
         db, user, target, body, idempotency_key, latest_closed_week()
     )

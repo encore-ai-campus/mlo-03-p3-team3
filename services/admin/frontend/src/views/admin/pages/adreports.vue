@@ -4,13 +4,12 @@ import { computed, inject, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import AdInsights from '../../../components/admin/AdInsights.vue'
-import { reportRange } from '../ads'
+import { AD_UNITS as units, reportRange } from '../ads'
 import { when } from '../format'
 defineOptions({ name: 'ConsoleAdReports' })
 const role = inject('consoleRole', null)
 const days = ref(7)
-const level = ref('campaign')
-const units = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }
+const level = ref('advertiser')
 const revision = ref(0)
 const query = computed(() => new URLSearchParams({ ...reportRange(days.value), level: level.value }))
 const { data, error, busy, reload } = useResource(() => 'admin/ads/reports?' + query.value)
@@ -34,10 +33,12 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
       <select v-model="level" aria-label="집계 단위"><option v-for="(title, key) in units" :key="key" :value="key">{{ title }}별</option></select>
       <button class="with-icon" @click="reload(); revision++"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
-    <AdInsights :days="days" :level="level" :unit="units[level]" :revision="revision" />
+    <AdInsights v-model:level="level" :days="days" :revision="revision" />
+    <details class="stack simple">
+    <summary>전체 성과(회원 구분 없음)</summary>
     <div class="line">
-      <h2>기존 성과 리포트 · 회원 구분 없음</h2>
-      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />기존 리포트 CSV</a>
+      <small>내보냄은 모든 회원, 나머지는 시뮬레이션을 뺀 회원 기준입니다. 팔로우와 좋아요는 없고 세는 기준이 달라 위 광고 성과와 숫자가 다릅니다.</small>
+      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />전체 성과 CSV</a>
     </div>
     <small>비용은 단가로 계산한 값입니다. 실제 가상 거래는 광고비 메뉴에서 확인하세요.</small>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
@@ -54,7 +55,10 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
         <small>유효 노출은 화면에 충분히 보인 횟수이고, CTR은 유효 노출 대비 클릭입니다. 마지막 집계 {{ when(data.freshness.computed_at) }}</small>
       </article>
     </template>
+    </details>
   </section>
 </template>
 <style scoped>
+summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.simple > * + * { margin-top: 18px; }
 </style>
