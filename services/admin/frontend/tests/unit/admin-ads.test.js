@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { campaignSteps, decisions, invalidText, isTired, missingDays, reportRange, rowName, settleText, stopSteps, targetText } from '../../src/views/admin/ads'
+import { campaignSteps, childLevel, decisions, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows, stopSteps, targetText } from '../../src/views/admin/ads'
 
 it('심사 상태마다 할 수 있는 결정만 준다', () => {
   const keys = status => decisions(status).map(([key]) => key)
@@ -56,10 +56,25 @@ it('전환이 확정된 날까지만 확정이라고 적는다', () => {
   expect(settleText({ total: { final: false }, final_until: '2026-12-22' })).toBe('전환 집계 중 · 2026-12-22 송출분까지 확정')
 })
 
-it('무효 클릭의 까닭을 적고 모르는 검토 후보는 0명으로 적지 않는다', () => {
-  const row = { invalid: 6, repeated: 4, duplicated: 2, reversed: 0 }
-  expect(invalidText({ ...row, review_count: null })).toBe('무효 클릭 6건 · 반복 4건 · 같은 노출 중복 2건 · 과금 취소 0건')
-  expect(invalidText({ ...row, review_count: 0 })).toContain('검토 후보 0명')
+it('이름이나 번호로 찾고, 모르는 값은 정렬해도 맨 뒤에 둔다', () => {
+  const rows = [{ id: 1, name: '모아커피', spend: null }, { id: 2, name: '가온빵집', spend: 100 }, { id: 3, spend: 300 }]
+  const ids = (word, key, down) => sortRows(rows, '광고주', word, { key, down }).map(row => row.id)
+  expect(ids('', 'spend', true)).toEqual([3, 2, 1])
+  expect(ids('', 'spend', false)).toEqual([2, 3, 1])
+  expect(ids('', 'name', false)).toEqual([2, 3, 1])
+  expect(ids('커피', 'spend', true)).toEqual([1])
+  expect(ids('#3', 'spend', true)).toEqual([3])
+})
+
+it('광고주에서 소재까지 한 단계씩 내려간다', () => {
+  expect(['advertiser', 'campaign', 'group', 'creative'].map(childLevel)).toEqual(['campaign', 'group', 'creative', null])
+})
+
+it('집계가 늦은 것과 끝난 것을 글자로 나눈다', () => {
+  const day = (partition_dt, status) => ({ partition_dt, status })
+  expect(freshness({ days: [day('2026-12-30', 'success'), day('2026-12-29', 'missing')] })).toEqual({ label: '최신', tone: 'ok', text: '2026-12-30까지 집계 · 2일 중 1일 완료' })
+  expect(freshness({ days: [day('2026-12-30', 'missing'), day('2026-12-29', 'success')] })).toMatchObject({ label: '수집 늦음', text: '2026-12-29까지 집계 · 2일 중 1일 완료' })
+  expect(freshness({ days: [day('2026-12-30', 'failed')] })).toMatchObject({ label: '집계 실패', text: '이 기간에 집계된 날 없음 · 1일 중 0일 완료' })
 })
 
 it('소재를 바꿀 때인지는 서버의 판단을 먼저 따른다', () => {

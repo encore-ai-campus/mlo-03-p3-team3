@@ -103,9 +103,6 @@ const results = computed(() => [
 </template>
 <style scoped>
 header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
-.period { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--soft); }
-.period button { min-height: 36px; padding: 0 16px; border-radius: 7px; font-weight: 500; }
-.period [aria-pressed=true] { background: white; font-weight: 700; }
 .retry { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .retry .btn { color: black; }
 .wait { height: 330px; margin-bottom: 40px; }

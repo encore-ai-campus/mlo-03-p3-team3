@@ -144,26 +144,37 @@ export function snsUrl(host = location.hostname, configured = import.meta.env.VI
 
 // 소재별 전환 비교. 새 필드(name, follows, final_until 등)가 없는 옛 응답에서도 읽는다.
 export const creativeName = row => row.name || '소재 #' + row.creative_id
-// 혼자 가장 많은 소재. 같은 수이거나 모두 0이거나 모르는 값이 있으면 고르지 않는다.
-export function leader(items, key) {
-  if (items.length < 2 || items.some(row => row[key] == null)) return null
-  const top = Math.max(...items.map(row => row[key]))
-  const best = items.filter(row => row[key] === top)
-  return top && best.length === 1 ? best[0] : null
+export const AUDIENCES = { virtual: '가상 회원(시뮬레이션)', real: '실제 회원' }
+// 처음에는 클릭이 가장 많은 소재와 팔로우가 가장 많은 소재를 놓는다. 이미 고른 소재가 남아 있으면 그대로 둔다.
+export function pickPair(items, before = []) {
+  const kept = before.filter(id => items.some(row => row.creative_id === id))
+  const most = key => [...items].sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0))
+  const order = [most('clicks')[0], ...most(items.some(row => row.follows != null) ? 'follows' : 'conversions'), ...items]
+  return [...new Set([...kept, ...order.filter(Boolean).map(row => row.creative_id)])].slice(0, 2)
 }
-export function compareText(items) {
-  const clicks = leader(items, 'clicks')
-  const follows = leader(items, 'follows')
-  if (!clicks || !follows) return ''
-  const names = [creativeName(clicks), creativeName(follows)]
-  return clicks === follows ? `클릭과 팔로우 모두 '${names[0]}'에서 가장 많이 나왔어요.`
-    : `클릭은 '${names[0]}'에서 가장 많지만, 팔로우는 '${names[1]}'에서 가장 많이 나왔어요.`
+// 우연으로 보기 어려울 만큼 차이가 날 때만 더 많은 쪽을 고른다(두 건수의 차이가 표준오차의 1.96배 이상).
+const ENOUGH = 10
+export function clearWinner(a, b, key) {
+  if (a[key] == null || b[key] == null) return null
+  const sum = a[key] + b[key]
+  return sum >= ENOUGH && Math.abs(a[key] - b[key]) >= 1.96 * Math.sqrt(sum) ? (a[key] > b[key] ? a : b) : null
 }
-export const barWidth = (items, key, row) => (row[key] || 0) / Math.max(1, ...items.map(item => item[key] || 0)) * 100 + '%'
+// 두 소재를 견준 한 문장. early는 아직 판단하기 이르다는 뜻이다.
+export function judge(a, b) {
+  if (!a || !b || a.follows == null || b.follows == null) return null
+  const sum = a.follows + b.follows
+  if (sum < ENOUGH) return { early: true, text: `팔로우가 모두 ${sum}건이라 어느 소재가 나은지 말하기엔 일러요.` }
+  const follows = clearWinner(a, b, 'follows')
+  if (!follows) return { early: true, text: '팔로우 차이가 크지 않아 어느 소재가 낫다고 말하기 어려워요.' }
+  const clicks = clearWinner(a, b, 'clicks')
+  const name = `'${creativeName(follows)}'`
+  if (!clicks) return { text: `${name} 소재에서 팔로우가 더 많이 나왔어요. 클릭은 비슷해요.` }
+  return { text: clicks === follows ? `${name} 소재가 클릭도 팔로우도 더 많아요.` : `${name} 소재가 클릭은 적지만 팔로우는 더 많아요.` }
+}
 
 const addDays = (day, count) => new Date(Date.parse(day) + count * DAY).toISOString().slice(0, 10)
 // 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
-export const missingDays = analysis => (analysis.missing_days ?? []).filter(day => !analysis.since || day >= analysis.since)
+export const missingDays = analysis => (analysis?.missing_days ?? []).filter(day => !analysis.since || day >= analysis.since)
 // 다음 날까지 누를 수 있고 7일을 기다린 뒤 아침에 집계하므로, 마지막 날에서 9일 뒤에 확정된다.
 export function settleText(analysis, last) {
   if (!analysis.items?.length || analysis.items.every(row => row.final)) return ''

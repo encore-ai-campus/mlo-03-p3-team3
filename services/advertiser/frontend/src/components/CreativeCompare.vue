@@ -1,98 +1,152 @@
 <script setup>
-import { computed } from 'vue'
-import { barWidth, compareText, countText, creativeName, dayText, leader, missingDays, settleText, wonText } from '../campaign'
+import { computed, ref, watch } from 'vue'
+import { insights } from '../api'
+import { AUDIENCES, clearWinner, countText, creativeName, dayText, judge, lastDays, missingDays, nextDay, pickPair, settleText, wonText } from '../campaign'
 import AdThumb from './AdThumb.vue'
+import { useTask } from '../task'
 
-// 소재마다 한 줄. 클릭·팔로우·좋아요 막대를 같은 자리에 놓아 위아래로 견준다.
-const props = defineProps({ analysis: { type: Object, required: true }, first: { type: String, required: true }, last: { type: String, required: true } })
-const emit = defineEmits(['retry'])
-const COLUMNS = { clicks: '클릭', follows: '팔로우', likes: '좋아요' }
-const items = computed(() => props.analysis.items ?? [])
-const missing = computed(() => missingDays(props.analysis))
-const settle = computed(() => settleText(props.analysis, props.last))
-// 옛 응답에는 팔로우와 좋아요가 나뉘어 있지 않아 전환 수를 대신 그린다.
-const columns = computed(() => items.value.some(row => row.follows != null) ? COLUMNS : { clicks: '클릭', conversions: '전환' })
-const best = computed(() => Object.fromEntries(Object.keys(columns.value).map(key => [key, leader(items.value, key)])))
+// 고른 두 소재를 나란히 놓는다. 어느 회원의 자료인지는 응답의 audience를 그대로 따른다.
+const props = defineProps({ from: { type: String, required: true }, until: { type: String, required: true } })
+const emit = defineEmits(['expired'])
+const today = lastDays(1).until
+const yesterday = lastDays(2).from
+const last = computed(() => props.until < today ? props.until : yesterday)
+const wanted = ref('')
+const data = ref(null)
+const pair = ref([])
+const { busy, error, run } = useTask(emit, () => '소재 비교 자료를 읽지 못했어요.')
+const load = () => run(async current => {
+  if (!props.from || !props.until || props.from > props.until) return
+  if (props.from > last.value) { data.value = { state: 'missing' }; return }
+  const result = await insights({ from: props.from, to: nextDay(last.value), group_by: 'creative', audience: wanted.value })
+  if (!current()) return
+  data.value = result
+  pair.value = pickPair(result.items ?? [], pair.value)
+})
+watch(() => [props.from, props.until, wanted.value], load, { immediate: true })
+
+const items = computed(() => data.value?.items ?? [])
+const sides = computed(() => pair.value.map(id => items.value.find(row => row.creative_id === id)).filter(Boolean))
+const missing = computed(() => missingDays(data.value))
+const settle = computed(() => settleText({ ...data.value, items: sides.value }, last.value))
+// audience가 없는 옛 응답은 실제 회원만 센 것이다.
+const audience = computed(() => data.value?.audience ?? 'real')
+const verdict = computed(() => judge(...sides.value))
+const others = computed(() => items.value.filter(row => row.fatigue?.review && !pair.value.includes(row.creative_id)))
+const bars = computed(() => sides.value.some(row => row.follows != null)
+  ? { clicks: '클릭', follows: '팔로우', likes: '좋아요' } : { clicks: '클릭', conversions: '팔로우나 좋아요' })
+const width = (row, key) => (row[key] || 0) / Math.max(1, ...sides.value.map(side => side[key] || 0)) * 100 + '%'
+const won = (row, key) => sides.value.length === 2 && clearWinner(...sides.value, key) === row
 </script>
 <template>
-  <article class="compare">
-    <h2>소재 비교</h2>
-    <p class="sub">광고를 누른 회원이 7일 안에 팔로우나 좋아요를 했는지 봐요. 실제 회원만 세고, 오늘은 빼요.</p>
-    <p v-if="analysis.state === 'unconfigured'" class="quiet">소재 비교는 준비하고 있어요. 자료가 연결되면 소재마다 팔로우와 좋아요를 견줄 수 있어요.</p>
-    <div v-else-if="analysis.state === 'unavailable'" class="alert" role="alert">소재 비교 자료를 읽지 못했어요. <button class="btn line" @click="emit('retry')">다시 시도</button></div>
-    <p v-else-if="analysis.state === 'missing'" class="quiet">이 기간에는 집계된 자료가 없어요.<template v-if="analysis.since"> 자료는 {{ dayText(analysis.since) }}부터 있어요.</template><template v-else> 하루가 끝나면 다음 날 아침에 집계해요.</template></p>
-    <template v-else>
-      <p v-if="analysis.since > first" class="sub">{{ dayText(analysis.since) }}부터 집계했어요. 그 전의 광고는 들어 있지 않아요.</p>
-      <p v-if="missing.length" class="quiet">{{ missing.map(dayText).slice(0, 5).join(', ') }}{{ missing.length > 5 ? ` 등 ${missing.length}일` : '' }} 자료가 빠져 있어 실제보다 적게 보여요.</p>
-      <p v-if="!items.length" class="quiet">집계된 날에 실제 회원에게 나간 광고가 없어요.</p>
-      <template v-else>
-        <p v-if="compareText(items)" class="summary">{{ settle ? '지금까지 ' : '' }}{{ compareText(items) }}</p>
-        <p v-if="settle" class="settle"><span class="st wait">집계 중</span> {{ settle }}</p>
-        <ul>
-          <li v-for="row in items" :key="row.creative_id">
-            <div class="head">
-              <AdThumb :src="row.image_url || ''" :name="creativeName(row)" />
-              <div><h3>{{ creativeName(row) }}</h3><p class="tags"><span class="st" :class="row.final ? 'end' : 'wait'">{{ row.final ? '확정' : '집계 중' }}</span><span v-if="row.fatigue?.review" class="st no">소재를 바꿀 때</span></p></div>
-            </div>
-            <div class="body">
-              <dl class="bars num" :style="{ '--count': Object.keys(columns).length }">
-                <div v-for="(label, key) in columns" :key="key" :class="{ best: best[key] === row }">
-                  <dt>{{ label }}<b v-if="best[key] === row">가장 많음</b></dt>
-                  <dd>{{ countText(row[key]) }}</dd>
-                  <span class="bar" aria-hidden="true"><i :style="{ width: barWidth(items, key, row) }"></i></span>
-                </div>
-              </dl>
-              <dl class="facts num">
-                <div><dt>전환율</dt><dd>{{ row.cvr == null ? '-' : row.cvr + '%' }}</dd></div>
-                <div><dt>가상 광고비</dt><dd>{{ row.spend == null ? '기록 없음' : wonText(row.spend) }}</dd></div>
-                <div><dt>전환당 가상 비용</dt><dd>{{ wonText(row.cpa) }}</dd></div>
-              </dl>
-              <p v-if="row.invalid_clicks" class="sub num">클릭 {{ countText(row.invalid_clicks) }}회는 위 숫자와 광고비에서 뺐어요.<template v-if="row.repeat_clicks"> 그중 {{ countText(row.repeat_clicks) }}회는 같은 회원이 30초 안에 거듭 누른 클릭이에요.</template></p>
-              <p v-if="row.fatigue?.review" class="why">같은 회원에게 네 번째 보일 때부터 제대로 본 비율이 처음보다 {{ row.fatigue.drop_pct }}% 낮아졌어요. 사진이나 문구를 바꿔 보세요.</p>
-              <p v-else-if="row.fatigue === null" class="sub">자료가 모자라 소재를 바꿀 때인지는 아직 판단하지 않았어요.</p>
-              <div v-if="row.campaign_id" class="actions">
-                <a class="btn" :class="{ pri: row.fatigue?.review }" :href="`#/ads/${row.campaign_id}/creative/${row.creative_id}`" :aria-label="creativeName(row) + ' 소재 고치기'">소재 고치기</a>
-                <a class="btn" :href="`#/ads/${row.campaign_id}/budget`" :aria-label="creativeName(row) + ' 예산 고치기'">예산 고치기</a>
+  <article class="compare" :aria-busy="busy">
+    <header>
+      <div><h2>어느 소재가 더 나을까요?</h2><p class="sub">광고를 누른 회원이 7일 안에 팔로우나 좋아요를 했는지 봐요. 오늘은 빼요.</p></div>
+      <div v-if="data?.audience" class="period" role="group" aria-label="누구의 자료를 볼까요">
+        <button v-for="(label, key) in AUDIENCES" :key="key" :aria-pressed="audience === key" @click="wanted = key">{{ label }}</button>
+      </div>
+    </header>
+    <div v-if="error || data?.state === 'unavailable'" class="alert retry" role="alert">{{ error || '소재 비교 자료를 읽지 못했어요.' }} <button class="btn line" @click="load">다시 시도</button></div>
+    <div v-else-if="!data" class="skeleton loading" role="status" aria-label="소재 비교를 불러오는 중"></div>
+    <p v-else-if="data.state === 'unconfigured'" class="quiet">소재 비교는 준비하고 있어요. 아래 숫자는 그대로 볼 수 있어요.</p>
+    <p v-else-if="data.state === 'missing'" class="quiet">이 기간에는 아직 집계된 자료가 없어요. {{ data.since ? `자료는 ${dayText(data.since)}부터 있어요.` : '하루가 끝나면 다음 날 아침에 집계해요.' }}</p>
+    <p v-else-if="!sides.length" class="quiet">이 기간에 {{ AUDIENCES[audience] }}에게 나간 광고가 없어요.</p>
+    <div v-else class="box" :class="{ stale: busy }">
+      <p class="who"><strong>{{ AUDIENCES[audience] }}</strong> <span class="sub">{{ dayText(data.since > from ? data.since : from) }}부터 {{ dayText(last) }}까지</span></p>
+      <p v-if="verdict" class="verdict">{{ settle && !verdict.early ? '지금까지는 ' : '' }}{{ verdict.text }}</p>
+      <p v-else-if="sides.length === 1" class="sub">소재가 하나뿐이에요. 하나 더 만들면 나란히 견줄 수 있어요.</p>
+      <p v-if="settle" class="settle"><span class="st wait">집계 중</span> {{ settle }}</p>
+      <p v-if="missing.length" class="settle"><span class="st wait">빠진 날</span> {{ missing.map(dayText).slice(0, 5).join(', ') }}{{ missing.length > 5 ? ` 등 ${missing.length}일` : '' }} 자료가 없어 실제보다 적게 보여요.</p>
+      <table class="num">
+        <thead>
+          <tr>
+            <td></td>
+            <th v-for="(row, index) in sides" :key="index" scope="col">
+              <div class="creative">
+                <AdThumb :src="row.image_url || ''" :name="creativeName(row)" />
+                <div><strong>{{ creativeName(row) }}</strong><span v-if="row.fatigue?.review" class="st no">소재를 바꿀 때</span></div>
               </div>
-              <div v-else class="actions"><a class="btn" href="#/ads">광고 목록에서 고치기</a></div>
-            </div>
-          </li>
-        </ul>
-        <p class="sub note">전환은 광고를 누른 뒤 7일 안에 팔로우나 좋아요를 한 클릭이에요. 둘 다 했으면 먼저 한 행동 하나만 세요. 금액은 모두 가상 금액이라 실제로 결제되지 않아요.</p>
-      </template>
-    </template>
+              <select v-if="items.length > 2" v-model="pair[index]" class="pick" :aria-label="(index ? '오른쪽' : '왼쪽') + '에 놓을 소재'">
+                <option v-for="item in items" :key="item.creative_id" :value="item.creative_id" :disabled="item !== row && pair.includes(item.creative_id)">{{ creativeName(item) }}{{ item.fatigue?.review ? ' (바꿀 때)' : '' }}</option>
+              </select>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(label, key) in bars" :key="key">
+            <th scope="row">{{ label }}</th>
+            <td v-for="(row, index) in sides" :key="index" :class="{ won: won(row, key) }">
+              <b>{{ countText(row[key]) }}</b><em v-if="won(row, key)">더 많아요</em>
+              <span class="bar" aria-hidden="true"><i :style="{ width: width(row, key) }"></i></span>
+            </td>
+          </tr>
+          <tr><th scope="row">누른 뒤 반응한 비율<small>클릭 가운데 팔로우나 좋아요로 이어진 비율</small></th><td v-for="(row, index) in sides" :key="index">{{ row.cvr == null ? '-' : row.cvr + '%' }}</td></tr>
+          <tr><th scope="row">가상 광고비</th><td v-for="(row, index) in sides" :key="index">{{ row.spend == null ? '기록 없음' : wonText(row.spend) }}</td></tr>
+          <tr><th scope="row">반응 한 번에 든 가상 광고비</th><td v-for="(row, index) in sides" :key="index">{{ wonText(row.cpa) }}</td></tr>
+          <tr v-if="sides.some(row => row.invalid_clicks)">
+            <th scope="row">광고비에서 뺀 클릭<small>같은 회원이 30초 안에 거듭 누른 클릭은 광고비를 받지 않아요</small></th>
+            <td v-for="(row, index) in sides" :key="index">{{ countText(row.invalid_clicks) }}회<small v-if="row.repeat_clicks">거듭 누름 {{ countText(row.repeat_clicks) }}회</small></td>
+          </tr>
+          <tr class="next">
+            <th scope="row">다음에 할 일</th>
+            <td v-for="(row, index) in sides" :key="index">
+              <p v-if="row.fatigue?.review">네 번째 보일 때부터 제대로 본 비율이 {{ row.fatigue.drop_pct }}% 낮아졌어요. 사진이나 문구를 바꿔 보세요.</p>
+              <p v-else-if="row.fatigue === null" class="sub">소재를 바꿀 때인지 판단하기엔 자료가 모자라요.</p>
+              <p v-if="row.campaign_id" class="actions">
+                <a class="btn" :class="{ pri: row.fatigue?.review }" :href="`#/ads/${row.campaign_id}/creative/${row.creative_id}`" :aria-label="creativeName(row) + ' 소재 고치기'">소재 고치기</a>
+                <a class="btn" :class="{ pri: !row.fatigue?.review && won(row, 'follows') }" :href="`#/ads/${row.campaign_id}/budget`" :aria-label="creativeName(row) + ' 예산 고치기'">예산 고치기</a>
+              </p>
+              <a v-else class="btn" href="#/ads">광고 목록</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="others.length" class="sub">여기 없는 소재 가운데 {{ others.map(creativeName).slice(0, 3).join(', ') }}{{ others.length > 3 ? ` 등 ${others.length}개` : '' }}도 바꿀 때예요.</p>
+      <p class="sub">팔로우와 좋아요를 둘 다 했으면 먼저 한 것 하나만 세요. 금액은 모두 가상 금액이라 실제로 결제되지 않아요.</p>
+    </div>
   </article>
 </template>
 <style scoped>
-.compare { margin-top: 48px; }
-.quiet { margin-top: 16px; padding: 16px; border-radius: 8px; background: #f5f5f5; }
-.alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
-.alert .btn { color: black; }
-.summary { margin-top: 20px; font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
-.settle { margin-top: 8px; }
+.compare { margin-bottom: 48px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; margin-bottom: 16px; }
+h2 { font-size: 18px; }
+.quiet { padding: 16px; border-radius: 8px; background: #f5f5f5; }
+.retry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.retry .btn { color: black; }
+.loading { height: 420px; }
+.box { display: grid; gap: 12px; transition: opacity .15s ease; }
+.stale { opacity: .5; }
+.who strong { margin-right: 6px; }
+.verdict { font-size: 22px; font-weight: 700; line-height: 1.4; letter-spacing: -.4px; }
 .settle .st { margin-right: 6px; }
-ul { margin-top: 20px; border-top: 1px solid var(--line); }
-li { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px 32px; padding: 24px 0; border-bottom: 1px solid var(--line); }
-.body { display: grid; gap: 14px; min-width: 0; }
-.head { display: flex; align-items: flex-start; gap: 14px; }
-.head > div { min-width: 0; }
-h3 { font-size: 15px; }
-.tags { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
-.bars { display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 20px; }
-.bars dt { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); font-size: 13px; }
-.bars b { color: var(--blue-dark); }
-.bars dd { font-size: 26px; font-weight: 700; line-height: 1.3; }
-.bar { display: block; height: 8px; margin-top: 4px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+thead td { width: 27%; }
+th, td { padding: 14px 24px 14px 0; text-align: left; vertical-align: top; font-weight: 400; }
+tr > :last-child { padding-right: 0; }
+tbody tr { border-top: 1px solid var(--soft); }
+td { font-size: 16px; font-weight: 700; }
+small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.creative { display: flex; align-items: center; gap: 12px; }
+.creative > div { min-width: 0; }
+.creative strong, .creative .st { display: flex; }
+th .pick { margin-top: 10px; }
+b { font-size: 26px; line-height: 1.2; }
+em { margin-left: 8px; color: var(--blue-dark); font-style: normal; font-size: 13px; }
+.bar { display: block; height: 8px; margin-top: 6px; border-radius: 4px; background: var(--soft); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 4px; background: #9a9a9a; }
-.best .bar i { background: var(--blue); }
-.facts { display: flex; flex-wrap: wrap; gap: 4px 24px; }
-.facts div { display: flex; gap: 8px; }
-.facts dt { color: var(--muted); }
-.facts dd { font-weight: 700; }
+.won .bar i { background: var(--blue); }
+.next td { font-size: 14px; font-weight: 400; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.note { margin-top: 14px; font-size: 13px; }
+p + .actions { margin-top: 10px; }
 @media (max-width: 860px) {
-  li { grid-template-columns: minmax(0, 1fr); }
-  .bars { gap: 12px; }
+  .compare .box { padding: 16px; }
+  .verdict { font-size: 19px; }
+  table, thead, tbody { display: block; }
+  tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 12px 0; }
+  thead td { display: none; }
+  th, td { padding: 0; }
+  th[scope=row] { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+  .creative { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .actions { flex-direction: column; }
 }
 </style>

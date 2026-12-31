@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { insights, reports } from '../api'
+import { reports } from '../api'
 import { clickRate, countText, dayText, lastDays, nextDay, STATES, wonText } from '../campaign'
 import AdThumb from '../components/AdThumb.vue'
 import CreativeCompare from '../components/CreativeCompare.vue'
@@ -8,7 +8,6 @@ import { useTask } from '../task'
 
 const emit = defineEmits(['expired'])
 const today = lastDays(1).until
-const yesterday = lastDays(2).from
 const from = ref(lastDays(30).from)
 const until = ref(today)
 const UNITS = { campaign: '광고별', group: '그룹별', creative: '소재별', day: '날짜별' }
@@ -16,9 +15,6 @@ const unit = ref('campaign')
 const items = ref(null)
 const total = ref(0)
 const aggregation = ref('')
-const analysis = ref(null)
-// 소재 비교의 마지막 날. 오늘은 아직 집계하지 않는다.
-const last = ref(yesterday)
 const { busy: loading, error, run } = useTask(emit)
 // 표에 지금 그려진 단위. 새 결과가 오기 전에는 이전 표를 유지한다.
 const shown = ref('campaign')
@@ -29,18 +25,9 @@ function pick(n) {
   until.value = today
 }
 const load = () => run(async current => {
-  analysis.value = null
   aggregation.value = ''
   if (!from.value || !until.value || from.value > until.value) throw new Error('시작일은 종료일보다 늦을 수 없어요.')
   const period = { from: from.value, to: nextDay(until.value) }
-  const cutoff = until.value === today ? today : period.to
-  last.value = until.value === today ? yesterday : until.value
-  if (from.value >= cutoff) analysis.value = { state: 'missing' }
-  else insights({ from: period.from, to: cutoff, group_by: 'creative' }).then(data => {
-    if (current()) analysis.value = data
-  }).catch(() => {
-    if (current()) analysis.value = { state: 'unavailable' }
-  })
   const result = await reports({ ...period, group_by: unit.value, size: 100 })
   if (!current()) return
   aggregation.value = result.aggregation
@@ -54,16 +41,19 @@ const waiting = computed(() => items.value?.some(item => !item.results))
 <template>
   <section>
     <h1>성과</h1>
-    <p class="sub">기본 집계는 실제 회원과 가상 회원을 구분하지 않아요.</p>
     <div class="filters">
       <div class="period" role="group" aria-label="기간">
         <button v-for="n in [7, 30, 90]" :key="n" :aria-pressed="picked(n)" @click="pick(n)">{{ n }}일</button>
       </div>
-      <select v-model="unit" class="pick" aria-label="나누어 보기"><option v-for="(label, key) in UNITS" :key="key" :value="key">{{ label }}</option></select>
       <div class="dates">
         <input v-model="from" type="date" :max="until" aria-label="시작일"> ~ <input v-model="until" type="date" :min="from" :max="today" aria-label="종료일">
       </div>
     </div>
+    <CreativeCompare :from="from" :until="until" @expired="emit('expired')" />
+    <header class="all">
+      <div><h2>전체 숫자</h2><p class="sub">실제 회원과 가상 회원을 합친 집계예요.</p></div>
+      <select v-model="unit" class="pick" aria-label="나누어 보기"><option v-for="(label, key) in UNITS" :key="key" :value="key">{{ label }}</option></select>
+    </header>
     <p v-if="aggregation === 'unavailable'" class="alert">노출과 클릭을 조회하지 못했어요. 송출과 광고비는 확인할 수 있어요.</p>
     <p v-else-if="aggregation === 'missing'" class="sub">이 기간에 집계된 노출과 클릭 자료가 없어요.</p>
     <div v-if="error" class="alert" role="alert">{{ error }} <button class="btn line" @click="load">다시 시도</button></div>
@@ -87,16 +77,14 @@ const waiting = computed(() => items.value?.some(item => !item.results))
       </table>
       <p class="sub note">클릭률은 화면에서 본 횟수 가운데 클릭한 비율이에요.<template v-if="waiting"> '-'는 아직 집계되지 않은 숫자예요.</template><template v-if="total > items.length"> 많이 내보낸 {{ items.length }}개만 보여 줘요.</template></p>
     </template>
-    <CreativeCompare v-if="analysis" :analysis="analysis" :first="from" :last="last" @retry="load" />
   </section>
 </template>
 <style scoped>
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 20px 0 24px; }
-.period { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--soft); }
-.period button { min-height: 36px; padding: 0 16px; border-radius: 7px; font-weight: 500; }
-.period [aria-pressed=true] { background: white; font-weight: 700; }
 .dates { display: flex; align-items: center; gap: 8px; }
 .dates input { min-height: 44px; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.all { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.all h2 { font-size: 18px; }
 .loading { height: 260px; }
 table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
 .stale { opacity: .5; }

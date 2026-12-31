@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { actionsFor, adType, addTags, audienceText, barWidth, changed, changeText, chart, clickRate, compareText, creativeForm, creativeName, creativeOf, dayEnd, dayStart, daysLeft, kstDay, lastDays, leader, lockedText, missingDays, needsSubmit, nextDay, periodText, settleText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
+import { actionsFor, adType, addTags, audienceText, changed, changeText, chart, clearWinner, clickRate, creativeForm, creativeName, creativeOf, dayEnd, dayStart, daysLeft, judge, kstDay, lastDays, lockedText, missingDays, needsSubmit, nextDay, periodText, pickPair, settleText, snsUrl, STATES, targetingOf, wonText } from '../../src/campaign'
 
 it('상태마다 할 수 있는 일만 보여 준다', () => {
   const steps = state => actionsFor(state).map(([step]) => step)
@@ -126,20 +126,29 @@ it('광고 유형에 맞는 연결만 보내고, 고칠 때는 바뀐 것만 보
 const A = { creative_id: 1, name: '소재 A', clicks: 120, follows: 4, final: false }
 const B = { creative_id: 2, name: '소재 B', clicks: 40, follows: 15, final: false }
 
-it('클릭이 많은 소재와 팔로우가 많은 소재를 말로 견준다', () => {
-  expect(compareText([A, B])).toBe("클릭은 '소재 A'에서 가장 많지만, 팔로우는 '소재 B'에서 가장 많이 나왔어요.")
-  expect(compareText([A, { ...B, follows: 1 }])).toBe("클릭과 팔로우 모두 '소재 A'에서 가장 많이 나왔어요.")
-  expect(barWidth([A, B], 'clicks', A)).toBe('100%')
+it('클릭이 적어도 팔로우가 많은 소재를 알려 준다', () => {
+  expect(judge(A, B).text).toBe("'소재 B' 소재가 클릭은 적지만 팔로우는 더 많아요.")
+  expect(judge({ ...A, follows: 30 }, B).text).toBe("'소재 A' 소재가 클릭도 팔로우도 더 많아요.")
+  expect(judge({ ...A, clicks: 42 }, B).text).toContain('클릭은 비슷해요')
 })
 
-it('견줄 수 없으면 가장 많은 소재를 고르지 않는다', () => {
-  expect(leader([A], 'clicks')).toBe(null)
-  expect(leader([A, { ...B, clicks: 120 }], 'clicks')).toBe(null)
-  expect(leader([{ clicks: 0 }, { clicks: 0 }], 'clicks')).toBe(null)
-  // 팔로우가 없는 옛 응답
-  expect(compareText([{ creative_id: 1, clicks: 5 }, { creative_id: 2, clicks: 3 }])).toBe('')
-  expect(barWidth([{}, {}], 'follows', {})).toBe('0%')
+it('건수가 적거나 차이가 작으면 단정하지 않는다', () => {
+  expect(judge({ ...A, follows: 1 }, { ...B, follows: 5 })).toEqual({ early: true, text: '팔로우가 모두 6건이라 어느 소재가 나은지 말하기엔 일러요.' })
+  expect(judge({ ...A, follows: 3 }, { ...B, follows: 9 }).early).toBe(true)
+  expect(clearWinner({ clicks: 0 }, { clicks: 0 }, 'clicks')).toBe(null)
+  // 팔로우가 없는 옛 응답이거나 견줄 소재가 하나면 문장을 만들지 않는다
+  expect(judge({ creative_id: 1, clicks: 5 }, { creative_id: 2, clicks: 3 })).toBe(null)
+  expect(judge(A)).toBe(null)
   expect(creativeName({ creative_id: 9 })).toBe('소재 #9')
+})
+
+it('클릭이 많은 소재와 팔로우가 많은 소재를 먼저 놓고, 고른 소재는 지킨다', () => {
+  const C = { creative_id: 3, clicks: 80, follows: 2 }
+  expect(pickPair([C, A, B])).toEqual([1, 2])
+  expect(pickPair([C, A, B], [3, 9])).toEqual([3, 1])
+  expect(pickPair([{ ...A, follows: 90 }, C, B])).toEqual([1, 2])
+  expect(pickPair([A])).toEqual([1])
+  expect(pickPair([])).toEqual([])
 })
 
 it('확정 전이면 확정되는 날을, 빠진 날이 있으면 그 이유를 적는다', () => {

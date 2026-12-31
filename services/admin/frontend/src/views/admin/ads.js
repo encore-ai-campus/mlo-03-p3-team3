@@ -30,14 +30,31 @@ export const campaignSteps = status => ({ draft: [END], active: [PAUSE, END], pa
 // 성과 행의 이름. 옛 응답이나 지워진 대상은 번호만 있다.
 export const rowName = (unit, row) => row.id == null ? '미연결' : row.name || unit + ' #' + row.id
 // 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
-export const missingDays = data => (data.missing_days ?? []).filter(day => !data.since || day >= data.since)
+export const missingDays = data => (data?.missing_days ?? []).filter(day => !data.since || day >= data.since)
 // 4번째부터 유효 노출률이 30% 넘게 떨어진 소재. 옛 응답에는 하락률만 있다.
 export const isTired = row => row.fatigue?.review ?? row.fatigue_drop > 30
-// 유효 클릭에서 빠진 까닭. 모르는 값은 적지 않는다.
-export const invalidText = row => [
-  ['무효 클릭', row.invalid, '건'], ['반복', row.repeated, '건'], ['같은 노출 중복', row.duplicated, '건'],
-  ['과금 취소', row.reversed, '건'], ['검토 후보', row.review_count, '명'],
-].filter(([, count]) => count != null).map(([title, count, unit]) => `${title} ${count.toLocaleString('ko-KR')}${unit}`).join(' · ')
+export const AD_UNITS = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }
+export const childLevel = level => Object.keys(AD_UNITS)[Object.keys(AD_UNITS).indexOf(level) + 1] ?? null
+// 이름이나 번호로 찾고 정렬한다. 모르는 값은 0으로 보지 않고 늘 맨 뒤에 둔다.
+export function sortRows(rows, unit, word, { key, down }) {
+  const text = word.replace(/^#/, '').toLowerCase()
+  const value = row => key === 'name' ? rowName(unit, row) : row[key]
+  return rows.filter(row => !text || rowName(unit, row).toLowerCase().includes(text) || String(row.id) === text).sort((a, b) => {
+    const [left, right] = [value(a), value(b)]
+    if (left == null || right == null) return (left == null) - (right == null)
+    return (key === 'name' ? left.localeCompare(right, 'ko') : left - right) * (down ? -1 : 1)
+  })
+}
+// 집계가 늦은 것과 끝난 것을 글자로 나눈다. days는 최근 날짜부터다.
+export function freshness(job) {
+  const done = job.days.filter(day => day.status === 'success').length
+  const text = `${job.days.length}일 중 ${done}일 완료`
+  const latest = job.days[0]
+  if (latest.status === 'success') return { label: '최신', tone: 'ok', text: `${latest.partition_dt}까지 집계 · ${text}` }
+  const last = job.days.find(day => day.status === 'success')
+  const label = { failed: '집계 실패', running: '집계 중' }[latest.status] ?? '수집 늦음'
+  return { label, tone: 'warn', text: (last ? last.partition_dt + '까지 집계' : '이 기간에 집계된 날 없음') + ' · ' + text }
+}
 export function settleText(data) {
   if (data.total?.final) return '전환 확정'
   return '전환 집계 중' + (data.final_until ? ' · ' + data.final_until + ' 송출분까지 확정' : '')

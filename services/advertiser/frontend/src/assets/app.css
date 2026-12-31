@@ -38,6 +38,10 @@ button { border: 0; padding: 0; background: transparent; cursor: pointer; }
 .skeleton { border-radius: 8px; background: var(--soft); animation: pulse 1.4s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+/* 하나만 고르는 버튼 묶음 */
+.period { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--soft); }
+.period button { min-height: 36px; padding: 0 16px; border-radius: 7px; font-weight: 500; }
+.period [aria-pressed=true] { background: white; font-weight: 700; }
 
 /* 입력 폼 */
 .form { display: grid; gap: 18px; }

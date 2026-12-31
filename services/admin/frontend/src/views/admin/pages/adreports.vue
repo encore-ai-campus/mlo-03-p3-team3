@@ -4,13 +4,12 @@ import { computed, inject, ref } from 'vue'
 import { useResource } from '../../../api/admin/resource'
 import RequestStatus from '../../../components/admin/RequestStatus.vue'
 import AdInsights from '../../../components/admin/AdInsights.vue'
-import { reportRange } from '../ads'
+import { AD_UNITS as units, reportRange } from '../ads'
 import { when } from '../format'
 defineOptions({ name: 'ConsoleAdReports' })
 const role = inject('consoleRole', null)
 const days = ref(7)
-const level = ref('campaign')
-const units = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }
+const level = ref('advertiser')
 const revision = ref(0)
 const query = computed(() => new URLSearchParams({ ...reportRange(days.value), level: level.value }))
 const { data, error, busy, reload } = useResource(() => 'admin/ads/reports?' + query.value)
@@ -34,7 +33,7 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
       <select v-model="level" aria-label="집계 단위"><option v-for="(title, key) in units" :key="key" :value="key">{{ title }}별</option></select>
       <button class="with-icon" @click="reload(); revision++"><ConsoleIcon name="refresh" />새로고침</button>
     </div>
-    <AdInsights :days="days" :level="level" :unit="units[level]" :revision="revision" />
+    <AdInsights v-model:level="level" :days="days" :revision="revision" />
     <div class="line">
       <h2>기존 성과 리포트 · 회원 구분 없음</h2>
       <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />기존 리포트 CSV</a>
