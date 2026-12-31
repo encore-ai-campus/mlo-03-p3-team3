@@ -7,7 +7,7 @@ if (( $# > 3 )) || [[ ${3:---check} != --check ]]; then exit 2; fi
 root=/opt/tmi-spark
 python=$root/.venv/bin/python
 settings=/etc/tmi-spark
-unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch post_surge user_interest_live) batches=(members_daily content_hourly trend_daily lake_daily usage_daily db_daily ad_mart member_retention feed_daily creator_weekly feed_ranking safety_daily)
+unit=tmi-spark-cluster@.service streams=(usage_hourly abuse_watch post_surge user_interest_live) batches=(members_daily content_hourly trend_daily lake_daily usage_daily db_daily ad_mart member_retention feed_daily creator_weekly feed_ranking safety_daily today_search)
 # rank_recent는 search_rank_hourly의 잠정 모드다. Python 모듈은 한 번만 검사한다.
 search=(search_rank_hourly hourly_tags search_daily search_quality_hourly search_reformulations_daily keyword_gap_daily)
 

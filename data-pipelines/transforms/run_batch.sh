@@ -12,6 +12,7 @@ export PYSPARK_DRIVER_PYTHON=/opt/tmi-spark/.venv/bin/python PYSPARK_PYTHON=pyth
 export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 export MEMBER_DAYS_DIR=hdfs:///clean/member_days
 export LAKE_DIR=hdfs:///
+export TODAY_DIR=hdfs:///user/tmi-spark/today
 lock=/var/lib/tmi-spark/batch.lock
 scheduled=false
 submit() {
@@ -20,6 +21,12 @@ submit() {
         "$here/$job.py" "$@")
     if [[ $scheduled == true ]]; then
         "${cmd[@]}"  # 검색 예약은 선행 조건을 검사하기 전에 이미 잠갔다.
+    elif [[ $job == today_search ]]; then
+        # 낮의 잠정 집계는 다른 배치를 기다리지도, 오래 막지도 않는다. 건너뛰면 다음 회차가 대신한다.
+        local code=0
+        flock -n -E 75 "$lock" timeout 20m "${cmd[@]}" || code=$?
+        if (( code == 75 )); then echo "Another batch is running, skipped"; code=0; fi
+        return "$code"
     else
         flock "$lock" "${cmd[@]}"
     fi

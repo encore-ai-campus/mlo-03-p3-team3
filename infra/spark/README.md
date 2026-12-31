@@ -114,7 +114,7 @@ systemctl list-jobs
 /opt/hadoop/bin/yarn application -list
 ```
 
-[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 12개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 13개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
 
 ```sql
 SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
@@ -172,6 +172,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 1분 | 최근 5분의 변화를 봅니다 |
 | [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
 | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | `lake_daily`가 정리한 표를 읽습니다. |
+| [`today_search`](../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md#낮의-잠정값) | 09·12·15·18·21시 20분 | 오늘의 검색 품질과 광고 성과를 잠정값으로 보여 줍니다. 확정 폴더와 이력은 쓰지 않습니다. |
 | [`trend_daily`](../../data-pipelines/transforms/TREND_DAILY.md) | 매일 04:50 | `lake_daily`가 정리한 표를 읽습니다. 관리자 화면은 05:20부터 지연으로 표시합니다. |
 | [`lake_daily`](../../data-pipelines/transforms/LAKE_DAILY.md) | 매일 04:20 | 뒤의 배치가 모두 이 결과를 읽어 가장 먼저 돕니다. 자정 전에 받은 기록만 모으므로 일찍 돌아도 빠지지 않습니다. 04:00의 [체류 시간 집계](../../data-pipelines/transforms/README.md)와 DB 사용을 나눕니다. |
 | [`usage_daily`](../../data-pipelines/transforms/USAGE_HOURLY.md#다음-날-확정하기) | 매일 05:40 | `lake_daily`가 정리한 표를 읽습니다. 화면에는 이미 잠정값이 있어 급하지 않습니다. |

@@ -17,6 +17,7 @@ import db_daily
 import lake
 import lake_daily
 import pytest
+import today_search
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -939,3 +940,87 @@ def test_training_rows_know_only_the_past(world, spark, db):
     assert json.loads(raw) == card
     with pytest.raises(SystemExit, match="이미 만들었습니다"):
         training.make(spark, world.lake, days, DAY)
+
+
+@pytest.mark.slow
+def test_today_is_shown_early_and_replaced_at_dawn(world, spark, db, tmp_path, monkeypatch):
+    """낮의 잠정값은 오늘 폴더에만 쓰고, 같은 기록이면 새벽 값과 숫자가 같다."""
+    books, before = Books(db), DAY - timedelta(days=1)
+    past = world.lake
+    for user in range(1, 21):
+        world.seen(at(before, 9), f"old{user}", user)
+        world.seen(at(DAY, 9), f"new{user}", user, creative=1 + user % 2)
+    for name, user, day in (("old1", 1, before), ("new2", 2, DAY), ("new3", 3, DAY)):
+        creative = 1 if day == before else 1 + user % 2
+        world.ad("clicked", at(day, 9.1), name, user, creative=creative)
+        books.charge(at(day, 9.1), name, creative)
+    world.follow(at(DAY, 10), 1)  # 어제 클릭의 전환. 오늘 행에는 넣지 않는다.
+    world.follow(at(DAY, 10), 2)
+    world.save([before])
+    world.media(before)
+    monkeypatch.setattr(mart, "yesterday", lambda: before)
+    list(mart.run_day(spark, past, db, before))
+    settled = shown(db, before)
+    kept = {path: path.stat().st_mtime_ns for path in (tmp_path / "lake").rglob("*.parquet")}
+
+    today = today_search.Today(past, (tmp_path / "today").as_uri(), DAY)
+    world.lake = today
+    world.save([DAY])
+    monkeypatch.setattr(today_search, "yesterday", lambda: before)
+    for _ in range(2):  # 3시간 뒤에 다시 세도 겹치지 않는다.
+        today_search.save_ads(today, db, DAY)
+    early = shown(db, DAY)
+    clicks = [value for (name, _), (value, _) in early.items() if name == "clicks"]
+    assert sum(clicks) == 2 and early["follow_conversions", "real:1"][0] == 1
+    assert all(open_ for (name, _), (_, open_) in early.items() if name != "days")
+    assert shown(db, before) == settled
+    assert kept == {
+        path: path.stat().st_mtime_ns for path in (tmp_path / "lake").rglob("*.parquet")
+    }
+
+    # 자정을 넘기거나 거래 기록이 어긋나면 보이던 값을 그대로 둔다.
+    with monkeypatch.context() as patch:
+        patch.setattr(today_search, "yesterday", lambda: DAY)
+        with pytest.raises(SystemExit, match="끝나"):
+            today_search.save_ads(today, db, DAY)
+        patch.setattr(mart, "ledger_checks", lambda *_: {"DQ-S05": 1})
+        with pytest.raises(SystemExit, match="거래 기록"):
+            today_search.save_ads(today, db, DAY)
+    assert shown(db, DAY) == early
+
+    world.lake = past
+    world.save([DAY])
+    monkeypatch.setattr(mart, "yesterday", lambda: DAY)
+    list(mart.run_day(spark, past, db, DAY))
+    late = shown(db, DAY)
+    assert {key: value for key, (value, _) in late.items()} == {
+        key: value for key, (value, _) in early.items()
+    }
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_ads_are_counted_even_when_search_fails(monkeypatch, tmp_path, ready):
+    """검색을 저장하지 못해도 정리한 광고 기록이 있으면 광고는 센다. 실패는 그대로 알린다."""
+    from unittest.mock import MagicMock
+
+    made = MagicMock()
+    made.has.return_value = ready
+    saved = []
+    for name, value in {
+        "create_engine": lambda _: None,
+        "session": lambda _: MagicMock(),
+        "Lake": lambda *_: None,
+        "Today": lambda *_: made,
+        "recorded": lambda *_: MagicMock(__enter__=lambda _: {}, __exit__=lambda *_: False),
+        "utcnow": lambda: datetime(2026, 12, 10, 3, 20),
+        "yesterday": lambda: DAY - timedelta(days=1),
+        "build": MagicMock(side_effect=SystemExit("검색어 없음")),
+        "save_ads": lambda *_: saved.append(1) or 1,
+    }.items():
+        monkeypatch.setattr(today_search, name, value)
+    for name in ("ANALYTICS_DATABASE_URL", "LAKE_DIR", "TODAY_DIR"):
+        monkeypatch.setenv(name, "x")
+    with pytest.raises(SystemExit, match="검색어"):
+        today_search.main()
+    assert len(saved) == ready
+    made.clear.assert_called_once()

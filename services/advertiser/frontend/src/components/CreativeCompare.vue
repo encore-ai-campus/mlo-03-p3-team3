@@ -10,8 +10,9 @@ import { useTask } from '../task'
 const props = defineProps({ from: { type: String, required: true }, until: { type: String, required: true } })
 const emit = defineEmits(['expired'])
 const today = lastDays(1).until
-const yesterday = lastDays(2).from
-const last = computed(() => props.until < today ? props.until : yesterday)
+const until = computed(() => props.until < today ? props.until : today)
+// 오늘 자료가 아직 없으면 서버가 어제까지만 센다. through가 없는 옛 응답도 어제까지다.
+const last = computed(() => data.value?.through ?? (until.value < today ? until.value : lastDays(2).from))
 const wanted = ref('')
 const data = ref(null)
 const days = ref([])
@@ -19,8 +20,8 @@ const pair = ref([])
 const { busy, error, run } = useTask(emit, () => '소재 비교 자료를 읽지 못했어요.')
 const load = () => run(async current => {
   if (!props.from || !props.until || props.from > props.until) return
-  if (props.from > last.value) { data.value = { state: 'missing' }; return }
-  const query = { from: props.from, to: nextDay(last.value), audience: wanted.value }
+  if (props.from > until.value) { data.value = { state: 'missing' }; return }
+  const query = { from: props.from, to: nextDay(until.value), audience: wanted.value }
   // 날짜별 막대는 곁들이는 자료라, 읽지 못하면 막대만 빼고 보여 준다.
   const [result, daily] = await Promise.all([insights({ ...query, group_by: 'creative' }), insights({ ...query, group_by: 'day' }).catch(() => null)])
   if (!current()) return
@@ -59,7 +60,7 @@ const won = (row, key) => sides.value.length === 2 && clearWinner(...sides.value
 <template>
   <article class="compare" :aria-busy="busy">
     <header>
-      <div><h2>어느 소재가 더 나을까요?</h2><p class="sub">광고를 누른 회원이 7일 안에 팔로우나 좋아요를 했는지 봐요. 오늘은 빼요.</p></div>
+      <div><h2>어느 소재가 더 나을까요?</h2><p class="sub">광고를 누른 회원이 7일 안에 팔로우나 좋아요를 했는지 봐요. 오늘 것은 낮에 3시간마다 더해요.</p></div>
       <div v-if="data?.audience" class="period" role="group" aria-label="누구의 자료를 볼까요">
         <button v-for="(label, key) in AUDIENCES" :key="key" :aria-pressed="audience === key" @click="wanted = key">{{ label }}</button>
       </div>
@@ -67,7 +68,7 @@ const won = (row, key) => sides.value.length === 2 && clearWinner(...sides.value
     <div v-if="error || data?.state === 'unavailable'" class="alert retry" role="alert">{{ error || '소재 비교 자료를 읽지 못했어요.' }} <button class="btn line" @click="load">다시 시도</button></div>
     <div v-else-if="!data" class="skeleton loading" role="status" aria-label="소재 비교를 불러오는 중"></div>
     <p v-else-if="data.state === 'unconfigured'" class="quiet">소재 비교는 준비하고 있어요. 아래 숫자는 그대로 볼 수 있어요.</p>
-    <p v-else-if="data.state === 'missing'" class="quiet">이 기간에는 아직 집계된 자료가 없어요. {{ data.since ? `자료는 ${dayText(data.since)}부터 있어요.` : '하루가 끝나면 다음 날 아침에 집계해요.' }}{{ elsewhere }}</p>
+    <p v-else-if="data.state === 'missing'" class="quiet">이 기간에는 아직 집계된 자료가 없어요. {{ data.since ? `자료는 ${dayText(data.since)}부터 있어요.` : '오늘 것은 낮에 3시간마다 집계해요.' }}{{ elsewhere }}</p>
     <p v-else-if="!sides.length" class="quiet">이 기간에 {{ AUDIENCES[audience] }}에게 나간 광고가 없어요.{{ elsewhere }}</p>
     <div v-else :class="{ stale: busy }">
       <p class="who"><strong>{{ AUDIENCES[audience] }}</strong> <span class="sub">{{ dayText(data.since > from ? data.since : from) }}부터 {{ dayText(last) }}까지</span></p>

@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tmi_admin.core.errors import AppError
+from tmi_admin.db.base import utcnow
 from tmi_admin.modules.ads.admin.report import JOIN, KEYS, KST, Level
 from tmi_admin.modules.ads.models import AdCampaign, AdGroup, Advertiser
 
@@ -147,6 +148,10 @@ def _kst_day(value: datetime | str) -> date:
     return (value + KST).date()
 
 
+def today() -> date:
+    return _kst_day(utcnow())
+
+
 def _sums(db: Session, key: str, metrics: tuple[str, ...], scope: dict) -> dict:
     """key(소재나 날짜)별 숫자. scope는 기간과, 회원 구분 전체나 고른 소재들이다."""
     lists = ["days", "metrics", *(["owners"] if "owners" in scope else [])]
@@ -192,7 +197,7 @@ def _parent(db: Session, level: Level, parent_id: int | None) -> dict | None:
     return {"id": found.id, "name": found.name}
 
 
-def _daily(days: list[date], found: dict[date, Numbers]) -> list[dict]:
+def _daily(days: list[date], found: dict[date, Numbers], pending: set[date]) -> list[dict]:
     """집계한 날의 합. 광고가 없던 날은 0이다."""
     rows = []
     for day in days:
@@ -206,7 +211,7 @@ def _daily(days: list[date], found: dict[date, Numbers]) -> list[dict]:
                 "follows": row.n["follow_conversions"],
                 "likes": row.n["like_conversions"],
                 "spend": row.n["spend"] if known else None,
-                "final": not row.pending,
+                "final": not row.pending and day not in pending,
             }
         )
     return rows
@@ -226,6 +231,7 @@ def read(
         "parent": parent,
         "since": None,
         "final_until": None,
+        "through": None,
         "missing_days": [],
         "total": None,
         "rows": [],
@@ -252,9 +258,15 @@ def read(
         return empty | {"state": "unavailable"}
     since = since and _kst_day(since)
     # 자료가 시작되기 전의 날은 빠진 날이 아니다.
-    every = [day for day in every if since and day >= since]
+    # 오늘은 낮에 3시간마다 넣은 잠정값(today_ads)이 있을 때만 센다.
+    every = [day for day in every if since and day >= since and (day < today() or day in done)]
+    open_day = {today()} & done
     missing = [day for day in every if day not in done]
-    head = empty | {"since": since, "missing_days": missing}
+    head = empty | {
+        "through": every[-1] if every else None,
+        "since": since,
+        "missing_days": missing,
+    }
     if not done:
         return head | {"state": "missing"}
 
@@ -271,14 +283,16 @@ def read(
     by_day = {_kst_day(k): row for k, row in trend.items()}
     final_until = None
     for day in every:  # 앞에서부터 빠지거나 집계 중인 날을 만나기 전까지
-        if day not in done or (day in by_day and by_day[day].pending):
+        if day not in done or day in open_day or (day in by_day and by_day[day].pending):
             break
         final_until = day
 
     def measured(row_id: int | None, row: Numbers, seen: tuple[int, int] | None) -> dict:
         if audience == "real":
             seen = seen or (0, 0)
-        return _measure(row_id, titles.get(row_id), row, seen, len(done), not missing)
+        return _measure(
+            row_id, titles.get(row_id), row, seen, len(done), not missing and not open_day
+        )
 
     rows = [
         measured(row_id, row, people.get(row_id) if row_id is not None else None)
@@ -291,5 +305,5 @@ def read(
         "final_until": final_until,
         "total": whole and whole | {"name": None},
         "rows": rows,
-        "daily": _daily([day for day in every if day in done], by_day),
+        "daily": _daily([day for day in every if day in done], by_day, open_day),
     }

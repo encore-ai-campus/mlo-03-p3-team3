@@ -26,6 +26,7 @@
 | [피드 순위 학습 자료](feed_ranking.py) · `feed_ranking` | 노출 시점의 특징과 이후 반응 | 월요일 06:40 |
 | [안전 관제](SAFETY_DAILY.md) · `safety_daily` | 사건별 신고·조치·이의제기와 규칙·심각도별 요약 | 매일 06:50 |
 | [검색 배치 6종](#검색-배치-예약) | 시간별 검색 순위·태그, 검색 행동·품질·재검색어, 수요와 공급 | Spark, 시간별 2개와 일별 5개 예약 |
+| [오늘의 검색 품질](SEARCH_QUALITY_HOURLY.md#낮의-잠정값) · `today_search` | 오늘 끝난 시간까지의 검색 품질과 지금까지의 [광고 성과](AD_MART.md#낮의-잠정값) 잠정치 | 09·12·15·18·21시 20분 |
 | [가상 회원 명단](VIRTUAL_MEMBERS.md) | 가입한 가상 회원의 번호 | Spark, 아직 예약하지 않음 |
 | [체류 시간](post_dwell.py) | 게시물별 관심도 | Python, 04:00 |
 | [광고 성과](ad_performance.py) | 노출, 클릭, 피로도 | Python, 광고를 켤 때 함께 |

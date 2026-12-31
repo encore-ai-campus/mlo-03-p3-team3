@@ -25,7 +25,8 @@ def test_app_name_is_the_job_id(job):
 @pytest.mark.parametrize("job", sorted(TIMERS))
 def test_daily_batches_leave_the_hourly_slot(job):
     text = TIMERS[job].read_text("utf-8")
-    [(hour, minute)] = re.findall(r"^OnCalendar=.*\*-\*-\* (\*|\d\d):(\d\d):00", text, re.M)
+    clock = r"^OnCalendar=.*\*-\*-\* (\*|\d\d(?:,\d\d)*):(\d\d):00"
+    [(hour, minute)] = re.findall(clock, text, re.M)
     assert (hour == "*") == (job in HOURLY)
     if job != "ad_mart":  # 규칙보다 먼저 06:00에 자리 잡았다.
         assert (int(minute) < 14) == (job in HOURLY)
