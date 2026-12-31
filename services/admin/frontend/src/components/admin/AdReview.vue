@@ -2,6 +2,7 @@
 import { computed, inject, ref, watch } from 'vue'
 import { api } from '../../api/admin/session'
 import { decisions, REVIEW } from '../../views/admin/ads'
+import { named } from '../../views/admin/audit'
 import { label, tone, when } from '../../views/admin/format'
 import ReviewForm from './ReviewForm.vue'
 
@@ -42,47 +43,64 @@ const review = (decision, reason) => api(`admin/ad-creatives/${props.item.id}/re
 })
 </script>
 <template>
-  <figure>
-    <figcaption><b>{{ item.advertiser_name }}</b><small>@{{ item.advertiser_handle }}, 광고</small></figcaption>
-    <img v-if="item.image_url" :src="item.image_url" :alt="item.headline">
-    <div class="copy"><b>{{ item.headline }}</b><p>{{ item.body }}</p></div>
-  </figure>
-  <dl>
-    <div><dt>상태</dt><dd><span class="tag" :class="tone(item.review_status)">{{ REVIEW[item.review_status] }}</span></dd></div>
-    <div v-if="item.link_type"><dt>유형</dt><dd>{{ LINKS[item.link_type] ?? item.link_type }}</dd></div>
-    <div><dt>누르면</dt><dd v-if="item.landing_url"><a :href="item.landing_url" target="_blank" rel="noopener noreferrer">{{ item.landing_url }}</a></dd><dd v-else>{{ item.post_title ? `게시글 #${item.landing_post_id} ${item.post_title}` : '광고주 프로필' }}</dd></div>
-    <div><dt>대상</dt><dd>{{ item.use_interest ? '관심사를 고른 회원' : '모든 회원' }}</dd></div>
-    <div><dt>기간</dt><dd>{{ item.days }}일</dd></div>
-    <div><dt>신청</dt><dd>{{ when(item.created_at) }}</dd></div>
-    <div v-if="!item.enabled"><dt>켜짐</dt><dd>광고주가 꺼 두었습니다.</dd></div>
-    <div v-if="item.review_note"><dt>심사 의견</dt><dd>{{ item.review_note }}</dd></div>
-  </dl>
-  <details v-if="['admin', 'operator'].includes(role)" :open="open" @toggle="showHistory">
-    <summary>관련 신고와 최근 변경 이력</summary>
-    <template v-if="history">
-      <p>미처리 신고 · 광고주 계정 {{ history.counts.account }}건 <span v-if="history.counts.post != null">· 연결 게시글 {{ history.counts.post }}건</span></p>
-      <small>소재에 직접 접수된 신고로 볼 수 없습니다.</small>
-      <p v-if="!history.items.length">변경 이력이 없습니다.</p>
-      <p v-for="entry in history.items" :key="entry.id">{{ when(entry.created_at) }} · {{ entry.actor || '—' }} · {{ label(entry.action) }} · {{ entry.reason || '사유 없음' }}</p>
-    </template>
-    <p v-else>{{ message }}</p>
-  </details>
-  <p v-if="item.post_status && item.post_status !== 'active'" class="notice">연결된 게시글이 {{ label(item.post_status) }} 상태입니다.</p>
-  <p v-if="item.detected.length" class="notice">탐지 규칙에 걸린 문구가 있습니다: {{ item.detected.map(rule => RULES[rule.rule_code] ?? rule.rule_code).join(', ') }}</p>
-  <small v-if="locked && steps.length">심사는 관리자와 운영자만 할 수 있습니다.</small>
-  <ReviewForm v-else-if="steps.length" :steps="steps" :run="review" @done="name => emit('done', `'${item.headline}' 소재를 ${name}했습니다.`)" />
-  <small v-else>작성 중이거나 반려한 소재는 광고주가 고쳐서 다시 내면 새로 심사합니다.</small>
+  <div class="creative">
+    <figure>
+      <figcaption><span><b>{{ item.advertiser_name }}</b><small>@{{ item.advertiser_handle }} · 광고</small></span>
+        <span class="tag" :class="tone(item.review_status)">{{ REVIEW[item.review_status] }}</span></figcaption>
+      <img v-if="item.image_url" :src="item.image_url" :alt="item.headline">
+      <div class="copy"><b>{{ item.headline }}</b><p>{{ item.body }}</p></div>
+      <a v-if="item.landing_url" class="visit" :href="item.landing_url" target="_blank" rel="noopener noreferrer"><small>누르면 여는 주소</small>{{ item.landing_url }}</a>
+      <p v-else class="visit"><small>누르면</small>{{ item.post_title ? `게시글 #${item.landing_post_id} ${item.post_title}` : '광고주 프로필' }}</p>
+    </figure>
+    <dl>
+      <div v-if="item.link_type"><dt>유형</dt><dd>{{ LINKS[item.link_type] ?? item.link_type }}</dd></div>
+      <div><dt>대상</dt><dd>{{ item.use_interest ? '관심사를 고른 회원' : '모든 회원' }}</dd></div>
+      <div><dt>기간</dt><dd>{{ item.days }}일</dd></div>
+      <div><dt>신청</dt><dd>{{ when(item.created_at) }}</dd></div>
+      <div v-if="!item.enabled" class="wide"><dt>켜짐</dt><dd>광고주가 꺼 두었습니다.</dd></div>
+      <div v-if="item.review_note" class="wide"><dt>심사 의견</dt><dd>{{ item.review_note }}</dd></div>
+    </dl>
+    <p v-if="item.post_status && item.post_status !== 'active'" class="notice">연결된 게시글이 {{ label(item.post_status) }} 상태입니다.</p>
+    <p v-if="item.detected.length" class="notice">탐지 규칙에 걸린 문구가 있습니다: {{ item.detected.map(rule => RULES[rule.rule_code] ?? rule.rule_code).join(', ') }}</p>
+    <details v-if="['admin', 'operator'].includes(role)" :open="open" @toggle="showHistory">
+      <summary>관련 신고와 최근 변경 이력</summary>
+      <div v-if="history" class="history">
+        <p class="counts"><span>광고주 계정 신고 <b>{{ history.counts.account }}건</b></span><span v-if="history.counts.post != null">연결 게시글 신고 <b>{{ history.counts.post }}건</b></span></p>
+        <small>처리하지 않은 신고 수입니다. 이 소재에 직접 들어온 신고는 아닙니다.</small>
+        <p v-if="!history.items.length" class="muted">변경 이력이 없습니다.</p>
+        <ul v-else>
+          <li v-for="entry in history.items" :key="entry.id"><small>{{ when(entry.created_at) }} · {{ entry.actor || '—' }}</small>{{ named(entry.action) }} · {{ entry.reason || '사유 없음' }}</li>
+        </ul>
+      </div>
+      <p v-else class="history muted">{{ message }}</p>
+    </details>
+    <small v-if="locked && steps.length">심사는 관리자와 운영자만 할 수 있습니다.</small>
+    <ReviewForm v-else-if="steps.length" :steps="steps" :run="review" @done="name => emit('done', `'${item.headline}' 소재를 ${name}했습니다.`)" />
+    <small v-else>작성 중이거나 반려한 소재는 광고주가 고쳐서 다시 내면 새로 심사합니다.</small>
+  </div>
 </template>
 <style scoped>
+.creative { display: grid; gap: 12px; min-width: 0; }
 figure { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; }
-figcaption { display: grid; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+figcaption > span:first-child { display: grid; min-width: 0; }
 img { display: block; width: 100%; height: 200px; object-fit: contain; background: #f7f8fa; }
 .copy { padding: 12px 14px; }
 .copy p { white-space: pre-line; }
-dl { margin: 0; display: grid; gap: 8px; }
-dl div { display: grid; grid-template-columns: 72px minmax(0, 1fr); }
-dt { color: var(--muted); }
+.visit { display: grid; margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); background: #f7f8fa; overflow-wrap: anywhere; }
+a.visit { color: var(--accent); }
+a.visit:hover { text-decoration: underline; }
+dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+dl div { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+dl .wide { grid-column: 1 / -1; grid-template-columns: 72px minmax(0, 1fr); }
+dt { color: var(--muted); font-size: 13px; }
 dd { margin: 0; }
-.notice { padding: 10px 12px; border-radius: 8px; color: #904305; background: #fff0da; }
-dd a { color: var(--accent); overflow-wrap: anywhere; }
+.notice { margin: 0; padding: 10px 12px; border-radius: 8px; color: #904305; background: #fff0da; }
+details { border: 1px solid var(--line); border-radius: 8px; }
+summary { padding: 9px 12px; cursor: pointer; color: var(--muted); font-size: 13px; }
+details[open] summary { border-bottom: 1px solid var(--line); }
+.history { display: grid; gap: 8px; margin: 0; padding: 12px; }
+.counts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+li small { display: block; }
 </style>
