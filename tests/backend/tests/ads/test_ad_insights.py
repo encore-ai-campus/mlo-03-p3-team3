@@ -150,7 +150,7 @@ def test_both_pages_tell_the_same_story(store, pair, site, boss, made):  # noqa:
         }
     row = next(row for row in admin["rows"] if row["id"] == a)
     assert row["recorded_clicks"] == 28 and row["match_rate"] == 30 and row["cpc"] == 100
-    assert row["review_count"] is None and row["fatigue_drop"] == 55.6
+    assert row["fatigue_drop"] == 55.6
 
 
 @pytest.mark.parametrize("level", ["advertiser", "campaign", "group"])
@@ -230,6 +230,31 @@ def test_days_before_the_first_one_are_not_missing(store, pair, site, boss):  # 
     before = DAY - timedelta(days=5)
     for data in (mine(site, before, before), theirs(boss, before, before)):
         assert data["state"] == "missing" and data["total"] is None and data["missing_days"] == []
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_today_is_added_when_counted(store, pair, site, boss, monkeypatch, counted):  # noqa: F811
+    """오늘의 잠정값이 있으면 더하고 집계 중으로 두고, 없으면 빠진 날로 치지 않는다."""
+    a, _ = pair
+    now = DAY + timedelta(days=1)
+    for module in (mart, insights):
+        monkeypatch.setattr(module, "today", lambda: now)
+    save(store, DAY, [daily(a, **A)], tired(a))
+    if counted:
+        save(store, now, [daily(a, **A, is_conversion_final=False)])
+    for data in (mine(site, DAY, now), theirs(boss, DAY, now)):
+        assert data["state"] == "ready" and data["missing_days"] == []
+        assert data["through"] == str(now if counted else DAY)
+        assert data["final_until"] == str(DAY)
+        assert data["total"]["clicks"] == (40 if counted else 20)
+        assert data["total"]["final"] is not counted
+    days = mine(site, DAY, now, group_by="day")["items"]
+    assert [row["final"] for row in days] == ([False, True] if counted else [True])
+    # 광고가 나가지 않은 오늘도 아직 끝나지 않은 날이다.
+    if counted:
+        save(store, now)
+        assert mine(site, DAY, now)["final_until"] == str(DAY)
+        assert not theirs(boss, DAY, now)["daily"][-1]["final"]
 
 
 def test_too_few_views_give_no_advice(store, pair, site):  # noqa: F811

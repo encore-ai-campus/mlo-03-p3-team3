@@ -19,7 +19,7 @@ from tmi_sns.common.event_log import log_event
 from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError, not_found
 from tmi_sns.db.base import utcnow
-from tmi_sns.modules.accounts.models import User
+from tmi_sns.modules.accounts.models import Profile, User
 from tmi_sns.modules.ads import token
 from tmi_sns.modules.ads.models import (
     AdAccount,
@@ -38,6 +38,7 @@ from tmi_sns.modules.ads.models import (
 )
 from tmi_sns.modules.ads.schemas import AdCreativeView, AdLanding, AdReactions, AdReason, AdSlot
 from tmi_sns.modules.media import storage
+from tmi_sns.modules.media.service import avatar_url
 from tmi_sns.modules.moderation.models import OPEN_REPORT_STATUSES, Report
 from tmi_sns.modules.posts.models import Hashtag, MediaAsset, Post, PostHashtag, PostLike
 from tmi_sns.modules.posts.schemas import PostSummary
@@ -74,6 +75,7 @@ class Candidate(NamedTuple):
     advertiser_id: int
     advertiser_user_id: int
     handle: str
+    avatar_url: str | None
     campaign_id: int
     bid_type: str
     bid_amount: int
@@ -164,6 +166,12 @@ def _load_candidates(db: Session) -> list[Candidate]:
     for target in db.scalars(select(AdGroupTarget).where(AdGroupTarget.ad_group_id.in_(group_ids))):
         targets.setdefault(target.ad_group_id, []).append(target)
     interests = _interest_tags(db)
+    # 광고 카드에 보여 줄 광고주 프로필 사진. 광고주는 몇 되지 않아 한 번에 읽는다.
+    owner_ids = {owner_id for _, _, _, owner_id, *_ in rows}
+    avatars = {
+        profile.user_id: avatar_url(profile)
+        for profile in db.scalars(select(Profile).where(Profile.user_id.in_(owner_ids)))
+    }
 
     found = []
     for creative, group, campaign, owner_id, handle, image_key in rows:
@@ -202,6 +210,7 @@ def _load_candidates(db: Session) -> list[Candidate]:
                 advertiser_id=campaign.advertiser_id,
                 advertiser_user_id=owner_id,
                 handle=handle,
+                avatar_url=avatars.get(owner_id),
                 campaign_id=campaign.id,
                 bid_type=campaign.bid_type,
                 bid_amount=campaign.bid_amount,
@@ -505,6 +514,7 @@ def _view(c: Candidate) -> AdCreativeView:
         landing=AdLanding(
             type=c.landing_type,
             handle=c.handle,
+            avatar_url=c.avatar_url,
             post_id=c.landing_post_id if c.landing_type == "post" else None,
             url=c.landing_url if c.landing_type == "url" else None,
             link_type=c.link_type if c.landing_type == "url" else None,

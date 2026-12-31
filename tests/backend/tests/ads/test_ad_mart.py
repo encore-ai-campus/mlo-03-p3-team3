@@ -17,6 +17,7 @@ import db_daily
 import lake
 import lake_daily
 import pytest
+import today_search
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -46,7 +47,8 @@ def db(split_db, monkeypatch):
         "tmi_ads": (
             "ad_transactions ad_clicks ad_creatives ad_groups ad_campaigns advertisers"
         ).split(),
-        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"],
+        "tmi_admin": ["dq_checks", "dq_check_runs", "activity_hourly", "ad_reach_daily"]
+        + ["detection_policies", "moderation_incidents"],
     }
     with engine.begin() as connection:
         for schema, names in tables.items():
@@ -281,6 +283,35 @@ def test_one_creative_in_two_rows_is_added_up(db):
     assert ("spend", "real:1") not in shown(db, DAY)
 
 
+def watch_clicks(engine, since: datetime, threshold: int = 50) -> None:
+    with engine.begin() as connection:
+        rule = {"rule_code": "N09", "target": "user", "severity": "high", "threshold": threshold}
+        put(connection, "tmi_admin.detection_policies", id=9, is_active=1, created_at=since, **rule)
+
+
+def reviews(engine) -> list[tuple]:
+    names = "target_id, hit_count, observed_value, evidence"
+    query = f"SELECT {names} FROM tmi_admin.moderation_incidents"
+    with engine.connect() as connection:
+        return [(*row[:3], json.loads(row[3])) for row in connection.execute(text(query))]
+
+
+def test_heavy_clickers_wait_for_a_person_only_once(db):
+    first = {"first_at": at(DAY).replace(tzinfo=None), "spend": 500}
+    rows = [
+        {"user_id": 1, "clicks": 5, "seen": 10} | first,
+        {"user_id": 2, "clicks": 5, "seen": 11} | first,  # 45%
+    ]
+    assert mart.open_reviews(db, DAY, rows) == 0  # 정책을 켜지 않았다.
+    watch_clicks(db, at(DAY))
+    assert mart.open_reviews(db, DAY - timedelta(days=1), rows) == 0  # 켜기 전에 끝난 날
+    assert mart.open_reviews(db, DAY, rows) == 1
+    with db.begin() as connection:
+        connection.execute(text("UPDATE tmi_admin.moderation_incidents SET status = 'dismissed'"))
+    assert mart.open_reviews(db, DAY, rows) == 0  # 닫은 사건을 다시 열지 않는다.
+    assert reviews(db) == [(1, 5, 50, {"date": str(DAY), "seen": 10, "spend": 500})]
+
+
 def test_later_days_are_kept_for_scoring():
     days = [DAY + timedelta(days=n) for n in range(28)]
     made = training.split_days(days)
@@ -305,7 +336,7 @@ def test_batch_is_installed():
     batches = re.search(r"batches=\(([^)]*)\)", install)[1].split()
     for job in batches:
         assert (ROOT / f"infra/systemd/tmi-spark-batch@{job}.timer").is_file(), job
-    assert "ad_mart" in batches and "ad_training" not in batches
+    assert {"ad_mart", "ad_training"} <= set(batches)
 
 
 # ---- Spark ----
@@ -775,6 +806,29 @@ def test_advertiser_sees_what_the_request_describes(world, spark, db):
         assert all(ours[there] == row[here] for here, there in same.items())
 
 
+def test_only_valid_clicks_of_members_are_reviewed(world, spark, db):
+    books, second = Books(db), timedelta(seconds=1)
+    watch_clicks(db, at(DAY - timedelta(days=30)))
+
+    def look(user, clicks, total, gap=60 * second, **more):
+        for n in range(total):
+            when, name = at(DAY, 9) + n * gap, f"{user}-{n}"
+            world.seen(when, name, user, **more)
+            if n < clicks:
+                world.ad("clicked", when + second, name, user, **more)
+                if gap > mart.REPEAT_CLICK or n == 0:
+                    books.charge(when + second, name)
+
+    look(1, 5, 8)  # 63%
+    look(2, 5, 12)  # 42%
+    look(3, 4, 4)  # 모두 눌렀지만 횟수가 적다.
+    look(4, 6, 6, gap=10 * second)  # 30초 안에 거듭 눌러 유효한 클릭은 하나다.
+    look(None, 6, 6)  # 비회원은 누구인지 모른다.
+    world.save(days_to(DAY, 9))
+    list(mart.run_day(spark, world.lake, db, DAY))
+    assert reviews(db) == [(1, 5, 62.5, {"date": str(DAY), "seen": 8, "spend": 500})]
+
+
 @pytest.mark.slow
 def test_wrong_money_keeps_the_old_table(world, spark, db, monkeypatch):
     books = Books(db)
@@ -939,3 +993,87 @@ def test_training_rows_know_only_the_past(world, spark, db):
     assert json.loads(raw) == card
     with pytest.raises(SystemExit, match="이미 만들었습니다"):
         training.make(spark, world.lake, days, DAY)
+
+
+@pytest.mark.slow
+def test_today_is_shown_early_and_replaced_at_dawn(world, spark, db, tmp_path, monkeypatch):
+    """낮의 잠정값은 오늘 폴더에만 쓰고, 같은 기록이면 새벽 값과 숫자가 같다."""
+    books, before = Books(db), DAY - timedelta(days=1)
+    past = world.lake
+    for user in range(1, 21):
+        world.seen(at(before, 9), f"old{user}", user)
+        world.seen(at(DAY, 9), f"new{user}", user, creative=1 + user % 2)
+    for name, user, day in (("old1", 1, before), ("new2", 2, DAY), ("new3", 3, DAY)):
+        creative = 1 if day == before else 1 + user % 2
+        world.ad("clicked", at(day, 9.1), name, user, creative=creative)
+        books.charge(at(day, 9.1), name, creative)
+    world.follow(at(DAY, 10), 1)  # 어제 클릭의 전환. 오늘 행에는 넣지 않는다.
+    world.follow(at(DAY, 10), 2)
+    world.save([before])
+    world.media(before)
+    monkeypatch.setattr(mart, "yesterday", lambda: before)
+    list(mart.run_day(spark, past, db, before))
+    settled = shown(db, before)
+    kept = {path: path.stat().st_mtime_ns for path in (tmp_path / "lake").rglob("*.parquet")}
+
+    today = today_search.Today(past, (tmp_path / "today").as_uri(), DAY)
+    world.lake = today
+    world.save([DAY])
+    monkeypatch.setattr(today_search, "yesterday", lambda: before)
+    for _ in range(2):  # 3시간 뒤에 다시 세도 겹치지 않는다.
+        today_search.save_ads(today, db, DAY)
+    early = shown(db, DAY)
+    clicks = [value for (name, _), (value, _) in early.items() if name == "clicks"]
+    assert sum(clicks) == 2 and early["follow_conversions", "real:1"][0] == 1
+    assert all(open_ for (name, _), (_, open_) in early.items() if name != "days")
+    assert shown(db, before) == settled
+    assert kept == {
+        path: path.stat().st_mtime_ns for path in (tmp_path / "lake").rglob("*.parquet")
+    }
+
+    # 자정을 넘기거나 거래 기록이 어긋나면 보이던 값을 그대로 둔다.
+    with monkeypatch.context() as patch:
+        patch.setattr(today_search, "yesterday", lambda: DAY)
+        with pytest.raises(SystemExit, match="끝나"):
+            today_search.save_ads(today, db, DAY)
+        patch.setattr(mart, "ledger_checks", lambda *_: {"DQ-S05": 1})
+        with pytest.raises(SystemExit, match="거래 기록"):
+            today_search.save_ads(today, db, DAY)
+    assert shown(db, DAY) == early
+
+    world.lake = past
+    world.save([DAY])
+    monkeypatch.setattr(mart, "yesterday", lambda: DAY)
+    list(mart.run_day(spark, past, db, DAY))
+    late = shown(db, DAY)
+    assert {key: value for key, (value, _) in late.items()} == {
+        key: value for key, (value, _) in early.items()
+    }
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_ads_are_counted_even_when_search_fails(monkeypatch, tmp_path, ready):
+    """검색을 저장하지 못해도 정리한 광고 기록이 있으면 광고는 센다. 실패는 그대로 알린다."""
+    from unittest.mock import MagicMock
+
+    made = MagicMock()
+    made.has.return_value = ready
+    saved = []
+    for name, value in {
+        "create_engine": lambda _: None,
+        "session": lambda _: MagicMock(),
+        "Lake": lambda *_: None,
+        "Today": lambda *_: made,
+        "recorded": lambda *_: MagicMock(__enter__=lambda _: {}, __exit__=lambda *_: False),
+        "utcnow": lambda: datetime(2026, 12, 10, 3, 20),
+        "yesterday": lambda: DAY - timedelta(days=1),
+        "build": MagicMock(side_effect=SystemExit("검색어 없음")),
+        "save_ads": lambda *_: saved.append(1) or 1,
+    }.items():
+        monkeypatch.setattr(today_search, name, value)
+    for name in ("ANALYTICS_DATABASE_URL", "LAKE_DIR", "TODAY_DIR"):
+        monkeypatch.setenv(name, "x")
+    with pytest.raises(SystemExit, match="검색어"):
+        today_search.main()
+    assert len(saved) == ready
+    made.clear.assert_called_once()

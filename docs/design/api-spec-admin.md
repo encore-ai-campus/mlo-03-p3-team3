@@ -108,6 +108,10 @@
 
 운영자와 관리자는 `GET /api/admin/incidents?source=anomaly_rule`의 `rule=N04` 항목에서 `version`, `window_seconds`, `observed`, `threshold`를 확인합니다. 정책이 없는 건은 `window_seconds`가 null입니다. 검색어와 검색 번호는 제공하지 않습니다.
 
+### 광고 클릭률 정책(N09)
+
+`rule_code=N09`, `target=user`, `window_seconds=86400`으로 저장합니다. `threshold`는 하루에 본 광고 대비 누른 비율이며 1~100(%)입니다. [ad_mart](../../data-pipelines/transforms/AD_MART.md#이상-클릭-검토n09)가 매일 06:00에 검사하고 수동 검사에는 포함하지 않습니다. 사건의 `count`는 유효 클릭 수, `observed`는 비율(%)입니다. `ads`에는 `date`, `seen`(본 광고 수), `spend`(광고비)가 있고 다른 규칙에서는 `null`입니다.
+
 ### GET /api/admin/incidents
 
 쿼리: `status`, `severity`, `source`, `rule_code`, `target_type`, `assignee=me|none`, `from`, `to`, `cursor`.
@@ -292,10 +296,11 @@
 | `fatigue` | 첫 노출과 4번째부터의 유효 노출률 비교. 30% 넘게 떨어지면 `review`가 참. 어느 쪽이든 노출이 50번보다 적으면 `null`(판단하지 않음). `days`는 계산에 쓴 날 수 |
 | `final` | 거짓이면 집계 중. 클릭 뒤 7일이 지나지 않았거나 빠진 날이 있음 |
 | `since`, `final_until` | 자료가 처음 있는 날, 조회 기간에서 전환이 확정된 마지막 날 |
-| `missing_days` | `since`부터 조회 기간 끝까지 집계하지 않은 날 |
+| `through` | 숫자에 넣은 마지막 날. 오늘의 [잠정값](../../data-pipelines/transforms/AD_MART.md#낮의-잠정값)이 있으면 오늘, 없으면 어제 |
+| `missing_days` | `since`부터 조회 기간 끝까지 집계하지 않은 날. 오늘은 넣지 않음 |
 | `state` | `ready`, `partial`(빠진 날 있음), `missing`(자료 없음), `unavailable`(조회 실패) |
 
-- 관리자 응답에만 있는 값: `reach`와 `frequency`는 `ad_reach_daily`의 실제 회원으로 세고, 가상 회원과 구분 불가에서는 `null`이다. `net_charges`는 금액이 남은 노출 수다. `review_count`는 이상 클릭 거르기(ADS-F4)를 만들 때까지 `null`이다.
+- 관리자 응답에만 있는 값: `reach`와 `frequency`는 `ad_reach_daily`의 실제 회원으로 세고, 가상 회원과 구분 불가에서는 `null`이다. `net_charges`는 금액이 남은 노출 수다.
 - `GET /api/admin/ad-creatives/{id}/related-reports`는 admin, operator에게 광고주 계정과 연결 게시글의 미처리 신고 건수만 제공한다. 소재 자체 신고로 집계하지 않는다. 최근 변경 사유는 기존 audit 조회 권한을 따른다.
 
 ## 4. 실험 관리 (experiments, P1)

@@ -43,6 +43,11 @@ if [[ $1 == -w ]]; then
     echo lock
     [[ $FAIL != lock ]] || exit 1
     : > locked
+elif [[ $1 == -n ]]; then
+    [[ $* == "-n -E 75 batch.lock timeout 20m "* ]] || exit 2
+    [[ $FAIL != busy ]] || exit 75
+    shift 6
+    exec "$@"
 else
     [[ $1 == batch.lock ]] || exit 2
     echo manual
@@ -79,6 +84,7 @@ if [[ $TZ == UTC ]]; then [[ -e /dev/fd/9 ]] || exit 2; fi
 script=${5##*/}
 shift 5
 echo "submit $TZ $IS_BACKFILL $script" "$@"
+[[ $FAIL != submit ]]
 """,
     )
 
@@ -187,6 +193,13 @@ def test_manual_arguments_and_backfill_flag(run, job, args, backfill):
         "manual",
         " ".join(["submit", "Asia/Seoul", backfill, f"{job}.py", *args]),
     ]
+
+
+def test_daytime_run_is_skipped_while_another_batch_is_running(run):
+    assert run("today_search") == ["submit Asia/Seoul 0 today_search.py"]
+    assert run("today_search", fail="busy") == ["Another batch is running, skipped"]
+    with pytest.raises(subprocess.CalledProcessError):
+        run("today_search", fail="submit")
 
 
 def test_date_range_is_backfilled_in_order(run):

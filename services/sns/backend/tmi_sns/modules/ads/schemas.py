@@ -10,6 +10,8 @@ from tmi_sns.modules.posts.schemas import PostPage
 class AdLanding(BaseModel):
     type: Literal["profile", "post", "url"]
     handle: str
+    # 광고주 계정의 프로필 사진. 없으면 null
+    avatar_url: str | None = None
     post_id: int | None = None
     # type이 url일 때 여는 외부 주소(https)
     url: str | None = None

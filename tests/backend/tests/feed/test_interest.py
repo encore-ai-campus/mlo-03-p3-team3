@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from tests.feed.test_recommend import add_posts, all_ids, read
 from tests.helpers import signed_up
-from tmi_sns.core.config import load_settings, settings
+from tmi_sns.core.config import Settings, load_settings, settings
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.feed import interest, recommend
 from tmi_sns.modules.posts.models import Hashtag, Post, PostHashtag
@@ -199,14 +199,22 @@ def test_missing_table_keeps_the_feed_and_hides_the_tags(
     assert other_client.get(URL).json() == {"items": []}
 
 
-@pytest.mark.parametrize(("value", "ok"), [("", True), ("50", True), ("-1", False), ("51", False)])
+@pytest.mark.parametrize(
+    ("value", "ok"), [("", True), ("0", True), ("50", True), ("-1", False), ("51", False)]
+)
 def test_percent_is_checked_at_start(monkeypatch, value, ok):
     monkeypatch.setenv("FEED_INTEREST_PERCENT", value)
     if ok:
-        assert load_settings().feed_interest_percent == int(value or 0)
+        assert load_settings().feed_interest_percent == int(value or 10)
     else:
         with pytest.raises(RuntimeError, match="FEED_INTEREST_PERCENT"):
             load_settings()
+
+
+def test_interest_is_on_by_default(monkeypatch):
+    monkeypatch.delenv("FEED_INTEREST_PERCENT", raising=False)
+    assert load_settings().feed_interest_percent == 10
+    assert Settings.feed_interest_percent == 10
 
 
 # ---- 내가 쓴 글의 태그 ----

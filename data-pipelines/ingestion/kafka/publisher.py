@@ -100,6 +100,8 @@ CDC_COMMENT_TYPES = (
 
 BATCH = 200
 IDLE_SECONDS = 0.5
+# 도착 확인을 모으는 시간. Debezium이 모두 보낼 때만 길게 모아 읽은 위치를 덜 저장한다.
+ACK_SECONDS = 5
 RETRY_SECONDS = 5
 REPORT_SECONDS = 60
 CLEAN_SECONDS = 600
@@ -274,7 +276,9 @@ def mark_cdc_delivered(db: Connection, consumer: Consumer) -> None:
     """Kafka에 이미 도착한 행만 확인한다. 값은 읽거나 다시 발행하지 않는다."""
     delivered = []
     offsets = {}
-    for record in consumer.consume(num_messages=BATCH, timeout=0.1):
+    # Python도 보내는 동안에는 발행이 늦어지지 않게 짧게 기다린다.
+    wait = ACK_SECONDS if settings.outbox_cdc_all_min_id else 0.1
+    for record in consumer.consume(num_messages=BATCH, timeout=wait):
         if error := record.error():
             raise KafkaException(error)
         headers = dict(record.headers() or ())

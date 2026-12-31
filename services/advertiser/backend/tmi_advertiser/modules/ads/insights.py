@@ -1,5 +1,6 @@
 """요청서 4의 소재별 성과. Spark(ad_mart)가 매일 activity_hourly에 넣은 숫자를 더하기만 한다.
 
+오늘은 낮에 3시간마다 넣은 잠정값(today_ads)이 있을 때만 넣고, 없으면 빠진 날로 세지 않는다.
 숫자의 뜻은 docs/design/api-spec-admin.md 3.7절에 있다. 관리자 화면(ads/admin/mart.py)도 같은
 행을 읽으므로 같은 소재와 기간이면 값이 같다.
 """
@@ -15,6 +16,7 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from tmi_advertiser.db.base import utcnow
 from tmi_advertiser.modules.ads.billing import kst_start
 from tmi_advertiser.modules.ads.models import AdCampaign, AdCreative, AdGroup
 from tmi_advertiser.modules.ads.states import KST, image_url
@@ -111,6 +113,10 @@ def kst_day(value: datetime | str) -> date:
     return (value + KST).date()
 
 
+def today() -> date:
+    return kst_day(utcnow())
+
+
 def _numbers(db: Session, key: str, metrics: Iterable[str], owners: list[str], span: dict) -> dict:
     query = text(NUMBERS.format(key=key, period=PERIOD)).bindparams(
         *(bindparam(name, expanding=True) for name in ("days", "metrics", "owners"))
@@ -147,6 +153,7 @@ def read(
         "other_has_data": False,
         "since": None,
         "final_until": None,
+        "through": None,
         "missing_days": [],
         "total": None,
         "items": [],
@@ -194,9 +201,15 @@ def read(
         return {"state": "unavailable"} | empty
     since = since and kst_day(since)
     # 자료가 시작되기 전의 날은 빠진 날이 아니다.
-    every = [day for day in every if since and day >= since]
+    every = [day for day in every if since and day >= since and (day < today() or day in done)]
+    open_day = {today()} & done
     missing = [day for day in every if day not in done]
-    head = {"since": since, "missing_days": missing, "other_has_data": other}
+    head = {
+        "through": every[-1] if every else None,
+        "since": since,
+        "missing_days": missing,
+        "other_has_data": other,
+    }
     if not done:
         return empty | head | {"state": "missing"}
 
@@ -233,21 +246,25 @@ def read(
                 ),
                 "name": name,
                 "image_url": image,
-                **measure(row, 1 if group_by == "day" else len(done), not missing),
+                **measure(
+                    row,
+                    1 if group_by == "day" else len(done),
+                    not missing and not (open_day if group_by != "day" else {k} & open_day),
+                ),
             }
         )
     if group_by == "day":
         items.sort(key=lambda item: item["date"], reverse=True)
     else:
         items.sort(key=lambda item: (-item["served"], item["id"]))
-    pending = {kst_day(k) for k, row in by_day.items() if row.pending}
+    pending = {kst_day(k) for k, row in by_day.items() if row.pending} | open_day
     return (
         empty
         | head
         | {
             "state": "partial" if missing else "ready",
             "final_until": _final_until(every, done, pending),
-            "total": measure(total, len(done), not missing) if items else None,
+            "total": measure(total, len(done), not missing and not open_day) if items else None,
             "items": items,
         }
     )

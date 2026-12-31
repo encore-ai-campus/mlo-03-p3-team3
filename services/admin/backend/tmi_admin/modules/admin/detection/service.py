@@ -49,6 +49,7 @@ def queue(db, user, source, status, severity, assignee, cursor, limit, number=No
                 "threshold": i.threshold_value,
                 "window_seconds": p.window_seconds if p else None,
                 "count": i.hit_count,
+                "ads": i.evidence if p and p.rule_code == "N09" else None,
                 "created_at": timestamp(i.detected_at),
             }
             for i, p in items
@@ -104,8 +105,8 @@ def scan(db, user):
         .where(
             DetectionPolicy.is_active.is_(True),
             DetectionPolicy.window_seconds > 0,
-            # 검색 완료 기록은 DB 수동 검사에 없으므로 Spark에서만 센다.
-            DetectionPolicy.rule_code != "N04",
+            # 검색과 광고 노출 기록은 DB 수동 검사에 없으므로 Spark에서만 센다.
+            DetectionPolicy.rule_code.not_in(("N04", "N09")),
         )
         .order_by(DetectionPolicy.id)
         .with_for_update()

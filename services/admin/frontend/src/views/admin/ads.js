@@ -72,8 +72,9 @@ export function settleText(data) {
 }
 
 const DAY = 86400000
-// 성과는 하루가 끝난 뒤 집계한다. 한국 시간 어제까지 days일을 고른다.
-export function reportRange(days, now = Date.now()) {
+// 성과는 하루가 끝난 뒤 확정한다. 한국 시간 어제까지 days일을 고른다.
+// withToday면 낮에 3시간마다 넣는 오늘의 잠정값도 더 본다. 아직 없으면 서버가 어제까지만 센다.
+export function reportRange(days, now = Date.now(), withToday = false) {
   const today = Math.floor((now + 9 * 3600000) / DAY) * DAY - 9 * 3600000
-  return { from: new Date(today - days * DAY).toISOString(), to: new Date(today).toISOString() }
+  return { from: new Date(today - days * DAY).toISOString(), to: new Date(withToday ? today + DAY : today).toISOString() }
 }
