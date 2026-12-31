@@ -12,6 +12,9 @@ DLQ_TOPIC = "tmi.dlq.quarantined.v1"
 FORMAT_ATTEMPTS = 3
 BATCH_SIZE = 200
 BATCH_SECONDS = 20
+# 한 묶음을 모으는 시간. 묶음마다 읽은 위치를 저장하므로 짧으면 저장이 잦아진다.
+# 종료 신호도 이 시간만큼 늦게 처리될 수 있다.
+POLL_SECONDS = 5
 DLQ_TIMEOUT_MS = 5_000
 logger = logging.getLogger(__name__)
 
@@ -156,7 +159,7 @@ def run(consumer, producer, topic: str, handler, stopping) -> None:
         consumer.subscribe([topic])
         while not stopping():
             # 다음 consume에서 리밸런스 콜백을 처리하기 전에 현재 묶음의 동기 커밋을 끝낸다.
-            messages = consumer.consume(num_messages=BATCH_SIZE, timeout=1)
+            messages = consumer.consume(num_messages=BATCH_SIZE, timeout=POLL_SECONDS)
             if process_batch(consumer, producer, messages, handler, stopping):
                 sleep(1)
     finally:
