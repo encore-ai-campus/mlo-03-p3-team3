@@ -165,6 +165,7 @@ def test_lake_daily_runs_before_the_batches_that_read_clean():
         path.stem
         for path in (ROOT / "data-pipelines/transforms").glob("*.py")
         if re.search(r"^\s*from silver import", path.read_text("utf-8"), re.M)
+        and path.stem != "late"  # 배치가 함께 쓰는 함수다.
     ]
     daily = {"members_daily", "trend_daily", "usage_daily", "ad_mart", "feed_daily", "safety_daily"}
     assert set(readers) == daily | {"creator_weekly"}
@@ -458,9 +459,10 @@ def test_batches_run_from_start_to_finish(spark, store, ready, monkeypatch):
     monkeypatch.setenv("ANALYTICS_DATABASE_URL", "unused")
     monkeypatch.setattr("sys.argv", ["batch"])
     monkeypatch.setattr(type(spark), "stop", lambda _spark: None)
+    monkeypatch.setattr("daily.create_engine", lambda _url: ready)
+    monkeypatch.setattr("late.yesterday", lambda: DAY)
     for job in (members, trend, usage):
-        monkeypatch.setattr(job, "yesterday", lambda: DAY)
-        monkeypatch.setattr(job, "create_engine", lambda _url: ready)
+        monkeypatch.setattr(job, "yesterday", lambda: DAY, raising=False)
         job.main()
         runs = [run for run in rows(ready, "pipeline_runs") if run["job"] == job.JOB]
         found = {(run["partition_dt"], run["status"], run["is_backfill"]) for run in runs}

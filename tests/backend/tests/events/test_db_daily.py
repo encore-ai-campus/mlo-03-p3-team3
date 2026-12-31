@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import creator_weekly
+import daily
 import db_daily as job
 import lake
 import lake_daily
@@ -208,8 +209,8 @@ def test_a_past_day_is_never_copied_from_todays_database(monkeypatch, copied):
     monkeypatch.setenv("LAKE_DIR", "hdfs:///")
     monkeypatch.setattr("sys.argv", ["db_daily", "--date", "2026-12-29"])
     monkeypatch.setattr(job, "yesterday", lambda: DAY)
-    monkeypatch.setattr(job, "recorded", lambda *args: nullcontext({}))
-    monkeypatch.setattr(job, "session", lambda name: SimpleNamespace(stop=lambda: None))
+    monkeypatch.setattr(daily, "recorded", lambda *args: nullcontext({}))
+    monkeypatch.setattr(daily, "session", lambda name: SimpleNamespace(stop=lambda: None))
     monkeypatch.setattr(job, "Lake", lambda *args: SimpleNamespace(has=lambda *args: copied))
     monkeypatch.setattr(job, "run_day", lambda *args: ran.append(args[-1]) or {})
     if copied:
