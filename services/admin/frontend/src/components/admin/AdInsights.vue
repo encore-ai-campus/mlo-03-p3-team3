@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useResource } from '../../api/admin/resource'
-import { AD_UNITS, childLevel, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows, tiredText } from '../../views/admin/ads'
+import { AD_UNITS, childLevel, freshness, isTired, missingDays, pendingText, reportRange, rowName, settleText, sortRows, tiredText } from '../../views/admin/ads'
 import { when } from '../../views/admin/format'
 import { display } from '../../views/admin/numbers'
 import LiveBadge from './LiveBadge.vue'
@@ -23,7 +23,7 @@ const { data, busy, error, reload } = useResource(() => {
   return 'admin/ads/reports/mart?' + period.value + '&level=' + level.value + '&audience=' + audience.value + (parent ? '&parent_id=' + parent.id : '')
 }, () => props.revision)
 
-const jobs = { ad_performance: '간단 집계', ad_mart: '상세 집계' }
+const jobs = { ad_performance: '전체 성과', ad_mart: '회원 구분 성과' }
 const states = { missing: '미집계', running: '진행 중', success: '완료', failed: '실패', error: '오류', pass: '통과', fail: '불일치' }
 const checks = { 'DQ-S05': '원장 잔액', 'DQ-S06': '클릭 과금', 'DQ-S09': '노출별 금액', 'DQ-U05': '노출 중복' }
 const utc = value => value.endsWith('Z') ? value : value + 'Z'
@@ -35,10 +35,10 @@ const missing = computed(() => missingDays(data.value))
 const cards = computed(() => [
   { name: '유효 클릭', value: total.value.clicks, unit: '건', hint: `무효 ${display(total.value.invalid)} · 그중 거듭 누름 ${display(total.value.repeated + (total.value.duplicated ?? 0))}` },
   { name: '전환', value: total.value.conversions, unit: '건', hint: `팔로우 ${display(total.value.follows)} · 좋아요 ${display(total.value.likes)}` },
-  { name: '가상 광고비', value: total.value.spend, unit: '원', hint: total.value.spend == null ? 'CPM이 섞여 금액 기록 없음' : '무효 클릭 제외' },
-  { name: '전환당 가상 비용', value: total.value.cpa, unit: '원', hint: `전환율 ${display(total.value.cvr)}${total.value.cvr == null ? '' : '%'}` },
+  { name: '광고비(가상)', value: total.value.spend, unit: '원', hint: total.value.spend == null ? 'CPM이 섞여 금액 기록 없음' : '무효 클릭 제외' },
+  { name: '전환당 비용(가상)', value: total.value.cpa, unit: '원', hint: `전환율 ${display(total.value.cvr)}${total.value.cvr == null ? '' : '%'}` },
 ])
-const SERIES = { clicks: ['유효 클릭', '건'], follows: ['팔로우', '건'], likes: ['좋아요', '건'], conversions: ['전환', '건'], spend: ['가상 광고비', '원'] }
+const SERIES = { clicks: ['유효 클릭', '건'], follows: ['팔로우', '건'], likes: ['좋아요', '건'], conversions: ['전환', '건'], spend: ['광고비(가상)', '원'] }
 const series = ref('clicks')
 // 빠진 날은 0이 아니라 값이 없는 막대로 남긴다.
 const trend = computed(() => [...(data.value?.daily ?? []), ...missing.value.map(date => ({ date }))]
@@ -47,8 +47,8 @@ const trend = computed(() => [...(data.value?.daily ?? []), ...missing.value.map
 
 // 처음에는 판단에 쓰는 열만 보이고, 나머지는 묶음을 바꿔 본다.
 const VIEWS = {
-  result: ['성과', { clicks: '유효 클릭', follows: '팔로우', likes: '좋아요', cvr: '전환율(%)', spend: '가상 광고비(원)', fatigue_drop: '소재 교체' }],
-  cost: ['비용', { conversions: '전환', spend: '가상 광고비(원)', cpa: '전환당 비용(원)', net_charges: '광고비를 받은 클릭', cpc: '클릭당 비용(원)' }],
+  result: ['성과', { clicks: '유효 클릭', follows: '팔로우', likes: '좋아요', cvr: '전환율(%)', spend: '광고비(가상, 원)', fatigue_drop: '소재 교체' }],
+  cost: ['비용', { conversions: '전환', spend: '광고비(가상, 원)', cpa: '전환당 비용(가상, 원)', net_charges: '광고비를 받은 클릭', cpc: '클릭당 비용(가상, 원)' }],
   reach: ['노출', { served: '내보냄', exposed: '화면에 나옴', viewable: '유효 노출', reach: '본 회원', frequency: '회원당 횟수', ctr: '클릭률(%)', fatigue_drop: '반복 노출 하락(%)', match_rate: '관심사 일치(%)', hide_rate: '숨김(%)' }],
   clicks: ['클릭 점검', { recorded_clicks: '전체 클릭', clicks: '유효', invalid: '무효', repeated: '반복', duplicated: '같은 노출 중복', reversed: '과금 취소' }],
 }
@@ -129,7 +129,7 @@ watch(level, () => {
   <RequestStatus :busy="busy" :error="error" @retry="reload" />
   <template v-if="data">
     <div v-if="data.state === 'unavailable'" class="panel line" role="alert">광고 성과 자료를 읽지 못했습니다. <button @click="reload">다시 시도</button></div>
-    <p v-else-if="data.state === 'unconfigured'" class="panel"><span class="tag warn">연결 전</span> 상세 집계 자료가 아직 연결되지 않았습니다. 아래 간단 집계는 볼 수 있습니다.</p>
+    <p v-else-if="data.state === 'unconfigured'" class="panel"><span class="tag warn">연결 전</span> 회원 구분 성과 자료가 아직 연결되지 않았습니다. 아래 전체 성과는 볼 수 있습니다.</p>
     <p v-else-if="data.state === 'missing'" class="panel"><span class="tag warn">집계 전</span> 이 기간은 아직 집계되지 않았습니다. 0건이라는 뜻이 아닙니다.<template v-if="data.since"> 자료는 {{ data.since }}부터 있습니다.</template></p>
     <template v-else>
       <p v-if="missing.length" class="panel"><span class="tag warn">수집 늦음</span> {{ missing.length }}일이 집계되지 않아 실제보다 적게 보입니다. {{ missing.join(', ') }}</p>
@@ -138,6 +138,7 @@ watch(level, () => {
         <MetricCards :items="cards" />
         <small>{{ settleText(data) }}<template v-if="data.since"> · 자료는 {{ data.since }}부터 있습니다</template> · 전환은 유효 클릭 후 7일 이내의 팔로우나 좋아요이며, 둘 다 하면 먼저 한 것만 셉니다. 금액은 모두 가상 금액입니다.</small>
         <SeriesPanel v-if="data.daily" :title="'날짜별 ' + SERIES[series][0]" :unit="SERIES[series][1]" :rows="trend" :compare="false">
+          <small v-if="pendingText(trend, missing.length)">{{ pendingText(trend, missing.length) }}</small>
           <div class="segment" role="group" aria-label="추이 지표"><button v-for="([title], key) in SERIES" :key="key" :aria-pressed="series === key" @click="series = key">{{ title }}</button></div>
         </SeriesPanel>
         <article class="panel stack">

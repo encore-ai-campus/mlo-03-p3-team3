@@ -12,7 +12,7 @@ const emit = defineEmits(['expired'])
 const today = lastDays(1).until
 const yesterday = lastDays(2).from
 const last = computed(() => props.until < today ? props.until : yesterday)
-const wanted = ref('virtual')
+const wanted = ref('')
 const data = ref(null)
 const days = ref([])
 const pair = ref([])
@@ -36,6 +36,8 @@ const missing = computed(() => missingDays(data.value))
 const settle = computed(() => settleText({ ...data.value, items: sides.value }, last.value))
 // audience가 없는 옛 응답은 실제 회원만 센 것이다.
 const audience = computed(() => data.value?.audience ?? 'real')
+// 지금 보는 회원의 자료가 없을 때, 다른 쪽에는 있는지 알려 준다.
+const elsewhere = computed(() => data.value?.other_has_data ? ` ${AUDIENCES[audience.value === 'real' ? 'virtual' : 'real']} 자료는 있어요.` : '')
 const verdict = computed(() => judge(...sides.value))
 const others = computed(() => items.value.filter(row => row.fatigue?.review && !pair.value.includes(row.creative_id)))
 const bars = computed(() => sides.value.some(row => row.follows != null)
@@ -65,8 +67,8 @@ const won = (row, key) => sides.value.length === 2 && clearWinner(...sides.value
     <div v-if="error || data?.state === 'unavailable'" class="alert retry" role="alert">{{ error || '소재 비교 자료를 읽지 못했어요.' }} <button class="btn line" @click="load">다시 시도</button></div>
     <div v-else-if="!data" class="skeleton loading" role="status" aria-label="소재 비교를 불러오는 중"></div>
     <p v-else-if="data.state === 'unconfigured'" class="quiet">소재 비교는 준비하고 있어요. 아래 숫자는 그대로 볼 수 있어요.</p>
-    <p v-else-if="data.state === 'missing'" class="quiet">이 기간에는 아직 집계된 자료가 없어요. {{ data.since ? `자료는 ${dayText(data.since)}부터 있어요.` : '하루가 끝나면 다음 날 아침에 집계해요.' }}</p>
-    <p v-else-if="!sides.length" class="quiet">이 기간에 {{ AUDIENCES[audience] }}에게 나간 광고가 없어요.</p>
+    <p v-else-if="data.state === 'missing'" class="quiet">이 기간에는 아직 집계된 자료가 없어요. {{ data.since ? `자료는 ${dayText(data.since)}부터 있어요.` : '하루가 끝나면 다음 날 아침에 집계해요.' }}{{ elsewhere }}</p>
+    <p v-else-if="!sides.length" class="quiet">이 기간에 {{ AUDIENCES[audience] }}에게 나간 광고가 없어요.{{ elsewhere }}</p>
     <div v-else :class="{ stale: busy }">
       <p class="who"><strong>{{ AUDIENCES[audience] }}</strong> <span class="sub">{{ dayText(data.since > from ? data.since : from) }}부터 {{ dayText(last) }}까지</span></p>
       <ul v-if="totals" class="totals num"><li v-for="[label, value, hint] in totals" :key="label"><span class="sub">{{ label }}</span><strong>{{ value }}</strong><small>{{ hint }}</small></li></ul>

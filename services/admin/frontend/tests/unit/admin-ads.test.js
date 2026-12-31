@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { campaignSteps, childLevel, decisions, freshness, isTired, missingDays, reportRange, rowName, settleText, sortRows, stopSteps, targetText, tiredText } from '../../src/views/admin/ads'
+import { campaignSteps, childLevel, decisions, freshness, isTired, missingDays, pendingText, reportRange, rowName, settleText, sortRows, stopSteps, targetText, tiredText } from '../../src/views/admin/ads'
 
 it('심사 상태마다 할 수 있는 결정만 준다', () => {
   const keys = status => decisions(status).map(([key]) => key)
@@ -83,4 +83,12 @@ it('소재를 바꿀 때인지는 서버의 판단을 먼저 따른다', () => {
   expect(isTired({ fatigue_drop: 42.5 })).toBe(true)
   expect(isTired({ fatigue: null, fatigue_drop: null })).toBe(false)
   expect([{ fatigue_drop: 42.5 }, { fatigue_drop: 6 }, { fatigue_drop: null }].map(tiredText)).toEqual(['바꿀 때', '이상 없음', '판단 전'])
+})
+
+it('빗금 막대가 언제 확정되는지 적는다', () => {
+  const bar = (label, provisional, value = 3) => ({ label, provisional, value })
+  expect(pendingText([bar('2026-12-29', true), bar('2026-12-30', true)], 0)).toBe('모두 집계 중, 1월 8일쯤 확정')
+  expect(pendingText([bar('2026-12-20', false), bar('2026-12-30', true)], 0)).toBe('빗금은 집계 중, 1월 8일쯤 확정')
+  expect(pendingText([bar('2026-12-29', true), { label: '2026-12-30' }], 1)).toBe('모두 집계 중, 빠진 날이 채워진 뒤 확정')
+  expect(pendingText([bar('2026-12-20', false)], 0)).toBe('')
 })

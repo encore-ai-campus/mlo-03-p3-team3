@@ -65,7 +65,7 @@ const results = computed(() => [
         </dl>
         <p v-if="data.aggregation === 'unavailable'" class="alert">노출과 클릭을 조회하지 못했어요.</p>
         <p v-else-if="!data.results" class="sub">본 횟수와 클릭은 집계가 끝나면 채워져요.</p>
-        <p v-else class="sub">실제 회원과 가상 회원을 구분하지 않은 집계입니다.</p>
+        <p v-else class="sub">본 횟수와 클릭은 시뮬레이션을 뺀 회원만 세요. 내보낸 횟수와 광고비는 모든 회원이에요.</p>
       </div>
     </div>
 

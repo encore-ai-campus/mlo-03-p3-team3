@@ -33,6 +33,15 @@ export const rowName = (unit, row) => row.id == null ? '미연결' : row.name ||
 export const missingDays = data => (data?.missing_days ?? []).filter(day => !data.since || day >= data.since)
 // 4번째부터 유효 노출률이 30% 넘게 떨어진 소재. 옛 응답에는 하락률만 있다.
 export const isTired = row => row.fatigue?.review ?? row.fatigue_drop > 30
+// 막대가 빗금인 까닭. 다음 날까지 누를 수 있고 7일을 기다린 뒤 아침에 집계하므로 마지막 날에서 9일 뒤에 확정된다.
+export function pendingText(rows, missing) {
+  const waiting = rows.filter(row => row.provisional)
+  if (!waiting.length) return ''
+  const head = waiting.length === rows.filter(row => row.value != null).length ? '모두 집계 중' : '빗금은 집계 중'
+  if (missing) return head + ', 빠진 날이 채워진 뒤 확정'
+  const day = new Date(Date.parse(waiting.at(-1).label) + 9 * DAY)
+  return `${head}, ${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일쯤 확정`
+}
 // 소재 교체 칸의 글자. 값이 없으면 문제없음이 아니라 판단 전이다.
 export const tiredText = row => isTired(row) ? '바꿀 때' : row.fatigue_drop == null ? '판단 전' : '이상 없음'
 export const AD_UNITS = { advertiser: '광고주', campaign: '캠페인', group: '그룹', creative: '소재' }

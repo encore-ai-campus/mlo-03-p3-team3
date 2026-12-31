@@ -35,10 +35,10 @@ const missing = computed(() => data.value?.freshness.missing_days ?? [])
     </div>
     <AdInsights v-model:level="level" :days="days" :revision="revision" />
     <details class="stack simple">
-    <summary>간단 집계 보기 · 실제 회원과 가상 회원을 합친 숫자</summary>
+    <summary>전체 성과(회원 구분 없음)</summary>
     <div class="line">
-      <small>위 광고 성과는 회원을 나누고 팔로우와 좋아요까지 셉니다. 이 표는 회원을 나누지 않은 노출과 클릭만 있어 숫자가 다릅니다.</small>
-      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />간단 집계 CSV</a>
+      <small>내보냄은 모든 회원, 나머지는 시뮬레이션을 뺀 회원 기준입니다. 팔로우와 좋아요는 없고 세는 기준이 달라 위 광고 성과와 숫자가 다릅니다.</small>
+      <a v-if="role === 'admin' && data?.rows.length" download class="with-icon" :href="'/api/admin/ads/reports/export?' + query"><ConsoleIcon name="download" />전체 성과 CSV</a>
     </div>
     <small>비용은 단가로 계산한 값입니다. 실제 가상 거래는 광고비 메뉴에서 확인하세요.</small>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
