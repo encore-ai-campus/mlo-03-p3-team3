@@ -123,7 +123,7 @@ Hive의 Parquet 표는 한 행만 고칠 수 없습니다. **값이 바뀐 날�
 
 **백업하지 않고 다시 등록합니다.** Metastore에는 표 이름, 열, 폴더, 날짜만 있고 모두 HDFS 폴더와 [표 목록](../../contracts/lake/tables.json)에서 다시 만듭니다. 데이터는 HDFS에 그대로 있습니다. 손으로 만든 표나 뷰를 Metastore에만 두면 되살릴 수 없으므로 만들지 않습니다.
 
-1. Hive 서버에서 `tmi-hive-metastore`를 멈추고, 빈 `hive_metastore` 데이터베이스를 만들어 `schematool -dbType mysql -initSchema`로 초기화한 뒤 다시 켭니다. 망가진 데이터베이스는 다시 등록이 끝날 때까지 이름만 바꿔 둡니다.
+1. Hive 서버에서 `tmi-hive-metastore`를 멈춥니다. 새 이름의 빈 데이터베이스(`CHARACTER SET latin1`)를 만들어 기존 계정에 권한을 주고, 접속 주소(`javax.jdo.option.ConnectionURL`)를 그쪽으로 바꿉니다. 주소는 `hive-site.xml`과 systemd 추가 설정에 함께 있을 수 있어 둘 다 봅니다. `schematool -dbType mysql -initSchema`로 초기화한 뒤 다시 켭니다. 망가진 데이터베이스는 다시 등록이 끝날 때까지 지우지 않습니다.
 2. `gateway`의 Spark가 새 Metastore를 보는지 확인합니다. `spark.hadoop.hive.metastore.uris`가 없으면 Spark가 자기 폴더에 임시 Metastore를 만들어, 등록에 성공한 것처럼 보입니다.
 3. `hive_daily`와 같은 환경 변수(`HIVE_TABLES`, `HIVE_LAKE_BASE`, `HIVE_APPLY=1`)로 남아 있는 날을 앞에서부터 등록합니다.
 
