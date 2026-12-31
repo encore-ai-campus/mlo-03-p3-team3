@@ -33,7 +33,7 @@ document.addEventListener('keydown',dismiss)
 onUnmounted(()=>{document.removeEventListener('click',dismiss); document.removeEventListener('keydown',dismiss)})
 window.addEventListener('admin-changed',reload)
 onUnmounted(()=>window.removeEventListener('admin-changed',reload))
-// 완료 안내는 어느 화면에서든 위쪽 알림 하나로 보여 준다. 긴 문장은 조금 더 오래 둔다.
+// 완료 안내는 어느 화면에서든 SNS와 같이 아래쪽 알림 하나로 보여 준다. 긴 문장은 조금 더 오래 둔다.
 const toast=ref('')
 let toastTimer
 provide('notify',message=>{
@@ -62,7 +62,7 @@ watch(page,async()=>{
 <template>
   <div class="ops" @keydown.esc="expanded=false">
     <div class="toast" role="status">
-      <p v-if="toast"><ConsoleIcon name="check" :size="20" />{{ toast }}</p>
+      <p v-if="toast"><ConsoleIcon name="check" :size="18" />{{ toast }}</p>
     </div>
     <aside>
       <div class="brand">tmi<span>.</span><small>통합 관제</small></div>
