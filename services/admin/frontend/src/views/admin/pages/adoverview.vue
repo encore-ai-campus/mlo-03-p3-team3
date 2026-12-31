@@ -107,5 +107,5 @@ li { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items
 li:last-child { border-bottom: 0; }
 li small { display: block; }
 .tag { justify-self: start; }
-@media (min-width: 1051px) { .side { position: sticky; top: 16px; max-height: 94vh; overflow: auto; } }
+@media (min-width: 1051px) { .side { position: sticky; top: 85px; max-height: calc(100dvh - 101px); overflow: auto; } }
 </style>

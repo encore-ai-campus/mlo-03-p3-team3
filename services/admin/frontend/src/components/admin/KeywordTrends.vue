@@ -30,7 +30,7 @@ const peak = computed(() => Math.max(1,...rows.value.map(r => r.item?.doc_count 
     </div>
     <p v-if="error || info?.state==='error'" role="alert">집계 자료를 확인하지 못했습니다. <button @click="reload">다시 시도</button></p>
     <small v-if="busy">구간별 집계를 읽고 있습니다.</small>
-    <template v-else-if="info">
+    <template v-else-if="info && info.state!=='error'">
       <small>{{ data.granularity==='day' ? '완료된 한국 날짜' : '완료된 한 시간' }} · {{ states[info.state] }} · 마지막 계산 {{ when(info.computed_at) }} · 기준 {{ when(info.as_of) }}
         <b v-if="info.lag_seconds"> · {{ Math.ceil(info.lag_seconds / 60) }}분 지연</b>
       </small>

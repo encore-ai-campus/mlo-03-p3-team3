@@ -59,6 +59,16 @@ function search() {
   applied.value = query.value.trim()
   page.value = 1
 }
+// 상태 칸: 처리할 것만 색 딱지로 두고, 정상·완료는 글자로, 끝난 것은 흐린 글자로 낮춘다.
+const PLAIN = ['active','approved','actioned']
+const QUIET = ['upheld','reversed','dismissed','rejected','excluded','withdrawn','deleted','ended','paused','draft','not_started']
+function mark(field,value) {
+  if (!['status','review_status','delivery_status'].includes(field)) return ''
+  const state = String(value ?? '').toLowerCase()
+  if (tone(state) === 'warn') return ['tag','warn']
+  if (field === 'delivery_status' && state === 'active') return 'tag'
+  return PLAIN.includes(state) ? '' : QUIET.includes(state) ? 'quiet' : 'tag'
+}
 function display(field,value) {
   if (field.endsWith('_at')) return when(value)
   if (['status','review_status','delivery_status','role','action','reason_code','target_type'].includes(field)) return named(value)
@@ -111,10 +121,10 @@ async function changed(message) {
         <tbody><tr v-for="row in shown.items" :key="row.id" :class="{picked:row.id===selected?.id}">
           <td v-for="(name,field) in visible" :key="field" :data-title="name" :class="{number:NUMBERS.includes(field)}">
             <slot :name="'cell-'+field" :row="row">
-              <span :class="['status','review_status','delivery_status'].includes(field) ? ['tag',tone(row[field])] : ''">{{ display(field,row[field]) }}</span>
+              <span :class="mark(field,row[field])">{{ display(field,row[field]) }}</span>
             </slot>
           </td>
-          <td class="act"><button :aria-label="title+' '+row.id+' 상세'" :aria-expanded="row.id===selected?.id" @click="open(row)">보기</button></td>
+          <td class="act"><button :aria-label="title+' '+row.id+' 상세'" :aria-expanded="row.id===selected?.id" class="with-icon" @click="open(row)">보기<ConsoleIcon name="next" :size="14" /></button></td>
         </tr></tbody>
       </table></div>
       <ListPager v-if="shown.total" v-model="page" class="foot" :total="shown.total" :size="SIZE" :disabled="busy" />
@@ -139,13 +149,16 @@ td {max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .list :is(th,td):first-child {padding-left:20px}
 .list :is(th,td).act {padding-right:20px}
 .foot {padding:14px 20px 16px;border-top:1px solid #ebeff5}
+.quiet {color:var(--muted)}
+.act button {gap:2px;padding:4px 4px 4px 8px;border-color:transparent;background:none;color:var(--accent)}
+.act button:hover {background:#edf3ff}
 .empty {display:grid;gap:4px;justify-items:center;padding:56px 20px}
 .waiting {display:grid;gap:14px}
 .waiting i {height:34px;border-radius:8px;background:#eef1f5;animation:waiting 1.4s ease-in-out infinite alternate}
 @keyframes waiting {to {opacity:.5}}
 @media(prefers-reduced-motion:reduce) {.waiting i {animation:none}.list table {transition:none}}
 .side {overflow-wrap:anywhere}
-@media(min-width:1051px){.side{position:sticky;top:16px;max-height:94vh;overflow:auto}}
+@media(min-width:1051px){.side{position:sticky;top:85px;max-height:calc(100dvh - 101px);overflow:auto}}
 @media(max-width:1050px){.side:focus-within{scroll-margin-top:16px}}
 input {flex:1;min-width:150px}
 @media (max-width:660px) {

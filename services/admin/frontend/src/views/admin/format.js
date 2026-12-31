@@ -10,7 +10,7 @@ export function cards(values) {
     ({ key, name, unit, caption, icon, value: values[key].toLocaleString('ko-KR') }))
 }
 
-const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month:'2-digit', day:'2-digit',
+const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month:'long', day:'numeric',
   hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
 export const when = value => value ? date.format(new Date(value)) : '—'
 

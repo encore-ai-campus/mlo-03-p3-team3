@@ -34,7 +34,7 @@ it('통계 화면은 집계 완료 시각만 보여 주고 비교·단위·새�
   vi.setSystemTime(Date.parse('2026-12-30T10:14:00+09:00'))
   const html = await bar('overview')
   for (const word of ['비교', '새로고침', 'checkbox', '5분']) expect(html).not.toContain(word)
-  expect(await renderToString(createSSRApp(LiveBadge, { since: Date.now() - 34000 }))).toContain('집계 완료 12. 30. 10:13 · 34초 전')
+  expect(await renderToString(createSSRApp(LiveBadge, { since: Date.now() - 34000 }))).toContain('집계 완료 12월 30일 10:13 · 34초 전')
 })
 
 it('목록 화면에는 통계 집계 시각을 보여 주지 않는다', async () => {
