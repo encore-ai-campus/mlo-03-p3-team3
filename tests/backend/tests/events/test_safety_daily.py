@@ -250,4 +250,4 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
     monkeypatch.setattr(job, "require", refuse)
     with pytest.raises(SystemExit, match="DQ-C04"):
         job.run_day(spark, lake, sources, DAY)
-    assert lake.has(job.CASES, DAY) and not lake.has(job.FACT, DAY)
+    assert lake.has(job.INCIDENTS, DAY) and not lake.has(job.FACT, DAY)
