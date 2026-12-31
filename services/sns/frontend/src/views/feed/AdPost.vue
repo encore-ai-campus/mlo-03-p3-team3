@@ -110,7 +110,7 @@ watch(menu, (now, before) => {
 <template>
   <article ref="card" :aria-label="landing.handle + '의 광고'">
     <div class="row author">
-      <ProfileHover :handle="landing.handle"><a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" /><b>{{ landing.handle }}</b></a></ProfileHover>
+      <ProfileHover :handle="landing.handle"><a class="row" :href="'#/profile/' + landing.handle" @click="landing.type === 'profile' && click()"><UserAvatar :handle="landing.handle" :src="landing.avatar_url || ''" /><b>{{ landing.handle }}</b></a></ProfileHover>
       <button class="label" aria-haspopup="dialog" aria-label="광고, 이 광고가 보이는 이유" @click="openWhy">{{ ad.label }}</button>
       <button class="more" aria-label="광고 옵션" aria-haspopup="dialog" @click="open('광고 옵션')">•••</button>
     </div>
@@ -146,7 +146,7 @@ watch(menu, (now, before) => {
         </template>
         <template v-else>
           <div class="row head"><h2>이 광고가 보이는 이유</h2><button aria-label="닫기" @click="menu = ''"><UserIcon name="close" /></button></div>
-          <div class="row payer"><UserAvatar :handle="landing.handle" /><span><b>{{ landing.handle }}</b><span class="muted">이 광고를 낸 계정</span></span></div>
+          <div class="row payer"><UserAvatar :handle="landing.handle" :src="landing.avatar_url || ''" /><span><b>{{ landing.handle }}</b><span class="muted">이 광고를 낸 계정</span></span></div>
           <p v-if="reason" class="reason"><b v-if="reason.tag">#{{ reason.tag }}에 관심이 있는 분께 보여 주는 광고예요</b>{{ reason.message }}</p>
           <span v-else-if="busy" class="skeleton reason-wait loading" role="status" aria-label="이유를 불러오는 중"></span>
           <p class="note">회원님의 메시지, 검색 기록, 나이, 위치는 쓰지 않았어요.</p>
