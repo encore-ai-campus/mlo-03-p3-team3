@@ -1,7 +1,8 @@
-"""관리자 통계의 유형별 게시글과 반응. 한 시간마다 지난 24시간을 다시 세는 Spark 배치다.
+"""관리자 통계의 유형별 게시글과 반응. 한 시간마다 도는 Spark 배치다.
 
 - Kafka의 글, 댓글, 행동 토픽을 읽어 tmi_admin.content_hourly의 그 시간 행을 모두 바꾼다.
 - 유형은 글에 붙은 파일로 정한다. 동영상이 있으면 video, 사진만 있으면 image, 없으면 text다.
+- 지난번 성공한 뒤에 도착한 기록이 일어난 시간부터 다시 센다. 바뀌지 않은 시간은 읽지 않는다.
 - 끝난 시간만 센다. 다시 실행해도 결과가 같다. 실행 방법과 기준은 CONTENT_HOURLY.md에 있다.
 """
 
@@ -21,6 +22,7 @@ JOB = "content_hourly"
 GROUP = "tmi-spark-content"
 TOPICS = "tmi.posts.changed.v1,tmi.comments.changed.v1,tmi.activity.recorded.v1"
 RECENT = timedelta(hours=24)  # 이보다 짧게 멈췄다 켜지면 빠진 시간이 저절로 채워진다.
+MARGIN = timedelta(minutes=10)  # 지난번이 읽기 시작한 무렵의 기록을 빠뜨리지 않게 겹쳐 읽는다.
 HOUR = timedelta(hours=1)
 COUNTS = {
     "post.created": "posts_created",
@@ -33,6 +35,10 @@ COUNTS = {
 COLUMNS = ("bucket_start", "content_type", *COUNTS.values())
 CLEAR = text(
     "DELETE FROM tmi_admin.content_hourly WHERE bucket_start >= :start AND bucket_start < :end"
+)
+LAST = text(
+    "SELECT MAX(started_at) FROM tmi_admin.pipeline_runs "
+    "WHERE job = :job AND status = 'success' AND is_backfill = 0"
 )
 MEDIA = text("SELECT DISTINCT post_id, kind FROM tmi.media_assets WHERE post_id IN :posts")
 MEDIA = MEDIA.bindparams(bindparam("posts", expanding=True))
@@ -47,8 +53,16 @@ def hours(day: date | None, now: datetime) -> tuple[datetime, datetime]:
     return start, min(end, ended)
 
 
+def since(engine: Engine, now: datetime) -> datetime:
+    """이 시각 뒤에 도착한 기록만 보면 된다. 성공한 지 하루가 넘었으면 지난 24시간이다."""
+    with engine.connect() as db:
+        last = db.scalar(LAST, {"job": JOB})
+    last = datetime.fromisoformat(str(last)) - MARGIN if last else now - RECENT
+    return max(last, now - RECENT)
+
+
 def reach(start: datetime, first: datetime | None, now: datetime) -> datetime:
-    """지난 24시간보다 먼저 일어난 기록이 늦게 왔으면 그 시간부터 센다. Kafka에 남은 만큼만 간다."""
+    """start보다 먼저 일어난 기록이 늦게 왔으면 그 시간부터 센다. Kafka에 남은 만큼만 간다."""
     if first is None or first >= start:
         return start
     kept = (now - IN_KAFKA).replace(minute=0, second=0, microsecond=0) + HOUR
@@ -149,7 +163,9 @@ def main() -> None:
         )
         spark.sparkContext.setLogLevel("WARN")
         if asked is None:
-            start = reach(start, oldest(spark, GROUP, TOPICS, now - RECENT), now)
+            seen = since(engine, now)
+            start = min(seen.replace(minute=0, second=0, microsecond=0), end - HOUR)
+            start = reach(start, oldest(spark, GROUP, TOPICS, seen), now)
         # 끝은 자르지 않는다. 끝 시각을 주면 순서가 뒤바뀐 기록 앞에서 멈춘다.
         options = kafka_options(os.environ, GROUP) | {
             "subscribe": TOPICS,
@@ -159,6 +175,9 @@ def main() -> None:
         messages = spark.read.format("kafka").options(**options).load()
         events = events_in(messages, start, end).cache()
         posts = {row.post_id for row in events.select("post_id").distinct().collect()}
+        if not posts and asked is None and end - start < RECENT:
+            print(f"{start} ~ {end} UTC: 새 이벤트가 없어 바꾸지 않았습니다.")
+            return
         if not posts:
             raise SystemExit("그동안의 이벤트가 없습니다. 저장된 결과는 바꾸지 않았습니다.")
         rows = count(spark, events, types_of(engine, posts))
