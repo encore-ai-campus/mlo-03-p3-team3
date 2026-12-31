@@ -261,6 +261,23 @@ def test_saving_again_replaces_only_its_own_day(db):
     assert shown(db, before) == kept and kept["spend", "real:1"] == (0, True)
 
 
+def test_one_creative_in_two_rows_is_added_up(db):
+    """소재 목록에 없던 기록이 섞이면 ad_daily에 같은 소재가 두 행으로 나온다."""
+    zero = dict.fromkeys(mart.SHOWN, 0) | {"creative_id": 1, "is_virtual": False}
+    one = zero | {"served": 5, "clicks": 2, "spend": 200, "is_conversion_final": True}
+    two = zero | {"served": 3, "clicks": 1, "spend": 100, "is_conversion_final": False}
+    for rows in ([one, two], [two, one]):
+        mart.publish(db, DAY, mart.shown_rows(DAY, rows, []))
+        assert shown(db, DAY) == {
+            ("served", "real:1"): (8, True),
+            ("clicks", "real:1"): (3, True),
+            ("spend", "real:1"): (300, True),
+            ("days", "done"): (3, False),
+        }
+    mart.publish(db, DAY, mart.shown_rows(DAY, [one, two | {"spend": None}], []))
+    assert ("spend", "real:1") not in shown(db, DAY)
+
+
 def test_later_days_are_kept_for_scoring():
     days = [DAY + timedelta(days=n) for n in range(28)]
     made = training.split_days(days)
