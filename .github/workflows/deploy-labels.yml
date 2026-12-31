@@ -38,8 +38,8 @@ jobs:
           sleep 20
           labels() { gh pr view "$PR" --json labels --jq '[.labels[].name]'; }
           LABELS=$(labels)
-          # 색은 사람이 고르지 않는다. 지금 서비스 중인 쪽의 반대 색을 붙인다.
-          SLOT=$(gh pr list --base main --state merged --limit 50 --json labels,mergedAt |
+          # 색은 사람이 고르지 않는다. 직전에 배포한 색의 반대를 붙인다.
+          SLOT=$(gh pr list --base main --state merged --limit 50 --json number,labels,mergedAt |
             python scripts/deploy_slot.py --labels "$LABELS")
           if [ -n "$SLOT" ]; then
             gh pr edit "$PR" --add-label "deploy: $SLOT"
