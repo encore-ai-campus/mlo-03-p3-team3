@@ -3,7 +3,7 @@
 import json
 import random
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -233,3 +233,45 @@ def test_appeal_changes_only_the_named_creative():
         assert many_won[what] / few["clicked"] > 4 * few_won[what] / many["clicked"]
     assert plain_won["like"] == 0  # 매력을 정하지 않은 링크 광고는 전과 같다
     assert show_ads(effects, 300, 3)[0] == show_ads({}, 300, 3)[0]
+
+
+# ---- 새 피드 카드 ----
+
+
+def test_new_card_reads_in_the_feed(monkeypatch, quiet):
+    monkeypatch.setattr(scenario, "CUT", 40)  # 시험용 글은 짧다
+    went, wrote, saved, unfolded = Counter(), Counter(), Counter(), 0
+    for number in range(240):
+        for card in (False, True):
+            _, feed, log = browse(number, social=SOCIAL, card=card)
+            names = Counter(call[0] for call in feed.calls)
+            went[card] += names["post"]
+            wrote[card] += names["comment"]
+            saved[card] += names["bookmark"]
+            assert card or not names["unfold"]
+            unfolded += names["unfold"]
+            for name, method, path, _ in feed.calls:
+                if name == "unfold":
+                    assert method == "GET"
+                    assert len(feed.posts[int(path.rsplit("/", 1)[1])]["excerpt"]) > 40
+    assert unfolded > 100
+    assert went[True] < went[False] * 0.8
+    for count in (wrote, saved):
+        assert count[True] == pytest.approx(count[False], rel=0.2)
+
+
+def test_unfolding_leaves_no_event(monkeypatch, quiet):
+    monkeypatch.setattr(scenario, "CUT", 40)
+    monkeypatch.setattr(scenario, "CARD_OPEN", 0)
+    user, feed, _ = browse(3, card=True)  # 댓글을 쓰지 않으니 상세로 갈 일이 없다
+    names = Counter(call[0] for call in feed.calls)
+    sent = " ".join(call[3] for call in feed.calls if call[0] == "events")
+    assert names["unfold"] and not names["post"] and not names["comments"]
+    assert "post.exposed" in sent and "post.viewed" not in sent
+
+
+def test_new_card_starts_on_its_day(config):
+    plain = live.day_plan(config, DAY)
+    assert live.day_plan(config | {"new_card": (DAY + timedelta(1)).isoformat()}, DAY) == plain
+    on = live.day_plan(config | {"new_card": DAY.isoformat()}, DAY)
+    assert all(visit.pop("card") for visit in on) and on == plain

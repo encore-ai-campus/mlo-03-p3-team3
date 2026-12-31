@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { discovery } from '../../src/api/user'
-import { activeMention, insertMention, splitLinks, splitMentions } from '../../src/components/common/mention'
+import { activeMention, inlineTags, insertMention, splitLinks, splitMentions, splitTags } from '../../src/components/common/mention'
 import { alertLink, alertText } from '../../src/views/notifications/group'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -85,4 +85,11 @@ it.each([
   ['mail@tester2.com # javascript:alert(1)', []],
 ])('소개글 링크 경계: %s', (text, expected) => {
   expect(links(text)).toEqual(expected)
+})
+
+it('본문의 #낱말 가운데 글의 태그로 저장된 것만 검색으로 잇는다', () => {
+  expect(inlineTags('#Cafe 와 #원두')).toEqual(['cafe', '원두'])
+  expect(splitTags('오늘 #Cafe 에서 #없는태그', ['cafe'])).toEqual([
+    { text: '오늘 ' }, { text: '#Cafe', tag: 'cafe' }, { text: ' 에서 #없는태그' },
+  ])
 })

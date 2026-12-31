@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { composeTags, stillApproved, withTopic } from '../../src/views/posts/writingTopics'
+import { composeTags, stillApproved, typedOnly, withTopic } from '../../src/views/posts/writingTopics'
 
 const topic = { id: 5, label: '겨울 캠핑' }
 afterEach(() => vi.unstubAllGlobals())
@@ -31,4 +31,10 @@ it('검색과 분리된 글감 API로 공유 직전 승인 철회와 오류를 �
   fetch.mockRejectedValueOnce(new Error('실패'))
   expect(await stillApproved(topic)).toBe(false)
   expect(fetch.mock.calls.every(([url]) => url === '/api/trends/topics?period=day')).toBe(true)
+})
+
+it('수정할 때 본문에 적은 태그는 태그 칸에 채우지 않아, 본문에서 지우면 개수에서도 빠진다', () => {
+  const saved = typedOnly(['목_주를찾습니다', '겨울 캠핑', '원'], '#목_주를찾습니다 #원')
+  expect(saved).toEqual(['겨울 캠핑'])
+  expect(composeTags(saved.join(' '), '#관리자목_주를찾습니다 #원', saved)).toEqual(['겨울 캠핑', '관리자목_주를찾습니다', '원'])
 })
