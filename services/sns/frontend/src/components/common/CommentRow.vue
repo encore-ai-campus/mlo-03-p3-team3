@@ -5,7 +5,7 @@ import UserAvatar from './UserAvatar.vue'
 
 // 댓글과 답글 한 줄. 삭제·숨김이면 author가 없고 자리만 남는다.
 defineProps({ entry: { type: Object, required: true }, canReply: Boolean })
-defineEmits(['reply', 'edit', 'remove', 'report'])
+defineEmits(['reply', 'more'])
 </script>
 <template>
   <div v-if="entry.author" class="comment" :data-comment="entry.id">
@@ -16,11 +16,7 @@ defineEmits(['reply', 'edit', 'remove', 'report'])
       <p><MentionText :text="entry.content" /></p>
       <div class="tools">
         <button v-if="canReply && entry.status === 'active'" @click="$emit('reply')">답글 달기</button>
-        <template v-if="entry.is_mine">
-          <button v-if="entry.status === 'active'" @click="$emit('edit')">수정</button>
-          <button @click="$emit('remove')">삭제</button>
-        </template>
-        <button v-else @click="$emit('report')">신고</button>
+        <button class="dots" aria-label="댓글 옵션" aria-haspopup="dialog" @click="$emit('more')">•••</button>
       </div>
     </div>
   </div>
@@ -31,7 +27,11 @@ defineEmits(['reply', 'edit', 'remove', 'report'])
 .body { flex: 1; min-width: 0; }
 time { margin-left: 6px; }
 p { padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tools { display: flex; gap: 4px; margin: 2px 0 0 -4px; }
+.tools { display: flex; align-items: center; gap: 4px; margin: 2px 0 0 -4px; }
 .tools button { min-width: 0; min-height: 28px; padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* 옵션은 마우스를 올리거나 키보드로 들어왔을 때만 보인다. 마우스가 없는 기기에서는 늘 보인다. */
+.dots { letter-spacing: 1px; opacity: 0; }
+.comment:hover .dots, .comment:focus-within .dots { opacity: 1; }
+@media (hover: none) { .dots { opacity: 1; } }
 .gone { padding: 8px 0; }
 </style>
