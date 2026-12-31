@@ -52,6 +52,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <span class="hover" @mouseenter="enter" @mouseleave="leave">
     <slot />
+    <Transition name="pop">
     <div v-if="open && user" class="card">
       <a class="who" :href="'#/profile/' + handle">
         <UserAvatar :handle="handle" :name="user.nickname" :src="user.avatar_url || ''" />
@@ -67,11 +68,18 @@ onBeforeUnmount(() => clearTimeout(timer))
       </div>
       <button v-if="!mine && !user.blocked_by_me" :class="user.followed_by_me ? 'secondary' : 'primary'" @click="follow">{{ user.followed_by_me ? '팔로잉' : '팔로우' }}</button>
     </div>
+    </Transition>
   </span>
 </template>
 <style scoped>
 .hover { position: relative; display: flex; min-width: 0; }
 .card { position: absolute; z-index: 3; top: 100%; left: 0; width: 360px; padding: 16px 0; border-radius: 12px; background: white; box-shadow: 0 4px 24px #0003; display: grid; gap: 16px; font-weight: 400; cursor: default; }
+/* 이름 쪽에서 커지며 나타나고, 사라질 때는 더 빨리 빠진다. */
+.card { transform-origin: 24px 0; }
+.pop-enter-active { transition: opacity .18s var(--ease-out), transform .18s var(--ease-out); }
+.pop-leave-active { transition: opacity .12s ease-in, transform .12s ease-in; }
+.pop-enter-from, .pop-leave-to { opacity: 0; transform: translateY(-4px) scale(.96); }
+@media (prefers-reduced-motion: reduce) { .pop-enter-active, .pop-leave-active { transition: opacity .12s; } .pop-enter-from, .pop-leave-to { transform: none; } }
 .who { --size: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
 .who span { display: grid; min-width: 0; }
 .who b { font-size: 16px; }

@@ -308,6 +308,11 @@ h1:focus { outline: none; }
 .submit { min-height: 44px; }
 .photo-menu { width: min(400px, calc(100% - 28px)); padding: 0; border: 0; border-radius: 20px; text-align: center; color: inherit; }
 .photo-menu::backdrop { background: #0009; }
+.photo-menu[open] { animation: menu-in .2s var(--ease-out); }
+.photo-menu[open]::backdrop { animation: backdrop-in .15s ease-out; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes backdrop-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .photo-menu[open] { animation: backdrop-in .15s ease-out; } }
 .photo-menu h2 { padding: 28px 16px 24px; }
 .photo-menu button { display: block; width: 100%; min-height: 48px; border-top: 1px solid var(--line); }
 .photo-menu button:focus-visible { outline-offset: -4px; }

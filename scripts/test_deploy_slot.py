@@ -1,35 +1,37 @@
 """deploy_slot.py 단위 테스트: python -m unittest discover -s scripts -p "test_*.py" """
 
 import unittest
-from datetime import datetime
 
-from deploy_slot import choose, screen_slot
+from deploy_slot import choose, last_deploy
 
 
-def pr(at: str, *labels: str) -> dict:
-    return {"mergedAt": f"2026-12-31T{at}Z", "labels": [{"name": f"deploy: {x}"} for x in labels]}
+def pr(number: int, at: str, *labels: str) -> dict:
+    names = [{"name": f"deploy: {x}"} for x in labels]
+    return {"number": number, "mergedAt": f"2026-12-31T{at}Z", "labels": names}
 
 
 MERGED = [
-    pr("10:18:04", "frontend", "green"),
-    pr("10:08:12", "frontend", "backend", "blue"),
-    pr("09:56:00", "backend", "green"),
+    pr(690, "10:18:04", "frontend", "green"),
+    pr(684, "10:08:12", "frontend", "backend", "blue"),
+    pr(682, "09:56:00", "backend", "green"),
 ]
 BOTH = ["deploy: frontend", "deploy: backend"]
 
 
-class ScreenSlotTest(unittest.TestCase):
-    def slot(self, at: str) -> str | None:
-        return screen_slot(datetime.fromisoformat(f"2026-12-31T{at}+00:00"), MERGED)
+class LastDeployTest(unittest.TestCase):
+    def test_each_target_reads_its_own_last_deploy(self):
+        self.assertEqual(last_deploy("frontend", MERGED), ("green", 690))
+        self.assertEqual(last_deploy("backend", MERGED), ("blue", 684))
 
-    def test_last_deploy_is_serving(self):
-        self.assertEqual(self.slot("10:18:46"), "green")
+    def test_order_of_the_list_does_not_matter(self):
+        self.assertEqual(last_deploy("backend", MERGED[::-1]), ("blue", 684))
 
-    def test_failed_or_rolled_back_deploy_is_ignored(self):
-        self.assertEqual(self.slot("10:08:53"), "blue")
+    def test_deploy_without_a_slot_label_is_ignored(self):
+        failed = pr(700, "11:00:00", "frontend")
+        self.assertEqual(last_deploy("frontend", [failed, *MERGED]), ("green", 690))
 
-    def test_api_only_deploy_does_not_count(self):
-        self.assertIsNone(self.slot("09:57:00"))
+    def test_no_history(self):
+        self.assertIsNone(last_deploy("backend", [pr(610, "00:02:24")]))
 
 
 class ChooseTest(unittest.TestCase):

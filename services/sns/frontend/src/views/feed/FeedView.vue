@@ -339,7 +339,7 @@ function removedHere(id, blocked) {
       </div>
       <template v-if="interests.length">
         <b class="muted">내 관심 태그</b>
-        <button v-for="tag in interests.slice(0, 5)" :key="tag.name" class="row" @click="search('#' + tag.name)"><b class="grow">#{{ tag.name }}</b></button>
+        <div class="chips"><button v-for="tag in interests.slice(0, 5)" :key="tag.name" @click="search('#' + tag.name)">#{{ tag.name }}</button></div>
       </template>
       <b class="muted">지금 많이 쓰는 태그</b>
       <p v-if="!trending.length" class="muted">아직 집계된 태그가 없어요.</p>
@@ -354,6 +354,10 @@ aside { position: sticky; top: 0; align-self: start; padding-top: 22px; --size: 
 aside > button { min-height: 40px; font-size: 14px; text-align: left; }
 aside > button .rank { flex: none; min-width: 24px; height: 24px; border-radius: 12px; background: var(--blue); color: white; font-size: 12px; font-weight: 700; line-height: 24px; text-align: center; }
 aside > b { margin-top: 20px; }
+/* 관심 태그는 순위가 없어 줄 대신 알약 모양으로 모아 둔다. */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { max-width: 100%; min-height: 32px; padding: 0 12px; border-radius: 16px; background: #efefef; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips button:hover { background: #e2e2e2; }
 aside .blue { min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12px; }
 aside .blue:hover { opacity: 1; background: #f0f5ff; }
 .banner { justify-self: center; border-radius: 24px; }
