@@ -31,7 +31,7 @@ SNS·관리자·광고주는 **같은 계층 안에서 세 앱을 함께** 배�
 | 파일 | 하는 일 |
 | --- | --- |
 | [install_backend.sh](install_backend.sh) | 대기 FastAPI 서버에 세 백엔드를 설치하고 포트별 응답을 확인합니다. 하나라도 실패하면 모두 배포 전으로 되돌립니다. |
-| [switch_haproxy.py](switch_haproxy.py) | 세 포트의 연결을 한 번에 전환합니다. 실패하면 이전 설정으로 되돌립니다. |
+| [switch_haproxy.py](switch_haproxy.py) | API 세 포트나 화면 세 포트의 연결을 한 번에 전환합니다. 실패하면 이전 설정으로 되돌립니다. |
 | [install_frontend.sh](install_frontend.sh) | 대기 Nginx 서버에 세 화면을 설치하고 주소별 응답을 확인합니다. 실패하면 이전 화면으로 되돌립니다. |
 | [install_data_pipelines.sh](install_data_pipelines.sh) | FastAPI 서버에 발행기와 컨슈머의 새 코드를 설치합니다. 켜져 있던 서비스만 새 코드로 다시 켜고, 계속 켜져 있지 않으면 이전 코드로 되돌립니다. |
 | [package_spark.sh](package_spark.sh) | Gateway 전용으로 승인한 한 커밋의 타이머·실행 코드와 별도 설치기를 묶고 파일을 확인합니다. 전송이나 설치는 하지 않습니다. |
@@ -41,6 +41,31 @@ SNS·관리자·광고주는 **같은 계층 안에서 세 앱을 함께** 배�
 관리자와 광고주 유닛은 배포할 때 `sns-fastapi` 유닛을 복사해 만들고, 폴더·포트·쿠키 이름만 바꿉니다. 가상환경은 `/opt/sns/.venv` 하나를 함께 씁니다.
 
 SNS는 서버의 코어 2개를 모두 쓰도록 프로세스 2개로 실행합니다(`WEB_CONCURRENCY`, [install_backend.sh](install_backend.sh)). 채팅 알림과 빈도 제한 횟수는 [peers.py](../../services/sns/backend/tmi_sns/common/peers.py)가 두 프로세스에 함께 전합니다. 프로세스마다 메모리 약 100MB와 DB 연결 최대 15개를 더 씁니다.
+
+### 화면과 API 자동 배포
+
+[Jenkinsfile.web](Jenkinsfile.web) 하나를 두 작업이 함께 씁니다. 라벨 판정, 묶음 만들기, 알림은 [web_deploy.py](../../scripts/web_deploy.py)가 합니다. `main`에 병합된 배포 PR의 라벨에 이 작업의 대상이 없으면 건너뜁니다.
+
+| 작업 설정 | `backend` | `frontend` |
+| --- | --- | --- |
+| `TARGET` | `backend` | `frontend` |
+| `HOSTS` | `mlo-03-fastapi-blue=<IP>,mlo-03-fastapi-green=<IP>` | `mlo-03-nginx-blue=<IP>,mlo-03-nginx-green=<IP>` |
+| `HA_STATS` | `http://<HAProxy IP>:9000/stats;csv` | 같음 |
+| `SITES` | 비워 둠 | `<SNS 주소> <관리자 주소> <광고주 주소>` |
+| 시작 | GitHub push | GitHub push |
+
+작업은 `Pipeline script from SCM`(브랜치 `main`, 파일 `infra/jenkins/Jenkinsfile.web`)으로 두고, 위 네 값은 문자열 매개변수의 기본값으로 넣습니다. push 시작은 작업 설정에서만 켭니다.
+
+**Jenkins 화면에 있던 파이프라인에서 바꾸는 순서**
+
+1. 기존 두 작업의 `config.xml`을 저장합니다. 되돌릴 때 씁니다.
+2. 새 작업 `backend-scm`, `frontend-scm`을 위 설정으로 만들되 **push 시작은 켜지 않습니다**.
+3. `main`의 마지막 커밋이 해당 작업의 배포 대상이 아닐 때 새 작업을 직접 실행합니다. `배포 생략`으로 끝나고 디스코드 알림이 없으면 정상입니다. 이미 배포한 커밋에서 누르면 대기 슬롯이 맞지 않아 실패 알림이 갑니다.
+4. 새 작업을 사용 안 함으로 바꾼 뒤, 기존 작업에 같은 매개변수와 `Pipeline script from SCM`을 넣습니다. 이름과 빌드 번호가 이어져 배포 기록과 콘솔 주소가 그대로입니다.
+5. 기존 작업을 배포 생략 커밋에서 한 번 직접 실행한 다음 **push 시작을 다시 켭니다**. 예전 파이프라인이 켠 push 시작은 첫 실행 때 꺼집니다. 켜지 않으면 병합해도 배포되지 않습니다.
+
+- **되돌리기**: 작업의 정의를 `Pipeline script`로 바꿔 저장해 둔 내용을 붙여 넣고 push 시작이 켜져 있는지 확인합니다. 서버에 설치된 서비스는 바뀌지 않습니다.
+- **두 작업이 함께 배포하지 않게**: 같은 대상에서 push로 시작하는 작업은 항상 하나만 둡니다. 새 작업을 켜기 전에 기존 작업을 끕니다. `backend`와 `frontend`는 지금처럼 동시에 돌 수 있고, HAProxy 설정은 서버의 잠금으로 한 번에 하나만 바꿉니다.
 
 ### 데이터 배포 범위
 

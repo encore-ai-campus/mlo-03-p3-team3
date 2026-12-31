@@ -1,6 +1,9 @@
 import importlib.util
+import io
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -27,7 +30,20 @@ backend advertiser-api
 backend nginx-server
     server nginx1 10.0.0.2:80 check backup
     server nginx2 10.0.0.3:80 check
+
+backend sns-web
+    server w1 10.0.0.2:8080 check
+    server w2 10.0.0.3:8080 check backup
+
+backend admin-web
+    server x1 10.0.0.2:8081 check
+    server x2 10.0.0.3:8081 check backup
+
+backend advertiser-web
+    server y1 10.0.0.2:8082 check
+    server y2 10.0.0.3:8082 check backup
 """
+SITES = ["www.example.com", "admin.example.com", "ads.example.com"]
 
 
 def load():
@@ -77,6 +93,48 @@ class SwitchTest(unittest.TestCase):
         single = CONFIG.replace("    server a2 10.0.0.5:8020 backup check inter 2s\n", "")
         with self.assertRaisesRegex(RuntimeError, "admin-api"):
             switch.change(single, IPS, "green")
+
+
+class SwitchWebTest(unittest.TestCase):
+    """화면 전환. 서버와 HAProxy 대신 설정 파일만 바꿔 본다."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.config = Path(folder.name) / "haproxy.cfg"
+        self.config.write_text(CONFIG)
+        self.new = b"new"  # 서비스 주소에서 보이는 화면
+        for name, value in (
+            ("CONFIG", self.config),
+            ("open", mock.mock_open()),
+            ("install", self.config.write_text),
+            ("up", lambda pools, target, active: True),
+            ("page", lambda site, server="": b"new" if server else self.new),
+        ):
+            changed = mock.patch.object(switch, name, value, create=name == "open")
+            changed.start()
+            self.addCleanup(changed.stop)
+
+    def run_main(self, mode):
+        args = ["switch", mode, "green", "10.0.0.2", "10.0.0.3", *SITES]
+        with mock.patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+            switch.main()
+        return self.config.read_text()
+
+    def test_moves_only_web_ports(self):
+        self.assertEqual(self.run_main("check"), CONFIG)
+        changed = self.run_main("switch")
+        self.assertEqual(changed.split("backend sns-web")[0], CONFIG.split("backend sns-web")[0])
+        self.assertEqual(changed.count("10.0.0.2:808"), 3)
+        for port in switch.WEB_PORTS:
+            self.assertRegex(changed, f"10.0.0.2:{port} check backup\n")
+            self.assertRegex(changed, f"10.0.0.3:{port} check\n")
+
+    def test_restores_when_the_site_shows_the_old_page(self):
+        self.new = b"old"
+        with self.assertRaisesRegex(RuntimeError, SITES[0]):
+            self.run_main("switch")
+        self.assertEqual(self.config.read_text(), CONFIG)
 
 
 if __name__ == "__main__":

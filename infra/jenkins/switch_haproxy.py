@@ -1,8 +1,9 @@
-"""HAProxy에서 FastAPI 세 서비스(8000·8010·8020)를 함께 blue/green 전환한다.
+"""HAProxy에서 세 서비스의 API(8000·8010·8020)나 화면(8080·8081·8082)을 함께 blue/green 전환한다.
 
 Jenkins가 HAProxy 서버에서 root로 실행한다.
     switch_haproxy.py check <blue|green> <blue IP> <green IP>   # 바꾸지 않고 준비만 확인
     switch_haproxy.py switch <blue|green> <blue IP> <green IP>
+화면은 두 명령 모두 뒤에 <SNS 주소> <관리자 주소> <광고주 주소>를 붙인다.
 
 backend 이름은 정하지 않는다. 주소와 포트로 찾고, server 줄의 다른 옵션은 그대로 둔다.
 """
@@ -24,10 +25,11 @@ CONFIG = Path("/etc/haproxy/haproxy.cfg")
 STATS = "http://127.0.0.1:9000/stats;csv"
 HOST = "www.mytmi.kro.kr"
 SERVICES = {"8000": "sns", "8010": "advertiser", "8020": "admin"}
+WEB_PORTS = ("8080", "8081", "8082")  # SNS, 관리자, 광고주
 SECTIONS = ("global", "defaults", "frontend", "backend", "listen")
 
 
-def find(text: str, ips: dict[str, str]) -> dict[str, dict]:
+def find(text: str, ips: dict[str, str], services: dict[str, str] = SERVICES) -> dict[str, dict]:
     """backend마다 {port, blue: (줄, 서버 이름, backup 여부), green: (...)}를 찾는다."""
     found: dict[str, dict] = {}
     section = None
@@ -41,25 +43,24 @@ def find(text: str, ips: dict[str, str]) -> dict[str, dict]:
             continue
         ip, _, port = fields[2].rpartition(":")
         color = next((c for c, address in ips.items() if address == ip), None)
-        if color is None or port not in SERVICES:
+        if color is None or port not in services:
             continue
         pool = found.setdefault(section, {"port": port})
         if pool["port"] != port or color in pool:
             raise RuntimeError(f"backend {section}: 서버 구성이 예상과 다릅니다.")
         pool[color] = (number, fields[1], "backup" in fields[3:])
-    missing = [
-        f"{p}({n})" for p, n in SERVICES.items() if p not in {x["port"] for x in found.values()}
-    ]
+    ports = {pool["port"] for pool in found.values()}
+    missing = [f"{port}({name})" for port, name in services.items() if port not in ports]
     if missing:
         raise RuntimeError(f"HAProxy에 {', '.join(missing)} 연결이 없습니다. 배포를 멈춥니다.")
     return found
 
 
-def change(text: str, ips: dict[str, str], target: str) -> str:
+def change(text: str, ips: dict[str, str], target: str, services: dict[str, str] = SERVICES) -> str:
     """target을 사용 중으로, 반대쪽을 backup으로 바꾼다. 지금 상태가 섞여 있으면 멈춘다."""
     old = "green" if target == "blue" else "blue"
     lines = text.splitlines(keepends=True)
-    for name, pool in find(text, ips).items():
+    for name, pool in find(text, ips, services).items():
         if old not in pool or target not in pool:
             raise RuntimeError(f"backend {name}: blue와 green 서버가 모두 필요합니다.")
         if pool[old][2] or not pool[target][2]:
@@ -120,27 +121,55 @@ def served_by() -> str:
         return ""
 
 
+def page(site: str, server: str = "") -> bytes:
+    """화면 첫 페이지. server(IP:포트)가 있으면 그 Nginx에, 없으면 서비스 주소로 요청한다."""
+    command = ["curl", "-kfsS", "--max-time", "4", "-H", f"Host: {site}"]
+    if server:
+        command.append(f"http://{server}/")
+    else:
+        command += ["--resolve", f"{site}:443:127.0.0.1", f"https://{site}/"]
+    body = subprocess.check_output(command)
+    if not body:
+        raise RuntimeError(f"{site} 응답이 비어 있습니다.")
+    return body
+
+
 def main() -> None:
-    mode, target, blue, green = sys.argv[1:]
+    mode, target, blue, green, *sites = sys.argv[1:]
     if mode not in ("check", "switch") or target not in ("blue", "green"):
         raise SystemExit(__doc__)
+    if len(sites) not in (0, len(WEB_PORTS)):
+        raise SystemExit(__doc__)
     ips = {"blue": blue, "green": green}
+    services = dict(zip(WEB_PORTS, sites)) if sites else SERVICES
     with open("/run/lock/team3-haproxy.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = CONFIG.read_text()
-        updated = change(original, ips, target)
+        updated = change(original, ips, target, services)
+        pools = find(original, ips, services)
+        # 멈춰 있던 API 서버는 설치하면서 살아나므로 설치 전 확인에서는 기다리지 않는다.
+        if mode == "switch" or sites:
+            message = f"{target} 서버가 HAProxy에서 UP이 아닙니다."
+            wait(lambda: up(pools, target, active=False), message)
         if mode == "check":
-            print("HAProxy ready:", ", ".join(find(original, ips)))
+            print("HAProxy ready:", ", ".join(pools))
             return
-        pools = find(original, ips)
-        wait(lambda: up(pools, target, active=False), f"{target} 서버가 HAProxy에서 UP이 아닙니다.")
-        with urlopen(f"http://{ips[target]}:8000/api/health", timeout=4) as response:
-            expected = json.load(response)["server"]
-        shutil.copy2(CONFIG, f"{CONFIG}.before-fastapi")
+        if sites:
+            pages = {site: page(site, f"{ips[target]}:{port}") for port, site in services.items()}
+            expected = "Nginx"
+        else:
+            with urlopen(f"http://{ips[target]}:8000/api/health", timeout=4) as response:
+                expected = json.load(response)["server"]
+        shutil.copy2(CONFIG, f"{CONFIG}.before-{'nginx' if sites else 'fastapi'}")
         try:
             install(updated)
             wait(lambda: up(pools, target, active=True), "전환 뒤 HAProxy 상태가 예상과 다릅니다.")
-            wait(lambda: served_by() == expected, "서비스 주소가 새 서버로 연결되지 않습니다.")
+            if sites:
+                for site, body in pages.items():
+                    if page(site) != body:
+                        raise RuntimeError(f"{site}에 새 화면이 나오지 않습니다.")
+            else:
+                wait(lambda: served_by() == expected, "서비스 주소가 새 서버로 연결되지 않습니다.")
         except BaseException:
             if CONFIG.read_text() == updated:
                 install(original)
