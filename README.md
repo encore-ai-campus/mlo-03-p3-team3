@@ -4,8 +4,8 @@ TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 
 
 [빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
-> [v0.34.0](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.34.0) 기준 · 2026-12-31
-> 광고주와 관리자 화면에서 소재별 클릭·팔로우·좋아요와 전환당 비용을 비교하고, 소재를 바꿀 때를 알려 줍니다. 가상 사용자의 하루와 이용 방식을 다양하게 했습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.34.1](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.34.1) 기준 · 2026-12-31
+> 광고주와 관리자 API가 같은 소재별 광고 성과를 돌려줍니다. 화면은 v0.34.0에서 먼저 배포했습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 로컬에서 실행하기
 
