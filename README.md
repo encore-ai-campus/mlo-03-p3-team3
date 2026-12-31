@@ -4,8 +4,8 @@ TMI는 게시물과 실시간 채팅을 지원하는 SNS입니다. 운영자는 
 
 [빠른 시작](#로컬에서-실행하기) · [문서 홈](docs/README.md) · [기여 가이드](CONTRIBUTING.md) · [운영 가이드](docs/README.md#배포와-문제-해결) · [서비스](https://www.mytmi.kro.kr/) · [FastAPI 문서](https://www.mytmi.kro.kr/docs) · [릴리스](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
-> [v0.32.3](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.32.3) 기준 · 2026-12-31
-> 피드에서 ‘짱구는 못말려’ 가상 광고를 누르면 해당 광고의 이미지와 소개가 열립니다. Hive 등록 전 열 이름과 Metastore 주소를 확인하고, 화면과 API의 Jenkins 배포 절차를 저장소에서 관리할 수 있게 했습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
+> [v0.32.4](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases/tag/v0.32.4) 기준 · 2026-12-31
+> 콘텐츠 관제에서 안전 관제 Spark 배치의 기준일과 규칙별 적중, 사건, 확정, 오탐을 함께 확인할 수 있습니다. [버전별 변경 내역](https://github.com/encore-ai-campus/mlo-03-p3-team3/releases)
 
 ## 로컬에서 실행하기
 
