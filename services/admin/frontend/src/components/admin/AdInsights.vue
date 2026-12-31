@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useResource } from '../../api/admin/resource'
-import { reportRange } from '../../views/admin/ads'
+import { missingDays, reportRange, rowName, settleText } from '../../views/admin/ads'
 import { when } from '../../views/admin/format'
 import RequestStatus from './RequestStatus.vue'
 
@@ -15,16 +15,17 @@ const { data, busy, error, reload } = useResource(() =>
 const jobs = { ad_performance: '기존 성과', ad_mart: 'Spark 광고' }
 const states = { missing: '미집계', running: '진행 중', success: '완료', failed: '실패', error: '오류', pass: '통과', fail: '불일치' }
 const checks = { 'DQ-S05': '원장 잔액', 'DQ-S06': '클릭 과금', 'DQ-S09': '노출별 금액', 'DQ-U05': '노출 중복' }
-const warnings = { unconfigured: 'Spark 광고 자료 미연결', missing: '완료된 날짜가 없습니다.', unavailable: '광고 자료 조회 실패' }
+const warnings = { unconfigured: '아직 Spark 광고 자료가 연결되지 않았습니다. 아래 기존 성과 리포트는 볼 수 있습니다.', missing: '이 기간에 집계가 끝난 날짜가 없습니다.', unavailable: '광고 자료 조회 실패' }
 const format = value => value == null ? '—' : value.toLocaleString('ko-KR')
 const columns = {
-  served: '송출', exposed: '노출', viewable: '유효 노출', reach: '도달', frequency: '빈도',
-  fatigue_drop: '반복 시 유효 노출률 하락(%)',
-  recorded_clicks: '클릭(복구 포함)', invalid: '무효 클릭', clicks: '유효 클릭', ctr: 'CTR(%)',
-  net_charges: '순과금 건수', spend: '귀속 금액(원)', cpc: 'CPC(원)', conversions: '전환',
-  cvr: 'CVR(%)', cpa: 'CPA(원)', match_rate: '관심사 일치율(%)', hide_rate: '숨김률(%)',
+  clicks: '유효 클릭', follows: '팔로우', likes: '좋아요', conversions: '전환', cvr: 'CVR(%)',
+  spend: '귀속 금액(가상 원)', cpa: 'CPA(가상 원)', fatigue_drop: '반복 시 유효 노출률 하락(%)',
+  invalid: '무효 클릭', repeated: '반복 클릭', recorded_clicks: '클릭(복구 포함)',
+  served: '송출', exposed: '노출', viewable: '유효 노출', reach: '도달', frequency: '빈도', ctr: 'CTR(%)',
+  net_charges: '순과금 건수', cpc: 'CPC(가상 원)', match_rate: '관심사 일치율(%)', hide_rate: '숨김률(%)',
 }
 const total = computed(() => data.value?.total)
+const missing = computed(() => data.value ? missingDays(data.value) : [])
 const funnel = { served: '송출', viewable: '유효 노출', clicks: '유효 클릭', net_charges: '순과금', conversions: '전환' }
 const candidates = computed(() => data.value?.rows?.filter(row => row.invalid || row.review_count) ?? [])
 const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') : '—'
@@ -63,23 +64,25 @@ const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') :
     </div>
     <RequestStatus :busy="busy" :error="error" @retry="reload" />
     <template v-if="data">
-      <p v-if="warnings[data.state]">{{ warnings[data.state] }}</p>
+      <p v-if="warnings[data.state]">{{ warnings[data.state] }}<template v-if="data.since"> 자료는 {{ data.since }}부터 있습니다.</template></p>
       <template v-else>
-        <details v-if="data.missing_days.length" class="warn">
-          <summary>{{ data.missing_days.length }}일 미집계 · 집계된 날짜만 표시</summary>{{ data.missing_days.join(', ') }}
+        <small v-if="data.since">자료는 {{ data.since }}부터 있습니다.</small>
+        <details v-if="missing.length" class="warn">
+          <summary>{{ missing.length }}일 미집계 · 집계된 날짜만 표시</summary>{{ missing.join(', ') }}
         </details>
         <p v-if="!total">집계된 날짜에 해당 회원 구분의 송출이 없습니다.</p>
         <template v-else>
           <dl class="flow">
             <div v-for="(title, key) in funnel" :key="key"><dt>{{ title }}</dt><dd>{{ format(total[key]) }}</dd></div>
           </dl>
-          <small>전환 {{ total.final ? '확정' : '집계 중' }} · 유효 클릭 후 7일 이내 팔로우·좋아요. 각 단계는 독립 집계입니다.</small>
+          <small>{{ settleText(data) }} · 전환은 유효 클릭 후 7일 이내에 팔로우나 좋아요를 한 클릭이며, 둘 다 하면 먼저 한 행동으로 한 번만 셉니다. 각 단계는 독립 집계입니다.</small>
+          <small>금액은 모두 가상 금액입니다. 무효·반복 클릭은 유효 클릭과 금액에서 빠집니다.</small>
           <div class="scroll" tabindex="0" role="region" aria-label="송출일 기준 광고 성과">
             <table>
               <thead><tr><th>{{ unit }}</th><th>전환 상태</th><th v-for="title in columns" :key="title" class="number">{{ title }}</th></tr></thead>
               <tbody>
                 <tr v-for="row in data.rows" :key="row.id ?? 'unknown'">
-                  <td>{{ row.id == null ? '미연결' : '#' + row.id }}</td><td>{{ row.final ? '확정' : '집계 중' }}</td>
+                  <td class="name">{{ rowName(unit, row) }}<small v-if="row.name && row.id != null">#{{ row.id }}</small></td><td>{{ row.final ? '확정' : '집계 중' }}</td>
                   <td v-for="(title,key) in columns" :key="title" class="number">{{ format(row[key]) }}</td>
                 </tr>
               </tbody>
@@ -87,11 +90,11 @@ const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') :
           </div>
           <small>관심사 일치율은 사유가 기록된 {{ format(total.known) }}건 기준입니다. 일반 송출과 대체 송출은 구분되지 않습니다.</small>
           <small>하루 첫 노출과 4회차 이후의 유효 노출률을 비교합니다. 두 구간 모두 50건 이상일 때만 표시합니다.</small>
-          <p v-for="row in data.rows.filter(item => item.fatigue_drop > 30)" :key="row.id" class="warn">{{ unit }} #{{ row.id }} · 반복 노출 시 유효 노출률이 {{ row.fatigue_drop }}% 낮아졌습니다. 소재 교체나 노출 횟수 조정을 검토하세요.</p>
+          <p v-for="row in data.rows.filter(item => item.fatigue_drop > 30)" :key="row.id" class="warn">{{ rowName(unit, row) }} · 반복 노출 시 유효 노출률이 {{ row.fatigue_drop }}% 낮아졌습니다. 소재 교체나 노출 횟수 조정을 검토하세요.</p>
           <details v-if="candidates.length">
             <summary>클릭 검토 후보 {{ candidates.length }}개</summary>
             <p>기간 내 캠페인별로 유효 노출 20회 이상, 유효 클릭률 50% 이상인 회원을 검토 대상으로 표시합니다. 과금은 자동 취소하지 않습니다.</p>
-            <p v-for="row in candidates" :key="row.id">{{ unit }} #{{ row.id }} · 무효 클릭 {{ row.invalid }}건 · 반복 판정 {{ row.repeated }}건 · 취소 {{ row.reversed }}건 · 검토 후보 {{ row.review_count }}명</p>
+            <p v-for="row in candidates" :key="row.id">{{ rowName(unit, row) }} · 무효 클릭 {{ row.invalid }}건 · 반복 판정 {{ row.repeated }}건 · 취소 {{ row.reversed }}건 · 검토 후보 {{ row.review_count }}명</p>
           </details>
         </template>
       </template>
@@ -104,4 +107,6 @@ const stamp = value => value ? when(value.endsWith('Z') ? value : value + 'Z') :
 .flow dd { margin: 4px 0 0; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 summary { cursor: pointer; }
 th { white-space: nowrap; }
+.name { min-width: 140px; max-width: 260px; overflow-wrap: anywhere; }
+.name small { display: block; }
 </style>

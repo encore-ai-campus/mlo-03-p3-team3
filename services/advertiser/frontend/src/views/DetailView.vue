@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { campaign, changeState, editCampaign, groupsWithCreatives, targetingOptions } from '../api'
-import { canEdit, changed as changes, clickRate, countText, dateText, dayEnd, dayStart, kstDay, needsSubmit, periodText, STATES, wonText } from '../campaign'
+import { canEdit, changed as changes, clickRate, countText, dateText, dayEnd, dayStart, kstDay, lockedText, needsSubmit, periodText, STATES, wonText } from '../campaign'
 import AdActions from '../components/AdActions.vue'
 import AdGroups from '../components/AdGroups.vue'
 import CampaignForm from '../components/CampaignForm.vue'
@@ -9,7 +9,7 @@ import EditDialog from '../components/EditDialog.vue'
 import ServedChart from '../components/ServedChart.vue'
 import { useTask } from '../task'
 
-const props = defineProps({ id: { type: String, required: true } })
+const props = defineProps({ id: { type: String, required: true }, wish: { type: Array, default: () => [] } })
 const emit = defineEmits(['changed', 'expired', 'notify'])
 const data = ref(null)
 const groups = ref([])
@@ -18,12 +18,24 @@ const failure = ref('')
 const { error, run } = useTask(emit, err => err.status === 404 ? '광고를 찾을 수 없어요.' : err.message)
 const { busy, run: send } = useTask(emit, err => { failure.value = err.message })
 const form = ref(null)
+const groupList = ref(null)
 let before = null
 
 const load = () => run(async () => {
   [data.value, groups.value, options.value] = await Promise.all([campaign(props.id), groupsWithCreatives(props.id), targetingOptions()])
 })
-load()
+load().then(openWish)
+// 성과에서 '예산 고치기'나 '소재 고치기'로 왔으면 그 창을 연다. 새로고침하면 다시 열지 않도록 주소는 되돌린다.
+async function openWish() {
+  const [kind, id] = props.wish
+  if (!data.value || !['budget', 'creative'].includes(kind)) return
+  history.replaceState(history.state, '', '#/ads/' + props.id)
+  failure.value = lockedText(data.value)
+  if (failure.value) return
+  if (kind === 'budget') return open()
+  await nextTick()
+  if (!groupList.value.openById(Number(id))) failure.value = '고칠 소재를 찾을 수 없어요.'
+}
 // 바꾼 뒤에는 심사 상태까지 달라질 수 있어 모두 다시 읽는다.
 async function refresh(title, text) {
   failure.value = ''
@@ -107,7 +119,7 @@ const recent = computed(() => data.value.daily.reduce((sum, day) => sum + day.se
           <button v-if="editable" class="btn" @click="open">기간과 예산 고치기</button>
         </div>
       </div>
-      <AdGroups :campaign-id="data.id" :groups="groups" :interests="options.interests" :editable="editable" @changed="refresh" @failed="failed" @expired="emit('expired')" />
+      <AdGroups ref="groupList" :campaign-id="data.id" :groups="groups" :interests="options.interests" :editable="editable" @changed="refresh" @failed="failed" @expired="emit('expired')" />
       <EditDialog v-if="form" title="기간과 예산 고치기" note="저장하면 심사를 다시 받아야 나가요." :save="save" @close="form = null" @expired="emit('expired')">
         <CampaignForm v-model="form" :dates="!promoted" :price="options.cpc_amount" />
       </EditDialog>

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { campaignSteps, decisions, reportRange, stopSteps, targetText } from '../../src/views/admin/ads'
+import { campaignSteps, decisions, missingDays, reportRange, rowName, settleText, stopSteps, targetText } from '../../src/views/admin/ads'
 
 it('심사 상태마다 할 수 있는 결정만 준다', () => {
   const keys = status => decisions(status).map(([key]) => key)
@@ -36,4 +36,22 @@ it('강제 중단한 캠페인은 해제만, 끝난 캠페인은 아무것도 �
 it('대상을 말로 적는다', () => {
   expect(targetText([])).toBe('모든 회원')
   expect(targetText([{ type: 'tag', name: '카페' }, { type: 'interest', id: 'pets', name: '반려동물' }])).toBe('#카페, 반려동물에 관심 있는 회원')
+})
+
+it('성과 행은 이름으로 적고, 이름이 없는 옛 응답은 번호로 적는다', () => {
+  expect(rowName('소재', { id: 7, name: '가을 라떼' })).toBe('가을 라떼')
+  expect(rowName('소재', { id: 7 })).toBe('소재 #7')
+  expect(rowName('소재', { id: null, name: null })).toBe('미연결')
+})
+
+it('자료가 생기기 전의 날은 빠진 날로 세지 않는다', () => {
+  const missing_days = ['2026-12-27', '2026-12-30']
+  expect(missingDays({ missing_days, since: '2026-12-29' })).toEqual(['2026-12-30'])
+  expect(missingDays({ missing_days })).toEqual(missing_days)
+})
+
+it('전환이 확정된 날까지만 확정이라고 적는다', () => {
+  expect(settleText({ total: { final: true } })).toBe('전환 확정')
+  expect(settleText({ total: { final: false } })).toBe('전환 집계 중')
+  expect(settleText({ total: { final: false }, final_until: '2026-12-22' })).toBe('전환 집계 중 · 2026-12-22 송출분까지 확정')
 })

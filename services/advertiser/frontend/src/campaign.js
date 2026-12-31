@@ -141,3 +141,39 @@ export const dateText = value => new Date(value).toLocaleDateString('ko-KR', { t
 export function snsUrl(host = location.hostname, configured = import.meta.env.VITE_SNS_URL) {
   return configured || 'https://' + host.replace(/^ads\./, 'www.')
 }
+
+// 소재별 전환 비교. 새 필드(name, follows, final_until 등)가 없는 옛 응답에서도 읽는다.
+export const creativeName = row => row.name || '소재 #' + row.creative_id
+// 혼자 가장 많은 소재. 같은 수이거나 모두 0이거나 모르는 값이 있으면 고르지 않는다.
+export function leader(items, key) {
+  if (items.length < 2 || items.some(row => row[key] == null)) return null
+  const top = Math.max(...items.map(row => row[key]))
+  const best = items.filter(row => row[key] === top)
+  return top && best.length === 1 ? best[0] : null
+}
+export function compareText(items) {
+  const clicks = leader(items, 'clicks')
+  const follows = leader(items, 'follows')
+  if (!clicks || !follows) return ''
+  const names = [creativeName(clicks), creativeName(follows)]
+  return clicks === follows ? `클릭과 팔로우 모두 '${names[0]}'에서 가장 많이 나왔어요.`
+    : `클릭은 '${names[0]}'에서 가장 많지만, 팔로우는 '${names[1]}'에서 가장 많이 나왔어요.`
+}
+export const barWidth = (items, key, row) => (row[key] || 0) / Math.max(1, ...items.map(item => item[key] || 0)) * 100 + '%'
+
+const addDays = (day, count) => new Date(Date.parse(day) + count * DAY).toISOString().slice(0, 10)
+// 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
+export const missingDays = analysis => (analysis.missing_days ?? []).filter(day => !analysis.since || day >= analysis.since)
+// 다음 날까지 누를 수 있고 7일을 기다린 뒤 아침에 집계하므로, 마지막 날에서 9일 뒤에 확정된다.
+export function settleText(analysis, last) {
+  if (!analysis.items?.length || analysis.items.every(row => row.final)) return ''
+  const done = analysis.final_until ? `${dayText(analysis.final_until)}에 나간 광고까지 확정됐어요. ` : ''
+  return done + (missingDays(analysis).length ? '빠진 날의 자료가 채워져야 나머지도 확정돼요.' : `이 기간은 ${dayText(addDays(last, 9))}쯤 확정돼요.`)
+}
+
+// 고칠 수 없는 이유. 고칠 수 있으면 비어 있다.
+export function lockedText(item) {
+  if (canEdit(item)) return ''
+  if (item.state === 'ended') return '끝난 광고라 고칠 수 없어요.'
+  return item.state === 'suspended' ? '운영팀이 중단한 광고라 고칠 수 없어요.' : '심사 중이라 지금은 고칠 수 없어요.'
+}

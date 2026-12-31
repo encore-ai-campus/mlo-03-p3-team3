@@ -27,6 +27,15 @@ export const stopSteps = item => item.delivery_status === 'ENDED' ? []
   : [item.suspended_at ? ['restore', '중단 해제'] : ['suspend', '강제 중단']]
 export const campaignSteps = status => ({ draft: [END], active: [PAUSE, END], paused: [RESUME, END] })[status] ?? []
 
+// 성과 행의 이름. 옛 응답이나 지워진 대상은 번호만 있다.
+export const rowName = (unit, row) => row.id == null ? '미연결' : row.name || unit + ' #' + row.id
+// 자료가 생기기 전의 날은 빠진 날로 세지 않는다.
+export const missingDays = data => (data.missing_days ?? []).filter(day => !data.since || day >= data.since)
+export function settleText(data) {
+  if (data.total?.final) return '전환 확정'
+  return '전환 집계 중' + (data.final_until ? ' · ' + data.final_until + ' 송출분까지 확정' : '')
+}
+
 const DAY = 86400000
 // 성과는 하루가 끝난 뒤 집계한다. 한국 시간 어제까지 days일을 고른다.
 export function reportRange(days, now = Date.now()) {
