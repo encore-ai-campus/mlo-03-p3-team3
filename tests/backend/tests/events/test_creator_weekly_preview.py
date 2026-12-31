@@ -199,6 +199,11 @@ def test_the_option_rejects_unfinished_days_and_the_date_option(entry):
         entry("--preview-week-end", "2026-12-31", "--date", "2026-12-30")
 
 
+# 다른 MariaDB 시험(12월 주)과 병렬로 돌아도 겹치지 않는 주. 12-31 미리 보기와 같은 목요일 마감이다.
+DB_END = date(2026, 11, 5)
+DB_KEY = date(2026, 11, 2)
+
+
 @pytest.fixture
 def maria(monkeypatch):
     supplied = os.environ.get("CREATOR_TEST_ADMIN_URL")
@@ -207,18 +212,20 @@ def maria(monkeypatch):
     url = make_url(supplied)
     assert url.host in {"127.0.0.1", "localhost"} and url.database == "tmi"
     engine = create_engine(url, pool_pre_ping=True)
-    monkeypatch.setattr(serving, "yesterday", lambda: END)
+    monkeypatch.setattr(serving, "yesterday", lambda: DB_END)
 
     def clean():
         with engine.begin() as db:
             for table in ("creator_weekly", "creator_weekly_publications"):
-                db.execute(text(f"DELETE FROM tmi_admin.{table} WHERE week_start = :w"), {"w": KEY})
+                db.execute(
+                    text(f"DELETE FROM tmi_admin.{table} WHERE week_start = :w"), {"w": DB_KEY}
+                )
             db.execute(
-                text("DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = :w"), {"w": KEY}
+                text("DELETE FROM tmi_admin.dq_check_runs WHERE partition_dt = :w"), {"w": DB_KEY}
             )
             db.execute(
                 text("DELETE FROM tmi_admin.pipeline_runs WHERE job = :job AND partition_dt = :w"),
-                {"job": serving.RUN_JOB, "w": KEY},
+                {"job": serving.RUN_JOB, "w": DB_KEY},
             )
 
     clean()
@@ -236,22 +243,23 @@ def published_row(engine):
                 "SELECT publication_id, is_final, row_count, source_fingerprint "
                 "FROM tmi_admin.creator_weekly_publications WHERE week_start = :w"
             ),
-            {"w": KEY},
+            {"w": DB_KEY},
         ).one()
 
 
 def test_mariadb_takes_the_monday_key_and_a_later_final_replaces_the_preview(maria):
-    """DB의 월요일 CHECK를 그대로 통과하고, 1월 11일 확정본(더 높은 번호)이 덮을 수 있다."""
-    row = make_row(author=7, week=KEY, lost_follower_count=None, history_week_count=1)
+    """DB의 월요일 CHECK를 그대로 통과하고, 다음다음 월요일의 확정본(더 높은 번호)이 덮는다."""
+    days = tuple(job.preview_days(DB_END))
+    row = make_row(author=7, week=DB_KEY, lost_follower_count=None, history_week_count=1)
     rows = [row]
     manifest = make_manifest(
         rows,
-        week=KEY,
-        complete_days=DAYS,
-        member_snapshot=END,
-        raw_through=END,
-        computed_at=datetime(2026, 12, 31, 21, 30),
-        preview_end=END,
+        week=DB_KEY,
+        complete_days=days,
+        member_snapshot=DB_END,
+        raw_through=DB_END,
+        computed_at=datetime.combine(DB_END, datetime.min.time()) + timedelta(hours=21),
+        preview_end=DB_END,
     )
     assert serving.publish_week(maria, manifest, rows) == 1
     assert serving.publish_week(maria, manifest, rows) == 0  # 같은 번호·지문은 다시 쓰지 않는다
@@ -260,13 +268,13 @@ def test_mariadb_takes_the_monday_key_and_a_later_final_replaces_the_preview(mar
     with maria.connect() as db:
         net = db.scalar(
             text("SELECT follower_net FROM tmi_admin.creator_weekly WHERE week_start = :w"),
-            {"w": KEY},
+            {"w": DB_KEY},
         )
     assert net is None
 
-    final_row = make_row(author=7, week=KEY, final=True, history_week_count=1)
-    final = make_manifest([final_row], week=KEY, final=True, publication=2)
-    later = date(2027, 1, 10)
+    final_row = make_row(author=7, week=DB_KEY, final=True, history_week_count=1)
+    final = make_manifest([final_row], week=DB_KEY, final=True, publication=2)
+    later = DB_KEY + timedelta(days=13)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(serving, "yesterday", lambda: later)
         assert serving.publish_week(maria, final, [final_row]) == 1
