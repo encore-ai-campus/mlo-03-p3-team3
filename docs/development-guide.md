@@ -77,9 +77,9 @@ python scripts/verify.py
 `develop → main` 배포 PR은 아래 순서를 따릅니다.
 
 1. 배포 대상(`deploy: backend`·`frontend`)과 버전(`release: …`) 라벨을 붙입니다. 프론트·백엔드 계약이 함께 바뀌면 두 대상 라벨을 모두 붙입니다.
-2. **슬롯은 `Deploy labels` 검사가 정합니다.** 지금 서비스 중인 쪽을 읽어([deploy_slot.py](../scripts/deploy_slot.py)) 대기 쪽의 `deploy: blue`·`green`을 붙이고, 틀린 색이 붙어 있으면 바꿉니다.
+2. **슬롯은 `Deploy labels` 검사가 정합니다.** 직전 배포 PR의 색을 보고([deploy_slot.py](../scripts/deploy_slot.py)) 반대쪽 `deploy: blue`·`green`을 붙이고, 틀린 색이 붙어 있으면 바꿉니다.
    - 화면이나 API 한쪽만 배포하면 두 색이 달라집니다. 이때 두 대상을 함께 붙이면 검사가 실패하므로, 하나만 남겨 먼저 배포합니다. 그러면 색이 다시 같아집니다.
-   - 서비스에 닿지 못해 색을 못 읽으면 경고만 남깁니다. 이때는 HAProxy에서 대기 쪽을 확인해 직접 붙입니다.
+   - 배포가 실패했거나 이전 슬롯으로 되돌렸으면 **그 배포 PR에서 `deploy: blue`·`green` 라벨을 뗍니다.** 떼지 않으면 다음 배포에 틀린 색이 붙고 Jenkins가 배포를 막습니다.
 3. `Deploy labels` 검사(`.github/workflows/deploy-labels.yml`)가 라벨 조합을 확인합니다. 출발 브랜치가 `develop`이 아니거나 슬롯·버전 라벨이 빠지거나 겹치면 실패합니다. 서버에 배포하는 PR은 README 첫머리의 **기준 버전**도 이번 버전과 같아야 합니다. 배포 PR을 올리기 전에 `develop`에서 버전, 날짜, 바뀐 내용을 고칩니다. 문서만 반영하는 릴리스는 고치지 않아도 됩니다.
 4. 팀 리뷰와 명시적 머지 요청 후 병합합니다. Jenkins가 대상·슬롯 라벨대로 대기 슬롯에 배포하고 헬스 체크 후 트래픽을 전환합니다.
 5. `Release` 워크플로(`.github/workflows/release.yml`)가 병합 커밋에 `vX.Y.Z` 태그와 릴리스를 만들고 배포 대상·슬롯과 README가 바뀌었는지를 기록합니다. 배포를 확인하면 Jenkins 빌드 번호와 결과를 릴리스 설명에 덧붙입니다.
