@@ -2,7 +2,7 @@
 
 import time
 from collections import Counter
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote
 
 import pytest
@@ -235,9 +235,10 @@ def test_a_buzz_gathers_on_one_post_twice_a_day():
         now = local.astimezone(UTC)
         if window := buzz.window(now):
             found[window] += 1
-            buzz.offer(now, [{"id": minute}])
-            assert buzz.hot(now, buzz.posts[window]) and not buzz.hot(now, -1)
-    assert len(found) == 2 and all(29 <= count <= 31 for count in found.values())
+            old = {"id": -2, "created_at": (now - timedelta(hours=2)).isoformat()}
+            buzz.offer(now, [old, {"id": minute, "created_at": now.isoformat()}])
+            assert buzz.hot(now, buzz.posts[window]) and not buzz.hot(now, -2)
+    assert len(found) == 2 and all(9 <= count <= 11 for count in found.values())
     assert len(buzz.posts) == 2
 
 
