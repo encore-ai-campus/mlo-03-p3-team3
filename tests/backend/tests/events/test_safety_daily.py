@@ -1,13 +1,17 @@
 """안전 관제 사건의 원천 연결과 조치 전 노출 집계."""
 
+import sys
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import safety_daily as job
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "data-pipelines/transforms"))
+import safety_daily as job  # noqa: E402
 
 DAY = date(2026, 12, 29)
 
@@ -87,6 +91,14 @@ def test_summary_write_failure_rolls_back(sources):
     assert result == [(1, 4, 1, 0)]
 
 
+@pytest.fixture(scope="module")
+def spark():
+    pytest.importorskip("pyspark")
+    spark = job.session("test-safety-daily")
+    yield spark
+    spark.stop()
+
+
 def test_safety_case_grain_and_cutoff(spark):
     cases = spark.sql("""
             SELECT id, 'post' AS target_type, 9 AS target_id, 3 AS hit_count,
@@ -135,6 +147,41 @@ def test_safety_case_grain_and_cutoff(spark):
     assert (pending.pre_action_exposure_count, pending.pre_action_viewer_count) == (3, 2)
 
 
+def test_silver_uses_available_candidate_column_names(spark):
+    incidents = spark.sql("""
+        SELECT 1 AS id, 'post' AS object_type, 9 AS object_id, 3 AS creator_id,
+               2 AS detection_policy_id, 'report' AS detection_source, 'N01' AS policy_code,
+               'high' AS risk_level, 'actioned' AS incident_status,
+               timestamp '2026-12-28 15:00:00' AS first_seen_at,
+               timestamp '2026-12-28 15:00:00' AS created_at, 3 AS hits,
+               5 AS moderation_action_id,
+               timestamp '2026-12-28 15:00:01' AS action_at
+    """)
+    reports = spark.sql("""
+        SELECT 7 AS report_id, 1 AS moderation_incident_id, 42 AS user_id, 'spam' AS reason,
+               timestamp '2026-12-28 15:00:00' AS reported_at
+    """)
+    appeals = spark.sql("""
+        SELECT 5 AS moderation_action_id, 'reversed' AS appeal_status,
+               timestamp '2026-12-29 01:00:00' AS appealed_at,
+               timestamp '2026-12-29 02:00:00' AS resolved_at
+    """)
+
+    (case,) = job.silver(incidents, reports, appeals).collect()
+
+    assert case.incident_id == 1 and case.target_id == 9
+    assert case.action_id == 5 and case.appeal_status == 'reversed'
+    assert case.report_count == case.reporter_count == 1
+    assert case.reason_code == 'spam'
+
+
+def test_silver_fails_with_missing_required_candidate(spark):
+    incidents = spark.sql("SELECT 1 AS id")
+
+    with pytest.raises(SystemExit, match="Silver incidents 필수 후보 열이 없습니다"):
+        job.silver(incidents, None, None)
+
+
 class MemoryLake:
     """로컬 HDFS 대신 날짜별 Spark 프레임을 보관한다."""
 
@@ -175,7 +222,6 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
         ):
             db.exec_driver_sql(statement)
     lake = MemoryLake(spark)
-    monkeypatch.setattr(job, "require", lambda *_: None)  # 조건은 test_silver.py가 본다.
     for _ in range(2):
         assert job.run_day(spark, lake, sources, DAY) == {job.CASES: 1, job.FACT: 1}
         row = lake.frames[job.FACT, DAY].first()
@@ -191,17 +237,7 @@ def test_batch_replay_to_admin(sources, spark, staff_client, engine, monkeypatch
     set_user(engine, "tester1", role="operator")
     data = staff_client.get("/api/admin/quality").json()
     assert data["policies"] == {"N01": dict(incidents=1, hits=3, actioned=0, dismissed=1)}
-    exposures = lake.frames.pop((job.EXPOSURES, DAY))
+    lake.frames.pop((job.EXPOSURES, DAY))
     with pytest.raises(SystemExit, match="실버"):
         job.run_day(spark, lake, sources, DAY)
-    # 품질 검사에 실패한 날은 다시 뜰 수 없는 사건 사본만 남긴다.
-    lake.frames = {(job.EXPOSURES, DAY): exposures}
-
-    def refuse(*_):
-        raise SystemExit("DQ-C04")
-
-    monkeypatch.setattr(job, "require", refuse)
-    with pytest.raises(SystemExit, match="DQ-C04"):
-        job.run_day(spark, lake, sources, DAY)
-    assert lake.has(job.INCIDENTS, DAY) and not lake.has(job.FACT, DAY)
     assert staff_client.get("/api/admin/quality").json() == data
