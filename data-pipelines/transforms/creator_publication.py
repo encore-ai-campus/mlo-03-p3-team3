@@ -171,7 +171,9 @@ def rename_generation(lake: Lake, stage: str, target: str) -> None:
     )
     flags = spark.sparkContext._gateway.new_array(lake.hadoop.Options.Rename, 1)
     flags[0] = lake.hadoop.Options.Rename.NONE
-    context.rename(lake.hadoop.Path(stage), lake.hadoop.Path(target), flags)
+    # FileContext는 FileSystem과 달리 hdfs:///처럼 서버 이름이 없는 경로를 거절한다.
+    old, new = (lake.fs.makeQualified(lake.hadoop.Path(path)) for path in (stage, target))
+    context.rename(old, new, flags)
 
 
 def prior_weeks(monday: date) -> list[date]:
