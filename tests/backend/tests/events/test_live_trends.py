@@ -73,3 +73,69 @@ def test_every_season_has_something_to_write():
     for row in rows:
         assert book.has(row["name"], True) and book.has(row["name"], False), row["name"]
     assert book.pick(random.Random(1), "post", "해돋이", True, hour=22) is None
+
+
+def mark(term, *about, value=1000):
+    return trends.google_trends.Mark("google_trending", term, SATURDAY, value, about)
+
+
+def test_new_google_terms_are_searched_but_never_written(tmp_path, monkeypatch):
+    match = "골든스테이트 대 휴스턴"
+    marks = [mark("초과근무", "내년부터 달라지는 제도"), mark(match, "4쿼터 역전승"), mark("캠핑")]
+    monkeypatch.setattr(trends.google_trends, "google", lambda: marks)
+    monkeypatch.delenv("NAVER_API_KEY", raising=False)
+    now = datetime.now(UTC)
+    trends.refresh(tmp_path, now)
+    found = {item.name: item for item in trends.load(tmp_path, now)}
+    assert found["초과근무"].interest == "DAILY"
+    assert found[match].words == (match, "골든스테이트", "휴스턴")
+    assert "캠핑" not in {item.name for item in found.values() if item.source == "google-world"}
+    saved = (tmp_path / "trends.json").read_text(encoding="utf-8")
+    assert "역전승" not in saved and "달라지는" not in saved  # 뉴스 제목은 남기지 않는다
+
+    visits = [
+        {"id": f"v{n}", "interest": "DAILY", "queries": ["원래 검색"],
+         "social": {"post": True, "casual": False, "topic": "원래 소재"}}
+        for n in range(200)
+    ]  # fmt: skip
+    trends.mix(visits, [found["초과근무"]], 1, lambda *_: False)
+    assert any(visit["queries"] == ["초과근무"] for visit in visits)
+    assert all(visit["social"]["topic"] == "원래 소재" for visit in visits)
+
+
+@pytest.mark.parametrize(
+    ("term", "about"),
+    [
+        ("승리", ("승리, 새 앨범 발표", "승리, 콘서트 연다")),  # 사람 이름
+        ("홍길동", ("새 영화 개봉", "영화 예고편 공개")),
+        ("하늘", ("배우 하늘 새 드라마", "드라마 시청률 1위")),
+        ("콘서트", ("콘서트장 화재로 대피",)),  # 사건
+        ("여행", ("여행사 대표 고소",)),
+        ("캐디", ("무슨 일인지 알 수 없는 제목",)),  # 관심사를 모름
+    ],
+)
+def test_people_and_grave_news_are_dropped(term, about):
+    assert trends.from_world([mark(term, *about)]) == []
+
+
+def test_collected_terms_survive_a_new_install(tmp_path):
+    now = datetime.now(UTC)
+    code, data = tmp_path / "code", tmp_path / "data"
+    code.mkdir()
+    data.mkdir()
+    item = trends.Hot("초과근무", "DAILY", ("초과근무",), 2.0, "google-world")
+    trends.write(data / "trends.json", {"made": now.isoformat(), "topics": [item._asdict()]})
+    assert trends.load(code, now) == []
+    assert [got.name for got in trends.load(code, now, saved=data)] == ["초과근무"]
+
+
+def test_out_of_season_searches_follow_the_calendar():
+    def after(day):
+        visit = {"id": "v1", "queries": ["크리스마스", "드로잉 연말", "눈"]}
+        trends.in_season([visit], day, 1)
+        return visit["queries"]
+
+    assert after(date(2026, 12, 24)) == ["크리스마스", "드로잉 연말", "눈"]
+    first, second, third = after(date(2027, 1, 5))
+    assert first in trends.NOW and second.startswith("드로잉 ") and "연말" not in second
+    assert third == "눈"

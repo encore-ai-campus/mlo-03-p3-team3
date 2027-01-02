@@ -84,7 +84,13 @@ def hours_of(text: str) -> set[int]:
 
 
 STORY, THEME = "story:", "theme:"
+END = re.compile(r"[\s.!?~,ㅋㅎ]+")
 SAD = THEME + "힘듦"  # 힘든 글에는 다른 이야깃거리가 있어도 이 말을 먼저 한다
+
+
+def bare(text: str) -> str:
+    """끝맺음만 다른 같은 말을 알아보게 한다."""
+    return END.sub("", text)
 
 
 def vary(rng: random.Random, text: str) -> str:
@@ -110,6 +116,10 @@ class Book:
         for line in path.read_text(encoding="utf-8").splitlines() if path and path.exists() else ():
             pair = json.loads(line)
             self.rewrites[pair["from"]].append(pair["to"])
+        self.own: dict[str, str] = {}  # 글 본문 -> 그 글에만 맞는 말을 모은 곳
+        path = folder and folder / "story-comments.jsonl"  # 글마다 더 지어 둔 댓글과 답글
+        lines = path.read_text(encoding="utf-8").splitlines() if path and path.exists() else ()
+        self.more = {item["id"]: item for item in map(json.loads, lines)}
         self.themes: dict[str, list[str]] = {}  # 이야깃거리 -> 글에서 찾을 말
         path = folder and folder / "themes.json"
         for name, theme in (
@@ -138,6 +148,8 @@ class Book:
                 item["hours"] = hours_of(" ".join(said))
                 if kind == "post":
                     self.topics[item["content"]] = item["topic"]
+                    if item.get("id") in self.more:
+                        self.add_story(item | {"comments": {"casual": [], "polite": []}})
                 if kind == "ad":  # 광고 문구 -> 업종. 가상 광고주의 광고에 어울리는 댓글을 고른다
                     self.topics[item["body"]] = item["topic"]
                 self.pools[kind, item.get("topic"), item["casual"]].append(item)
@@ -147,13 +159,17 @@ class Book:
         if used and used.exists():
             self.count.update(used.read_text(encoding="utf-8").split())
 
-    def pick(self, rng: random.Random, *key, hour: int | None = None) -> dict | None:
-        """hour에 어울리는 것이 없으면 None. 때가 맞지 않는 말을 하느니 다른 문장을 쓴다."""
+    def pick(
+        self, rng: random.Random, *key, hour: int | None = None, fresh: bool = False
+    ) -> dict | None:
+        """fresh면 한 번도 쓰지 않은 것만. hour에 어울리는 것이 없으면 None. 때가 맞지 않는 말을 하느니 다른 문장을 쓴다."""
         with self.lock:
             pool = [i for i in self.pools.get(key, ()) if hour is None or hour in i["hours"]]
             if not pool:
                 return None
             least = min(self.count[item["id"]] for item in pool)
+            if fresh and least:
+                return None
             item = rng.choice([item for item in pool if self.count[item["id"]] == least])
             self.count[item["id"]] += 1
             if self.used:
@@ -186,12 +202,13 @@ class Book:
     def comment(
         self, rng: random.Random, casual: bool, content: str, hour: int | None = None
     ) -> str:
+        own = self.own.get(content)
+        if own and (self.worn("comment", own, casual) or (0, 1))[1] == 0:
+            # 이 글에만 맞는 말은 한 번만 쓴다. 지금 시각과 맞지 않으면 다음 사람이 쓰게 둔다.
+            if item := self.pick(rng, "comment", own, casual, hour=hour, fresh=True):
+                return vary(rng, item["content"])
         topic = self.topics.get(content)
-        if topic and topic.startswith(STORY) and (self.worn("comment", topic, casual) or (0, 1))[1]:
-            topic = None  # 이 글에만 맞는 말은 한 번만 쓴다
-        names = [topic] if topic else []
-        if not (topic and topic.startswith(STORY)):
-            names += self.about(content)
+        names = [topic, *self.about(content)] if topic else self.about(content)
         # 글에 맞는 말도 아무 글에나 쓰는 말보다 많이 썼으면 그만 쓴다.
         worn = {name: self.worn("comment", name, casual, hour=hour) for name in (*names, None)}
         limit = worn[None][1] + SLACK if worn[None] else float("inf")
@@ -208,12 +225,30 @@ class Book:
 
     def add_story(self, story: dict) -> None:
         """이어지는 이야기의 한 편과, 그 글을 읽은 사람이 할 만한 말."""
-        topic = f"{STORY}{story['id']}"
-        self.topics[story["content"]] = topic
+        topic = self.own[story["content"]] = f"{STORY}{story['id']}"
+        more = self.more.get(story["id"], {})
         for casual, key in ((True, "casual"), (False, "polite")):
-            for n, text in enumerate(story["comments"][key]):
+            for n, text in enumerate(story["comments"][key] + more.get(key, [])):
                 item = {"id": f"{topic}-{key}-{n}", "content": text, "hours": hours_of(text)}
                 self.pools["comment", topic, casual].append(item)
+        for n, row in enumerate(more.get("replies", ())):
+            item = {
+                "id": f"{topic}-reply-{n}",
+                "content": row["text"],
+                "hours": hours_of(row["text"]),
+            }
+            self.pools["answer", topic, bare(row["to"]), row["casual"]].append(item)
+
+    def answer(
+        self, rng: random.Random, casual: bool, content: str, comments: list[dict], hour: int | None
+    ) -> tuple[dict, str] | None:
+        """(댓글, 그 댓글에 맞게 지어 둔 답글). 아직 쓰지 않은 것이 없으면 None."""
+        if own := self.own.get(content):
+            for comment in rng.sample(comments, len(comments)):
+                key = ("answer", own, bare(comment["content"]), casual)
+                if item := self.pick(rng, *key, hour=hour, fresh=True):
+                    return comment, vary(rng, item["content"])
+        return None
 
     def rewrite(self, rng: random.Random, query: str) -> str | None:
         """앞에 있는 말을 더 자주 고른다. 같은 쌍을 여러 사람이 써야 집계에 남는다."""

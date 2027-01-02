@@ -20,9 +20,13 @@ REPORTERS = (1, 4)  # 글 하나를 신고하는 사람 수
 REASONS = ("spam", "abuse", "privacy", "etc")
 
 
-def load(folder: Path) -> list[dict]:
-    path = folder / "cases.jsonl"
+def load(folder: Path, conf: dict) -> list[dict]:
+    """설치할 때마다 바뀌는 코드 폴더 밖에 글을 두려면 reports에 file을 적는다."""
+    named = conf.get("file")
+    path = Path(named).expanduser() if named else folder / "cases.jsonl"
     if not path.exists():
+        if named:
+            raise SystemExit(f"신고할 글 파일이 없습니다: {named}")
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
@@ -32,7 +36,7 @@ def add(visits: list[dict], day: date, conf: dict, seed: int, folder: Path) -> N
     turn = (day - date.fromisoformat(conf["from"])).days
     if turn < 0:
         return
-    todays = load(folder)[turn * conf["a_day"] : (turn + 1) * conf["a_day"]]
+    todays = load(folder, conf)[turn * conf["a_day"] : (turn + 1) * conf["a_day"]]
     people = [v for v in visits if v.get("social") and v["account"] < COMPANY and not v["join"]]
     rng = random.Random(f"{seed}-cases-{day}")
     # 신고할 사람이 뒤에 남도록 하루의 앞쪽 방문에서 고른다.

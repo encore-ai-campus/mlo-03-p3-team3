@@ -37,15 +37,10 @@ class Memory:
         known = self.handle_file.read_text(encoding="utf-8") if self.handle_file.exists() else ""
         self.handles = set(known.split())
         self.stories: dict[str, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
-        path = phrases / "story-comments.jsonl"  # 글마다 더 지어 둔 댓글
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else ()
-        more = {item["id"]: item for item in map(json.loads, lines)}
         path = phrases / "stories.jsonl"
         for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
             item = json.loads(line)
             item["hours"] = words.hours_of(f"{item['title']} {item['content']}")
-            for tone, texts in item["comments"].items():
-                texts += more.get(item["id"], {}).get(tone, [])
             self.stories[item["persona_id"]][item["thread"]].append(item)
             words.BOOK.add_story(item)
         for threads in self.stories.values():
