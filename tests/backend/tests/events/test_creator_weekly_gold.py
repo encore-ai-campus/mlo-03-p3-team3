@@ -7,6 +7,7 @@ from datetime import timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from time import perf_counter
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import create_engine, event, text
@@ -522,6 +523,19 @@ def test_staging_write_and_rename_failures_preserve_the_published_week(spark, st
     assert second["publication_id"] == 2
     assert set(by_author(saved(store, MONDAY))) == {2}
     assert set(by_author(gold.read_published(store, first))) == {1}
+
+
+def test_rename_adds_the_server_name_missing_from_the_lake_root():
+    """운영의 LAKE_DIR은 hdfs:///이다. FileContext는 서버 이름이 없는 경로를 거절한다."""
+    lake = MagicMock()
+    lake.hadoop.Path.side_effect = str
+    lake.fs.makeQualified.side_effect = lambda path: path.replace("hdfs:///", "hdfs://tmi/")
+    gold.rename_generation(lake, "hdfs:///mart/week/_pending-a", "hdfs:///mart/week/1")
+    rename = lake.hadoop.FileContext.getFileContext.return_value.rename
+    assert rename.call_args.args[:2] == (
+        "hdfs://tmi/mart/week/_pending-a",
+        "hdfs://tmi/mart/week/1",
+    )
 
 
 def test_historical_repair_recomputes_final_dependencies_in_calendar_order(monkeypatch):

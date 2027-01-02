@@ -21,7 +21,7 @@ const caption = computed(() => [creative.value.headline, creative.value.body].fi
 const image = computed(() => ({ title: creative.value.headline, images: creative.value.image_url ? [creative.value.image_url] : [] }))
 
 // 좋아요·댓글·저장을 하는 글. 서버가 준비하지 못했으면 없다.
-const post = ref(props.ad.post && { ...props.ad.post })
+const post = ref(props.ad.post)
 const postError = ref('')
 
 const card = ref(null)

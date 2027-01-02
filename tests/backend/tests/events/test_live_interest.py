@@ -275,3 +275,76 @@ def test_new_card_starts_on_its_day(config):
     assert live.day_plan(config | {"new_card": (DAY + timedelta(1)).isoformat()}, DAY) == plain
     on = live.day_plan(config | {"new_card": DAY.isoformat()}, DAY)
     assert all(visit.pop("card") for visit in on) and on == plain
+
+
+# ---- 관심사 글을 더 오래 보기 ----
+
+LIVES = {
+    "style": "evening", "stints": [[900, 0]], "speed": 1, "like": 1, "detail": 1, "bio": "",
+    "pull": {"CAFE": 2, "TRAVEL": 1.6, "SPORTS": 0.3}, "friends": [], "since": 0, "check": False,
+}  # fmt: skip
+
+
+def looks(feed: Feed, clusters: list[str]) -> dict[bool, list[int]]:
+    """피드에서 관심사 글과 그 밖의 글을 본 시간."""
+    words = [word for name in clusters for word in scenario.INTERESTS[name]["words"]]
+    out: dict[bool, list[int]] = {True: [], False: []}
+    for name, _, _, body in feed.calls:
+        for event in json.loads(body)["events"] if name == "events" else ():
+            seen = event["payload"]
+            if event["event_type"] == "post.exposed" and seen["surface"] != "post_detail":
+                post = feed.posts[seen["post_id"]]
+                text = " ".join([post["title"], post["excerpt"], *post["tags"]])
+                out[any(word in text for word in words)].append(seen["visible_ms"])
+    return out
+
+
+@pytest.mark.parametrize(
+    "kind, clusters",
+    [({"taste": True, "interest": "TRAVEL"}, ["TRAVEL"]), ({"life": LIVES}, ["CAFE", "TRAVEL"])],
+)
+def test_interest_look_holds_interest_posts_longer(quiet, kind, clusters):
+    long, total = {}, {}
+    for on in (False, True):
+        seen = {True: [], False: []}
+        for number in range(240):
+            changes = kind | {"social": SOCIAL, "look": on}
+            for mine, spent in looks(browse(number, **changes)[1], clusters).items():
+                seen[mine] += spent
+        long[on] = {mine: sum(ms >= 5000 for ms in ms_) / len(ms_) for mine, ms_ in seen.items()}
+        total[on] = sum(map(sum, seen.values())) / sum(map(len, seen.values()))
+    assert long[True][True] > long[False][True] * 1.15  # 검색어로는 관심사 글을 대부분 놓친다
+    assert long[True][False] == pytest.approx(long[False][False], rel=0.05)
+    # 관심사 글이 피드의 6~14%라 전체 평균은 조금만 는다. 1.4배로 보고 덜 건너뛰어 많아야 10%쯤이다.
+    assert total[False] < total[True] < total[False] * 1.12
+
+
+def test_interest_look_leaves_others_and_ads_alone(quiet):
+    for number in range(12):  # 관심사 반응이 꺼진 회원은 보낸 요청과 다음 난수까지 같다
+        off, plain, _ = browse(number, social=SOCIAL)
+        on, same, _ = browse(number, social=SOCIAL, look=True)
+        assert plain.calls == same.calls and off.rng.random() == on.rng.random()
+    creative = {
+        "headline": "원두", "body": "커피",
+        "landing": {"type": "post", "post_id": 1, "handle": "shop"},
+    }  # fmt: skip
+    trait = {key: "0.3" for key in scenario.AD_KEYS} | {"머무는_배수": "1"}
+    calls = []
+    for look in (False, True):  # 광고 카드와, 눌러서 연 글을 보는 시간
+        feed = Feed(1)
+        feed.posts[1] = ALL[0]
+        one = visit(3) | {"ads": trait, "taste": True, "look": look}
+        user = scenario.Visitor(one, feed, scenario.VirtualClock(0), Mock())
+        for place in range(40):
+            user.look_ad({"creative": creative | {"id": place}, "impression_token": "t"}, place)
+        user.finish()
+        calls.append(feed.calls)
+    assert calls[0] == calls[1] and any(call[0] == "post" for call in calls[0])
+
+
+def test_interest_look_starts_on_its_day(config):
+    plain = live.day_plan(config, DAY)
+    later = config | {"interest_look": (DAY + timedelta(1)).isoformat()}
+    assert live.day_plan(later, DAY) == plain
+    on = live.day_plan(config | {"interest_look": DAY.isoformat()}, DAY)
+    assert all(visit.pop("look") for visit in on) and on == plain

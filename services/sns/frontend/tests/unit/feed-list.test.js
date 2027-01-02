@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 
 let list
 beforeEach(async () => {
@@ -95,4 +96,22 @@ it('추천 글에는 가장 관심 있는 태그 하나만 보여 준다', () =>
   expect(list.interestOf({ tags: ['산책', '커피'] }, interests)).toBe('커피')
   expect(list.interestOf({ tags: ['서울'] }, interests)).toBe('')
   expect(list.interestOf({}, interests)).toBe('')
+})
+
+it('상세에서 바뀐 반응을 보관한 목록의 같은 글에 적고, 바뀌지 않은 값은 건드리지 않는다', () => {
+  const copy = id => ({ id, liked_by_me: false, like_count: 0, comment_count: 0, excerpt: '앞부분' })
+  const [home, other, ad, found] = [copy(1), copy(2), copy(1), copy(1)]
+  list.rememberFeed('home', { list: [home, other], ads: [{ post: ad }, { post: null }], owner: 'a' })
+  list.rememberFeed('search/점심', { list: [], result: { sections: { posts: [found] } }, owner: 'a' })
+  const detail = reactive({ ...copy(1), like_count: 7, content: '전체 본문' })
+  list.shareReactions(detail)
+  expect(home).toMatchObject({ like_count: 7, excerpt: '앞부분' })
+  expect(home.content).toBeUndefined()
+  // 상세를 닫아 목록이 화면으로 돌아간 뒤에 온 결과도 적는다.
+  list.recall('home', 'a')
+  home.liked_by_me = true
+  detail.comment_count = 1
+  for (const item of [home, ad, found]) expect(item.comment_count).toBe(1)
+  expect(home.liked_by_me).toBe(true)
+  expect(other).toEqual(copy(2))
 })

@@ -157,3 +157,55 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "최근 5분 검색 API 응답 50건 이상에서 서버 오류율 10% 이상이 2분간 지속됨"
+
+  # API와 가상 사용자 실행기. tmi_sim_*은 실행기 PC가 1분마다 보낸다.
+  - name: tmi-service
+    rules:
+      # API가 몇 초 멈추면 HAProxy가 502나 503으로 답한다. 한 번만 나도 알린다.
+      - alert: ApiServerErrors
+        expr: sum by (backend) (increase(haproxy_backend_http_responses_total{code="5xx", backend=~"fastapi-.*"}[5m])) >= 1
+        labels: {severity: warning}
+        annotations:
+          summary: "API가 서버 오류(5xx)로 답함: {{ $labels.backend }}"
+
+      - alert: ApiSlow
+        expr: |
+          max(tmi_sim_latency_p95_seconds) > 1
+          or max(probe_duration_seconds{kind="web", target="SNS API"}) > 2
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "API 응답이 3분 넘게 느림"
+
+      - alert: ApiBackendDown
+        expr: haproxy_server_up{backend=~"fastapi-.*|nginx-.*"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "HAProxy가 서버를 쓰지 못함: {{ $labels.backend }} {{ $labels.server }}"
+
+      # 정해 둔 날에만 본다. 기간이 끝나면 planned가 0이 되어 울리지 않는다.
+      - alert: SimulationStopped
+        expr: |
+          max(tmi_sim_planned) == 1 and on ()
+          (max(tmi_sim_stopped) == 1 or time() - max(tmi_sim_heartbeat_seconds) > 300)
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "가상 사용자 실행기가 멈춤"
+
+      - alert: SimulationMetricsMissing
+        expr: max(last_over_time(tmi_sim_planned[2h])) == 1 unless on () max(tmi_sim_planned)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "가상 사용자 실행기의 상태가 오지 않음. 실행기 PC가 켜져 있는지 확인"
+
+      - alert: DiskFillingSoon
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{mountpoint="/", fstype=~"ext4|xfs"}[1d], 3 * 86400)
+            / node_filesystem_size_bytes{mountpoint="/", fstype=~"ext4|xfs"} < 0.15
+        for: 2h
+        labels: {severity: warning}
+        annotations:
+          summary: "지금 속도면 3일 안에 디스크가 15%보다 적게 남음: {{ $labels.host }}"

@@ -167,7 +167,7 @@ def test_score_is_the_average_point_minus_the_usual_one(live, db):
     assert live.refresh() == 1
     row = saved(db)[ME, "tag", 10]
     assert (row["impression_count"], row["interested_count"]) == (10, 8)
-    assert float(row["score"]) == 0.3  # 8/10 - 10/20
+    assert float(row["score"]) == 0.1  # (8 - 10 * 10/20) / (10 + 20)
 
 
 def test_a_strong_reaction_beats_only_watching(feed, spark, db, monkeypatch):
@@ -178,12 +178,21 @@ def test_a_strong_reaction_beats_only_watching(feed, spark, db, monkeypatch):
     assert float(saved(db)[ME, "tag", 10]["score"]) > 0 > float(saved(db)[ME, "tag", 11]["score"])
 
 
+def test_a_few_lucky_views_do_not_beat_a_steady_interest(feed, spark, db, monkeypatch):
+    monkeypatch.setattr(job, "utcnow", lambda: TODAY.replace(tzinfo=None))
+    # 바다는 3번 모두, 여행은 40번 중 30번 관심을 보였다.
+    put(feed, DAY, [("tag", 10, 40, 30), ("tag", 11, 3, 3), ("author", 7, 100, 40)])
+    job.Live(spark, feed.store, db).refresh()
+    steady, lucky = (float(saved(db)[ME, "tag", tag]["score"]) for tag in (10, 11))
+    assert steady > lucky > 0
+
+
 def test_gold_made_before_the_points_can_be_read(live, feed, db):
     old = feed.store.read(feed_daily.INTEREST, [DAY]).drop("interest_points", "dt").cache()
     old.count()
     feed.store.write(old, feed_daily.INTEREST, NEXT)
     assert live.renew() and live.refresh() == 1
-    assert float(saved(db)[ME, "tag", 10]["score"]) == 0.075  # (8/10 - 10/20) * 0.25
+    assert float(saved(db)[ME, "tag", 10]["score"]) == 0.025  # (8 - 10 * 10/20) * 0.25 / (10 + 20)
 
 
 def test_todays_actions_are_added_to_the_gold(live, spark, db):
@@ -192,7 +201,7 @@ def test_todays_actions_are_added_to_the_gold(live, spark, db):
     live.write(batches(spark, *bodies), 0)
     row = saved(db)[ME, "tag", 10]
     assert (row["impression_count"], row["interested_count"]) == (15, 8)
-    assert float(row["score"]) == pytest.approx(8 / 15 - 10 / 25, abs=1e-4)
+    assert float(row["score"]) == pytest.approx((8 - 15 * 10 / 25) / (15 + 20), abs=1e-4)
     live.write(batches(spark, *bodies), 1)  # 같은 이벤트가 또 와도 늘지 않는다.
     assert saved(db)[ME, "tag", 10]["impression_count"] == 15
 
