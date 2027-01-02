@@ -303,7 +303,7 @@
 
 ### 알림 (P1, 구현)
 
-- 생성: 내 글의 댓글·좋아요, 나를 팔로우, 그룹 대화방 초대. 자기 행동, 꺼 둔 종류, 차단 관계는 만들지 않습니다. 같은 묶음(`like:post:{id}` 등)은 1행으로 합치고 `group_count`를 올리며, 이미 읽은 묶음이면 1부터 다시 셉니다.
+- 생성: 내 글의 댓글·좋아요·리포스트(끄기는 좋아요 설정을 따름), 나를 팔로우, 그룹 대화방 초대. 자기 행동, 꺼 둔 종류, 차단 관계는 만들지 않습니다. 같은 묶음(`like:post:{id}` 등)은 1행으로 합치고 `group_count`를 올리며, 이미 읽은 묶음이면 1부터 다시 셉니다.
 - `GET /api/me/notifications?limit=&cursor=` → `{ "items": [{ "id", "type", "actor": UserSummary|null, "target_type", "target_id", "group_count", "read", "created_at" }], "next_cursor", "unread_count" }`. 최신순이고, 차단 관계 행위자의 알림은 뺍니다.
 - `POST /api/me/notifications/read` `{ "ids": [...] }`(최대 100) 또는 `{ "all": true }` → `204`. 둘 다 보내거나 둘 다 없으면 422.
 - `GET·PUT /api/me/notification-settings` → `{ "comment": true, "like": true, "follow": true, "invite": true }`. PUT은 바꿀 종류만 보내도 됩니다. 운영 조치(`moderation`) 알림은 끌 수 없습니다.

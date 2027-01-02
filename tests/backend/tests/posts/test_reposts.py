@@ -4,6 +4,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tests.helpers import signed_up
+from tests.notifications.test_notifications import items
 from tests.posts.test_events import logged
 from tests.posts.test_reactions import create, set_post
 from tmi_sns.modules.posts.models import Repost
@@ -73,3 +75,19 @@ def test_undo_works_after_the_post_is_gone(auth_client, other_client, engine):
 def test_repost_requires_login(client):
     assert client.put("/api/posts/1/repost").status_code == 401
     assert client.delete("/api/posts/1/repost").status_code == 401
+
+
+def test_reposts_of_a_post_are_one_notification(auth_client, other_client, new_client):
+    post_id = create(auth_client)["id"]
+    for api in (other_client, signed_up(new_client(), "tester3")):
+        assert api.put(f"/api/posts/{post_id}/repost").status_code == 204
+    [item] = items(auth_client)
+    assert (item["type"], item["target_id"], item["group_count"]) == ("repost", post_id, 2)
+    assert item["actor"]["handle"] == "tester3"
+
+
+def test_repost_notification_follows_the_like_setting(auth_client, other_client):
+    post_id = create(auth_client)["id"]
+    auth_client.put("/api/me/notification-settings", json={"like": False})
+    other_client.put(f"/api/posts/{post_id}/repost")
+    assert items(auth_client) == []
