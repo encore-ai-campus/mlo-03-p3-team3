@@ -15,7 +15,7 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 
 ## 이벤트 파이프라인 경보
 
-[경보 규칙](tmi-pipeline.rules.yml)과 [Alertmanager 설정](alertmanager.yml)을 적용하면 발행기, Debezium, 컨슈머가 멈추거나 밀릴 때 디스코드로 알립니다(#252). 기존 kafka_exporter와 node_exporter(systemd)의 값만 사용하므로 추가 수집 프로그램이나 DB·Kafka 계정이 필요하지 않습니다.
+[경보 규칙](tmi-pipeline.rules.yml)과 [Alertmanager 설정](alertmanager.yml)을 적용하면 발행기, Debezium, 컨슈머가 멈추거나 밀릴 때 디스코드로 알립니다(#252). 기존 kafka_exporter와 node_exporter(systemd)의 값만 사용하므로 추가 수집 프로그램이나 DB·Kafka 계정이 필요하지 않습니다. API 경보는 HAProxy와 blackbox_exporter의 값을, 가상 사용자 경보는 실행기 PC가 1분마다 보내는 `tmi_sim_*` 값을 씁니다.
 
 | 경보 | 울리는 때 | 먼저 볼 곳 |
 | --- | --- | --- |
@@ -30,6 +30,10 @@ Grafana에서 서버·API·DB와 데이터 파이프라인을 나누어 확인�
 | `HdfsUnhealthy` | 저장 서버가 꺼지거나 블록을 읽지 못함 | `hdfs dfsadmin -report` |
 | `ClusterMetricsMissing` | Spark·HDFS 값이 10분 끊김 | 모니터링 서버의 `cluster` 수집기 |
 | `ServerDown`, `DiskLow` | 서버가 5분 응답하지 않거나 디스크가 15%보다 적음 | 그 서버 |
+| `DiskFillingSoon` | 지난 하루의 속도면 3일 안에 디스크 여유가 15%보다 적어짐 | 그 서버에서 커지는 폴더. HDFS 워커는 `/spark-logs` |
+| `ApiServerErrors`, `ApiSlow` | 5분 안에 API가 5xx로 답하거나, 응답이 3분 동안 느림 | HAProxy 기록, API 로그 |
+| `ApiBackendDown` | HAProxy가 API나 화면 서버 하나를 5분 동안 쓰지 못함 | 그 서버의 API, Nginx 서비스 |
+| `SimulationStopped`, `SimulationMetricsMissing` | 돌아야 할 가상 사용자 실행기가 멈추거나 값이 끊김 | 실행기 PC의 `STOP` 파일과 `watch.log` |
 | `ExporterDown` | 수집기가 10분 꺼져 그 서버의 다른 경보도 울리지 않음 | 그 서버의 exporter 서비스 |
 
 - 발행기의 완료 확인 그룹 `tmi-outbox-cdc-ack`도 밀림을 봅니다. 발행기를 처음 켜면 지난 기록을 훑는 10여 분 동안 한 번 울릴 수 있습니다.
