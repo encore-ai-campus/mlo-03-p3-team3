@@ -29,6 +29,7 @@ MIN_INTERESTED = 2  # 한 번만 관심을 보인 태그는 우연일 수 있어
 # 고정한 값이면 점수의 크기가 바뀔 때 쓴 글만 남거나 묻힌다. 이 값은 그런 점수가 없을 때만 쓴다.
 WROTE_SCORE = 0.25
 WROTE_DAYS = 28  # 관심을 세는 기간과 같다.
+SHOWN_TAGS = 5  # 추천 화면의 "내 관심 태그"는 앞에서부터 이만큼 보인다.
 WROTE_TAGS = 20  # 최근에 쓴 것부터. 스트리밍 작업이 회원마다 두는 태그 수와 같다.
 SOURCE_TAG = "aihub한국어sns5000"  # 주제가 아니라 글을 가져온 곳을 적은 태그
 
@@ -52,6 +53,7 @@ class Taste(NamedTuple):
     authors: dict[int, float]
     tags: dict[int, float]
     seen: set[int]
+    shown: frozenset[int] = frozenset()  # 화면의 "내 관심 태그"에 보이는 태그
 
 
 def load(db: Session, viewer: User | None) -> Taste:
@@ -59,22 +61,23 @@ def load(db: Session, viewer: User | None) -> Taste:
     taste = Taste({}, {}, set())
     if not settings.feed_interest_percent or viewer is None:
         return taste
-    for row in _rows(db, viewer.id):
+    rows, written = _rows(db, viewer.id), _written_tags(db, viewer)
+    for row in rows:
         if row.interest_type == "post":
             taste.seen.add(row.interest_id)
         else:
             found = taste.authors if row.interest_type == "author" else taste.tags
             found[row.interest_id] = float(row.score)
-    _add_written(db, viewer, taste.tags)
+    _add_written(taste.tags, written)
     _weaken_common_tags(db, taste.tags)
-    return taste
+    return taste._replace(shown=frozenset(_liked(rows, written)[:SHOWN_TAGS]))
 
 
-def _add_written(db: Session, viewer: User, tags: dict[int, float]) -> None:
-    """최근에 쓴 글의 태그를 더한다. 남의 글을 보며 관심이 낮다고 나온 태그는 그대로 둔다."""
+def _written_tags(db: Session, viewer: User) -> list[int]:
+    """최근에 쓴 글의 태그. 최근 글부터."""
     if not settings.feed_interest_percent:
-        return
-    written = db.scalars(
+        return []
+    found = db.scalars(
         select(PostHashtag.hashtag_id)
         .join(Post, Post.id == PostHashtag.post_id)
         .join(Hashtag, Hashtag.id == PostHashtag.hashtag_id)
@@ -87,6 +90,11 @@ def _add_written(db: Session, viewer: User, tags: dict[int, float]) -> None:
         .order_by(Post.created_at.desc(), Post.id.desc(), PostHashtag.position)
         .limit(WROTE_TAGS)
     )
+    return list(found)
+
+
+def _add_written(tags: dict[int, float], written: list[int]) -> None:
+    """쓴 글의 태그를 더한다. 남의 글을 보며 관심이 낮다고 나온 태그는 그대로 둔다."""
     wrote = max((score for score in tags.values() if score > 0), default=WROTE_SCORE)
     for tag in written:
         if tags.get(tag, 0) >= 0:
@@ -138,15 +146,20 @@ def multipliers(
     return {post_id: 1 + weight * max(values, key=abs) for post_id, values in found.items()}
 
 
-def my_tags(db: Session, viewer: User) -> list[str]:
-    """관심 있게 보았거나 직접 쓴 태그를 높은 순으로. 볼 수 있는 글이 있고 반려 전인 것만."""
+def _liked(rows: list, written: list[int]) -> list[int]:
+    """화면에 내보이는 관심 태그. 관심 있게 보았거나 직접 쓴 것을 높은 순으로."""
     tags = {
         row.interest_id: float(row.score)
-        for row in _rows(db, viewer.id)
+        for row in rows
         if row.interest_type == "tag" and (row.score < 0 or row.interested_count >= MIN_INTERESTED)
     }
-    _add_written(db, viewer, tags)
-    liked = {tag: score for tag, score in tags.items() if score > 0}
+    _add_written(tags, written)
+    return sorted((tag for tag in tags if tags[tag] > 0), key=lambda tag: (-tags[tag], tag))
+
+
+def my_tags(db: Session, viewer: User) -> list[str]:
+    """화면에 내보이는 관심 태그 가운데 볼 수 있는 글이 있고 반려 전인 것만."""
+    liked = _liked(_rows(db, viewer.id), _written_tags(db, viewer))
     if not liked:
         return []
     visible = (
@@ -159,4 +172,4 @@ def my_tags(db: Session, viewer: User) -> list[str]:
             Hashtag.id.in_(liked), Hashtag.review_status != "rejected", visible.exists()
         )
     )
-    return [name for _, name in sorted(found, key=lambda tag: (-liked[tag.id], tag.id))]
+    return [name for _, name in sorted(found, key=lambda tag: liked.index(tag.id))]

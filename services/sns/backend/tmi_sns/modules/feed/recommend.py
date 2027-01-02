@@ -37,7 +37,8 @@ from tmi_sns.modules.social.service import blocked_user_ids
 logger = logging.getLogger(__name__)
 
 # 20자리: 인기(P) 1, 팔로우(F) 6, 관심 태그(T, I) 12, 발굴(D) 1.
-SLOTS = "PFTIFTIIFTIFTIIFTIFD"
+SLOTS = "IFTPFTIIFTIFTIIFTIFD"
+# 첫 글은 내 관심 태그의 글이다. 관심을 모르면 I라서 전처럼 인기 글이 된다.
 # 후보가 모자라면 다음 순서로 채운다.
 # 관심 태그의 글이 모자라면 이어진 태그(R)의 글을 먼저 쓴다.
 # 관심을 모르면 T와 R이 비어, T는 D와, I는 P와 똑같이 움직인다.
@@ -320,6 +321,14 @@ def _shuffle(items: list[Candidate], rng: random.Random) -> list[int]:
     return [post_id for _, post_id in sorted(ranked)]
 
 
+def _show_first(pool: list[int], tags: dict[int, set[int]], shown: frozenset[int]) -> None:
+    """화면의 "내 관심 태그"가 달린 글 가운데 가장 먼저 쓸 것을 맨 앞(목록의 끝)으로 옮긴다."""
+    for at in range(len(pool) - 1, -1, -1):
+        if not shown.isdisjoint(tags.get(pool[at], ())):
+            pool.append(pool.pop(at))
+            return
+
+
 def _take(pool: list[int], used: dict[int, str], tags: dict[int, set[int]], avoid: set[int]):
     """맨 뒤부터 보아 피할 태그가 없는 첫 글을 꺼낸다. 없으면 None."""
     while pool and pool[-1] in used:
@@ -488,6 +497,8 @@ def recommended(
             name: _shuffle([c for c in items if (c.id in taste.seen) is seen], rng)
             for name, items in pools.items()
         }
+        if not seen:
+            _show_first(chosen["T"], mine_tags, taste.shown)
         return arrange(chosen, size, mine_tags)
 
     # 이미 본 글은 지우지 않고, 보지 않은 글을 다 쓴 뒤에 놓는다.

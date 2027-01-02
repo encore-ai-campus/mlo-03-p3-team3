@@ -183,6 +183,24 @@ def test_only_the_strongest_tags_fill_the_interest_places(auth_client, other_cli
     assert {c.id for c in found} == set(posts[2:])
 
 
+def test_the_first_post_has_a_tag_shown_on_the_screen(
+    auth_client, other_client, new_client, engine, like
+):
+    """첫 글은 화면의 "내 관심 태그"가 달리고 아직 보지 않은 글이다."""
+    shown = add_posts(engine, "tester2", 4)
+    hidden = add_posts(engine, "tester2", 40)
+    add_posts(engine, "tester2", 30, likes=5)
+    me = member(engine, "tester1")
+    like(me, "tag", tag(engine, "러닝", *shown), 0.3)
+    like(me, "tag", tag(engine, "우연", *hidden), 0.9, interested=1)  # 한 번만 관심을 보였다
+    like(me, "post", shown[0], 0)
+    assert names(auth_client) == ["러닝"]
+    firsts = {read(auth_client)["items"][0]["id"] for _ in range(25)}
+    assert firsts == set(shown[1:])  # 들어올 때마다 섞여 한 글만 나오지 않는다
+    guest = read(new_client())["items"][0]
+    assert guest["id"] not in {*shown, *hidden}
+
+
 def test_seen_posts_do_not_use_up_the_new_posts_of_a_tag(auth_client, other_client, engine, like):
     posts = add_posts(engine, "tester2", recommend.TASTE_NEW_PER_TAG + 3)
     add_posts(engine, "tester2", 1)  # 모든 글에 달린 태그는 세지 않는다
@@ -212,7 +230,7 @@ def test_turned_off_or_a_guest_reads_nothing(auth_client, client, engine, like, 
     posts = add_posts(engine, "tester1", 2)
     monkeypatch.setattr(interest, "_rows", lambda *_: pytest.fail("읽지 않아야 한다"))
     with Session(engine) as db:
-        assert interest.load(db, None) == ({}, {}, set())
+        assert interest.load(db, None) == ({}, {}, set(), frozenset())
     monkeypatch.setattr(settings, "feed_interest_percent", 0)
     assert weights(engine, "tester1", {posts[0]: 1}) == {}
 

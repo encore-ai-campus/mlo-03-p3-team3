@@ -73,7 +73,14 @@ def test_popular_posts_fill_the_interest_places_that_are_left():
     full = recommend.arrange(pools | {"T": list(range(101, 121))}, 20)
     assert len(set(full) & set(range(101, 121))) == 12
     short = recommend.arrange(pools | {"T": [101]}, 20)
-    assert Counter(short.values()) == {"P": 8, "F": 6, "D": 6}
+    assert Counter(short.values()) == {"P": 7, "F": 6, "D": 7}  # 101은 첫 자리(I)에 놓인다
+
+
+def test_the_first_post_is_mine_or_popular_when_nothing_is_known():
+    pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 81))}
+    mine = recommend.arrange({k: v[:] for k, v in pools.items()} | {"T": [101, 102]}, 20)
+    assert next(iter(mine)) == 102
+    assert next(iter(recommend.arrange(pools, 20))) == 40
 
 
 def test_related_posts_come_before_random_and_popular_ones():
