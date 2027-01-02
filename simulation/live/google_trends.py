@@ -1,4 +1,7 @@
-"""구글에서 지금 많이 찾는 검색어를 읽는다. 뉴스 제목, 기사 주소, 사진은 읽지 않고 버린다."""
+"""구글에서 지금 많이 찾는 검색어를 읽는다. 기사 주소와 사진은 읽지 않는다.
+
+뉴스 제목은 무슨 일로 뜬 검색어인지 가릴 때만 메모리에서 쓰고, 어디에도 저장하지 않는다.
+"""
 
 import re
 import unicodedata
@@ -20,6 +23,7 @@ class Mark(NamedTuple):
     term: str
     day: date
     value: float
+    about: tuple[str, ...] = ()  # 뉴스 제목. 저장하지 않는다
 
 
 def read_rss(body: bytes) -> list[Mark]:
@@ -35,7 +39,8 @@ def read_rss(body: bytes) -> list[Mark]:
         if not (term and len(term) <= MAX_TERM and traffic and started):
             continue
         day = (parsedate_to_datetime(started).astimezone(UTC) + KST).date()
-        mark = Mark("google_trending", term, day, float(traffic[1].replace(",", "")))
+        about = tuple(text for node in item.iter(f"{HT}news_item_title") if (text := node.text))
+        mark = Mark("google_trending", term, day, float(traffic[1].replace(",", "")), about)
         if mark.value > 0:
             marks[term, day] = max(mark, marks.get((term, day), mark), key=lambda m: m.value)
     if not marks:

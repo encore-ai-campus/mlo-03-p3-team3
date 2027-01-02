@@ -3,7 +3,8 @@
     python3 trends.py            # 지금 뜨는 주제를 골라 trends.json에 쓴다
     python3 trends.py --show     # 저장하지 않고 보기만 한다
 
-- 주제는 keywords.json의 55개와 seasons.json(때마다 도는 주제) 안에서만 고른다. 뜬 검색어를 그대로 쓰지 않으므로 사람 이름이나 사건이 들어오지 않는다.
+- 글의 소재는 keywords.json의 55개와 seasons.json(때마다 도는 주제) 안에서만 고른다.
+- 그 밖의 새 검색어는 관심사를 알 수 있고 사람 이름이나 사건이 아닐 때만 **검색어로만** 쓴다(from_world). 지어 둔 문장이 없어 글로는 쓰지 않는다.
 - 네이버는 NAVER_API_KEY_ID, NAVER_API_KEY가 있을 때만 묻는다. 받은 수치는 저장하지도 AI에 넣지도 않고, 오른 주제의 이름만 남긴다.
 - 한 시간마다 받아 이틀 동안 모은다. 구글은 한 번에 열 개쯤만 주기 때문이다. 하루가 지날 때마다 세기는 반으로 준다.
 - fresh.json은 구글의 새 검색어 중 일상적인 것만 골라 문장을 지어 둔 것이다. 기한이 지나면 쓰지 않는다.
@@ -36,6 +37,28 @@ NEWS = re.compile(
     r"사고|화재|사망|숨진|추락|실종|부상|폭행|살인|살해|체포|구속|기소|재판|혐의|논란|탄핵|선거|대통령|의원|장관|시위"
     r"|참사|붕괴|지진|테러|전쟁|확진|감염|이혼|열애|결혼설|마약|음주|학폭|자살|별세|부고|리콜|파산"
 )
+# 검색어나 뉴스 제목에 이 낱말이 있으면 그 관심사의 일로 본다. 앞에 있는 것이 먼저다.
+KINDS = {
+    "SPORTS": r"경기 결과|결승|축구|야구|농구|배구|월드컵|올림픽|프리미어리그|챔피언스|NBA|KBO|워리어스|\S+ 대 \S+",
+    "MUSIC": r"가요|콘서트|음원|앨범|신곡|뮤지컬|홍백가합전|합창|음악",
+    "FILM": r"영화|드라마|예고편|개봉|넷플릭스|애니메이션|시청률|박스오피스",
+    "GAME": r"게임|닌텐도|스팀|플레이스테이션|e스포츠",
+    "FOOD": r"맛집|신메뉴|레시피|아이스크림|케이크|치킨|라면|떡국|디저트|빵|배스킨라빈스",
+    "CAFE": r"커피|카페|스타벅스|원두",
+    "TRAVEL": r"여행|축제|해돋이|해맞이|일출|관광|항공권|숙소",
+    "NATURE": r"첫눈|폭설|한파|대설|날씨|기온|유성우|일식|월식|벚꽃|단풍",
+    "TECH": r"아이폰|갤럭시|업데이트|인공지능|AI|스마트폰|윈도우",
+    "FASHION": r"패션|신발|한정판|브랜드 세일|패딩",
+    "FITNESS": r"마라톤|러닝|헬스|등산|다이어트",
+    "DAILY": r"공휴일|연휴|초과근무|연말정산|휴무|영업시간|새해 인사|복권|로또|택배|지하철 연장",
+}  # fmt: skip
+KINDS = {kind: re.compile(words, re.IGNORECASE) for kind, words in KINDS.items()}
+# 뉴스 제목에 있으면 가볍게 이야기할 일이 아니다. 하나라도 있으면 버린다.
+GRAVE = re.compile(
+    r"폭로|의혹|고소|고발|피해|유흥|장례|빈소|추모|애도|시신|경찰|검찰|법원|국회|정당|대선|총선|해킹|유출|성범죄|성폭|불륜|갑질|투신|참변|희생"
+)
+SURNAMES = "김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용"
+PEOPLE = r"배우|가수|아이돌|멤버|방송인|개그맨|코미디언|유튜버|선수|감독|작가|아나운서|모델|대표|회장|교수|래퍼|전 남편|아내"
 KEEP = timedelta(hours=48)  # 이보다 오래된 트렌드는 쓰지 않는다
 REFRESH, NAVER_REFRESH = (
     timedelta(hours=1),
@@ -43,6 +66,25 @@ REFRESH, NAVER_REFRESH = (
 )  # 네이버의 값은 하루에 한 번 바뀐다
 HALF = timedelta(hours=24)
 HEAT = (0.5, 1.6)  # 뜨는 정도에 따라 아래 비율에 곱하는 값의 범위. 세기 2가 1배다
+
+# plan_day의 검색어 가운데 정한 때에만 찾는 말. (시작, 끝)은 월-일
+SEASONAL = {
+    "크리스마스": [("12-01", "12-26")],
+    "연말": [("12-10", "12-31")],
+    "벚꽃": [("03-15", "04-20")],
+    "단풍": [("10-01", "11-20")],
+}
+NOW = (
+    "눈",
+    "겨울 간식",
+    "집밥",
+    "실내 데이트",
+    "따뜻한 차",
+    "감기",
+    "난방",
+    "겨울 코디",
+    "주말 나들이",
+)
 
 # 아래 비율은 실제 데이터가 쌓이기 전의 가정값이다. 앞은 내 관심사일 때, 뒤는 아닐 때.
 SEARCH = (0.35, 0.07)  # 하려던 검색을 뜨는 주제로 바꾸는 비율
@@ -99,6 +141,44 @@ def from_google(topics: list, marks: list) -> list[Hot]:
     return list(found.values())
 
 
+def is_person(term: str, about: tuple[str, ...]) -> bool:
+    """사람 이름으로 보이는지. 애매하면 이름으로 본다."""
+    if re.fullmatch(rf"[{SURNAMES}][가-힣]{{1,2}}", term):
+        return True
+    name = re.escape(term)
+    cue = re.compile(
+        rf"({PEOPLE})\s*['\"‘“]?{name}|{name}['\"’”]?\s*(씨|{PEOPLE}|[,，·…\"“‘'])", re.IGNORECASE
+    )
+    return " " not in term and any(cue.search(title) for title in about)
+
+
+def kind_of(term: str, about: tuple[str, ...]) -> str | None:
+    """어느 관심사의 일인지. 검색어 자체로 알 수 없으면 뉴스 제목의 반이 넘게 같은 말을 할 때만 정한다."""
+    for kind, words in KINDS.items():
+        if words.search(term):
+            return kind
+    for kind, words in KINDS.items():
+        if about and sum(bool(words.search(title)) for title in about) * 2 > len(about):
+            return kind
+    return None
+
+
+def from_world(marks: list) -> list[Hot]:
+    """주제 목록에 없지만 오늘 사람들이 찾는 것. 사람 이름, 사건, 무슨 일인지 모르는 것은 버린다."""
+    out = []
+    for mark in marks:
+        text = " ".join((mark.term, *mark.about))
+        if NEWS.search(text) or GRAVE.search(text):
+            continue
+        kind, clear = kind_of(mark.term, mark.about), kind_of(mark.term, ())
+        if not kind or (not clear and is_person(mark.term, mark.about)):
+            continue
+        sides = mark.term.split(" 대 ") if kind == "SPORTS" and " 대 " in mark.term else ()
+        weight = round(min(3.0, 1 + mark.value / 5000), 2)
+        out.append(Hot(mark.term, kind, (mark.term, *sides), weight, "google-world"))
+    return out
+
+
 def hot(topic, weight: float, source: str) -> Hot:
     return Hot(topic.name, CLUSTERS[topic.interest], tuple(topic.words), round(weight, 2), source)
 
@@ -127,7 +207,15 @@ def gather(env=os.environ, now: datetime | None = None) -> dict:
     topics = search_trend.load_topics(Path(search_trend.__file__).with_name("keywords.json"))
     found, failed = {}, []
     known = topics + [topic for topic, _ in seasons(HERE, (now + search_trend.KST).date())]
-    sources = {"google": lambda: from_google(known, google_trends.google())}
+
+    def google() -> list[Hot]:
+        marks = google_trends.google()
+        same = from_google(known, marks)
+        words = [word for topic in known for word in (topic.name, *topic.words)]
+        rest = [mark for mark in marks if not any(mentions(mark.term, word) for word in words)]
+        return same + from_world(rest)
+
+    sources = {"google": google}
     if env.get("NAVER_API_KEY_ID") and env.get("NAVER_API_KEY"):
         sources["naver"] = lambda: from_naver(topics, env, now)
     for name, ask in sources.items():
@@ -185,13 +273,13 @@ def write(path: Path, content: dict) -> None:
     path.write_text(json.dumps(content, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-def load(folder: Path = HERE, now: datetime | None = None) -> list[Hot]:
-    """지금 쓸 수 있는 주제."""
+def load(folder: Path = HERE, now: datetime | None = None, saved: Path | None = None) -> list[Hot]:
+    """지금 쓸 수 있는 주제. 받아 모은 trends.json이 다른 폴더에 있으면 saved에 적는다."""
     now, out = now or datetime.now(UTC), {}
     for topic, weight in seasons(folder, (now + search_trend.KST).date()):
         out[topic.name] = hot(topic, weight, "season")
-    for name in ("trends.json", "fresh.json"):
-        got = read(folder / name)
+    for path in ((saved or folder) / "trends.json", folder / "fresh.json"):
+        got = read(path)
         for item in got["topics"] if got else ():
             at = item.get("at", got["made"])
             if timedelta(0) <= now - datetime.fromisoformat(at) < KEEP:
@@ -201,6 +289,19 @@ def load(folder: Path = HERE, now: datetime | None = None) -> list[Hot]:
                 if item["name"] not in out or out[item["name"]].weight < new.weight:
                     out[item["name"]] = new
     return list(out.values())
+
+
+def in_season(visits: list[dict], day: date, seed: int) -> None:
+    """검색어에 섞인 철 지난 말을 지금 할 만한 말로 바꾼다. 방문 시각과 검색 횟수는 그대로 둔다."""
+    today = f"{day:%m-%d}"
+    gone = {word for word, spans in SEASONAL.items() if not any(a <= today <= b for a, b in spans)}
+    for visit in visits:
+        rng = random.Random(f"season-{seed}-{visit['id']}")
+        for n, query in enumerate(visit["queries"]):
+            if gone & set(query.split()):
+                now = rng.choice(NOW)
+                words = [now if word in gone else word for word in query.split()]
+                visit["queries"][n] = " ".join(dict.fromkeys(words))
 
 
 def pick(rng: random.Random, share: tuple[float, float], items: list, mine: list) -> Hot | None:

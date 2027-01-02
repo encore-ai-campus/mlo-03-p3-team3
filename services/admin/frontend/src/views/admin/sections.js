@@ -2,7 +2,7 @@ export const groups = {
   현황:['overview'],
   '서비스 통계':['statistics','traffic','content','search','retention','creators'],
   '안전 관제':['posts','anomaly','reports','appeals'],
-  '광고 운영':['adoverview','adflow','ads','campaigns','advertisers','newadvertiser','adbilling','adreports'],
+  '광고 운영':['adoverview','adflow','ads','campaigns','advertisers','adbilling','adreports'],
   '운영 관리':['users','keywords','policies','audit'],
 }
 
@@ -23,7 +23,6 @@ export const sections = {
   adflow:['광고 처리','M4 6h9M4 12h9M4 18h5M16 15l2 2 4-5','reports'],
   ads:['소재 심사','M4 10v4l11 5V5zM7 15.5 8 20h3l-.8-3.2M19 10v4','reports'],
   advertisers:['광고주','M4 21V9h16v12zM3 9l2-5h14l2 5M10 21v-6h4v6','audit'],
-  newadvertiser:['광고주 계정 만들기','M3 21v-3a6 6 0 0 1 12 0v3M9 3a4 4 0 1 0 .01 0M19 8v6M16 11h6','audit'],
   campaigns:['캠페인 관제','M4 5h16v14H4zM4 10h16M9 14h7','reports'],
   adbilling:['광고비','M3 7h18v12H3zM3 11h18M7 15h4','audit'],
   adreports:['광고 성과','M4 4v16h16M8 16v-4m4 4V8m4 8v-6','statistics'],
@@ -33,7 +32,7 @@ export const sections = {
   audit:['권한·감사 기록','M5 5h14v16H5zM9 3h6v4H9zM9 12h6m-6 4h4'],
 }
 // 서버가 관리자에게만 여는 화면. 운영자는 감사 기록을 볼 수 있어 역할까지 확인한다.
-const adminOnly = ['policies','advertisers','newadvertiser','adbilling']
+const adminOnly = ['policies','advertisers','adbilling']
 export function permitted(page, allowed, role) {
   if (page === 'keywords' && !['operator','admin'].includes(role)) return false
   // 준비 신호가 있으면 Staff(관리자·운영자·분석가)가 읽는다. 심사는 화면에서 canReview로 한 번 더 나눈다.
