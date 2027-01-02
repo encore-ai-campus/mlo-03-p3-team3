@@ -88,8 +88,8 @@ flowchart LR
 | `like.removed` | 좋아요 취소(실제 삭제된 경우만) | SNS [posts/service.py:366](../../services/sns/backend/tmi_sns/modules/posts/service.py#L366) | `user_id` | Mongo, 레이크, `abuse_watch`, `user_interest_live` | |
 | `bookmark.added` | 저장 | SNS [posts/bookmarks.py:26](../../services/sns/backend/tmi_sns/modules/posts/bookmarks.py#L26) | `user_id` | Mongo, 레이크 `reactions`, `user_interest_live` | ★ |
 | `bookmark.removed` | 저장 해제 | SNS [posts/bookmarks.py:38](../../services/sns/backend/tmi_sns/modules/posts/bookmarks.py#L38) | `user_id` | Mongo, 레이크, `user_interest_live` | |
-| `repost.added` | 리포스트 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo | |
-| `repost.removed` | 리포스트 취소 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo | |
+| `repost.added` | 리포스트 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo, 레이크 `reactions` | |
+| `repost.removed` | 리포스트 취소 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo, 레이크 `reactions` | |
 | `follow.created` | 팔로우(이미 팔로우면 기록 없음) | SNS [social/service.py:181](../../services/sns/backend/tmi_sns/modules/social/service.py#L181) | `follower_id` | Mongo, 레이크 `relations`, `abuse_watch`, `user_interest_live` | ★ |
 | `follow.removed` | 언팔로우 | SNS [social/service.py:209](../../services/sns/backend/tmi_sns/modules/social/service.py#L209) | `follower_id` | Mongo, 레이크, `abuse_watch`, `user_interest_live` | |
 
