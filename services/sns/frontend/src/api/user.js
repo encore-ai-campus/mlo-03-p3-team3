@@ -24,23 +24,36 @@ export const auth = {
 const reaction = (on, impression_id) => on
   ? { method: 'PUT', ...impression_id && { body: { impression_id } } }
   : { method: 'DELETE' }
+// 저장하는 중에 글을 열면 누르기 전 값을 읽을 수 있어, 보낸 반응이 끝난 뒤에 읽는다.
+const sending = new Set()
+function react(path, on, impression_id) {
+  const sent = api(path, reaction(on, impression_id))
+  sending.add(sent)
+  sent.catch(() => {}).finally(() => sending.delete(sent))
+  return sent
+}
 
 export const posts = {
   // 광고를 받는 순간 노출로 세므로, 광고를 그리는 화면만 ads를 켠다.
   feed: (tab, cursor, ads) => api('feed' + query({ tab, cursor, ads: ads || undefined })),
   newCount: (tab, sinceId) => api('feed/new-count' + query({ tab, since_id: sinceId })),
-  get: id => api('posts/' + id),
+  get: async id => {
+    while (sending.size) await Promise.allSettled(sending)
+    return api('posts/' + id)
+  },
   create: body => api('posts', { method: 'POST', body }),
   update: (id, body) => api('posts/' + id, { method: 'PATCH', body }),
   remove: id => api('posts/' + id, { method: 'DELETE' }),
   // impression_id는 반응한 글이 지금 보이는 노출의 번호다. 재지 않는 화면에는 없다.
-  like: (id, on, impression_id) => api(`posts/${id}/like`, reaction(on, impression_id)),
-  bookmark: (id, on, impression_id) => api(`posts/${id}/bookmark`, reaction(on, impression_id)),
+  like: (id, on, impression_id) => react(`posts/${id}/like`, on, impression_id),
+  bookmark: (id, on, impression_id) => react(`posts/${id}/bookmark`, on, impression_id),
+  repost: (id, on, impression_id) => react(`posts/${id}/repost`, on, impression_id),
   // 관심 없음. 내 추천에서만 빠진다.
   hide: (id, on, impression_id) => api(`posts/${id}/hide`, reaction(on, impression_id)),
   bookmarks: cursor => api('me/bookmarks' + query({ cursor })),
   byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
   byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
+  repostsBy: (handle, cursor) => api(`users/${name(handle)}/reposts` + query({ cursor })),
   comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
   // replyTo는 '답글 달기'를 누른 댓글이나 답글의 id. 서버가 원댓글 아래에 붙인다.
   comment: (id, content, replyTo, impression_id) => api(`posts/${id}/comments`, {

@@ -1,9 +1,10 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, toRef, watch } from 'vue'
 import { posts, people, safety, REPORT_REASONS, timeAgo } from '../../api/user'
 import { session } from '../../stores/session'
 import UserAvatar from './UserAvatar.vue'
 import UserIcon from './UserIcon.vue'
+import RepostIcon from './RepostIcon.vue'
 import PostMedia from './PostMedia.vue'
 import ProfileHover from './ProfileHover.vue'
 import CommentRow from './CommentRow.vue'
@@ -24,7 +25,8 @@ const props = defineProps({
   interest: { type: String, default: '' },
 })
 const emit = defineEmits(['removed', 'unwanted'])
-const item = ref({ ...props.post })
+// 목록의 글을 그대로 쓴다. 복사하면 여기서 누른 것이 목록에 남지 않아 돌아왔을 때 사라진다.
+const item = toRef(props, 'post')
 const comment = ref('')
 const menu = ref('')
 // 댓글 옵션을 연 댓글이 답글이면 그 위의 댓글. 삭제할 때 답글 수를 고치는 데 쓴다.
@@ -81,7 +83,7 @@ const shown = computed(() => {
   const cut = first.slice(0, FOLD)
   return (/\s/.test(first[FOLD]) ? cut : cut.replace(/[@#]\S*$/, '')).trimEnd()
 })
-const long = computed(() => !props.detail && !unfolded.value && ((body.value || '').length > 90 || (body.value || '').split('\n').length > 2
+const long = computed(() => !props.detail && !(unfolded.value && item.value.content != null) && ((body.value || '').length > 90 || (body.value || '').split('\n').length > 2
   || (item.value.content == null && /(…|\.\.\.)$/.test(body.value || ''))))
 const card = ref(null)
 const exposure = useExposure(card, () => ({
@@ -177,6 +179,28 @@ async function bookmark() {
   item.value.bookmarked_by_me = on
   const ok = await attempt(() => posts.bookmark(item.value.id, on, exposure.current()).then(() => true))
   if (!ok) item.value.bookmarked_by_me = !on
+}
+const turns = ref(0)
+let reposting = false
+// 화면은 바로 바꾸고 요청은 하나씩 보낸다. 빠르게 여러 번 눌러도 마지막에 누른 상태로 끝난다.
+async function repost() {
+  let saved = !!item.value.reposted_by_me
+  const others = Math.max(0, (item.value.repost_count || 0) - saved)
+  const show = on => {
+    item.value.reposted_by_me = on
+    item.value.repost_count = others + on
+  }
+  show(!saved)
+  if (!saved) turns.value++
+  if (reposting) return
+  reposting = true
+  while (item.value.reposted_by_me !== saved) {
+    const on = item.value.reposted_by_me
+    const ok = await attempt(() => posts.repost(item.value.id, on, exposure.current()).then(() => true))
+    if (ok) saved = on
+    else show(saved)
+  }
+  reposting = false
 }
 async function submit() {
   const text = comment.value.trim()
@@ -287,6 +311,7 @@ watch(menu, (now, before) => {
 
 <template>
   <article ref="card" :class="{ detail, answering: replying }" @click.capture="opening">
+    <p v-if="item.reposted_by" class="reposted muted"><UserIcon name="repost" /><span><a :href="'#/profile/' + item.reposted_by.handle">{{ item.reposted_by.handle }}</a> 님이 리포스트했어요</span></p>
     <div class="row author">
       <ProfileHover v-if="author" :handle="author.handle"><a class="row" :href="'#/profile/' + author.handle"><UserAvatar :handle="author.handle" :name="author.nickname" :src="author.avatar_url || ''" /><b>{{ author.handle }}</b></a></ProfileHover>
       <b v-else class="muted">알 수 없는 작성자</b>
@@ -313,6 +338,8 @@ watch(menu, (now, before) => {
         <button aria-label="좋아요" :class="{ burst }" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
         <span v-if="item.like_count" class="num" :aria-label="'좋아요 ' + item.like_count + '개'">{{ item.like_count }}</span>
         <a class="talk" :href="'#/post/' + item.id" :aria-label="item.comment_count ? '댓글 ' + item.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="item.comment_count" class="num">{{ item.comment_count }}</span></a>
+        <button v-if="!isAd" class="repost" aria-label="리포스트" :aria-pressed="!!item.reposted_by_me" :disabled="mine || !open" @click="repost"><RepostIcon :on="!!item.reposted_by_me" :turns="turns" /></button>
+        <span v-if="!isAd && item.repost_count" class="num" :aria-label="'리포스트 ' + item.repost_count + '개'">{{ item.repost_count }}</span>
         <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
     </div>
@@ -411,6 +438,10 @@ article { display: flex; flex-direction: column; border-bottom: 1px solid var(--
 .author { --size: 32px; min-height: 44px; gap: 8px; }
 .more { margin-left: auto; }
 .interest { font-size: 12px; }
+/* 리포스트한 사람은 글쓴이보다 작고 흐리게 적는다. 아이콘은 글쓴이 사진(32px)의 가운데에, 글자는 계정 이름의 시작에 맞춘다. */
+.reposted { display: flex; align-items: center; gap: 12px; margin-bottom: -4px; }
+.reposted svg { flex: none; width: 16px; height: 16px; margin-inline: 8px; }
+.reposted a { padding-block: 8px; font-weight: 700; }
 .photo { border-radius: 16px; }
 .detail .photo { border-radius: 0; }
 /* 피드의 글은 모두 작성자 → 사진(없으면 글 카드) → 글 → 아이콘 순서다. 글은 계정 이름으로 시작한다. */
@@ -432,6 +463,10 @@ article:not(.detail) .photo.text { aspect-ratio: 16 / 9; }
 .talk .num { margin: 0 10px 0 0; }
 .actions button:first-child[aria-pressed=true] { color: var(--like); }
 .actions [aria-pressed=true] svg { fill: currentColor; }
+/* 리포스트 그림은 선이라 채우지 않고, 누르면 한 바퀴 돌고 체크가 나타난다. 누르는 자리는 44px로 넓힌다. */
+.actions .repost { position: relative; }
+.actions .repost::after { content: ''; position: absolute; inset: -2px; }
+.actions .repost svg { fill: none; }
 .actions .burst svg { animation: like-pop .3s var(--ease-out); }
 @keyframes like-pop { 40% { transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) { .actions .burst svg { animation: none; } }

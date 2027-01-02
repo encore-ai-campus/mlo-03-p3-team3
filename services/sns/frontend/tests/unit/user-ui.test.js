@@ -32,6 +32,7 @@ it('알림을 오늘·이번 주·이번 달·이전으로 묶고 빈 묶음은 
 it('알림 문구는 묶음 인원을 표시하고 대상에 맞는 화면으로 연결한다', () => {
   const actor = { handle: 'friend' }
   expect(alertText({ type: 'like', actor, group_count: 3 }).who).toBe('friend님 외 2명')
+  expect(alertText({ type: 'repost', actor, group_count: 3 })).toEqual({ who: 'friend님 외 2명', text: '회원님의 게시물을 리포스트했어요.' })
   expect(alertText({ type: 'follow', actor, group_count: 1 }).who).toBe('friend님')
   // 같은 사람이 팔로우를 취소했다 다시 해도 수가 오른다. 다른 사람이 아니다.
   expect(alertText({ type: 'follow', actor, group_count: 2 }).who).toBe('friend님')

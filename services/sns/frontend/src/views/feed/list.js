@@ -1,3 +1,5 @@
+import { effectScope, watch } from 'vue'
+
 // 이어 붙일 때 이미 있는 항목은 뺀다. 스크롤하는 동안 새 글이 올라오면 경계의 글이 겹칠 수 있다.
 export function appendNew(list, items) {
   const key = item => item.id ?? item.handle ?? item.name
@@ -67,6 +69,19 @@ export function forgetPost(id) {
     if (state.result) saved.delete(key)
     else state.list = state.list.filter(item => item.id !== id)
   }
+}
+
+// 상세에서 누른 좋아요, 댓글, 저장, 리포스트를 보관한 목록의 같은 글에도 적는다.
+// 상세를 닫은 뒤에 저장이 실패해 되돌릴 수도 있어, 화면이 사라져도 계속 지켜본다.
+const REACTIONS = ['liked_by_me', 'like_count', 'comment_count', 'bookmarked_by_me', 'reposted_by_me', 'repost_count']
+
+export function shareReactions(post) {
+  const copies = [...saved.values()].flatMap(({ list = [], ads = [], result }) =>
+    [...list, ...ads.map(ad => ad.post), ...result?.items || [], ...result?.sections?.posts || []])
+    .filter(item => item?.id === post.id)
+  effectScope(true).run(() => REACTIONS.forEach(name => watch(() => post[name], value => {
+    for (const copy of copies) copy[name] = value
+  }, { immediate: true, flush: 'sync' })))
 }
 
 export function forgetFeeds() {

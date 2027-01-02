@@ -20,8 +20,14 @@ const user = ref(null)
 const missing = ref(false)
 const unreachable = ref(false)
 const mine = computed(() => props.handle === session.user.handle)
-const saved = ref(false)
+// posts(게시물), reposts(리포스트), saved(저장됨). 저장됨은 나만 본다.
+const tab = ref('posts')
 const list = ref([])
+// 글을 열어 저장이나 리포스트를 취소하고 돌아오면 내 탭에서 바로 뺀다.
+const shown = computed(() => {
+  const kept = mine.value && { reposts: 'reposted_by_me', saved: 'bookmarked_by_me' }[tab.value]
+  return kept ? list.value.filter(item => item[kept]) : list.value
+})
 const cursor = ref(null)
 const panel = ref('')
 const zoomed = ref(false)
@@ -48,7 +54,9 @@ async function loadPosts(more = false) {
   failed.value = false
   try {
     const next = more ? cursor.value : undefined
-    const page = saved.value ? await posts.bookmarks(next) : await posts.byUser(props.handle, next)
+    const page = tab.value === 'saved' ? await posts.bookmarks(next)
+      : tab.value === 'reposts' ? await posts.repostsBy(props.handle, next)
+        : await posts.byUser(props.handle, next)
     if (current !== ticket) return
     list.value = more ? [...list.value, ...page.items] : page.items
     cursor.value = page.next_cursor
@@ -64,12 +72,12 @@ async function loadPosts(more = false) {
 const { sentinel } = useInfiniteScroll(() => {
   if (!loading.value && cursor.value && !error.value) loadPosts(true)
 }, loading)
-function show(savedTab) {
-  if (saved.value !== savedTab) {
+function show(next) {
+  if (tab.value !== next) {
     list.value = []
     cursor.value = null
   }
-  saved.value = savedTab
+  tab.value = next
   loadPosts()
 }
 function retry() {
@@ -113,11 +121,11 @@ const keepKey = 'profile/' + props.handle
 const kept = cameBack() ? recall(keepKey, owner) : null
 useKeepPlace(kept, top => {
   if (!user.value || !list.value.length) return
-  rememberFeed(keepKey, { user: user.value, saved: saved.value, list: list.value, cursor: cursor.value, top, owner })
+  rememberFeed(keepKey, { user: user.value, tab: tab.value, list: list.value, cursor: cursor.value, top, owner })
 })
 if (kept) {
   user.value = kept.user
-  saved.value = kept.saved
+  tab.value = kept.tab
   list.value = kept.list
   cursor.value = kept.cursor
 } else {
@@ -158,12 +166,13 @@ loadProfile()
     </header>
     <p v-if="error && !failed" role="alert">{{ error }}</p>
     <div class="filters">
-      <button :aria-pressed="!saved" aria-label="게시물" title="게시물" @click="show(false)"><UserIcon name="grid" /></button>
-      <button v-if="mine" :aria-pressed="saved" aria-label="저장됨" title="저장됨" @click="show(true)"><UserIcon name="saved" /></button>
+      <button :aria-pressed="tab === 'posts'" aria-label="게시물" title="게시물" @click="show('posts')"><UserIcon name="grid" /></button>
+      <button :aria-pressed="tab === 'reposts'" aria-label="리포스트" title="리포스트" @click="show('reposts')"><UserIcon name="repost" /></button>
+      <button v-if="mine" :aria-pressed="tab === 'saved'" aria-label="저장됨" title="저장됨" @click="show('saved')"><UserIcon name="saved" /></button>
     </div>
     <div v-if="loading && !list.length" class="tiles loading" role="status" aria-label="게시물을 불러오는 중"><i v-for="n in 9" :key="n" class="tile skeleton"></i></div>
     <div v-else class="tiles">
-      <a v-for="item in list" :key="item.id" :href="'#/post/' + item.id" :aria-label="item.title">
+      <a v-for="item in shown" :key="item.id" :href="'#/post/' + item.id" :aria-label="item.title">
         <PostMedia :post="item" thumbnail />
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
       </a>
@@ -173,14 +182,14 @@ loadProfile()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     <LoadFailed v-if="failed && !list.length" what="게시물을" :detail="error" @retry="loadPosts()" />
-    <div v-if="!list.length && !loading && !failed" class="nothing">
-      <i><UserIcon :name="user.blocked_by_me ? 'block' : saved ? 'saved' : 'photo'" /></i>
-      <template v-if="mine && !saved">
+    <div v-if="!shown.length && !loading && !cursor && !failed" class="nothing">
+      <i><UserIcon :name="user.blocked_by_me ? 'block' : tab === 'saved' ? 'saved' : tab === 'reposts' ? 'repost' : 'photo'" /></i>
+      <template v-if="mine && tab === 'posts'">
         <h2>사진 공유</h2>
         <p>사진을 공유하면 회원님의 프로필에 표시돼요.</p>
         <a class="blue" href="#/create">첫 게시물 만들기</a>
       </template>
-      <p v-else>{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : saved ? '저장한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
+      <p v-else>{{ user.blocked_by_me ? '차단한 계정의 게시물은 보이지 않아요.' : tab === 'saved' ? '저장한 게시물이 없어요.' : tab === 'reposts' ? '아직 리포스트한 게시물이 없어요.' : '아직 게시물이 없어요.' }}</p>
     </div>
     <AvatarViewer v-if="zoomed" :handle="handle" :src="user.avatar_url" :detail="user.avatar_detail_url || ''" @close="zoomed = false" />
     <div v-if="panel" class="shade" @click.self="panel = ''">
@@ -221,7 +230,7 @@ h1 { min-width: 0; font-size: 22px; }
 .buttons { grid-column: 1 / -1; gap: 8px; }
 .buttons > * { flex: 1; min-height: 44px; border-radius: 22px; font-size: 15px; }
 .filters { display: flex; justify-content: center; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
-.filters button { position: relative; width: min(50%, 300px); height: 52px; color: #8e8e8e; }
+.filters button { position: relative; width: min(33%, 300px); height: 52px; color: #8e8e8e; }
 .filters [aria-pressed=true] { color: black; }
 .filters [aria-pressed=true]::after { content: ''; position: absolute; bottom: -1px; left: 50%; width: 72px; height: 2px; background: black; transform: translateX(-50%); }
 .nothing { display: grid; justify-items: center; gap: 12px; padding: 64px 16px; text-align: center; }
