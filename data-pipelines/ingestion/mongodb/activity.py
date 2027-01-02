@@ -30,6 +30,8 @@ EVENT_TYPES = (
     "like.removed",
     "post.exposed",
     "post.viewed",
+    "repost.added",
+    "repost.removed",
     "search.completed",
     "search.refined",
     "search.result_clicked",

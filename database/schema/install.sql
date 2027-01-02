@@ -203,6 +203,15 @@ CREATE TABLE `bookmarks` (
     KEY `idx_bookmarks_1` (`user_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `reposts` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `post_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`, `post_id`),
+    KEY `idx_reposts_user_created` (`user_id`, `created_at`),
+    KEY `idx_reposts_post_id` (`post_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `hidden_posts` (
     `user_id` BIGINT UNSIGNED NOT NULL,
     `post_id` BIGINT UNSIGNED NOT NULL,
@@ -1139,6 +1148,10 @@ ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `bookmarks`
     ADD CONSTRAINT `fk_bookmarks_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
+ALTER TABLE `reposts`
+    ADD CONSTRAINT `fk_reposts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
+ALTER TABLE `reposts`
+    ADD CONSTRAINT `fk_reposts_post_id` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`);
 ALTER TABLE `hidden_posts`
     ADD CONSTRAINT `fk_hidden_posts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`);
 ALTER TABLE `hidden_posts`
@@ -1263,6 +1276,7 @@ INSERT INTO tmi_admin.data_assets (asset_key, layer, owner_service, pii_level, d
     ('tmi.post_hashtags', 'db', 'content', 'identifiable', 'ERD v0.2 · post_hashtags'),
     ('tmi.media_assets', 'db', 'content', 'identifiable', 'ERD v0.2 · media_assets'),
     ('tmi.bookmarks', 'db', 'content', 'identifiable', 'ERD v0.2 · bookmarks'),
+    ('tmi.reposts', 'db', 'content', 'identifiable', '리포스트한 글'),
     ('tmi.hidden_posts', 'db', 'content', 'identifiable', '관심 없음을 누른 글'),
     ('tmi.search_keywords', 'db', 'discovery', 'identifiable', 'ERD v0.2 · search_keywords'),
     ('tmi.notifications', 'db', 'discovery', 'identifiable', 'ERD v0.2 · notifications'),

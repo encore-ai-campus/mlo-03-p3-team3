@@ -22,7 +22,7 @@ from tmi_sns.modules.social.service import blocked_user_ids, is_blocked_between,
 # 회원이 끌 수 있는 종류. moderation(운영 조치) 알림은 끌 수 없다.
 SETTABLE_TYPES = ("comment", "mention", "like", "follow", "invite")
 # 따로 끄고 켜지 않고 다른 종류의 설정을 따르는 알림
-_SETTING_OF = {"reply": "comment"}
+_SETTING_OF = {"reply": "comment", "repost": "like"}
 
 
 def _enabled(db: Session, user_id: int, type_: str) -> bool:

@@ -61,6 +61,7 @@ public final class OutboxWire implements Transformation<SourceRecord> {
         "message", new Route("tmi.chat.changed.v1", "room_id", false),
         "like", new Route(ACTIVITY_TOPIC, "user_id", false),
         "bookmark", new Route(ACTIVITY_TOPIC, "user_id", false),
+        "repost", new Route(ACTIVITY_TOPIC, "user_id", false),
         "follow", new Route(ACTIVITY_TOPIC, "follower_id", false)
     );
     private static final Set<String> CONTENT_KINDS = Set.of("post", "comment");
