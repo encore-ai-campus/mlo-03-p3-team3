@@ -238,3 +238,69 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning}
             exp_annotations: {summary: "Spark·HDFS 상태를 읽지 못함. 모니터링 서버의 수집기 확인"}
+
+  - name: API와 가상 사용자 실행기가 정상이면 울리지 않는다
+    interval: 1m
+    input_series:
+      - {series: 'haproxy_backend_http_responses_total{backend="fastapi-server", code="5xx"}', values: '4x60'}
+      - {series: 'haproxy_server_up{backend="fastapi-server", server="fastapi1"}', values: '1x60'}
+      - {series: 'tmi_sim_latency_p95_seconds', values: '0.06x60'}
+      - {series: 'tmi_sim_planned', values: '1x30 0x30'}
+      - {series: 'tmi_sim_stopped', values: '0x60'}
+      # 기간이 끝나면 생존 신호도 멈춘다
+      - {series: 'tmi_sim_heartbeat_seconds', values: '0+60x30 1800x30'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ApiServerErrors}
+      - {eval_time: 20m, alertname: ApiSlow}
+      - {eval_time: 20m, alertname: ApiBackendDown}
+      - {eval_time: 20m, alertname: SimulationStopped}
+      - {eval_time: 55m, alertname: SimulationStopped}
+      - {eval_time: 55m, alertname: SimulationMetricsMissing}
+
+  - name: API가 멈추거나 실행기가 멈추면 울리고, 회복하면 그친다
+    interval: 1m
+    input_series:
+      - {series: 'haproxy_backend_http_responses_total{backend="fastapi-server", code="5xx"}', values: '4x10 5x50'}
+      - {series: 'haproxy_server_up{backend="fastapi-server", server="fastapi1"}', values: '1x10 0x50'}
+      - {series: 'tmi_sim_latency_p95_seconds', values: '0.06x10 2.5x10 0.06x40'}
+      - {series: 'tmi_sim_planned', values: '1x60'}
+      - {series: 'tmi_sim_stopped', values: '0x60'}
+      - {series: 'tmi_sim_heartbeat_seconds', values: '0+60x10 600x50'}
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ApiServerErrors
+        exp_alerts: [{exp_labels: {severity: warning, backend: fastapi-server}, exp_annotations: {summary: "API가 서버 오류(5xx)로 답함: fastapi-server"}}]
+      - {eval_time: 20m, alertname: ApiServerErrors}
+      - eval_time: 16m
+        alertname: ApiSlow
+        exp_alerts: [{exp_labels: {severity: warning}, exp_annotations: {summary: "API 응답이 3분 넘게 느림"}}]
+      - {eval_time: 25m, alertname: ApiSlow}
+      - eval_time: 18m
+        alertname: ApiBackendDown
+        exp_alerts: [{exp_labels: {severity: critical, backend: fastapi-server, server: fastapi1}, exp_annotations: {summary: "HAProxy가 서버를 쓰지 못함: fastapi-server fastapi1"}}]
+      - eval_time: 20m
+        alertname: SimulationStopped
+        exp_alerts: [{exp_labels: {severity: critical}, exp_annotations: {summary: "가상 사용자 실행기가 멈춤"}}]
+
+  - name: 실행기 PC가 꺼지면 상태가 오지 않는다고 알린다
+    interval: 1m
+    input_series:
+      - {series: 'tmi_sim_planned', values: '1x10 _x50'}
+      - {series: 'tmi_sim_stopped', values: '0x10 _x50'}
+      - {series: 'tmi_sim_heartbeat_seconds', values: '0+60x10 _x50'}
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SimulationMetricsMissing
+        exp_alerts: [{exp_labels: {severity: warning}, exp_annotations: {summary: "가상 사용자 실행기의 상태가 오지 않음. 실행기 PC가 켜져 있는지 확인"}}]
+
+  - name: 디스크가 빠르게 줄면 차기 전에 알린다
+    interval: 5m
+    input_series:
+      - {series: 'node_filesystem_avail_bytes{mountpoint="/", fstype="ext4", host="hdfs-worker-01"}', values: '60-0.05x576'}
+      - {series: 'node_filesystem_size_bytes{mountpoint="/", fstype="ext4", host="hdfs-worker-01"}', values: '100x576'}
+      - {series: 'node_filesystem_avail_bytes{mountpoint="/", fstype="ext4", host="kafka"}', values: '50-0.005x576'}
+      - {series: 'node_filesystem_size_bytes{mountpoint="/", fstype="ext4", host="kafka"}', values: '100x576'}
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: DiskFillingSoon
+        exp_alerts: [{exp_labels: {severity: warning, host: hdfs-worker-01, mountpoint: /, fstype: ext4}, exp_annotations: {summary: "지금 속도면 3일 안에 디스크가 15%보다 적게 남음: hdfs-worker-01"}}]

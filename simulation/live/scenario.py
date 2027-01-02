@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import sys
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
@@ -76,6 +77,13 @@ RELOAD = 0.5  # 쉬고 와서 피드를 새로 부르는 비율
 HATED = 0.6  # 싫어하는 소재의 글을 보는 시간의 배수
 SLOW_AFTER, SLOW_SECONDS = 300, 60  # 가려진 지 5분이 지난 탭은 브라우저가 1분에 한 번만 깨운다
 INTERESTS = json.loads((ROOT / "live/interests.json").read_text(encoding="utf-8"))
+# 글에 나온 관심사 낱말. 긴 낱말을 먼저 찾아 "운동화"를 "운동"으로 읽지 않고, 글자만 같은 말은 넘긴다.
+LOOKALIKES = "그림자|무채색|직관적|직관성|활기차|그냥이|정도예|시도예|매달리기|드라마틱"
+TAG_WORDS = sorted(
+    {word for item in INTERESTS.values() for word in item["words"] if " " not in word},
+    key=lambda word: (-len(word), word),
+)
+IN_TEXT = re.compile(f"{LOOKALIKES}|({'|'.join(map(re.escape, TAG_WORDS))})")
 
 
 def poisson(rng: random.Random, expected: float) -> int:
@@ -223,6 +231,14 @@ def content_type(post: dict) -> str:
     return next((kind for kind in ("video", "image") if kind in kinds), "text")
 
 
+def with_content_tags(body: dict) -> dict:
+    """제목과 본문에 나온 관심사 낱말을 나온 순서대로 태그로도 단다. 태그는 다섯 개까지다."""
+    tags = body.get("tags") or []
+    found = [hit[1] for hit in IN_TEXT.finditer(f"{body['title']} {body['content']}") if hit[1]]
+    more = [word for word in found if not any(word in tag for tag in tags)]
+    return body | {"tags": list(dict.fromkeys([*tags, *more]))[:5]}
+
+
 class Visitor(explore.Explorer):
     """방문 한 번. client.call(이름, 방법, 주소, 본문)은 (상태, 내용)을 준다."""
 
@@ -275,6 +291,16 @@ class Visitor(explore.Explorer):
         self.away = False  # 피드 밖의 목록에서 글을 여는 중인지
         if self.life:
             self.set_life(self.life)
+        # look을 켰을 때 오래 볼 글을 가리는 낱말. 비어 있으면 전처럼 self.words로 가린다
+        self.loved = []
+        if visit.get("look") and self.life:
+            self.loved = [
+                word
+                for name, by in self.life["pull"].items() if by > 1
+                for word in INTERESTS[name]["words"]
+            ]  # fmt: skip
+        elif visit.get("look") and self.taste:
+            self.loved = self.taste["words"]
 
     def set_life(self, life: dict) -> None:
         self.habit = self.habit._replace(
@@ -516,7 +542,8 @@ class Visitor(explore.Explorer):
     def appeal(self, post: dict) -> tuple[float, bool]:
         """이 글을 얼마나 오래 볼지의 배수와, 내 관심사인지. 끌리는 정도는 글마다 모두에게 같다."""
         text = " ".join([post["title"], post.get("excerpt") or "", *post.get("tags", [])])
-        mine = any(word in text for word in self.words)
+        loved = not post.get("ad") and self.loved or self.words
+        mine = any(word in text for word in loved)
         read = max(1.0, len(text) / 13) + 3 * (content_type(post) != "text")
         pull = math.exp(random.Random(f"appeal-{post['id']}").gauss(0, 0.5))
         if any(word in text for word in self.hot):
@@ -693,6 +720,7 @@ class Visitor(explore.Explorer):
                 "id": f"ad-{creative['id']}",
                 "title": creative["headline"],
                 "excerpt": creative["body"],
+                "ad": True,  # 광고를 보는 시간은 look을 켜도 전과 같다
             }
             ms = max(AD_VIEW_MS, self.dwell(card, stay, IDLE_MS))
             self.wait(AD_VIEW_MS)
@@ -745,9 +773,12 @@ class Visitor(explore.Explorer):
         to = creative["landing"]
         if to["type"] == "post" and not brief:
             self.detail(
-                {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]},
+                {
+                    "id": to["post_id"], "title": creative["headline"],
+                    "excerpt": creative["body"], "ad": True,
+                },
                 ad=True,
-            )
+            )  # fmt: skip
             self.won(to, appeal)
             return
         if to["type"] == "profile":
@@ -943,6 +974,8 @@ class Visitor(explore.Explorer):
         body = self.visit.get("say") or body or self.usual_post()
         if body is None:
             return
+        if not self.visit.get("say"):
+            body = with_content_tags(body)
         self.wait(self.rng.randrange(20_000, 90_000))
         wrote = self.say("write", "/api/posts", body)
         if wrote and self.who:
@@ -963,14 +996,16 @@ class Visitor(explore.Explorer):
         ]
         reply = bool(others) and rng.random() < rules.ASSUMED["reply_share"]
         casual = self.social["casual"]
-        body = {
-            "content": words.BOOK.reply(rng, casual, self.hour)
-            if reply
-            else words.BOOK.comment(rng, casual, post.get("content") or "", self.hour)
-        }
-        body["impression_id"] = impression
+        said = post.get("content") or ""
         if reply:
-            body["reply_to_id"] = rng.choice(others)["id"]
+            fits = words.BOOK.answer(rng, casual, said, others, self.hour)
+            to, text = fits or (rng.choice(others), words.BOOK.reply(rng, casual, self.hour))
+            body = {"content": text, "impression_id": impression, "reply_to_id": to["id"]}
+        else:
+            body = {
+                "content": words.BOOK.comment(rng, casual, said, self.hour),
+                "impression_id": impression,
+            }
         self.wait(rng.randrange(4_000, 20_000))
         self.comments += 1
         said = self.say("reply" if reply else "comment", f"/api/posts/{post['id']}/comments", body)

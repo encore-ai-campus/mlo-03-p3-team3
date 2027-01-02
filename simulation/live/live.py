@@ -667,6 +667,7 @@ def day_plan(config: dict, day: date) -> list[dict]:
         visits = life.apply(visits, personas[:people], config["life"], day, holidays, config)
     if config.get("groups"):  # 밤 방문을 뽑은 뒤에 바꿔야 다른 회원의 계획이 그대로다
         visits = groups.apply(visits, personas[:people], config["groups"], day, holidays, config)
+    trends.in_season(visits, day, config["seed"])
     if config.get("trends"):
         trends.mix(visits, trends.load(), config["seed"], words.BOOK.has)
     if config.get("memory"):
@@ -695,6 +696,9 @@ def day_plan(config: dict, day: date) -> list[dict]:
     if (card := config.get("new_card")) and day >= date.fromisoformat(card):
         for visit in visits:
             visit["card"] = True
+    if (look := config.get("interest_look")) and day >= date.fromisoformat(look):
+        for visit in visits:
+            visit["look"] = True
     if hours := config.get("squeeze", {}).get(day.isoformat()):
         squeeze(visits, day, *hours)
     return [visit for visit in visits if visit["start"] < end_time(config)]
@@ -822,7 +826,7 @@ def run(
     # 트렌드는 하루에도 바뀌므로 미리 섞지 않고 방문을 시작할 때 그때의 것을 섞는다.
     follow = bool(config.get("trends") and config["days"].get(day.isoformat()))
     if follow:
-        trends.refresh()
+        trends.refresh(root)  # 코드 폴더는 설치할 때마다 바뀌므로 data에 모은다
     visits = day_plan(config | {"trends": False}, day) if visits is None else visits
     if not visits:
         return "오늘은 실행하는 날이 아님"
@@ -909,7 +913,7 @@ def run(
         finally:
             log.visit(visit, begin, time.time(), result)
 
-    ended, hot, looked = False, trends.load() if follow else [], time.time()
+    ended, hot, looked = False, trends.load(saved=root) if follow else [], time.time()
     while (waiting or active or manager.busy) and not stopper.check():
         if visits_end is not None and time.time() >= visits_end:
             ended = True
@@ -945,8 +949,8 @@ def run(
             begun += 1
         manager.tick()
         if follow and time.time() - looked > TREND_SECONDS:
-            hot, looked = trends.load(), time.time()
-            threading.Thread(target=trends.refresh, daemon=True).start()
+            hot, looked = trends.load(saved=root), time.time()
+            threading.Thread(target=trends.refresh, args=(root,), daemon=True).start()
         stopper.event.wait(1)
     for thread in [*active.values(), *manager.running.values()]:
         thread.join(TIMEOUT + 5)

@@ -15,8 +15,10 @@ units=/etc/systemd/system
 override=50-tmi-service.conf
 # 관리자와 광고주의 의존성은 SNS에 모두 들어 있어 가상환경 하나를 함께 쓴다.
 venv=/opt/sns/.venv
-# 서버의 코어는 2개이고 파이썬 프로세스 하나는 코어 하나만 쓴다. 요청이 많은 SNS만 둘로 나눈다.
-declare -A workers=([sns]=2 [admin]=1 [advertiser]=1)
+# 파이썬 프로세스 하나는 코어 하나만 쓴다. 요청이 많은 SNS만 서버의 코어 수만큼 띄운다.
+# 프로세스마다 DB 연결을 15개까지 쓰므로 4개를 넘기지 않는다(MariaDB는 모두 151개).
+cores=$(nproc)
+declare -A workers=([sns]=$((cores < 4 ? cores : 4)) [admin]=1 [advertiser]=1)
 
 if ! hostname -I | tr ' ' '\n' | grep -Fxq "$host"; then
     echo "SSH target does not match $host" >&2
