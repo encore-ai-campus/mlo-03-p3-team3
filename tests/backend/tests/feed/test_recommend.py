@@ -57,7 +57,7 @@ def all_ids(client) -> list[int]:
 
 
 def test_slots_split_twenty_places():
-    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 1, "T": 5}
+    assert Counter(recommend.SLOTS) == {"P": 5, "F": 6, "D": 1, "T": 5, "I": 3}
 
 
 def test_without_interests_the_order_is_the_same_as_before():
@@ -67,11 +67,13 @@ def test_without_interests_the_order_is_the_same_as_before():
     assert places == "PFDPFDPPFDPFDPPFDPFD"
 
 
-def test_interests_fill_the_places_of_missing_followed_posts():
-    pools = {"P": list(range(1, 41)), "F": [41], "D": [61, 62], "T": list(range(101, 121))}
-    order = recommend.arrange(pools, 20)
-    assert Counter(order.values()) == {"P": 8, "F": 1, "D": 11}
-    assert len(set(order) & set(range(101, 121))) == 10
+def test_popular_posts_fill_the_interest_places_that_are_left():
+    """관심 글이 모자라면 T는 발굴 글로, 인기에서 옮겨 온 I는 인기 글로 채운다."""
+    pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 81))}
+    full = recommend.arrange(pools | {"T": list(range(101, 121))}, 20)
+    assert len(set(full) & set(range(101, 121))) == 8
+    short = recommend.arrange(pools | {"T": [101]}, 20)
+    assert Counter(short.values()) == {"P": 8, "F": 6, "D": 6}
 
 
 def test_author_multiplier_matches_reference_values():

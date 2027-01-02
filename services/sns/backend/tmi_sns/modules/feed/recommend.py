@@ -35,11 +35,11 @@ from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger(__name__)
 
-# 20자리: 인기(P) 8, 팔로우(F) 6, 발굴 6. 발굴 중 다섯(T)은 내 관심 태그의 글에서 찾는다.
-SLOTS = "PFTPFTPPFTPFTPPFTPFD"
-# 후보가 모자라면 다음 순서로 채운다. 팔로우한 사람의 글이 없으면 관심 태그의 글을 먼저 쓴다.
-# 관심을 모르면 T는 D와 똑같이 움직이고, F는 인기 글로 채운다.
-FALLBACK = {"P": "PDF", "F": "FTPD", "D": "DPF", "T": "TDPF"}
+# 20자리: 인기(P) 5, 팔로우(F) 6, 관심 태그(T, I) 8, 발굴(D) 1.
+SLOTS = "PFTIFTPIFTPFTPIFTPFD"
+# 후보가 모자라면 다음 순서로 채운다.
+# 관심을 모르면 T는 D와, I는 P와 똑같이 움직인다.
+FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF", "T": "TDPF", "I": "TPDF"}
 SOURCES = {"P": "popular", "F": "following", "D": "discovery"}
 # 관심 태그 하나는 이어지는 20자리에 이만큼만 나온다. 같은 관심 태그의 글은 붙여 놓지 않는다.
 SAME_TAG_LIMIT = 4
@@ -254,7 +254,7 @@ def _popular_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
 
 
 def _new_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
-    """점수가 높은 관심 태그마다 최근 글을 같은 수만큼. 반응 없는 글이 먼저다."""
+    """점수가 높은 관심 태그마다 아직 보지 않은 최근 글을 같은 수만큼. 반응 없는 글이 먼저다."""
     liked = [tag for tag, score in taste.tags.items() if score > 0]
     tags = sorted(liked, key=taste.tags.get, reverse=True)[:TASTE_TAGS]
     if not tags:
@@ -264,7 +264,7 @@ def _new_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
     )
     ranked = (
         select(PostHashtag.post_id, newest.label("place"))
-        .where(PostHashtag.hashtag_id.in_(tags))
+        .where(PostHashtag.hashtag_id.in_(tags), PostHashtag.post_id.not_in(taste.seen))
         .subquery()
     )
     picked = select(ranked.c.post_id).where(ranked.c.place <= TASTE_NEW_PER_TAG)

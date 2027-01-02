@@ -177,6 +177,18 @@ def test_only_the_strongest_tags_fill_the_interest_places(auth_client, other_cli
     assert {c.id for c in found} == set(posts[2:])
 
 
+def test_seen_posts_do_not_use_up_the_new_posts_of_a_tag(auth_client, other_client, engine, like):
+    posts = add_posts(engine, "tester2", recommend.TASTE_NEW_PER_TAG + 3)
+    add_posts(engine, "tester2", 1)  # 모든 글에 달린 태그는 세지 않는다
+    me = member(engine, "tester1")
+    like(me, "tag", tag(engine, "러닝", *posts), 0.3)
+    for post in posts[-3:]:
+        like(me, "post", post, 0)
+    with Session(engine) as db:
+        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+    assert {c.id for c in found} == set(posts[:-3])
+
+
 def test_the_ratio_is_recorded_only_when_it_is_used(
     auth_client, other_client, engine, like, monkeypatch
 ):
