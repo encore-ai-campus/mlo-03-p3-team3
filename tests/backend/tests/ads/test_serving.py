@@ -404,6 +404,46 @@ def test_daily_budget_is_spread_over_hours(client, make_ad, monkeypatch):
     assert len(ads(client)) == 1
 
 
+def test_campaign_behind_its_budget_comes_first_more_often(client, make_ad, engine):
+    # 둘 다 예산 안이다. 앞의 것은 오늘 이미 많이 나갔고, 비회원이라 하루 횟수는 세지 않는다.
+    ahead, behind = (make_ad(daily_budget=10_000_000, total_budget=100_000_000) for _ in range(2))
+    today = (utcnow() + serving.KST).date()
+    with Session(engine) as db:
+        campaign = db.scalar(
+            select(AdGroup.campaign_id)
+            .join(AdCreative, AdCreative.ad_group_id == AdGroup.id)
+            .where(AdCreative.id == ahead)
+        )
+        db.add(
+            AdDailyDelivery(
+                campaign_id=campaign, delivery_date=today, hour=0, served=300_000, spend=300_000
+            )
+        )
+        db.commit()
+    first = [ads(client)[0]["creative"]["id"] for _ in range(60)]
+    assert first.count(behind) > 40 and ahead in first  # 무작위면 30번쯤이고, 앞선 것도 가끔 나온다
+
+
+def test_order_follows_budget_for_both_bid_types():
+    def one(number, kind, bid, budget):
+        values = dict.fromkeys(serving.Candidate._fields) | {
+            "creative_id": number, "campaign_id": number, "bid_type": kind, "bid_amount": bid,
+            "daily_budget": budget,
+        }  # fmt: skip
+        return serving.Candidate(**values)
+
+    def first(items, served):
+        return sum(serving._behind_first(items[:], served)[0].campaign_id == 1 for _ in range(400))
+
+    # 예산이 두 배면 두 배 나간 것이 계획대로다
+    even = [one(1, "cpm", 1000, 20_000), one(2, "cpm", 1000, 10_000)]
+    assert 140 < first(even, {1: 2_000, 2: 1_000}) < 260
+    assert first(even, {1: 1_000, 2: 5_000}) > 280
+    clicks = [one(1, "cpc", 500, 10_000), one(2, "cpc", 500, 10_000)]
+    assert first(clicks, {1: 200, 2: 2_000}) > 280
+    assert 140 < first(clicks, {}) < 260  # 아직 나간 것이 없으면 전처럼 무작위다
+
+
 def test_cpc_ad_does_not_spend_on_serving(client, make_ad, engine):
     make_ad(bid_type="cpc", bid_amount=500)
     ads(client)
