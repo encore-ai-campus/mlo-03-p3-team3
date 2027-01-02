@@ -7,9 +7,9 @@ const roles={
   analyst:['overview','statistics'],
   admin:['overview','users','posts','reports','audit','statistics'],
 }
-it('관리자 메뉴 23개가 실제 화면과 일치한다',()=>{
+it('관리자 메뉴 22개가 실제 화면과 일치한다',()=>{
   const files=Object.keys(import.meta.glob('../../src/views/admin/pages/*.vue'))
-  expect(pages).toHaveLength(23)
+  expect(pages).toHaveLength(22)
   expect(files.map(file=>file.split('/').at(-1).replace('.vue','')).sort()).toEqual([...pages].sort())
 })
 it('권한이 없는 해시와 직접 입력은 운영 개요로 돌아간다',()=>{
