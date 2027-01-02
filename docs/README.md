@@ -37,6 +37,14 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | [5. 회원 유지](planning/data-requests/05-member-retention.md) | [활동 회원과 재방문율](../data-pipelines/transforms/MEMBERS_DAILY.md) · [회원 일별 데이터](../data-pipelines/transforms/MEMBER_RETENTION.md) |
 | [6. 작성자 성장](planning/data-requests/06-creator-growth.md) | [주간 집계](../data-pipelines/transforms/CREATOR_WEEKLY.md) · [관리자 제공 테이블](design/creator-growth-admin-serving.md) · [심사 API](design/creator-growth-admin-api.md) |
 
+### 요구사항별 구성도
+
+2027년 1월 2일 `develop` 기준입니다. 점선은 계획이거나 조건이 맞을 때만 동작합니다. 같은 이름의 `.excalidraw` 파일을 [excalidraw.com](https://excalidraw.com)에서 열면 고칠 수 있습니다.
+
+| 요구사항 | 데이터 흐름 | 화면과 API | 데이터 엔지니어링 |
+| --- | --- | --- | --- |
+| 4. 광고 성과 | [그림](design/diagrams/04-ad-1-data-flow.png) | [그림](design/diagrams/04-ad-2-service-flow.png) | [그림](design/diagrams/04-ad-3-data-engineering.png) |
+
 ### 검색 통계 읽기
 
 1. [행동 이벤트](design/behavior-events.md)에서 검색 시작·조건 변경·클릭을 구분하세요. [시간별 이용 집계](../data-pipelines/transforms/USAGE_HOURLY.md)는 검색량을, [검색별 행동](../data-pipelines/transforms/SEARCH_DAILY.md)은 검색 이후의 반응을 다룹니다.
@@ -94,6 +102,7 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | --- | --- |
 | 2026-12-17 | [회의록](../meetings/2026-12-17.md) · [전체 흐름](architecture-flow.png) · [데이터 흐름](data-flow.png) · [서비스 흐름](service-flow.png) · [웹 서비스 구성](web-service-architecture.png) |
 | 2026-12-18 | [검색 추이 화면 예제](planning/sns-trend-demo.html) |
-| 2026-12-28 | [시스템 구성](system-architecture.png) · [구성도 v9](design/TMI-architecture-v9.png) · [저장소 첫 화면의 v10](design/TMI-architecture-v10.png) |
+| 2026-12-28 | [시스템 구성](system-architecture.png) · [구성도 v9](design/TMI-architecture-v9.png) · [구성도 v10](design/TMI-architecture-v10.png) |
+| 2027-01-02 | [저장소 첫 화면의 v11](design/TMI-architecture-v11.png) · [원본](design/TMI-architecture-v11.excalidraw) |
 
 </details>

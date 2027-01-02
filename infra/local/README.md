@@ -76,7 +76,7 @@ SELECT TABLE_SCHEMA, COUNT(*) FROM information_schema.TABLES
 WHERE TABLE_SCHEMA IN ('tmi', 'tmi_ads', 'tmi_admin') GROUP BY TABLE_SCHEMA;
 ```
 
-현재 `install.sql`의 테이블 정의는 `tmi` 25개, `tmi_ads` 14개, `tmi_admin` 35개입니다. 이전 설치 기준인 24개·14개·28개와 차이가 있습니다. 개수가 다르면 [상세 검증 방법](../../database/schema/README.md)에 따라 테이블과 마이그레이션 이력을 확인하세요.
+현재 `install.sql`의 테이블 정의는 `tmi` 25개, `tmi_ads` 14개, `tmi_admin` 36개입니다. 이전 설치 기준인 24개·14개·28개와 차이가 있습니다. 개수가 다르면 [상세 검증 방법](../../database/schema/README.md)에 따라 테이블과 마이그레이션 이력을 확인하세요.
 
 기존 볼륨에는 설치 SQL이나 비밀번호 변경이 자동 반영되지 않습니다. 담당자가 적용 이력을 확인한 뒤 누락된 마이그레이션만 별도로 실행하세요. 신규 설치본에 이미 포함된 SQL은 다시 실행하지 마세요.
 

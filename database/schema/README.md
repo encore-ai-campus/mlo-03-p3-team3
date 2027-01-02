@@ -1,8 +1,8 @@
 # TMI 운영 DB 신규 설치
 
-[확정 ERD v0.2](../../docs/design/erd.md)와 [설치 SQL](install.sql)에 포함된 032번까지의 변경을 반영해 MariaDB 10.11.14에 SNS·공용 DB `tmi`, 광고 DB `tmi_ads`, 관제·집계 DB `tmi_admin`을 생성합니다. **이 세 DB나 이전 분석 DB `tmi_analytics` 중 하나라도 이미 있으면 설치가 중단됩니다.**
+[확정 ERD v0.2](../../docs/design/erd.md)와 [설치 SQL](install.sql)에 포함된 033번까지의 변경을 반영해 MariaDB 10.11.14에 SNS·공용 DB `tmi`, 광고 DB `tmi_ads`, 관제·집계 DB `tmi_admin`을 생성합니다. **이 세 DB나 이전 분석 DB `tmi_analytics` 중 하나라도 이미 있으면 설치가 중단됩니다.**
 
-**기존 DB**는 적용 이력을 확인한 뒤 [마이그레이션](../migrations/)에서 누락된 SQL만 번호순으로 적용하세요. [027~032 변경 이력](#027032-변경-이력)과 아래 기능별 적용 순서를 참고하세요. 이전 SQL 11개는 Git 이력(`c58645a`)에 보존했습니다. 이후 변경은 새 번호로 추가하고 설치본과 동기화합니다.
+**기존 DB**는 적용 이력을 확인한 뒤 [마이그레이션](../migrations/)에서 누락된 SQL만 번호순으로 적용하세요. [027~033 변경 이력](#027033-변경-이력)과 아래 기능별 적용 순서를 참고하세요. 이전 SQL 11개는 Git 이력(`c58645a`)에 보존했습니다. 이후 변경은 새 번호로 추가하고 설치본과 동기화합니다.
 
 ## 1. 설치
 
@@ -17,7 +17,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/install.sql
 
 ## 2. 설치 결과 검증
 
-설치가 성공하면 읽기 전용 [검증 SQL](verify.sql)을 실행하세요. 아래 수치는 032번까지 반영한 신규 설치의 기대값입니다.
+설치가 성공하면 읽기 전용 [검증 SQL](verify.sql)을 실행하세요. 아래 수치는 033번까지 반영한 신규 설치의 기대값입니다.
 
 ```bash
 mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
@@ -27,8 +27,8 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 | --- | ---: | ---: | ---: | ---: |
 | `tmi` | 25 | 173 | 25 | 40 |
 | `tmi_ads` | 14 | 111 | 14 | 29 |
-| `tmi_admin` | 35 | 302 | 35 | 12 |
-| 합계 | 74 | 586 | 74 | 81 |
+| `tmi_admin` | 36 | 309 | 36 | 12 |
+| 합계 | 75 | 593 | 75 | 81 |
 
 검증 결과를 출력 순서대로 확인하세요. 기대값과 다르면 앱을 연결하기 전에 원인을 확인하세요.
 
@@ -37,7 +37,7 @@ mariadb -h "${DB_HOST:?}" -u "${DB_USER:?}" -p < database/schema/verify.sql
 3. 자산 누락·엔진·정렬 규칙 오류, 작성자 없는 게시글, 감사 로그의 잘못된 JSON을 찾는 세 조회는 각각 **0행**이어야 합니다.
 4. `creator_metric_definitions`와 `creator_quality_checks`는 각각 **4**입니다. 마지막 조회에서 주별 게시 행 수가 일치하지 않는 주는 **0행**이어야 합니다.
 
-설치 직후 `tmi_admin.data_assets`에는 세 DB의 테이블마다 한 건씩 **74건**이 있어야 합니다. 검증 SQL은 누락을 검사합니다. 전체 건수는 별도로 확인하세요.
+설치 직후 `tmi_admin.data_assets`에는 세 DB의 테이블마다 한 건씩 **75건**이 있어야 합니다. 검증 SQL은 누락을 검사합니다. 전체 건수는 별도로 확인하세요.
 
 ```sql
 SELECT COUNT(*) AS assets_total FROM tmi_admin.data_assets;
@@ -106,7 +106,7 @@ SELECT COUNT(*) AS assets_total FROM tmi_admin.data_assets;
 3. 구버전은 새 값을 받으면 메시지 조회 또는 표시가 실패할 수 있습니다. 두 백엔드 슬롯의 읽기 호환성을 확보하고 기존 브라우저 세션을 새 화면으로 갱신한 뒤 물음표 사용을 시작하세요. 전환 중에는 구버전으로 새 공감이 전달되지 않도록 채팅 이용을 일시 중지하세요.
 4. 장애 시 새 공감 쓰기를 중단하세요. 새 값이 없을 때만 016번의 기존 6종 CHECK 정의로 복구하세요. 이미 저장됐다면 확장된 제약과 호환 백엔드를 유지하고 데이터를 삭제하지 마세요.
 
-## 027~032 변경 이력
+## 027~033 변경 이력
 
 기존 DB의 적용 범위를 확인할 때 사용하세요. 각 검색 테이블을 추가하면 자산도 한 건 늘어납니다. 검색 집계의 적용 순서와 롤백 조건은 [DB 검토 기록](../../docs/design/search-storage-review.md)을 참고하세요.
 
@@ -118,6 +118,7 @@ SELECT COUNT(*) AS assets_total FROM tmi_admin.data_assets;
 | [030](../migrations/030_add_search_reformulations_daily.sql) | `search_reformulations_daily` 추가 (5열) | 32 / 258 / 32 / 11 | 각 71 |
 | [031](../migrations/031_create_creator_admin_tables.sql) | 계정 성장 분석·게시·심사 테이블 3개 추가 | 35 / 302 / 35 / 12 | 각 74 |
 | [032](../migrations/032_add_ad_frequency_last_counted.sql) | `tmi_ads.ad_user_frequency.last_counted_at` 추가. `tmi_ads` 컬럼 110개 → 111개 | 35 / 302 / 35 / 12 | 각 74 |
+| [033](../migrations/033_add_user_interest_scores.sql) | 회원의 지금 관심도 `user_interest_scores` 추가 (7열) | 36 / 309 / 36 / 12 | 각 75 |
 
 028~030은 각각 테이블과 PK가 있는 테이블이 한 개씩 늘고 외래 키는 그대로입니다. 032 적용 전후 모두 `tmi_ads`에는 테이블 14개, PK가 있는 테이블 14개, 외래 키 29개가 있습니다.
 

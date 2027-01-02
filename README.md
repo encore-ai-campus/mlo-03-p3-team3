@@ -53,11 +53,11 @@ Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상이 필요합
 | --- | --- | --- |
 | 계정·관계 | 회원가입, 세션 로그인, 프로필과 프로필 사진 편집, 팔로우·차단 | [계정](services/sns/backend/tmi_sns/modules/accounts) · [관계](services/sns/backend/tmi_sns/modules/social) |
 | 콘텐츠 | 글 작성·수정·삭제, 사진 첨부(최대 4장), 사진·영상 보기, 댓글과 답글, `@아이디` 태그, 좋아요, 해시태그, 북마크 | [게시물](services/sns/backend/tmi_sns/modules/posts) · [미디어](services/sns/backend/tmi_sns/modules/media) |
-| 탐색 | 추천·최신·팔로잉 피드, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](services/sns/backend/tmi_sns/modules/feed) · [검색](services/sns/backend/tmi_sns/modules/search) |
+| 탐색 | 추천·최신·팔로잉 피드, 관심 없음, 내 관심 태그, 게시물·사용자·태그 검색, 최신순·인기순 정렬 | [피드](services/sns/backend/tmi_sns/modules/feed) · [검색](services/sns/backend/tmi_sns/modules/search) |
 | 소통 | 1:1·그룹 실시간 채팅, 사진·MP4 첨부, 스티커, 답장, 공감, 메시지 수정·삭제, 알림 | [채팅](services/sns/backend/tmi_sns/modules/chat) · [알림](services/sns/backend/tmi_sns/modules/notifications) |
 | 안전·운영 | 사용자는 신고와 이의제기를 제출하고 운영자는 검토·조치 기록을 확인 | [안전 관제](docs/admin-safety.md) · [관리자 화면](services/admin/frontend/src/views/admin) |
-| 데이터·통계 | 회원·콘텐츠·검색·리텐션 통계 조회, 집계 시각과 지연 확인 | [분석 API](services/admin/backend/tmi_admin/modules/analytics) |
-| 광고 | 캠페인 작성·수정, 심사 요청, 성과 보고서와 과금 내역 조회 | [광고주 API](services/advertiser/backend/tmi_advertiser/modules/ads) |
+| 데이터·통계 | 회원·콘텐츠·검색·리텐션·계정 성장 통계 조회, 집계 시각과 지연 확인 | [분석 API](services/admin/backend/tmi_admin/modules/analytics) |
+| 광고 | 광고주는 캠페인 작성·수정, 심사 요청, 성과 보고서와 과금 내역 조회. 관리자는 심사, 송출 확인, 과금 취소. 회원은 광고 숨기기와 나온 이유 확인 | [광고주 API](services/advertiser/backend/tmi_advertiser/modules/ads) · [광고 관리](services/admin/backend/tmi_admin/modules/ads/admin) · [광고 노출](services/sns/backend/tmi_sns/modules/ads) |
 
 운영자는 별도 관리자 호스트에서 운영 계정으로 로그인합니다. `GET /api/admin/access`는 역할에 따라 접근할 수 있는 메뉴를 반환하며, 각 API도 요청자의 권한을 확인합니다. [관리자 역할과 로컬 시연 방법](docs/admin-prototype.md)을 참고하세요.
 
@@ -67,9 +67,9 @@ Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상이 필요합
 
 SNS·관리자·광고주는 각각 Vue 화면과 FastAPI 백엔드를 갖습니다. 각 화면은 같은 출처의 `/api`를 호출합니다. [배포 스크립트](infra/jenkins/README.md)는 세 앱의 화면을 함께 전환하고, 백엔드도 세 앱을 묶어 전환합니다. [프로젝트 구조](docs/project-structure.md)에서 앱별 코드 위치를 확인할 수 있습니다.
 
-![TMI 서비스 구조](docs/design/TMI-architecture-v10.png)
+![TMI 서비스 구조](docs/design/TMI-architecture-v11.png)
 
-*2026년 12월 28일에 등록한 구성도입니다. [12월 17일 초기 설계](https://github.com/encore-ai-campus/mlo-03-p3-team3/blob/cf2387e72f3f5276403d6307b3ee2f827e26287d/README.md#2-1-전체-아키텍처)와 이후 변경 사항을 반영한 [서비스 요청과 데이터 흐름](docs/TMI-service-architecture.md)을 비교할 수 있습니다.*
+*2027년 1월 2일 `develop` 기준 구성도입니다([Excalidraw 원본](docs/design/TMI-architecture-v11.excalidraw)). 요청이 처리되는 순서는 [서비스 요청과 데이터 흐름](docs/TMI-service-architecture.md), 기능별 그림은 [요구사항별 구성도](docs/README.md#요구사항별-구성도), 이전 그림은 [구성도 기록](docs/README.md#구성도와-기획-예제)에 있습니다.*
 
 - **사진**을 업로드하면 FastAPI가 WebP로 변환합니다. 서버의 로컬 저장 모드에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 개발용 Compose에서는 FastAPI가 로컬 파일을 제공합니다.
 - **게시물 검색**은 기본적으로 MariaDB를 사용합니다. [운영 검색 구성](infra/elasticsearch/README.md)에서는 `SEARCH_BACKEND=elasticsearch`와 `ELASTICSEARCH_POST_INDEX=tmi-posts`를 함께 설정해 읽기 별칭으로 v2 색인을 조회합니다.
@@ -86,12 +86,12 @@ SNS·관리자·광고주는 각각 Vue 화면과 FastAPI 백엔드를 갖습니
 - **검색 결과** · 운영 구성에서는 [Debezium](infra/debezium/README.md)이 게시물 변경을 Kafka로 발행합니다. [Logstash](infra/logstash/README.md)는 이 변경을 Elasticsearch 색인에 반영합니다.
 - **관리자 통계** · 관리자 앱은 [분석 저장소](services/admin/backend/tmi_admin/modules/analytics/repository.py)를 통해 집계 테이블을 조회합니다. `GET /api/admin/freshness`에서 집계 지연을 확인할 수 있습니다.
 
-[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 25개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 35개 테이블을 만듭니다. 설계는 [ERD](docs/design/erd.md)를, 제약 조건과 기존 DB의 업그레이드 절차는 [설치·검증 안내](database/schema/README.md)를 참고하세요.
+[신규 설치 SQL](database/schema/install.sql)은 SNS·공용 DB `tmi`에 25개, 광고 DB `tmi_ads`에 14개, 관제·집계 DB `tmi_admin`에 36개 테이블을 만듭니다. 설계는 [ERD](docs/design/erd.md)를, 제약 조건과 기존 DB의 업그레이드 절차는 [설치·검증 안내](database/schema/README.md)를 참고하세요.
 
 <details>
 <summary>2026년 12월 28일 전환 전 기록</summary>
 
-Hadoop 마스터 3대와 워커 3대가 실행 중이었습니다. Spark 작업은 개발을 마치고 가동을 앞둔 상태였으며 관리자 통계 일부는 비어 있었습니다. MinIO와 Debezium은 서비스에 연결하기 전이었습니다. [당시 전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-v0200)과 [이후의 발행 경로 전환 기록](docs/handoff/debezium-outbox-cutover.md)을 참고하세요.
+Hadoop 마스터 3대와 워커 3대가 실행 중이었습니다. Spark 작업은 개발을 마치고 가동을 앞둔 상태였으며 관리자 통계 일부는 비어 있었습니다. MinIO와 Debezium은 서비스에 연결하기 전이었습니다. [당시 전환 현황](https://github.com/encore-ai-campus/mlo-03-p3-team3/wiki#%EC%A0%84%ED%99%98-%ED%98%84%ED%99%A9-2026-12-28-spark%EC%99%80-hdfs%EB%8A%94-2026-12-30)과 [이후의 발행 경로 전환 기록](docs/handoff/debezium-outbox-cutover.md)을 참고하세요.
 
 </details>
 

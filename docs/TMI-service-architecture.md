@@ -63,6 +63,6 @@ flowchart TD
 
 ## 이전 구조도
 
-아래 그림은 [2026년 12월 24일에 문서에 추가한 서비스 구조도](https://github.com/encore-ai-campus/mlo-03-p3-team3/commit/8f11480246399887fd56819d35a1e40485b30e92)입니다. 이후 [12월 28일 구조도 v10](design/TMI-architecture-v10.png)이 저장소에 추가됐습니다. 두 그림 모두 12월 29일의 이벤트 발행 결정 이전 자료입니다.
+아래 그림은 [2026년 12월 24일에 문서에 추가한 서비스 구조도](https://github.com/encore-ai-campus/mlo-03-p3-team3/commit/8f11480246399887fd56819d35a1e40485b30e92)입니다. 이 그림과 [12월 28일의 v10](design/TMI-architecture-v10.png)은 12월 29일의 이벤트 발행 결정 이전 자료입니다. 지금 구조는 [구성도 v11](design/TMI-architecture-v11.png)에서 확인하세요.
 
 <img width="863" height="662" alt="아키텍처" src="https://github.com/user-attachments/assets/28515a47-e47c-4f21-8b2b-94725b3e5840" />

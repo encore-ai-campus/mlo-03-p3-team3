@@ -6,6 +6,8 @@
 
 **[구현 흐름과 확인 방법](../../../data-pipelines/README.md#4-광고-성과)**
 
+**구성도:** [데이터 흐름](../../design/diagrams/04-ad-1-data-flow.png) · [화면과 API](../../design/diagrams/04-ad-2-service-flow.png) · [데이터 엔지니어링](../../design/diagrams/04-ad-3-data-engineering.png)
+
 [운영 리포트](../../../data-pipelines/transforms/ad_performance.py)는 노출·클릭·도달을 집계합니다. 거래 기록을 연결하는 [광고 노출 표와 클릭 예측 자료](../../../data-pipelines/transforms/AD_MART.md)는 대상 회원과 관찰 기간이 다르므로 수치를 대조하기 전에 집계 기준을 확인하세요.
 
 | 요청 부서 | 받는 부서 | 팩트 테이블 | AI가 쓸 데이터 |
