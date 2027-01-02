@@ -15,6 +15,7 @@ sys.path.insert(0, str(LIVE))
 import prepare  # noqa: E402
 
 prepare.make()  # 회원 표는 저장소에 없다
+import check_phrases  # noqa: E402
 import live  # noqa: E402
 import words  # noqa: E402
 
@@ -143,8 +144,46 @@ def test_comment_fits_the_topic_and_tone(tmp_path):
     items = [json.loads(x) for x in (folder / "comments.jsonl").read_text("utf-8").splitlines()]
     known = {i["content"]: (i["topic"], i["casual"]) for i in items}
     mine = book.post(rng, "점심 메뉴", False, [])["content"]
-    assert known[book.comment(rng, False, mine)] == ("점심 메뉴", False)
-    assert known[book.comment(rng, True, "실제 회원의 글")] == (None, True)
+    said = lambda *args: known[book.comment(rng, *args).rstrip(".!~")]  # noqa: E731
+    assert said(False, mine) == ("점심 메뉴", False)
+    assert said(True, "실제 회원의 글") == (None, True)
+
+
+def test_comment_follows_what_the_post_is_about(tmp_path):
+    folder = write(tmp_path / "p")
+    themes = {
+        "운동": {"words": ["운동"], "casual": ["무릎 조심해"], "polite": ["무릎 조심하세요"]},
+        "힘듦": {"words": ["지쳤"], "casual": ["좀 쉬어"], "polite": ["좀 쉬세요"]},
+    }
+    (folder / "themes.json").write_text(json.dumps(themes), encoding="utf-8")
+    book, rng = words.Book(folder), random.Random(1)
+    assert book.comment(rng, False, "아침 운동 시작").startswith("무릎 조심하세요")
+    assert book.comment(rng, True, "운동하고 지쳤다").startswith("좀 쉬어")
+    # 글에 맞는 말도 닳으면 그만 쓴다
+    said = [book.comment(rng, False, "아침 운동 시작") for _ in range(40)]
+    assert sum(text.startswith("무릎") for text in said) < 20
+
+
+def test_ending_varies_but_the_words_stay():
+    rng = random.Random(1)
+    ends = {words.vary(rng, "저도 그래요.") for _ in range(40)}
+    assert ends == {"저도 그래요", "저도 그래요.", "저도 그래요!", "저도 그래요~"}
+    assert words.vary(rng, "언제부터예요?") == "언제부터예요?"
+    assert {words.vary(rng, "웃겨 ㅋㅋㅋㅋ") for _ in range(40)} == {
+        "웃겨 ㅋㅋ",
+        "웃겨 ㅋㅋㅋ",
+        "웃겨 ㅎㅎ",
+    }
+
+
+def test_ready_themes_are_clean():
+    themes = json.loads((LIVE / "phrases/themes.json").read_text("utf-8"))
+    for name, theme in themes.items():
+        assert len(theme["casual"]) == len(set(theme["casual"])) >= 8, name
+        for text in theme["casual"] + theme["polite"]:
+            assert not [why for why, bad in check_phrases.BAD.items() if bad.search(text)], text
+            assert not check_phrases.SEEN.search(text), text
+        assert all(check_phrases.POLITE_END.search(text) for text in theme["polite"]), name
 
 
 def test_without_files_the_old_sentences_are_used():

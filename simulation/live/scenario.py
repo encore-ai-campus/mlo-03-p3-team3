@@ -963,14 +963,16 @@ class Visitor(explore.Explorer):
         ]
         reply = bool(others) and rng.random() < rules.ASSUMED["reply_share"]
         casual = self.social["casual"]
-        body = {
-            "content": words.BOOK.reply(rng, casual, self.hour)
-            if reply
-            else words.BOOK.comment(rng, casual, post.get("content") or "", self.hour)
-        }
-        body["impression_id"] = impression
+        said = post.get("content") or ""
         if reply:
-            body["reply_to_id"] = rng.choice(others)["id"]
+            fits = words.BOOK.answer(rng, casual, said, others, self.hour)
+            to, text = fits or (rng.choice(others), words.BOOK.reply(rng, casual, self.hour))
+            body = {"content": text, "impression_id": impression, "reply_to_id": to["id"]}
+        else:
+            body = {
+                "content": words.BOOK.comment(rng, casual, said, self.hour),
+                "impression_id": impression,
+            }
         self.wait(rng.randrange(4_000, 20_000))
         self.comments += 1
         said = self.say("reply" if reply else "comment", f"/api/posts/{post['id']}/comments", body)

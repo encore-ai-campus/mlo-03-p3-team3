@@ -86,6 +86,22 @@ def test_comment_that_fits_a_story_is_said_once(tmp_path, book):
     assert said[0] == "몇 단까지 떴어?" and said.count("몇 단까지 떴어?") == 1
 
 
+def test_more_comments_made_for_a_story_are_used_too(tmp_path, book):
+    item = story("P0", 1, 1)
+    more = {"id": item["id"], "casual": ["실은 뭐 샀어?", "목 안 따가워?"], "polite": []}
+    more["replies"] = [{"to": "목 안 따가워?", "casual": True, "text": "장갑 끼면 낫더라"}]
+    (book / "story-comments.jsonl").write_text(json.dumps(more) + "\n", encoding="utf-8")
+    words.BOOK = words.Book(book)
+    remember(tmp_path, book)
+    said = {words.BOOK.comment(random.Random(n), True, item["content"]) for n in range(3)}
+    assert said == {"몇 단까지 떴어?", *more["casual"]}
+    # 그 댓글에 맞게 지어 둔 답글은 끝맺음이 달라도 알아보고 한 번만 쓴다
+    others = [{"id": 1, "content": "다른 말"}, {"id": 2, "content": "목 안 따가워"}]
+    to, text = words.BOOK.answer(random.Random(1), True, item["content"], others, 12)
+    assert to["id"] == 2 and text.startswith("장갑 끼면 낫더라")
+    assert words.BOOK.answer(random.Random(1), True, item["content"], others, 12) is None
+
+
 def test_broken_memory_file_does_not_stop_anyone(tmp_path, book):
     own = remember(tmp_path, book)
     own.wrote("P0", 1, story("P0", 1, 1), NOON, None)
