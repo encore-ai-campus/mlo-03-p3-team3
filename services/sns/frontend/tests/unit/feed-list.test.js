@@ -91,13 +91,6 @@ it('가상 상품이나 짱구 광고도 시연 화면이 아니라 등록한 �
   expect(list.adLink({ type: 'url', handle: 'eaos', url: 'https://shop.example/item', link_type: 'shop' })).toEqual(registered)
 })
 
-it('추천 글에는 가장 관심 있는 태그 하나만 보여 준다', () => {
-  const interests = [{ name: '커피' }, { name: '산책' }]
-  expect(list.interestOf({ tags: ['산책', '커피'] }, interests)).toBe('커피')
-  expect(list.interestOf({ tags: ['서울'] }, interests)).toBe('')
-  expect(list.interestOf({}, interests)).toBe('')
-})
-
 it('상세에서 바뀐 반응을 보관한 목록의 같은 글에 적고, 바뀌지 않은 값은 건드리지 않는다', () => {
   const copy = id => ({ id, liked_by_me: false, like_count: 0, comment_count: 0, excerpt: '앞부분' })
   const [home, other, ad, found] = [copy(1), copy(2), copy(1), copy(1)]

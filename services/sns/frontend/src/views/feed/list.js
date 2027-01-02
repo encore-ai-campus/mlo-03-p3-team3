@@ -7,11 +7,6 @@ export function appendNew(list, items) {
   return [...list, ...items.filter(item => !seen.has(key(item)))]
 }
 
-// 추천 글에 달린 내 관심 태그 하나. 관심이 큰 순서로 온 목록에서 먼저 맞는 것을 쓴다.
-export function interestOf(item, interests) {
-  return interests.find(tag => item.tags?.includes(tag.name))?.name || ''
-}
-
 // 광고마다 바로 앞에 올 글을 정한다. 그 글이 이미 위쪽 목록에 있으면 자리가 없으므로 뺀다.
 export function placeAds(list, page) {
   const seen = new Set(list.map(item => item.id))
