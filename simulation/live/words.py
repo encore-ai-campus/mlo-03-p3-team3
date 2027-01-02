@@ -71,6 +71,7 @@ HOURS = (
     (re.compile(r"새벽|한밤|잠이 안|자야|잘 준비|하루 끝|하루의 끝"), (22, 23, 0, 1, 2, 3, 4)),
 )
 
+SLACK = 3  # 글에 맞는 말을 아무 글에나 쓰는 말보다 이만큼 더 써도 된다
 ANYTIME = ("오늘 들은 말", "주말 계획")  # 자기 소재가 지금 시각과 맞지 않을 때 대신 쓰는 소재
 
 
@@ -82,7 +83,16 @@ def hours_of(text: str) -> set[int]:
     return both or set.union(*fits)
 
 
-STORY = "story:"
+STORY, THEME = "story:", "theme:"
+SAD = THEME + "힘듦"  # 힘든 글에는 다른 이야깃거리가 있어도 이 말을 먼저 한다
+
+
+def vary(rng: random.Random, text: str) -> str:
+    """같은 말이라도 사람마다 다르게 끝맺는다. 뜻은 바꾸지 않는다."""
+    if laugh := re.search(r"[ㅋㅎ]{2,}", text):
+        return text.replace(laugh[0], rng.choice(("ㅋㅋ", "ㅋㅋㅋ", "ㅎㅎ")), 1)
+    plain = text.rstrip(".~!")
+    return plain + rng.choice(("", ".", "!", "~")) if re.search(r"[가-힣]$", plain) else text
 
 
 class Book:
@@ -100,6 +110,18 @@ class Book:
         for line in path.read_text(encoding="utf-8").splitlines() if path and path.exists() else ():
             pair = json.loads(line)
             self.rewrites[pair["from"]].append(pair["to"])
+        self.themes: dict[str, list[str]] = {}  # 이야깃거리 -> 글에서 찾을 말
+        path = folder and folder / "themes.json"
+        for name, theme in (
+            json.loads(path.read_text("utf-8")).items() if path and path.exists() else ()
+        ):
+            self.themes[THEME + name] = theme["words"]
+            for casual, key in ((True, "casual"), (False, "polite")):
+                for n, text in enumerate(theme[key]):
+                    item = {"id": f"{THEME}{name}-{key}-{n}", "content": text}
+                    self.pools["comment", THEME + name, casual].append(
+                        item | {"hours": hours_of(text)}
+                    )
         for name in ("posts", "comments", "replies", "chats", "trend", "season", "fresh", "ads"):
             path = folder and folder / f"{name}.jsonl"
             if not path or not path.exists():
@@ -167,9 +189,22 @@ class Book:
         topic = self.topics.get(content)
         if topic and topic.startswith(STORY) and (self.worn("comment", topic, casual) or (0, 1))[1]:
             topic = None  # 이 글에만 맞는 말은 한 번만 쓴다
-        item = topic and self.pick(rng, "comment", topic, casual, hour=hour)
-        item = item or self.pick(rng, "comment", None, casual, hour=hour)
-        return item["content"] if item else rng.choice(COMMENTS)
+        names = [topic] if topic else []
+        if not (topic and topic.startswith(STORY)):
+            names += self.about(content)
+        # 글에 맞는 말도 아무 글에나 쓰는 말보다 많이 썼으면 그만 쓴다.
+        worn = {name: self.worn("comment", name, casual, hour=hour) for name in (*names, None)}
+        limit = worn[None][1] + SLACK if worn[None] else float("inf")
+        fits = [name for name in names if worn[name] and worn[name][1] <= limit]
+        name = fits[0] if topic in fits else min(fits, key=lambda n: worn[n][1], default=None)
+        item = self.pick(rng, "comment", name, casual, hour=hour)
+        return vary(rng, item["content"]) if item else rng.choice(COMMENTS)
+
+    def about(self, content: str) -> list[str]:
+        """글에 나온 이야깃거리. 힘든 이야기가 있으면 그것만 본다."""
+        text = f" {content}"
+        found = [name for name, said in self.themes.items() if any(word in text for word in said)]
+        return [SAD] if SAD in found else found
 
     def add_story(self, story: dict) -> None:
         """이어지는 이야기의 한 편과, 그 글을 읽은 사람이 할 만한 말."""
@@ -204,11 +239,11 @@ class Book:
 
     def reply(self, rng: random.Random, casual: bool, hour: int | None = None) -> str:
         item = self.pick(rng, "reply", None, casual, hour=hour)
-        return item["content"] if item else rng.choice(REPLIES)
+        return vary(rng, item["content"]) if item else rng.choice(REPLIES)
 
     def thanks(self, rng: random.Random, casual: bool, hour: int | None = None) -> str:
         item = self.pick(rng, "thanks", None, casual, hour=hour)
-        return item["content"] if item else rng.choice(THANKS)
+        return vary(rng, item["content"]) if item else rng.choice(THANKS)
 
     def chat(
         self, rng: random.Random, size: int, hour: int | None = None, casual: bool | None = None
