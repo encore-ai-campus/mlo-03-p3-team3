@@ -21,8 +21,6 @@ const props = defineProps({
   // 어느 목록의 몇 번째 글인지. 보인 시간을 잴 때 쓴다.
   surface: { type: String, required: true },
   position: { type: Number, default: null },
-  // 추천 글에 달린 내 관심 태그
-  interest: { type: String, default: '' },
 })
 const emit = defineEmits(['removed', 'unwanted'])
 // 목록의 글을 그대로 쓴다. 복사하면 여기서 누른 것이 목록에 남지 않아 돌아왔을 때 사라진다.
@@ -322,7 +320,6 @@ watch(menu, (now, before) => {
       <span v-if="item.status === 'hidden'" class="danger">숨김 처리됨</span>
       <button class="more" aria-label="게시물 옵션" @click="target = null; menu = '게시물 옵션'">•••</button>
     </div>
-    <a v-if="interest" class="interest muted" :href="'#/search/' + encodeURIComponent('#' + interest)">내 관심 태그 #{{ interest }}</a>
     <PostMedia :post="item" class="photo" @dblclick="item.liked_by_me || like()" />
     <div class="copy">
       <template v-if="showTitle">
@@ -439,7 +436,6 @@ watch(menu, (now, before) => {
 article { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); padding-block: 8px 16px; gap: 8px; }
 .author { --size: 32px; min-height: 44px; gap: 8px; }
 .more { margin-left: auto; }
-.interest { font-size: 12px; }
 /* 리포스트한 사람은 글쓴이보다 작고 흐리게 적는다. 아이콘은 글쓴이 사진(32px)의 가운데에, 글자는 계정 이름의 시작에 맞춘다. */
 .reposted { display: flex; align-items: center; gap: 12px; margin-bottom: -4px; }
 .reposted svg { flex: none; width: 16px; height: 16px; margin-inline: 8px; }
