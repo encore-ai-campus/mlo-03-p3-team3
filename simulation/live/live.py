@@ -696,6 +696,9 @@ def day_plan(config: dict, day: date) -> list[dict]:
     if (card := config.get("new_card")) and day >= date.fromisoformat(card):
         for visit in visits:
             visit["card"] = True
+    if (look := config.get("interest_look")) and day >= date.fromisoformat(look):
+        for visit in visits:
+            visit["look"] = True
     if hours := config.get("squeeze", {}).get(day.isoformat()):
         squeeze(visits, day, *hours)
     return [visit for visit in visits if visit["start"] < end_time(config)]
