@@ -13,6 +13,7 @@
 | [시간별 이용 집계](USAGE_HOURLY.md) · `usage_hourly` | 활동 회원, 방문, 피드 조회, DAU, 검색 수 잠정치 | Spark 스트리밍 |
 | [관심 급증 글](POST_SURGE.md) · `post_surge` | 최근 5분에 관심이 몰린 글 | Spark 스트리밍 |
 | [도배와 반복 활동](ABUSE_WATCH.md) · `abuse_watch` | 검토할 사건. 자동 제재는 없음 | Spark 스트리밍 |
+| [회원의 지금 관심도](user_interest_live.py) · `user_interest_live` | 관심 태그와 글쓴이, 최근 7일에 본 글. 추천 피드가 읽음 | Spark 스트리밍 |
 | [유형별 게시글과 반응](CONTENT_HOURLY.md) · `content_hourly` | 글, 댓글, 좋아요, 열람 | 매시 10분 |
 | [이용자와 재방문율](MEMBERS_DAILY.md) · `members_daily` | DAU·WAU·MAU, D1·D7·D30 | 매일 04:30 |
 | [태그와 검색어 트렌드](TREND_DAILY.md) · `trend_daily` | 많이 늘어난 단어, 함께 쓰인 태그 | 매일 04:50 |

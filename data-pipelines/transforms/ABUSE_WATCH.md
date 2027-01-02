@@ -51,6 +51,6 @@
    GRANT SELECT, INSERT, DELETE ON tmi_admin.aggregation_freshness TO 'tmi_spark'@'<VM IP>';
    ```
 
-2. 관리자 화면에서 정책을 켭니다. **N03과 N07은 아직 화면에서 만들 수 없습니다.** 정책 API는 M02, M03, N01, N02와 N04를 받습니다.
+2. 관리자 화면에서 정책을 켭니다. **N03과 N07은 아직 화면에서 만들 수 없습니다.** 정책 API는 M02, M03, N01, N02, N04와 [N09](AD_MART.md#이상-클릭-검토n09)를 받습니다.
 
 로그인 실패(N05)는 `auth.login_failed` 이벤트를 만드는 코드가 없어 찾지 못합니다.

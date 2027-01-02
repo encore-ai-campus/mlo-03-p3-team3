@@ -13,7 +13,7 @@
 
 [요청서 1](../docs/planning/data-requests/01-feed-personalization.md)은 어떤 노출 뒤에 관심을 보였는지 묻습니다. [글과 관계 사본](transforms/db_daily.py)에는 제목과 본문의 길이를 남깁니다. 폴더 날짜는 마감일이고 `captured_at`은 DB를 실제로 읽은 시각입니다.
 
-[피드 일 배치](transforms/feed_daily.py)는 노출 뒤 30분 안의 반응을 `mart.fact_feed_impression`에 한 노출당 한 행으로 기록하고, 회원별 최근 28일의 관심을 `mart.user_interest_daily`에 집계합니다. 자정 이후의 반응을 반영하려고 어제와 그제를 다시 계산합니다. [순위 학습 자료](transforms/feed_ranking.py)는 노출 시점까지 알 수 있던 값으로 `/ai/feed_ranking`을 만듭니다. 모델 학습과 서비스 배포는 별도 단계입니다.
+[피드 일 배치](transforms/feed_daily.py)는 노출 뒤 30분 안의 반응을 `mart.fact_feed_impression`에 한 노출당 한 행으로 기록하고, 회원별 최근 28일의 관심을 `mart.user_interest_daily`에 집계합니다. 자정 이후의 반응을 반영하려고 어제와 그제를 다시 계산합니다. [지금 관심도](transforms/user_interest_live.py)는 이 값에 오늘의 행동을 더해 `tmi_admin.user_interest_scores`에 저장하고, 추천 피드가 이 표를 읽습니다. [순위 학습 자료](transforms/feed_ranking.py)는 노출 시점까지 알 수 있던 값으로 `/ai/feed_ranking`을 만듭니다. 모델 학습과 서비스 배포는 별도 단계입니다.
 
 ## 2. 검색 품질과 콘텐츠 수요
 
@@ -36,7 +36,7 @@
 
 ## 4. 광고 성과
 
-[요청서 4](../docs/planning/data-requests/04-ad-performance.md)의 [운영 성과 집계](transforms/ad_performance.py)와 [광고 노출 표](transforms/AD_MART.md)는 가상 회원 처리 방식이 다릅니다. 운영 집계에서는 시뮬레이터의 화면 기록을 제외합니다. [관리자 광고 리포트](../services/admin/backend/tmi_admin/modules/ads/admin/report.py)는 `ad_hourly`, `ad_exposure_daily`, `ad_reach_daily`를 사용합니다. Spark는 노출 한 건에 클릭·거래를 연결하고 가상 회원 여부를 구분합니다. [클릭 학습 자료](transforms/ad_training.py)는 별도로 만듭니다. 수치를 대조할 때는 대상 회원과 노출 기간부터 맞추세요.
+[요청서 4](../docs/planning/data-requests/04-ad-performance.md)의 [운영 성과 집계](transforms/ad_performance.py)와 [광고 노출 표](transforms/AD_MART.md)는 가상 회원 처리 방식이 다릅니다. 운영 집계에서는 시뮬레이터의 화면 기록을 제외합니다. [관리자 광고 리포트](../services/admin/backend/tmi_admin/modules/ads/admin/report.py)는 `ad_hourly`, `ad_exposure_daily`, `ad_reach_daily`를 사용합니다. Spark는 노출 한 건에 클릭·거래·전환을 연결하고 가상 회원 여부를 구분한 뒤, [화면이 읽는 숫자](transforms/AD_MART.md#화면이-읽는-숫자)를 `activity_hourly`에 넣습니다. 오늘의 값은 낮에 3시간마다 잠정치로 넣습니다. [클릭 학습 자료](transforms/ad_training.py)는 별도로 만듭니다. 수치를 대조할 때는 대상 회원과 노출 기간부터 맞추세요.
 
 ## 5. 회원 유지
 

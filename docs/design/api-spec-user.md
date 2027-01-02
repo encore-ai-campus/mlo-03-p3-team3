@@ -131,8 +131,8 @@
 | POST | /api/posts | 회원 | **구현**(인증 없음) | 게시물 작성(U07) |
 | GET | /api/posts | - | P0 | 최신 공개 글 목록(피드 latest와 같음) |
 | GET | /api/posts/{id} | - | P0 | 상세(U09) |
-| PATCH | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 수정 |
-| DELETE | /api/posts/{id} | 작성자 | **구현**(테스트 플래그) | 본인 삭제 → `status=deleted` |
+| PATCH | /api/posts/{id} | 작성자 | **구현** | 수정 |
+| DELETE | /api/posts/{id} | 작성자 | **구현** | 본인 삭제 → `status=deleted` |
 | GET | /api/posts/{id}/comments | - | P0 | 원댓글 목록(U10), 오래된 순 |
 | GET | /api/comments/{id}/replies | - | P1 | 원댓글 하나의 답글 목록, 오래된 순 |
 | POST | /api/posts/{id}/comments | 회원 | P0 | 댓글 작성 |
@@ -146,9 +146,8 @@
 
 ### POST /api/posts
 
-현재 구현: 요청 `{title, content}`, 응답 `201 {id, title, content}`, DB 오류 시 503. 인증과 작성자 연결은 아직 없습니다.
+로그인한 회원만 쓸 수 있고 작성자는 세션에서 정합니다. DB 오류 시 503입니다.
 
-목표 계약(필드는 모두 추가 방식이므로 기존 프론트와 호환됩니다):
 ```json
 { "title": "오늘 점심", "content": "본문 #점심 #맛집", "tags": ["점심", "맛집"], "media_ids": [12, 13] }
 ```

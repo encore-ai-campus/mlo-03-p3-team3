@@ -94,14 +94,14 @@ flowchart TD
 
 | 토픽 | 메시지 키 | 파티션 | 보존 | 받는 곳(consumer group) |
 |---|---|---:|---|---|
-| `tmi.posts.changed.v1` | `post_id` | 6 | 7일 | Logstash(`tmi-es-posts`), MongoDB(`tmi-mongo-posts`) |
+| `tmi.posts.changed.v1` | `post_id` | 6 | 7일 | Logstash(`tmi-es-posts`), 아래 Spark 작업 |
 | `tmi.comments.changed.v1` | **`post_id`** | 6 | 7일 | MongoDB(`tmi-mongo-comments`) |
 | `tmi.chat.changed.v1` | `room_id` | 6 | **3일** | MongoDB(`tmi-mongo-chat`) |
 | `tmi.activity.recorded.v1` | `user_id`(비회원은 키 없음) | 6 | 7일 | MongoDB(`tmi-mongo-activity`) |
 | `tmi.ops.recorded.v1` | 회원·신고·조치 번호 | 3 | 7일 | 아래 Spark 작업 |
 | `tmi.dlq.quarantined.v1` | 원래 키 | 1 | 14일 | 사람이 확인 |
 
-- **Spark 작업**도 토픽을 읽습니다. 초안 대조 시점에는 개발을 마치고 운영 활성화를 앞두고 있었습니다. 작업별 그룹은 다음과 같습니다. `tmi-spark-surge`, `tmi-spark-usage`, `tmi-spark-members`(행동), `tmi-spark-content`(글·댓글·행동), `tmi-spark-trend`(글·행동), `tmi-spark-lake`, `tmi-spark-abuse`(글·댓글·행동·운영). [작업 목록](../../data-pipelines/transforms/README.md)
+- **Spark 작업**도 토픽을 읽습니다. 작업별 그룹은 다음과 같습니다. `tmi-spark-surge`, `tmi-spark-usage`, `tmi-spark-search-rank`(행동), `tmi-spark-interest`(행동·댓글), `tmi-spark-content`(글·댓글·행동), `tmi-spark-content-tag-hourly`(글), `tmi-spark-lake`, `tmi-spark-abuse`(글·댓글·행동·운영). 나머지 배치는 Kafka 대신 레이크를 읽습니다. [작업 목록](../../data-pipelines/transforms/README.md)
 - **받는 곳마다 consumer group을 따로 씁니다.** 한쪽이 멈추거나 처음부터 다시 읽어도 다른 쪽에 영향이 없습니다.
 - 토픽 자동 생성은 끄고 스크립트로 만듭니다. 이름을 잘못 쓰면 바로 오류가 나야 합니다.
 - 형식을 호환되지 않게 바꿀 때는 새 토픽(`.v2`)을 만들어 옮깁니다.
@@ -220,7 +220,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 
 ### 6.5 `tmi.ops.recorded.v1`
 
-Outbox의 `account.*`, `block.*`, `report.created`, `moderation.*` 등을 보냅니다. 초안 당시에는 소비자가 없어도 미발행 행이 남지 않도록 발행했습니다. 현재 [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md)와 [안전 관제 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)에서 이 기록을 사용합니다.
+Outbox의 `account.*`, `block.*`, `report.created`, `moderation.*` 등을 보냅니다. 초안 당시에는 소비자가 없어도 미발행 행이 남지 않도록 발행했습니다. 현재 [데이터 레이크](../../data-pipelines/transforms/LAKE_DAILY.md)와 [반복 활동 탐지](../../data-pipelines/transforms/ABUSE_WATCH.md)가 이 기록을 읽습니다. [안전 관제 배치](../../data-pipelines/transforms/SAFETY_DAILY.md)는 DB 사본을 씁니다.
 
 ## 7. FastAPI와 Outbox 발행기
 
@@ -284,7 +284,7 @@ Outbox의 `account.*`, `block.*`, `report.created`, `moderation.*` 등을 보냅
 
 | 컬렉션 | `_id` | 방식 | 인덱스 |
 |---|---|---|---|
-| `post_history` | `event_id` | **이력을 모두 쌓음** (작성·수정·숨김·삭제) | `(post_id, event_seq)`, `(author_id, occurred_at)` |
+| `post_history` (**미구현**) | `event_id` | **이력을 모두 쌓음** (작성·수정·숨김·삭제) | `(post_id, event_seq)`, `(author_id, occurred_at)` |
 | `comments` | `comment_id` | 마지막 상태만 유지 | `(post_id, parent_id, created_at)`, `author_id` |
 | `chat_messages` | `message_id` | 마지막 상태만 유지 | `(room_id, seq)` 유일 |
 | `user_activities` | `event_id` | 모두 쌓음 | `(user_id, occurred_at)`, `(event_type, occurred_at)`, **30일** 뒤 자동 삭제 |

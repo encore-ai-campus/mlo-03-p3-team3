@@ -4,7 +4,7 @@ SNS·관리자·광고주 서비스가 실제로 발행하는 이벤트를 코�
 
 | 항목 | 값 |
 | --- | --- |
-| 기준 커밋 | `origin/develop` `f2c4078a28498449d5f2c136ba9a9d46795333c9` (2026-12-31 확인) |
+| 기준 커밋 | `origin/develop` `f2c4078a28498449d5f2c136ba9a9d46795333c9` (2026-12-31 확인). 코드의 줄 번호는 2027-01-02 `develop`에 맞춤 |
 | 확인한 발행 코드 | `services/sns/backend`, `services/admin/backend`, `services/advertiser/backend`, `services/sns/frontend/src/tracking`·`composables` |
 | 확인한 전달·소비 코드 | `data-pipelines/ingestion/kafka/publisher.py`, `infra/debezium`(OutboxWire), `infra/logstash/pipeline`, `data-pipelines/ingestion/mongodb`, `data-pipelines/ingestion/elasticsearch/directory_index.py`, `data-pipelines/transforms`, `infra/kafka/apply-acls.sh` |
 | 확인하지 않은 것 | 운영 서버의 실제 환경 변수·커넥터 상태·토픽 오프셋, 시험(`tests/`, `simulation/`) 전용 발행 |
@@ -78,7 +78,7 @@ flowchart LR
 | `message.deleted` | 전송 취소. `message_type=deleted`, 본문 `null` | SNS [chat/service.py:544](../../services/sns/backend/tmi_sns/modules/chat/service.py#L544) | Mongo |
 | `message.captured` | 최초 적재용 | **발행 코드 없음** | Mongo가 받을 수 있음 |
 
-채팅 토픽은 레이크와 Spark가 읽지 않습니다([lake.py:14](../../data-pipelines/transforms/lake.py#L14)의 토픽 목록에 없음). 공감(`change_reaction`)과 읽음 표시는 이벤트를 남기지 않습니다.
+채팅 토픽은 레이크와 Spark가 읽지 않습니다([lake.py:17](../../data-pipelines/transforms/lake.py#L17)의 토픽 목록에 없음). 공감(`change_reaction`)과 읽음 표시는 이벤트를 남기지 않습니다.
 
 ### 2.4 반응·관계 · `tmi.activity.recorded.v1` · 키는 행위자 · `schema_version` 1
 
@@ -116,12 +116,12 @@ flowchart LR
 
 | 이벤트 | 의미·발행 조건 | 코드 | 확인된 소비처 | ★ |
 | --- | --- | --- | --- | --- |
-| `feed.served` | 추천 피드 한 쪽 반환 | SNS [feed/recommend.py:414](../../services/sns/backend/tmi_sns/modules/feed/recommend.py#L414) | 레이크 `feed_served`(→`feed_daily`, `feed_ranking`). **Mongo는 받지 않음** | |
-| `search.completed` | 첫 검색 응답 후 | SNS [search/service.py:408](../../services/sns/backend/tmi_sns/modules/search/service.py#L408) (응답 뒤 `BackgroundTasks` [search/router.py:98](../../services/sns/backend/tmi_sns/modules/search/router.py#L98)) | Mongo, 레이크 `searches`, `usage_hourly`, `abuse_watch`(N04), `search_rank_hourly` | |
+| `feed.served` | 추천 피드 한 쪽 반환 | SNS [feed/recommend.py:438](../../services/sns/backend/tmi_sns/modules/feed/recommend.py#L438) | 레이크 `feed_served`(→`feed_daily`, `feed_ranking`). **Mongo는 받지 않음** | |
+| `search.completed` | 첫 검색 응답 후 | SNS [search/service.py:411](../../services/sns/backend/tmi_sns/modules/search/service.py#L411) (응답 뒤 `BackgroundTasks` [search/router.py:98](../../services/sns/backend/tmi_sns/modules/search/router.py#L98)) | Mongo, 레이크 `searches`, `usage_hourly`, `abuse_watch`(N04), `search_rank_hourly` | |
 | `search.refined` | 같은 검색에서 범위·정렬 변경 | 위와 같은 줄(`action != "start"`) | Mongo, 레이크 `search_refinements` | |
-| `search.served` | 검색 결과 한 쪽 반환. 키·`user_id` 항상 null | SNS [search/service.py:386](../../services/sns/backend/tmi_sns/modules/search/service.py#L386) ([search/router.py:99](../../services/sns/backend/tmi_sns/modules/search/router.py#L99)) | Mongo, 레이크 `search_results` | |
-| `ad.served` | 피드·검색에 광고를 넣음 | SNS [ads/serving.py:613](../../services/sns/backend/tmi_sns/modules/ads/serving.py#L613) | Mongo, 레이크 `ad_events`(→`ad_mart`) | |
-| `ad.hidden` | 회원이 광고를 숨김(처음 숨길 때만) | SNS [ads/serving.py:755](../../services/sns/backend/tmi_sns/modules/ads/serving.py#L755) | Mongo, 레이크 `ad_events` | |
+| `search.served` | 검색 결과 한 쪽 반환. 키·`user_id` 항상 null | SNS [search/service.py:389](../../services/sns/backend/tmi_sns/modules/search/service.py#L389) ([search/router.py:99](../../services/sns/backend/tmi_sns/modules/search/router.py#L99)) | Mongo, 레이크 `search_results` | |
+| `ad.served` | 피드·검색에 광고를 넣음 | SNS [ads/serving.py:669](../../services/sns/backend/tmi_sns/modules/ads/serving.py#L669) | Mongo, 레이크 `ad_events`(→`ad_mart`) | |
+| `ad.hidden` | 회원이 광고를 숨김(처음 숨길 때만) | SNS [ads/serving.py:811](../../services/sns/backend/tmi_sns/modules/ads/serving.py#L811) | Mongo, 레이크 `ad_events` | |
 | `post.not_interested` | 관심 없음 표시 | SNS [posts/hidden.py:29](../../services/sns/backend/tmi_sns/modules/posts/hidden.py#L29) | 레이크 `post_feedback`, `user_interest_live`. **Mongo는 받지 않음** | |
 | `post.interest_restored` | 관심 없음 해제 | SNS [posts/hidden.py:42](../../services/sns/backend/tmi_sns/modules/posts/hidden.py#L42) | 위와 같음 | |
 
@@ -149,8 +149,8 @@ flowchart LR
 
 | 항목 | 실제 경로 | 근거 |
 | --- | --- | --- |
-| 행동 이벤트를 Outbox로 보낼 때 | 이름·UUID·내용은 같고 Outbox 행의 `payload`가 `{"activity_event": 원래 메시지}`로 감싸집니다. Kafka에는 원래 메시지만 나가며 `event_seq`가 없습니다. | [outbox.py:49](../../services/sns/backend/tmi_sns/common/outbox.py#L49), [publisher.py:133](../../data-pipelines/ingestion/kafka/publisher.py#L133), [OutboxWire.java:138](../../infra/debezium/src/main/java/tmi/OutboxWire.java#L138) |
-| `post.*`·`comment.*` `schema_version` 1 | 본문 없는 옛 형식. 발행기와 Debezium이 보내지 않고 건너뜀으로 표시합니다. 현재 코드는 2만 씁니다. | [publisher.py:122](../../data-pipelines/ingestion/kafka/publisher.py#L122), [posts/events.py:89](../../services/sns/backend/tmi_sns/modules/posts/events.py#L89) |
+| 행동 이벤트를 Outbox로 보낼 때 | 이름·UUID·내용은 같고 Outbox 행의 `payload`가 `{"activity_event": 원래 메시지}`로 감싸집니다. Kafka에는 원래 메시지만 나가며 `event_seq`가 없습니다. | [outbox.py:49](../../services/sns/backend/tmi_sns/common/outbox.py#L49), [publisher.py:135](../../data-pipelines/ingestion/kafka/publisher.py#L135), [OutboxWire.java:138](../../infra/debezium/src/main/java/tmi/OutboxWire.java#L138) |
+| `post.*`·`comment.*` `schema_version` 1 | 본문 없는 옛 형식. 발행기와 Debezium이 보내지 않고 건너뜀으로 표시합니다. 현재 코드는 2만 씁니다. | [publisher.py:124](../../data-pipelines/ingestion/kafka/publisher.py#L124), [posts/events.py:89](../../services/sns/backend/tmi_sns/modules/posts/events.py#L89) |
 | Outbox에 남은 옛 `search.completed` | #147 이전 형식. `activity_event`로 감싸지 않은 행은 보내지 않습니다. 현재 `search.completed`는 직접 발행입니다. | [publisher.py:62](../../data-pipelines/ingestion/kafka/publisher.py#L62), [OutboxWire.java:139](../../infra/debezium/src/main/java/tmi/OutboxWire.java#L139) |
 | `account.created` 두 발행처 | SNS 가입과 관리자 광고주 개설이 같은 이름·형식을 씁니다. | 2.5절 |
 | 관리자 서비스의 `ad.create`·`ad.update`·`ad.review`·`creator.review` 등 | 이벤트가 아니라 관리자 감사 기록의 `action` 값입니다. Kafka로 나가지 않습니다. | [ads/admin/service.py:319](../../services/admin/backend/tmi_admin/modules/ads/admin/service.py#L319) |
@@ -161,8 +161,6 @@ flowchart LR
 | --- | --- | --- |
 | `post.captured`, `comment.captured`, `message.captured` | 계약([contracts.py:52](../../services/sns/backend/tmi_sns/modules/events/contracts.py#L52)), [Kafka 명세 §12](kafka-event-spec.md#12-전환-순서) | 서비스·스크립트에 이를 쓰는 코드가 없습니다. 소비처(Mongo·레이크·Logstash)는 받을 준비만 되어 있습니다. |
 | MongoDB `post_history` 컬렉션과 `tmi-mongo-posts` 그룹 | [Kafka 명세 §4·§9](kafka-event-spec.md#9-python-컨슈머--mongodb), Kafka 권한 [apply-acls.sh:24](../../infra/kafka/apply-acls.sh#L24) | 게시글 MongoDB 컨슈머가 없습니다. `data-pipelines/ingestion/mongodb`에는 댓글·채팅·행동 3개만 있습니다. |
-| Kafka 명세 §4의 Spark 그룹 목록 | `tmi-spark-surge`·`usage`·`members`·`content`·`trend`·`lake`·`abuse` | 코드의 그룹은 `tmi-spark-surge`·`usage`·`content`·`lake`·`abuse`·`interest`·`search-rank`·`content-tag-hourly`입니다. `members`·`trend`는 Kafka를 직접 읽지 않고 레이크를 읽습니다. |
-| Kafka 명세 §6.5 "안전 관제 배치가 ops 기록 사용" | [Kafka 명세 §6.5](kafka-event-spec.md#65-tmiopsrecordedv1) | `safety_daily`는 DB 사본을 읽습니다(2.5절). ops 이벤트는 레이크와 `abuse_watch`(신고), ES 디렉터리 색인(계정)이 읽습니다. |
 
 ## 5. 기타 내부 비동기 메시지와 파이프라인 전용 레코드
 
@@ -175,9 +173,9 @@ Kafka 업무·행동 이벤트가 아닌 메시지입니다. 계약(`contracts/e
 | `hit` | 위와 같음 | 빈도 제한 횟수 공유 | [common/ratelimit.py:43](../../services/sns/backend/tmi_sns/common/ratelimit.py#L43) |
 | WebSocket `message`·`message_changed`·`room_deleted`·`read`·`ready`·`error` | 채팅 WebSocket(서버 → 화면) | 실시간 채팅 표시. 서버 간 전달은 없고 재접속 시 `after_seq`로 복구 | [chat/router.py:66](../../services/sns/backend/tmi_sns/modules/chat/router.py#L66), [chat/router.py:196](../../services/sns/backend/tmi_sns/modules/chat/router.py#L196), [chat/hub.py:61](../../services/sns/backend/tmi_sns/modules/chat/hub.py#L61) |
 | 검색 기록 작업 | FastAPI `BackgroundTasks`(같은 프로세스, 응답 뒤) | `search.completed`·`refined`·`served` 발행을 응답 뒤로 미룸 | [search/router.py:98](../../services/sns/backend/tmi_sns/modules/search/router.py#L98) |
-| `tmi.dlq.quarantined.v1` | Kafka | MongoDB 컨슈머가 처리하지 못한 레코드의 출처 토픽·파티션·오프셋과 오류 코드(내용 없음) | [pipe/ingestion/mongodb/consumer.py:91](../../data-pipelines/ingestion/mongodb/consumer.py#L91) |
+| `tmi.dlq.quarantined.v1` | Kafka | MongoDB 컨슈머가 처리하지 못한 레코드의 출처 토픽·파티션·오프셋과 오류 코드(내용 없음) | [pipe/ingestion/mongodb/consumer.py:97](../../data-pipelines/ingestion/mongodb/consumer.py#L97) |
 | Debezium 하트비트·스키마 이력 | Kafka `tmi-outbox-cdc` 접두 토픽, `tmi-outbox-cdc.schema-history` | 커넥터 내부용. OutboxWire가 하트비트를 그대로 통과시킴 | [connector.json](../../infra/debezium/connector.json), [OutboxWire.java:104](../../infra/debezium/src/main/java/tmi/OutboxWire.java#L104) |
-| `tmi-outbox-cdc-ack` 그룹 | Kafka 소비 | Debezium이 보낸 행을 읽어 Outbox `published_at`만 기록(확인·정리 전용) | [publisher.py:108](../../data-pipelines/ingestion/kafka/publisher.py#L108) |
+| `tmi-outbox-cdc-ack` 그룹 | Kafka 소비 | Debezium이 보낸 행을 읽어 Outbox `published_at`만 기록(확인·정리 전용) | [publisher.py:110](../../data-pipelines/ingestion/kafka/publisher.py#L110) |
 
 알림(`notify()`)은 같은 트랜잭션의 DB 행이고, 광고 클릭 과금은 `/api/events` 처리 중 동기 콜백이라 비동기 메시지로 보지 않았습니다.
 
@@ -187,9 +185,9 @@ Kafka 업무·행동 이벤트가 아닌 메시지입니다. 계약(`contracts/e
 
 | 그룹 | 토픽 | 받는 이벤트 | 컬렉션 | 코드 |
 | --- | --- | --- | --- | --- |
-| `tmi-mongo-comments` | `tmi.comments.changed.v1` | `comment.*` 6종(v2) | `tmi.comments` | [comments.py:26](../../data-pipelines/ingestion/mongodb/comments.py#L26) |
-| `tmi-mongo-chat` | `tmi.chat.changed.v1` | `message.*` 4종 | `tmi.chat_messages` | [chat.py:27](../../data-pipelines/ingestion/mongodb/chat.py#L27) |
-| `tmi-mongo-activity` | `tmi.activity.recorded.v1` | 18종: `ad.*` 5, `bookmark.*` 2, `follow.*` 2, `like.*` 2, `post.exposed`, `post.viewed`, `search.*` 4, `video.watched` | `tmi.user_activities`(30일) | [activity.py:30](../../data-pipelines/ingestion/mongodb/activity.py#L30) |
+| `tmi-mongo-comments` | `tmi.comments.changed.v1` | `comment.*` 6종(v2) | `tmi.comments` | [comments.py:15](../../data-pipelines/ingestion/mongodb/comments.py#L15) |
+| `tmi-mongo-chat` | `tmi.chat.changed.v1` | `message.*` 4종 | `tmi.chat_messages` | [chat.py:16](../../data-pipelines/ingestion/mongodb/chat.py#L16) |
+| `tmi-mongo-activity` | `tmi.activity.recorded.v1` | 18종: `ad.*` 5, `bookmark.*` 2, `follow.*` 2, `like.*` 2, `post.exposed`, `post.viewed`, `search.*` 4, `video.watched` | `tmi.user_activities`(30일) | [activity.py:19](../../data-pipelines/ingestion/mongodb/activity.py#L19) |
 
 - 행동 토픽의 `feed.served`, `post.not_interested`, `post.interest_restored`는 Mongo 목록에 없어 **모르는 유형으로 무시**됩니다. 이 셋은 Spark(레이크)에서만 볼 수 있습니다.
 - `tmi.posts.changed.v1`과 `tmi.ops.recorded.v1`을 읽는 Mongo 컨슈머는 없습니다.
@@ -201,12 +199,12 @@ Kafka 업무·행동 이벤트가 아닌 메시지입니다. 계약(`contracts/e
 | --- | --- | --- | --- | --- |
 | Logstash → ES `tmi-posts-v2` | `tmi-es-posts` | posts | `post.*` | [10-kafka.conf:5](../../infra/logstash/pipeline/10-kafka.conf#L5) |
 | ES 회원·태그 색인 | 인덱스 이름(실행 인자) | ops, posts | `account.*` 3종, `post.*` | [directory_index.py:26](../../data-pipelines/ingestion/elasticsearch/directory_index.py#L26) |
-| Spark `lake_daily` | `tmi-spark-lake` | activity, posts, comments, ops | 계약이 있는 모든 이벤트(채팅 제외) → `raw.events` → `clean.*` 16개 표 | [lake.py:14](../../data-pipelines/transforms/lake.py#L14), [lake.py:138](../../data-pipelines/transforms/lake.py#L138) |
+| Spark `lake_daily` | `tmi-spark-lake` | activity, posts, comments, ops | 계약이 있는 모든 이벤트(채팅 제외) → `raw.events` → `clean.*` 16개 표 | [lake.py:17](../../data-pipelines/transforms/lake.py#L17), [lake.py:141](../../data-pipelines/transforms/lake.py#L141) |
 | Spark `usage_hourly` | `tmi-spark-usage` | activity | `*.served` 제외 회원 이벤트, `search.completed`, `post.exposed`(`home_*`) | [usage_hourly.py:171](../../data-pipelines/transforms/usage_hourly.py#L171) |
-| Spark `post_surge` | `tmi-spark-surge` | activity | `post.exposed`(`home_*`) | [post_surge.py:152](../../data-pipelines/transforms/post_surge.py#L152) |
+| Spark `post_surge` | `tmi-spark-surge` | activity | `post.exposed`(`home_*`) | [post_surge.py:166](../../data-pipelines/transforms/post_surge.py#L166) |
 | Spark `abuse_watch` | `tmi-spark-abuse` | activity, posts, comments, ops | N01 `comment.created`, N02 `post.created`, N03 `like.*`·`follow.*`, N04 `search.completed`, N07 `report.created` | [abuse_watch.py:34](../../data-pipelines/transforms/abuse_watch.py#L34) |
 | Spark `content_hourly` | `tmi-spark-content` | posts, comments, activity | `post.created`·`deleted`·`hidden`, `comment.created`, `like.added`, `post.viewed` | [content_hourly.py:22](../../data-pipelines/transforms/content_hourly.py#L22) |
-| Spark `user_interest_live` | `tmi-spark-interest` | activity, comments | `post.exposed`·`viewed`, `like`·`bookmark`·`follow` 추가·취소, `comment.created`·`deleted`, 관심 없음 2종 | [user_interest_live.py:40](../../data-pipelines/transforms/user_interest_live.py#L40) |
+| Spark `user_interest_live` | `tmi-spark-interest` | activity, comments | `post.exposed`·`viewed`, `like`·`bookmark`·`follow` 추가·취소, `comment.created`·`deleted`, 관심 없음 2종 | [user_interest_live.py:43](../../data-pipelines/transforms/user_interest_live.py#L43) |
 | Spark `hourly_tags` | `tmi-spark-content-tag-hourly` | posts | 글 태그 | [hourly_tags.py:197](../../data-pipelines/transforms/hourly_tags.py#L197) |
 | Spark `search_rank_hourly`(최근 2시간) | `tmi-spark-search-rank` | activity | `search.completed` | [search_rank_hourly.py:247](../../data-pipelines/transforms/search_rank_hourly.py#L247) |
 
@@ -218,15 +216,15 @@ Kafka 업무·행동 이벤트가 아닌 메시지입니다. 계약(`contracts/e
 
 | 이벤트 | 레이크 표 | 계정 성장에서의 쓰임 | 코드 |
 | --- | --- | --- | --- |
-| `post.exposed` | `clean.post_exposures` | 받은 노출(`home_recommended`·`home_latest`·`home_following`만), 시청자 수, 반응률 분모 | [creator_weekly.py:57](../../data-pipelines/transforms/creator_weekly.py#L57) |
+| `post.exposed` | `clean.post_exposures` | 받은 노출(`home_recommended`·`home_latest`·`home_following`만), 시청자 수, 반응률 분모 | [creator_weekly.py:59](../../data-pipelines/transforms/creator_weekly.py#L59) |
 | `post.viewed` | `clean.post_views` | 받은 열람 | 위와 같음 |
 | `video.watched` | `clean.video_watches` | 동영상 비율 | 위와 같음 |
-| `like.added` | `clean.reactions` | 받은 좋아요(주·회원·글 쌍당 한 번) | [mart.py:29](../../data-pipelines/transforms/mart.py#L29), [creator_weekly.py:61](../../data-pipelines/transforms/creator_weekly.py#L61) |
+| `like.added` | `clean.reactions` | 받은 좋아요(주·회원·글 쌍당 한 번) | [mart.py:29](../../data-pipelines/transforms/mart.py#L29), [creator_weekly.py:63](../../data-pipelines/transforms/creator_weekly.py#L63) |
 | `bookmark.added` | `clean.reactions` | 받은 북마크(쌍당 한 번) | 위와 같음 |
-| `comment.created` | `clean.comment_changes` | 받은 댓글. 그 밖의 `comment.*`는 제재 댓글의 작성자 찾기(180일) | [creator_weekly.py:68](../../data-pipelines/transforms/creator_weekly.py#L68) |
+| `comment.created` | `clean.comment_changes` | 받은 댓글. 그 밖의 `comment.*`는 제재 댓글의 작성자 찾기(180일) | [creator_weekly.py:70](../../data-pipelines/transforms/creator_weekly.py#L70) |
 | `follow.created` | `clean.relations` | 새 팔로워 | [mart.py:33](../../data-pipelines/transforms/mart.py#L33) |
-| `post.created` | `clean.post_changes` | 쓴 글 수(광고 글 제외) | [creator_weekly.py:344](../../data-pipelines/transforms/creator_weekly.py#L344) |
-| `post.hidden` | `clean.post_changes` | 숨겨진 글 수(고유 글) | [creator_weekly.py:353](../../data-pipelines/transforms/creator_weekly.py#L353) |
+| `post.created` | `clean.post_changes` | 쓴 글 수(광고 글 제외) | [creator_weekly.py:373](../../data-pipelines/transforms/creator_weekly.py#L373) |
+| `post.hidden` | `clean.post_changes` | 숨겨진 글 수(고유 글) | [creator_weekly.py:382](../../data-pipelines/transforms/creator_weekly.py#L382) |
 
 - `*.removed`·`*.captured`는 세지 않습니다([mart.py:28](../../data-pipelines/transforms/mart.py#L28) 주석).
 - 이벤트가 아닌 입력: `clean.posts`·`clean.follows`·`clean.users`(DB 사본), `raw.db_moderation_actions`(조치 DB 사본). 팔로워 수·잃은 팔로워·정지 여부·경고/숨김/정지 귀속은 이벤트가 아니라 이 사본으로 계산합니다.

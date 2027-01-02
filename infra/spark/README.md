@@ -115,7 +115,7 @@ systemctl list-jobs
 /opt/hadoop/bin/yarn application -list
 ```
 
-[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 3개, 일반 예약 14개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
+[설치기](../jenkins/install_spark.sh) 기준으로 처음부터 모두 켜면 스트리밍 4개, 일반 예약 14개, [검색 배치 6종의 예약 7개](../../data-pipelines/transforms/README.md#검색-배치-예약)입니다. 업그레이드에서는 원래 켜져 있거나 꺼져 있던 일반 예약 상태를 각각 유지하고 미설치 일반 예약은 비활성으로 등록합니다. 설치된 예약 수와 실제 활성 예약 수를 구분하여 검증합니다. 각 검색 실행 직후 해당 서비스의 저널에서 종료 상태를 확인하고, 조회 권한이 있는 세션에서 아래 이력을 대조합니다. 타이머의 마지막 발동 시각만으로 성공을 판정하지 않습니다.
 
 ```sql
 SELECT job, partition_dt, is_backfill, status, started_at, ended_at, rows_written
@@ -142,7 +142,7 @@ ORDER BY id DESC LIMIT 100;
 | `tmi-spark-batch@<작업>.timer` | 배치를 실행할 시각 |
 | [run_batch.sh](../../data-pipelines/transforms/run_batch.sh) | 배치 하나를 YARN으로 보냅니다. 다시 계산할 때도 씁니다 |
 
-작업 하나가 1,152MB를 쓰고, 밀린 기록에서 기억할 것이 많은 `post_surge`만 1,536MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내줍니다. 지금은 항상 켜 두는 작업 3개와 배치 1개로 4,992MB입니다.
+작업 하나가 1,152MB를 쓰고, 밀린 기록에서 기억할 것이 많은 `post_surge`만 1,536MB를 씁니다. 워커는 한 대에 2,560MB씩 모두 7,680MB를 내줍니다. 항상 켜 두는 작업 4개와 배치 1개로 6,144MB입니다.
 
 ### 준비
 
@@ -171,6 +171,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 | [`usage_hourly`](../../data-pipelines/transforms/USAGE_HOURLY.md) | 1분 | 화면의 현재 값 |
 | [`abuse_watch`](../../data-pipelines/transforms/ABUSE_WATCH.md) | 1분 | 도배를 빨리 알립니다 |
 | [`post_surge`](../../data-pipelines/transforms/POST_SURGE.md) | 1분 | 최근 5분의 변화를 봅니다 |
+| [`user_interest_live`](../../data-pipelines/transforms/user_interest_live.py) | 1분 | 추천 피드가 쓰는 회원의 지금 관심도 |
 | [`content_hourly`](../../data-pipelines/transforms/CONTENT_HOURLY.md) | 매시 10분 | 한 시간 단위 값이라 더 자주 돌아도 새 값이 없습니다. 10분은 늦게 도착하는 기록을 기다립니다. |
 | [`members_daily`](../../data-pipelines/transforms/MEMBERS_DAILY.md) | 매일 04:30 | `lake_daily`가 정리한 표를 읽습니다. |
 | [`today_search`](../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md#낮의-잠정값) | 09·12·15·18·21시 20분 | 오늘의 검색 품질과 광고 성과를 잠정값으로 보여 줍니다. 확정 폴더와 이력은 쓰지 않습니다. |
@@ -222,7 +223,7 @@ journalctl -u tmi-spark-batch@members_daily -n 20
 
 **아직 실행하지 않았습니다.** 2027년 1월 5일 밤 이후에 따로 승인을 받고 합니다. 운영 배치는 결과와 이력을 DB에 쓰므로 `LAKE_DIR`만 바꿔 시험하면 안 됩니다. 아래는 노출 기록을 읽어 임시 폴더에만 쓰는 조회입니다.
 
-1. 매시 14분 뒤에 시작해 55분 전에 끝냅니다. 04:00~08:30은 피합니다. 스트리밍 3개가 켜져 있고, 대기 중인 YARN 작업이 없고, `gateway`의 `available` 메모리가 2.5GB 이상인지 확인합니다.
+1. 매시 14분 뒤에 시작해 55분 전에 끝냅니다. 04:00~08:30은 피합니다. 스트리밍 작업이 모두 켜져 있고, 대기 중인 YARN 작업이 없고, `gateway`의 `available` 메모리가 2.5GB 이상인지 확인합니다.
 2. `gateway`의 root 셸에서 1건, 2건, 3건을 차례로 실행합니다. 배치 잠금을 잡고 있어 운영 배치와 섞이지 않습니다. 잠금을 얻지 못하면 바로 멈춥니다. 세 번 되풀이해 가운데 값을 씁니다.
 
    ```bash

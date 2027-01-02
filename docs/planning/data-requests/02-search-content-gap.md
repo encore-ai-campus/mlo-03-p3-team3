@@ -6,6 +6,8 @@
 
 **[구현 흐름과 확인 방법](../../../data-pipelines/README.md#2-검색-품질과-콘텐츠-수요)**
 
+**구성도:** [데이터 흐름](../../design/diagrams/data-flow.png) · [서비스 흐름](../../design/diagrams/service-flow.png) · [통합 파이프라인](../../design/diagrams/pipeline.png) (이 요청서는 2번)
+
 [검색 이벤트](../../design/behavior-events.md)에서 시작해 [정제와 품질 검사](../../../data-pipelines/transforms/LAKE_DAILY.md), [검색별 `mart.fact_search`](../../../data-pipelines/transforms/SEARCH_DAILY.md), [시간·검색어별 품질](../../../data-pipelines/transforms/SEARCH_QUALITY_HOURLY.md) 순서로 확인하세요.
 
 - **관리자 화면**에서 [순위](../../design/search-ranking.md)를 해석할 때는 [소수 보호](../../design/search-comparison-privacy.md), [집계 시각](../../design/search-freshness.md), [내보내기 상태](../../design/search-export-status.md)를 함께 확인하세요.
