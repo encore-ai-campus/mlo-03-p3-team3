@@ -6,6 +6,8 @@
 
 **[구현 흐름과 확인 방법](../../../data-pipelines/README.md#1-피드-개인화)**
 
+**구성도:** [데이터 흐름](../../design/diagrams/data-flow.png) · [서비스 흐름](../../design/diagrams/service-flow.png) · [통합 파이프라인](../../design/diagrams/pipeline.png) (이 요청서는 1번)
+
 노출 뒤 30분의 반응과 28일 관심은 [피드 일 배치](../../../data-pipelines/transforms/feed_daily.py)에서 계산합니다. [순위 학습 자료](../../../data-pipelines/transforms/feed_ranking.py)는 노출 당시까지 알 수 있던 값으로 구성합니다.
 
 | 요청 부서 | 받는 부서 | 팩트 테이블 | AI가 쓸 데이터 |

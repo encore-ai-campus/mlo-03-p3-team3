@@ -67,9 +67,9 @@ Docker Desktop 또는 Docker Engine과 Docker Compose 2.23.1 이상이 필요합
 
 SNS·관리자·광고주는 각각 Vue 화면과 FastAPI 백엔드를 갖습니다. 각 화면은 같은 출처의 `/api`를 호출합니다. [배포 스크립트](infra/jenkins/README.md)는 세 앱의 화면을 함께 전환하고, 백엔드도 세 앱을 묶어 전환합니다. [프로젝트 구조](docs/project-structure.md)에서 앱별 코드 위치를 확인할 수 있습니다.
 
-![TMI 서비스 구조](docs/design/TMI-architecture-v11.png)
+![TMI 실제 배포 구조](docs/design/TMI-architecture-v11.png)
 
-*2027년 1월 2일 `develop` 기준 구성도입니다([Excalidraw 원본](docs/design/TMI-architecture-v11.excalidraw)). 요청이 처리되는 순서는 [서비스 요청과 데이터 흐름](docs/TMI-service-architecture.md), 기능별 그림은 [요구사항별 구성도](docs/README.md#요구사항별-구성도), 이전 그림은 [구성도 기록](docs/README.md#구성도와-기획-예제)에 있습니다.*
+*2027년 1월 2일 기준 실제 배포 구조입니다([Excalidraw 원본](docs/design/TMI-architecture-v11.excalidraw) · [목표 구조](docs/design/TMI-architecture-to-be.png)). 요청이 처리되는 순서는 [서비스 요청과 데이터 흐름](docs/TMI-service-architecture.md), 데이터와 화면의 흐름은 [요구사항별 구성도](docs/README.md#요구사항별-구성도), 이전 그림은 [구성도 기록](docs/README.md#구성도와-기획-예제)에 있습니다.*
 
 - **사진**을 업로드하면 FastAPI가 WebP로 변환합니다. 서버의 로컬 저장 모드에서는 Nginx가, [비공개 MinIO 모드](docs/minio-media.md)에서는 SNS API가 `/media/` 요청을 처리합니다. 개발용 Compose에서는 FastAPI가 로컬 파일을 제공합니다.
 - **게시물 검색**은 기본적으로 MariaDB를 사용합니다. [운영 검색 구성](infra/elasticsearch/README.md)에서는 `SEARCH_BACKEND=elasticsearch`와 `ELASTICSEARCH_POST_INDEX=tmi-posts`를 함께 설정해 읽기 별칭으로 v2 색인을 조회합니다.

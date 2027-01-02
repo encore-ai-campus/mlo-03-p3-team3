@@ -39,11 +39,15 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 
 ### 요구사항별 구성도
 
-2027년 1월 2일 `develop` 기준입니다. 점선은 계획이거나 조건이 맞을 때만 동작합니다. 같은 이름의 `.excalidraw` 파일을 [excalidraw.com](https://excalidraw.com)에서 열면 고칠 수 있습니다.
+2027년 1월 2일 `develop` 기준입니다. 요구사항 여섯 개를 그림마다 같은 번호와 색으로 표시했습니다.
 
-| 요구사항 | 데이터 흐름 | 화면과 API | 데이터 엔지니어링 |
-| --- | --- | --- | --- |
-| 4. 광고 성과 | [그림](design/diagrams/04-ad-1-data-flow.png) | [그림](design/diagrams/04-ad-2-service-flow.png) | [그림](design/diagrams/04-ad-3-data-engineering.png) |
+| 그림 | 볼 수 있는 것 |
+| --- | --- |
+| [데이터 흐름도](design/diagrams/data-flow.png) | 회원의 행동이 이벤트와 집계표를 거쳐 화면으로 돌아오는 과정 |
+| [서비스 흐름도](design/diagrams/service-flow.png) | 회원, 운영자, 광고주가 화면에서 겪는 순서 |
+| [통합 데이터 파이프라인](design/diagrams/pipeline.png) | 수집부터 집계표까지의 공통 줄기와 요구사항별 표 |
+
+서버 배치는 [실제 배포 구조](design/TMI-architecture-v11.png)와 [목표 배포 구조](design/TMI-architecture-to-be.png)에서 확인하세요. 그림을 고치려면 같은 이름의 `.excalidraw` 파일을 [excalidraw.com](https://excalidraw.com)에서 여세요. 아이콘은 [devicon](https://github.com/devicons/devicon)(MIT)과 [Simple Icons](https://github.com/simple-icons/simple-icons)(CC0)의 로고를 손그림으로 바꾸거나 직접 그렸습니다.
 
 ### 검색 통계 읽기
 
@@ -103,6 +107,6 @@ TMI에는 SNS·관리자·광고주 앱이 있습니다. 처음 실행한다면 
 | 2026-12-17 | [회의록](../meetings/2026-12-17.md) · [전체 흐름](architecture-flow.png) · [데이터 흐름](data-flow.png) · [서비스 흐름](service-flow.png) · [웹 서비스 구성](web-service-architecture.png) |
 | 2026-12-18 | [검색 추이 화면 예제](planning/sns-trend-demo.html) |
 | 2026-12-28 | [시스템 구성](system-architecture.png) · [구성도 v9](design/TMI-architecture-v9.png) · [구성도 v10](design/TMI-architecture-v10.png) |
-| 2027-01-02 | [저장소 첫 화면의 v11](design/TMI-architecture-v11.png) · [원본](design/TMI-architecture-v11.excalidraw) |
+| 2027-01-02 | [실제 배포 구조 v11](design/TMI-architecture-v11.png) · [목표 배포 구조](design/TMI-architecture-to-be.png) |
 
 </details>
