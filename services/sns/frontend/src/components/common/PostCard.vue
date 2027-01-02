@@ -51,6 +51,8 @@ const author = computed(() => item.value.author)
 const mine = computed(() => item.value.is_mine ?? author.value?.handle === session.user?.handle)
 // 광고의 반응을 모으는 글이다. 내용은 광고주 사이트에서만 고친다.
 const isAd = computed(() => item.value.status === 'ad')
+// 서버가 리포스트를 알려 줄 때만 버튼과 숫자를 보여 준다. 이 값이 없는 서버에는 기능이 없다.
+const repostable = computed(() => !isAd.value && item.value.reposted_by_me != null)
 const open = computed(() => isAd.value || item.value.status === 'active')
 const body = computed(() => item.value.content ?? item.value.excerpt)
 // 제목은 계정 이름 옆에 적는다. 본문 첫머리를 그대로 옮긴 제목은 따로 적지 않는다.
@@ -338,8 +340,8 @@ watch(menu, (now, before) => {
         <button aria-label="좋아요" :class="{ burst }" :aria-pressed="item.liked_by_me" :disabled="!open" @click="like"><UserIcon name="heart" /></button>
         <span v-if="item.like_count" class="num" :aria-label="'좋아요 ' + item.like_count + '개'">{{ item.like_count }}</span>
         <a class="talk" :href="'#/post/' + item.id" :aria-label="item.comment_count ? '댓글 ' + item.comment_count + '개 보기' : '댓글 보기'"><UserIcon name="comment" /><span v-if="item.comment_count" class="num">{{ item.comment_count }}</span></a>
-        <button v-if="!isAd" class="repost" aria-label="리포스트" :aria-pressed="!!item.reposted_by_me" :disabled="mine || !open" @click="repost"><RepostIcon :on="!!item.reposted_by_me" :turns="turns" /></button>
-        <span v-if="!isAd && item.repost_count" class="num" :aria-label="'리포스트 ' + item.repost_count + '개'">{{ item.repost_count }}</span>
+        <button v-if="repostable" class="repost" aria-label="리포스트" :aria-pressed="item.reposted_by_me" :disabled="mine || !open" @click="repost"><RepostIcon :on="item.reposted_by_me" :turns="turns" /></button>
+        <span v-if="repostable && item.repost_count" class="num" :aria-label="'리포스트 ' + item.repost_count + '개'">{{ item.repost_count }}</span>
         <button aria-label="저장" :aria-pressed="item.bookmarked_by_me" @click="bookmark"><UserIcon name="saved" /></button>
       </div>
     </div>

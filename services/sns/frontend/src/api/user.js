@@ -53,7 +53,6 @@ export const posts = {
   bookmarks: cursor => api('me/bookmarks' + query({ cursor })),
   byTag: (tag, cursor) => api(`tags/${name(tag)}/posts` + query({ cursor })),
   byUser: (handle, cursor) => api(`users/${name(handle)}/posts` + query({ cursor })),
-  repostsBy: (handle, cursor) => api(`users/${name(handle)}/reposts` + query({ cursor })),
   comments: (id, cursor) => api(`posts/${id}/comments` + query({ cursor })),
   // replyTo는 '답글 달기'를 누른 댓글이나 답글의 id. 서버가 원댓글 아래에 붙인다.
   comment: (id, content, replyTo, impression_id) => api(`posts/${id}/comments`, {
