@@ -156,6 +156,12 @@ def test_new_posts_without_reactions_in_my_tags_get_places(auth_client, other_cl
     assert len(set(first) & set(mine)) >= 3
 
 
+def new_in_my_tags(db, me: int) -> list:
+    tags, _ = recommend._taste_tags(db, interest.load(db, db.get(User, me)))
+    seen = interest.load(db, db.get(User, me)).seen
+    return recommend._new_in_tags(db, tags, seen, recommend.TASTE_NEW_PER_TAG)
+
+
 def test_a_busy_tag_leaves_room_for_the_others(auth_client, engine, like):
     quiet = add_posts(engine, "tester1", 3)
     busy = add_posts(engine, "tester1", 200)
@@ -163,7 +169,7 @@ def test_a_busy_tag_leaves_room_for_the_others(auth_client, engine, like):
     for name, posts in (("조용한", quiet), ("많은", busy)):
         like(me, "tag", tag(engine, name, *posts), 0.5)
     with Session(engine) as db:
-        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+        found = new_in_my_tags(db, me)
     assert {c.id for c in found} == {*quiet, *busy[-recommend.TASTE_NEW_PER_TAG :]}
 
 
@@ -173,7 +179,7 @@ def test_only_the_strongest_tags_fill_the_interest_places(auth_client, other_cli
     for n, post in enumerate(posts):
         like(me, "tag", tag(engine, f"태그{n}", post), 0.01 * (n + 1))
     with Session(engine) as db:
-        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+        found = new_in_my_tags(db, me)
     assert {c.id for c in found} == set(posts[2:])
 
 
@@ -185,7 +191,7 @@ def test_seen_posts_do_not_use_up_the_new_posts_of_a_tag(auth_client, other_clie
     for post in posts[-3:]:
         like(me, "post", post, 0)
     with Session(engine) as db:
-        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+        found = new_in_my_tags(db, me)
     assert {c.id for c in found} == set(posts[:-3])
 
 
@@ -199,7 +205,7 @@ def test_the_ratio_is_recorded_only_when_it_is_used(
     monkeypatch.setattr(settings, "feed_interest_percent", 0)
     read(auth_client)
     versions = [row["ranker_version"] for row in sent]
-    assert versions == ["slots-2/dwell-0/interest-50", "slots-2/dwell-0"]
+    assert versions == ["slots-3/dwell-0/interest-50", "slots-3/dwell-0"]
 
 
 def test_turned_off_or_a_guest_reads_nothing(auth_client, client, engine, like, monkeypatch):

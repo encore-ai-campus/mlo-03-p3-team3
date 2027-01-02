@@ -57,7 +57,7 @@ def all_ids(client) -> list[int]:
 
 
 def test_slots_split_twenty_places():
-    assert Counter(recommend.SLOTS) == {"P": 5, "F": 6, "D": 1, "T": 5, "I": 3}
+    assert Counter(recommend.SLOTS) == {"P": 1, "F": 6, "D": 1, "T": 5, "I": 7}
 
 
 def test_without_interests_the_order_is_the_same_as_before():
@@ -71,9 +71,18 @@ def test_popular_posts_fill_the_interest_places_that_are_left():
     """관심 글이 모자라면 T는 발굴 글로, 인기에서 옮겨 온 I는 인기 글로 채운다."""
     pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 81))}
     full = recommend.arrange(pools | {"T": list(range(101, 121))}, 20)
-    assert len(set(full) & set(range(101, 121))) == 8
+    assert len(set(full) & set(range(101, 121))) == 12
     short = recommend.arrange(pools | {"T": [101]}, 20)
     assert Counter(short.values()) == {"P": 8, "F": 6, "D": 6}
+
+
+def test_related_posts_come_before_random_and_popular_ones():
+    """내 관심 태그의 글이 모자라면 이어진 태그의 글을 먼저 쓴다. 기록에는 발굴로 남는다."""
+    pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 81))}
+    order = recommend.arrange(pools | {"T": [101, 102], "R": list(range(111, 131))}, 20)
+    assert len(set(order) & {101, 102}) == 2
+    assert len(set(order) & set(range(111, 131))) == 10
+    assert Counter(order.values()) == {"P": 1, "F": 6, "D": 13}
 
 
 def test_author_multiplier_matches_reference_values():
@@ -229,7 +238,7 @@ def test_every_page_records_what_was_shown_and_why(
         assert payload["post_ids"] == [item["id"] for item in page["items"]]
         assert payload["first_position"] == start
         assert payload["feed_request_id"] == page["feed_request_id"]
-        assert payload["ranker_version"] == "slots-2/dwell-0"
+        assert payload["ranker_version"] == "slots-3/dwell-0"
     # 이어 받은 쪽도 같은 목록이다. 새로 들어오면 번호가 바뀐다.
     assert pages[0]["feed_request_id"] == pages[1]["feed_request_id"]
     assert read(auth_client)["feed_request_id"] != pages[0]["feed_request_id"]
