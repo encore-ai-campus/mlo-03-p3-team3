@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import sys
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
@@ -76,6 +77,13 @@ RELOAD = 0.5  # 쉬고 와서 피드를 새로 부르는 비율
 HATED = 0.6  # 싫어하는 소재의 글을 보는 시간의 배수
 SLOW_AFTER, SLOW_SECONDS = 300, 60  # 가려진 지 5분이 지난 탭은 브라우저가 1분에 한 번만 깨운다
 INTERESTS = json.loads((ROOT / "live/interests.json").read_text(encoding="utf-8"))
+# 글에 나온 관심사 낱말. 긴 낱말을 먼저 찾아 "운동화"를 "운동"으로 읽지 않고, 글자만 같은 말은 넘긴다.
+LOOKALIKES = "그림자|무채색|직관적|직관성|활기차|그냥이|정도예|시도예|매달리기|드라마틱"
+TAG_WORDS = sorted(
+    {word for item in INTERESTS.values() for word in item["words"] if " " not in word},
+    key=lambda word: (-len(word), word),
+)
+IN_TEXT = re.compile(f"{LOOKALIKES}|({'|'.join(map(re.escape, TAG_WORDS))})")
 
 
 def poisson(rng: random.Random, expected: float) -> int:
@@ -221,6 +229,14 @@ def content_type(post: dict) -> str:
     """화면의 composables/exposure.js와 같은 규칙."""
     kinds = [m["kind"] for m in post.get("media") or []] + [post.get("thumbnail_kind")]
     return next((kind for kind in ("video", "image") if kind in kinds), "text")
+
+
+def with_content_tags(body: dict) -> dict:
+    """제목과 본문에 나온 관심사 낱말을 나온 순서대로 태그로도 단다. 태그는 다섯 개까지다."""
+    tags = body.get("tags") or []
+    found = [hit[1] for hit in IN_TEXT.finditer(f"{body['title']} {body['content']}") if hit[1]]
+    more = [word for word in found if not any(word in tag for tag in tags)]
+    return body | {"tags": list(dict.fromkeys([*tags, *more]))[:5]}
 
 
 class Visitor(explore.Explorer):
@@ -958,6 +974,8 @@ class Visitor(explore.Explorer):
         body = self.visit.get("say") or body or self.usual_post()
         if body is None:
             return
+        if not self.visit.get("say"):
+            body = with_content_tags(body)
         self.wait(self.rng.randrange(20_000, 90_000))
         wrote = self.say("write", "/api/posts", body)
         if wrote and self.who:

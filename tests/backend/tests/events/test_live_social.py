@@ -306,6 +306,28 @@ def test_written_talk_arrives_as_written(world, engine, monkeypatch, tmp_path): 
     assert len(said) <= 6  # 끝난 뒤의 짧은 반응은 많아야 세 개
 
 
+@pytest.mark.parametrize(
+    "title, content, tags, expected",
+    [
+        ("퇴근길 카페", "라떼 한 잔", [], ["퇴근", "카페", "라떼"]),
+        ("새 운동화", "그림자가 길다. 이 정도예요", [], ["운동화"]),
+        ("홈카페", "커피를 내렸다", ["홈카페"], ["홈카페", "커피"]),
+        (
+            "카페",
+            "커피 라떼 디저트 산책 독서 영화",
+            ["산책"],
+            ["산책", "카페", "커피", "라떼", "디저트"],
+        ),
+        ("비 온다", "우산이 없네", [], []),
+    ],
+)
+def test_posts_get_tags_from_their_own_words(title, content, tags, expected):
+    scenario = importlib.import_module("scenario")
+    body = {"title": title, "content": content, "tags": tags}
+    assert scenario.with_content_tags(body) == body | {"tags": expected}
+    assert body["tags"] == tags
+
+
 def test_typing_takes_longer_for_longer_lines():
     rng = random.Random(1)
     mean = lambda text, again: sum(talks.typing(rng, text, again) for _ in range(500)) / 500  # noqa: E731
