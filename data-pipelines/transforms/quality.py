@@ -55,7 +55,7 @@ CODES: dict[str, dict[str, tuple[str, ...]]] = {
         "exit_reason": EXIT,
         "device": DEVICE,
     },
-    "feed_served": {"candidate_source": ("popular", "following", "discovery")},
+    "feed_served": {"candidate_source": ("popular", "following", "discovery", "repost")},
     "post_changes": {"post_status": STATUS},
     "comment_changes": {"comment_status": STATUS},
     "safety_events": {

@@ -41,7 +41,8 @@
             "enum": [
               "popular",
               "following",
-              "discovery"
+              "discovery",
+              "repost"
             ],
             "type": "string"
           },

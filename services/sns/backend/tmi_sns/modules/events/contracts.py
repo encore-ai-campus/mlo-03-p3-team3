@@ -39,6 +39,8 @@ from tmi_sns.modules.posts.events import (
     CommentCreatedPayload,
     CommentPayload,
     PostPayload,
+    RepostAddedPayload,
+    RepostPayload,
 )
 
 # Outbox에 남기는 이벤트: (이름, 버전, 대상, 내용)
@@ -54,6 +56,8 @@ OUTBOX_EVENTS = (
     ),
     ("bookmark.added", 1, "post", BookmarkAddedPayload),
     ("bookmark.removed", 1, "post", BookmarkPayload),
+    ("repost.added", 1, "post", RepostAddedPayload),
+    ("repost.removed", 1, "post", RepostPayload),
     *(
         (f"message.{action}", 1, "message", MessagePayload)
         for action in ("created", "updated", "deleted", "captured")

@@ -363,6 +363,7 @@ class FakeClient:
             "thumbnail_kind": kind,
             "liked_by_me": False,
             "bookmarked_by_me": False,
+            "reposted_by_me": False,
         }
 
     def ad(self) -> dict:
@@ -838,7 +839,7 @@ def run(
     undone: dict[int, set[int]] = defaultdict(set)
     for path in (root / "state").glob("????-??-??/touches.csv"):
         for account, action, post_id in rows(path.parent, path.name):
-            if action in ("undislike", "unlike", "unbookmark"):
+            if action in ("undislike", "unlike", "unbookmark", "unrepost"):
                 undone[int(account)].add(int(post_id))
     ads_today: dict[str, Counter[int]] = defaultdict(Counter)  # 다시 켜도 이어서 센다
     for visit_id, creative, *_ in rows(folder, "ads.csv"):
@@ -1213,10 +1214,14 @@ def report(folder: Path) -> str:
     opened = sum(row[3] != "0" for row in searches)
     lines.append(f"검색 {len(searches):,}번, 결과 글을 연 검색 {opened:,}번")
     touches = Counter(row[1] for row in rows(folder, "touches.csv"))
-    lines.append(f"좋아요 {touches['like']:,}개, 저장 {touches['bookmark']:,}개")
+    lines.append(
+        f"좋아요 {touches['like']:,}개, 저장 {touches['bookmark']:,}개, "
+        f"리포스트 {touches['repost']:,}개"
+    )
     lines.append(
         f"관심 없음 {touches['dislike']:,}개, 관심 없음 되돌리기 {touches['undislike']:,}개, "
-        f"좋아요 취소 {touches['unlike']:,}개, 저장 취소 {touches['unbookmark']:,}개"
+        f"좋아요 취소 {touches['unlike']:,}개, 저장 취소 {touches['unbookmark']:,}개, "
+        f"리포스트 취소 {touches['unrepost']:,}개"
     )
     if tastes := [[int(n) for n in row[1:]] for row in rows(folder, "tastes.csv")]:
         seen, other, *acts = map(sum, zip(*tastes, strict=True))

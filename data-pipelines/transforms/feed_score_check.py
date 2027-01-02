@@ -53,7 +53,7 @@ TOP = 5
 SAME_TAG_LIMIT = 4  # 서버의 추천 규칙(recommend.py)과 같은 값이다.
 DAYS = 7
 ALL = "전체"
-REASONS = {"popular": "인기", "following": "팔로우", "discovery": "발굴"}
+REASONS = {"popular": "인기", "following": "팔로우", "discovery": "발굴", "repost": "리포스트"}
 
 
 class Member(NamedTuple):

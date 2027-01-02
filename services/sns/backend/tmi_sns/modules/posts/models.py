@@ -111,6 +111,20 @@ class Bookmark(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
+class Repost(Base):
+    """리포스트 (034_create_reposts.sql, #729). 회원당 글 하나에 1행뿐이다."""
+
+    __tablename__ = "reposts"
+    __table_args__ = (
+        Index("idx_reposts_user_created", "user_id", "created_at"),
+        Index("idx_reposts_post_id", "post_id"),
+    )
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey("users.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey("posts.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
 class HiddenPost(Base):
     """관심 없음을 누른 글 (026_hidden_posts.sql). 그 회원의 추천에서만 뺀다."""
 

@@ -17,9 +17,10 @@ from collections.abc import Iterable, Iterator
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
-from ad_mart import session
+from ad_mart import session, widened
 from daily import FAKE_IDS, fake, utcnow
 from feed_daily import (
+    ADDED_FACT,
     FACT,
     INTEREST,
     INTERESTED_MS,
@@ -59,6 +60,8 @@ ACTS = {
     "like.removed": ("like", False),
     "bookmark.added": ("bookmark", True),
     "bookmark.removed": ("bookmark", False),
+    "repost.added": ("repost", True),
+    "repost.removed": ("repost", False),
     "comment.created": ("comment", True),
     "comment.deleted": ("comment", False),
     "follow.created": ("follow", True),
@@ -173,7 +176,7 @@ def points(kinds: set[str], visible_ms: int) -> float:
         1,
         WATCHED_POINT * (visible_ms >= INTERESTED_MS)
         + LIKE_POINT * ("like" in kinds)
-        + STRONG_POINT * bool(kinds & {"bookmark", "comment", "follow"}),
+        + STRONG_POINT * bool(kinds & {"bookmark", "comment", "follow", "repost"}),
     )
 
 
@@ -520,7 +523,7 @@ class Live:
         """회원이 최근 7일에 본 글. 골드와 같은 날까지 센다."""
         days = days_between(day - timedelta(days=SEEN_DAYS - 1), day)
         if any(self.lake.has(FACT, past) for past in days):
-            self.lake.read(FACT, days).createOrReplaceTempView("recent")
+            widened(self.lake, FACT, days, ADDED_FACT).createOrReplaceTempView("recent")
             posts = self.spark.sql(POSTS_SQL).cache()
         else:
             posts = self.spark.createDataFrame([], RECENT)

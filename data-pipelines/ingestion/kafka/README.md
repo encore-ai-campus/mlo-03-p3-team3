@@ -17,7 +17,7 @@ MariaDB의 `event_outbox`에 저장한 업무 이벤트를 Kafka로 전달합니
 | `post.*` | `tmi.posts.changed.v1` | `post_id` |
 | `comment.*` | `tmi.comments.changed.v1` | `post_id` |
 | `message.*` | `tmi.chat.changed.v1` | `room_id` |
-| `like.*`, `bookmark.*` | `tmi.activity.recorded.v1` | `user_id` |
+| `like.*`, `bookmark.*`, `repost.*` | `tmi.activity.recorded.v1` | `user_id` |
 | `follow.*` | `tmi.activity.recorded.v1` | `follower_id` |
 | `account.*`, `block.*`, `report.*`, `moderation.*` | `tmi.ops.recorded.v1` | `aggregate_id` |
 

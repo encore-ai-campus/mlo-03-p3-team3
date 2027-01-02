@@ -1,0 +1,14 @@
+{
+  "event_id": "0b7c1d52-4f0e-4a0b-8d0a-5a8f6f0c2d11",
+  "event_seq": 10499,
+  "event_type": "repost.added",
+  "schema_version": 1,
+  "occurred_at": "2026-12-23T02:05:07.123Z",
+  "aggregate_type": "post",
+  "aggregate_id": 50605,
+  "payload": {
+    "user_id": 16301,
+    "post_id": 50605,
+    "impression_id": "7d0f9a34-52c1-4b8e-9a6d-3c2e1f0b8a77"
+  }
+}
