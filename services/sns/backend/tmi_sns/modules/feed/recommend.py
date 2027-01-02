@@ -35,16 +35,17 @@ from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger(__name__)
 
-# 20자리: 인기(P) 8, 팔로우(F) 6, 발굴 6. 발굴의 절반(T)은 내 관심 태그의 글에서 찾는다.
-SLOTS = "PFTPFDPPFTPFDPPFTPFD"
-# 후보가 모자라면 다음 순서로 채운다. 관심을 모르면 T는 D와 똑같이 움직인다.
-FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF", "T": "TDPF"}
+# 20자리: 인기(P) 8, 팔로우(F) 6, 발굴 6. 발굴 중 다섯(T)은 내 관심 태그의 글에서 찾는다.
+SLOTS = "PFTPFTPPFTPFTPPFTPFD"
+# 후보가 모자라면 다음 순서로 채운다. 팔로우한 사람의 글이 없으면 관심 태그의 글을 먼저 쓴다.
+# 관심을 모르면 T는 D와 똑같이 움직이고, F는 인기 글로 채운다.
+FALLBACK = {"P": "PDF", "F": "FTPD", "D": "DPF", "T": "TDPF"}
 SOURCES = {"P": "popular", "F": "following", "D": "discovery"}
 # 관심 태그 하나는 이어지는 20자리에 이만큼만 나온다. 같은 관심 태그의 글은 붙여 놓지 않는다.
 SAME_TAG_LIMIT = 4
 # 자리나 후보를 고르는 규칙을 바꾸면 숫자를 올린다. 기록을 규칙별로 나누는 기준이다.
 # 관심을 반영하지 않으면 slots-1과 결과가 같다. 관심 규칙은 뒤에 붙는 interest로 구분한다.
-RULES = "slots-1"
+RULES = "slots-2"
 
 POPULAR_DAYS = 7
 POPULAR_SIZE = 500
@@ -55,6 +56,7 @@ FOLLOWING_SIZE = 100
 TASTE_SIZE = 200
 TASTE_AGE_HOURS = 24  # 관심 태그의 글은 오래됐어도 하루 지난 글로 친다. 새 인기 글과 섞이는 정도다.
 DISCOVERY_DRAWS = 400
+TASTE_TAGS = 5  # 관심 자리는 점수가 높은 태그만 쓴다. 낮은 것은 우연히 걸린 태그가 많다.
 TASTE_NEW_PER_TAG = 50  # 글이 많은 태그가 후보를 다 차지하지 않게 태그마다 같은 수를 읽는다.
 HALF_LIFE_HOURS = 72
 AUTHOR_DECAY = 0.5
@@ -252,8 +254,9 @@ def _popular_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
 
 
 def _new_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
-    """관심 태그마다 최근 글을 같은 수만큼. 발굴 자리에 쓰므로 반응 없는 글이 먼저다."""
-    tags = [tag for tag, score in taste.tags.items() if score > 0]
+    """점수가 높은 관심 태그마다 최근 글을 같은 수만큼. 반응 없는 글이 먼저다."""
+    liked = [tag for tag, score in taste.tags.items() if score > 0]
+    tags = sorted(liked, key=taste.tags.get, reverse=True)[:TASTE_TAGS]
     if not tags:
         return []
     newest = func.row_number().over(

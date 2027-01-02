@@ -146,7 +146,7 @@ def test_common_tags_count_less(auth_client, engine, like, monkeypatch):
 
 
 def test_new_posts_without_reactions_in_my_tags_get_places(auth_client, other_client, engine, like):
-    """발굴 자리의 절반은 내 관심 태그의 새 글이다. 무작위로는 거의 나오지 않는다."""
+    """발굴 자리의 대부분은 내 관심 태그의 새 글이다. 무작위로는 거의 나오지 않는다."""
     mine = add_posts(engine, "tester1", 12, days_old=3)
     add_posts(engine, "tester1", 400, days_old=3)
     me = member(engine, "tester2")
@@ -167,6 +167,16 @@ def test_a_busy_tag_leaves_room_for_the_others(auth_client, engine, like):
     assert {c.id for c in found} == {*quiet, *busy[-recommend.TASTE_NEW_PER_TAG :]}
 
 
+def test_only_the_strongest_tags_fill_the_interest_places(auth_client, other_client, engine, like):
+    posts = add_posts(engine, "tester2", recommend.TASTE_TAGS + 2)
+    me = member(engine, "tester1")
+    for n, post in enumerate(posts):
+        like(me, "tag", tag(engine, f"태그{n}", post), 0.01 * (n + 1))
+    with Session(engine) as db:
+        found = recommend._new_in_my_tags(db, interest.load(db, db.get(User, me)))
+    assert {c.id for c in found} == set(posts[2:])
+
+
 def test_the_ratio_is_recorded_only_when_it_is_used(
     auth_client, other_client, engine, like, monkeypatch
 ):
@@ -177,7 +187,7 @@ def test_the_ratio_is_recorded_only_when_it_is_used(
     monkeypatch.setattr(settings, "feed_interest_percent", 0)
     read(auth_client)
     versions = [row["ranker_version"] for row in sent]
-    assert versions == ["slots-1/dwell-0/interest-50", "slots-1/dwell-0"]
+    assert versions == ["slots-2/dwell-0/interest-50", "slots-2/dwell-0"]
 
 
 def test_turned_off_or_a_guest_reads_nothing(auth_client, client, engine, like, monkeypatch):
@@ -244,7 +254,7 @@ def test_tags_i_write_about_are_interests(auth_client, other_client, engine, lik
     like(me, "tag", disliked, -0.3)  # 쓰기는 했지만 남의 글은 넘긴다.
 
     assert tags_known(engine, "tester1") == pytest.approx(
-        {coffee: interest.WROTE_SCORE, loved: 0.6, disliked: -0.3}
+        {coffee: 0.6, loved: 0.6, disliked: -0.3}  # 쓴 글의 태그는 가장 높은 관심과 같다.
     )
 
 

@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 # 400개 가운데 하나보다 흔한 태그("일상" 등)는 취향을 덜 말해 주므로 흔할수록 약하게 쓴다.
 RARE = 400
 MIN_INTERESTED = 2  # 한 번만 관심을 보인 태그는 우연일 수 있어 화면에 내보이지 않는다.
-# 내가 쓴 글의 태그도 관심으로 본다. 보고 반응해서 생긴 관심 점수의 상위 10%와 비슷한 값이다.
+# 내가 쓴 글의 태그도 관심으로 본다. 점수는 보고 반응해서 생긴 점수 가운데 가장 높은 것과 같다.
+# 고정한 값이면 점수의 크기가 바뀔 때 쓴 글만 남거나 묻힌다. 이 값은 그런 점수가 없을 때만 쓴다.
 WROTE_SCORE = 0.25
 WROTE_DAYS = 28  # 관심을 세는 기간과 같다.
 WROTE_TAGS = 20  # 최근에 쓴 것부터. 스트리밍 작업이 회원마다 두는 태그 수와 같다.
@@ -86,9 +87,10 @@ def _add_written(db: Session, viewer: User, tags: dict[int, float]) -> None:
         .order_by(Post.created_at.desc(), Post.id.desc(), PostHashtag.position)
         .limit(WROTE_TAGS)
     )
+    wrote = max((score for score in tags.values() if score > 0), default=WROTE_SCORE)
     for tag in written:
         if tags.get(tag, 0) >= 0:
-            tags[tag] = max(tags.get(tag, 0), WROTE_SCORE)
+            tags[tag] = wrote
 
 
 def _weaken_common_tags(db: Session, tags: dict[int, float]) -> None:

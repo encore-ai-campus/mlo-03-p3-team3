@@ -57,7 +57,7 @@ def all_ids(client) -> list[int]:
 
 
 def test_slots_split_twenty_places():
-    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 3, "T": 3}
+    assert Counter(recommend.SLOTS) == {"P": 8, "F": 6, "D": 1, "T": 5}
 
 
 def test_without_interests_the_order_is_the_same_as_before():
@@ -65,6 +65,13 @@ def test_without_interests_the_order_is_the_same_as_before():
     pools = {"P": list(range(1, 41)), "F": list(range(41, 61)), "D": list(range(61, 161))}
     places = "".join(recommend.arrange({k: v[:] for k, v in pools.items()}, 20).values())
     assert places == "PFDPFDPPFDPFDPPFDPFD"
+
+
+def test_interests_fill_the_places_of_missing_followed_posts():
+    pools = {"P": list(range(1, 41)), "F": [41], "D": [61, 62], "T": list(range(101, 121))}
+    order = recommend.arrange(pools, 20)
+    assert Counter(order.values()) == {"P": 8, "F": 1, "D": 11}
+    assert len(set(order) & set(range(101, 121))) == 10
 
 
 def test_author_multiplier_matches_reference_values():
@@ -220,7 +227,7 @@ def test_every_page_records_what_was_shown_and_why(
         assert payload["post_ids"] == [item["id"] for item in page["items"]]
         assert payload["first_position"] == start
         assert payload["feed_request_id"] == page["feed_request_id"]
-        assert payload["ranker_version"] == "slots-1/dwell-0"
+        assert payload["ranker_version"] == "slots-2/dwell-0"
     # 이어 받은 쪽도 같은 목록이다. 새로 들어오면 번호가 바뀐다.
     assert pages[0]["feed_request_id"] == pages[1]["feed_request_id"]
     assert read(auth_client)["feed_request_id"] != pages[0]["feed_request_id"]
