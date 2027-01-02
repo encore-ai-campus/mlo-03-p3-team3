@@ -346,11 +346,9 @@ class Explorer:
                 self.log.row("wander.csv", self.visit["id"], "drop_comment", 1)
         elif chance < DROP_COMMENT + FIX_COMMENT:
             self.wait(rng.randrange(3_000, 20_000))
-            new = text.rstrip(".!~") + rng.choice(("!", "~", " ㅎㅎ"))
-            if (
-                new != text
-                and self.client.call("fix_comment", "PATCH", path, {"content": new})[0] == 200
-            ):
+            plain = text.rstrip(".!~")
+            new = rng.choice([plain + end for end in ("!", "~", " ㅎㅎ") if plain + end != text])
+            if self.client.call("fix_comment", "PATCH", path, {"content": new})[0] == 200:
                 self.log.row("wander.csv", self.visit["id"], "fix_comment", 1)
 
     def ask_why(self, token: str) -> None:
