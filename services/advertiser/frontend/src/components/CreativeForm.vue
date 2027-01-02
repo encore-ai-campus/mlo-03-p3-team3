@@ -8,7 +8,7 @@ const form = defineModel({ type: Object, required: true })
 // postTitle: 게시물로 연결된 광고면 그 게시물 제목
 defineProps({ postTitle: { type: String, default: '' } })
 const emit = defineEmits(['expired', 'uploading'])
-const { busy, error, run: upload } = useTask(emit, err => err.status === 413 ? '사진이 너무 커요. 10MB 이하로 골라 주세요.' : err.message)
+const { busy, error, run: upload } = useTask(emit)
 
 async function pick(event) {
   const file = event.target.files[0]
@@ -69,7 +69,7 @@ function clear() {
         <button v-if="form.image_url" type="button" class="btn bad" :disabled="busy" @click="clear">사진 빼기</button>
       </div>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
-      <small v-else>JPG, PNG, WebP. 사진이 없으면 제목만 보여요.</small>
+      <small v-else>JPG, PNG, WebP 사진을 5MB까지 올릴 수 있어요. 사진이 없으면 제목만 보여요.</small>
     </div>
     <label class="field"><span>제목</span><input v-model.trim="form.headline" required maxlength="40"><small class="num">{{ form.headline.length }}/40</small></label>
     <label class="field"><span>설명</span><textarea v-model.trim="form.body" required maxlength="200" rows="3"></textarea><small class="num">{{ form.body.length }}/200</small></label>
