@@ -112,7 +112,7 @@
 - 한 게시물에서 동영상을 여러 개 재생하면 동영상마다 하나씩 보냅니다. `impression_id`는 같습니다.
 - 재생 위치는 약 0.25초마다 확인하므로, 건너뛰기 한 번마다 최대 0.25초가 빠질 수 있습니다.
 
-**`bookmark.added`, `bookmark.removed`**: 서버가 Outbox로 기록합니다.
+**`bookmark.added`, `bookmark.removed`, `repost.added`, `repost.removed`**: 서버가 Outbox로 기록합니다.
 
 ### 3.2 광고
 

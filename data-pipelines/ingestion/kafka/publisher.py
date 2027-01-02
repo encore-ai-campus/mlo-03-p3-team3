@@ -50,6 +50,7 @@ ROUTES = {
     "message": Route("tmi.chat.changed.v1", "room_id"),
     "like": Route("tmi.activity.recorded.v1", "user_id"),
     "bookmark": Route("tmi.activity.recorded.v1", "user_id"),
+    "repost": Route("tmi.activity.recorded.v1", "user_id"),
     "follow": Route("tmi.activity.recorded.v1", "follower_id"),
     "account": OPS,
     "block": OPS,

@@ -82,6 +82,7 @@ def rows(engine):
         ("message.created", {"message_id": 1, "room_id": 9}, "tmi.chat.changed.v1", "9"),
         ("like.added", {"post_id": 7, "user_id": 3}, "tmi.activity.recorded.v1", "3"),
         ("bookmark.removed", {"post_id": 7, "user_id": 3}, "tmi.activity.recorded.v1", "3"),
+        ("repost.added", {"post_id": 7, "user_id": 3}, "tmi.activity.recorded.v1", "3"),
         ("follow.created", {"follower_id": 4, "followee_id": 5}, "tmi.activity.recorded.v1", "4"),
         ("moderation.action_applied", {"action_id": 1}, "tmi.ops.recorded.v1", "1"),
     ],

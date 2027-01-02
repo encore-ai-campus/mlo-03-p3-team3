@@ -68,6 +68,7 @@
 | `message.created`·`updated`·`deleted` | 채팅을 보내고, 고치고, 전송을 취소함 | `tmi.chat.changed.v1` | `room_id` |
 | `like.added`·`removed` | 좋아요를 누르고 취소 | `tmi.activity.recorded.v1` | `user_id` |
 | `bookmark.added`·`removed` | 글을 저장하고 해제 | `tmi.activity.recorded.v1` | `user_id` |
+| `repost.added`·`removed` | 글을 리포스트하고 취소 | `tmi.activity.recorded.v1` | `user_id` |
 | `follow.created`·`removed` | 팔로우하고 취소 | `tmi.activity.recorded.v1` | `follower_id` |
 | [`feed.served`](../../contracts/events/feed.served.v1.json) | 추천 피드 한 쪽 반환 | `tmi.activity.recorded.v1` | `user_id` |
 | [`post.not_interested`](../../contracts/events/post.not_interested.v1.json)·[`post.interest_restored`](../../contracts/events/post.interest_restored.v1.json) | 회원이 관심 없음 표시, 해제 | `tmi.activity.recorded.v1` | `user_id` |

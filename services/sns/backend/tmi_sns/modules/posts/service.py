@@ -17,7 +17,7 @@ from tmi_sns.modules.moderation.models import Action
 from tmi_sns.modules.notifications.mentions import notify_mentions
 from tmi_sns.modules.notifications.service import notify
 from tmi_sns.modules.posts.events import record_post, seen
-from tmi_sns.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike
+from tmi_sns.modules.posts.models import Bookmark, Hashtag, Post, PostHashtag, PostLike, Repost
 from tmi_sns.modules.posts.schemas import PostCreate, PostDetail, PostPage, PostSummary, PostUpdate
 from tmi_sns.modules.posts.tags import (
     add_post_tags,
@@ -74,6 +74,16 @@ def bookmarked_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -
     )
 
 
+def reposted_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -> set[int]:
+    if viewer is None or not post_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(Repost.post_id).where(Repost.user_id == viewer.id, Repost.post_id.in_(post_ids))
+        )
+    )
+
+
 def edited_post_ids(db: Session, posts: list[Post]) -> set[int]:
     versions = {post.id: post.version for post in posts if post.version > 1}
     if not versions:
@@ -110,6 +120,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         comment_count=post.comment_count,
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
         bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
+        reposted_by_me=post.id in reposted_post_ids(db, viewer, [post.id]),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
         is_edited=post.id in edited_post_ids(db, [post]),
@@ -123,6 +134,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     tags = tags_by_post(db, ids)
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
+    reposted = reposted_post_ids(db, viewer, ids)
     edited = edited_post_ids(db, posts)
     thumbnails = media_service.thumbnails(
         db, ids, [post.id for post in posts if post.status == "ad"]
@@ -147,6 +159,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 comment_count=post.comment_count,
                 liked_by_me=post.id in liked,
                 bookmarked_by_me=post.id in bookmarked,
+                reposted_by_me=post.id in reposted,
                 status=post.status,
                 is_edited=post.id in edited,
                 created_at=post.created_at,

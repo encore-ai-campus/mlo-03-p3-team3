@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.events.test_live_simulator import go, live, scenario, visit, world  # noqa: F401
-from tmi_sns.modules.posts.models import Bookmark, HiddenPost, PostLike
+from tmi_sns.modules.posts.models import Bookmark, HiddenPost, PostLike, Repost
 
 
 @pytest.mark.parametrize("read,undo", [(0, 0), (1, 0), (1, 1)])
@@ -17,6 +17,7 @@ def test_reactions_in_db(world, engine, monkeypatch, read, undo):  # noqa: F811
     monkeypatch.setattr(scenario, "UNDO_DISLIKE", undo)
     monkeypatch.setattr(scenario, "UNDO_TOUCH", undo)
     monkeypatch.setattr(scenario, "LEAVE_TAB", 0)
+    monkeypatch.setattr(scenario, "REPOST", 1)
     monkeypatch.setattr(scenario.Visitor, "dwell", lambda *_: 5000)
     visits = []
     for n, kind in enumerate(list(scenario.HABITS)[:3]):
@@ -32,6 +33,8 @@ def test_reactions_in_db(world, engine, monkeypatch, read, undo):  # noqa: F811
             ("dislike", HiddenPost, 2 * read),
             ("like", PostLike, 2),
             ("bookmark", Bookmark, 2),
+            # 좋아요를 취소한 글은 다시 건드리지 않는다.
+            ("repost", Repost, 2 * (1 - undo)),
         ]:
             assert counts[name] == total
             assert counts["un" + name] == total * undo
@@ -107,3 +110,15 @@ def test_zero_rates_match_original_visit(monkeypatch):
     assert [e["payload"]["visible_ms"] for e in user.waiting] == [1956, 3694, 500, 3714, 1096]
     assert user.touched == {("like", i) for i in (1, 2, 4)}
     assert user.rng.random() == 0.5959122219468125
+
+
+@pytest.mark.parametrize(
+    "post,asked",
+    [({"reposted_by_me": False}, 1), ({}, 0), ({"reposted_by_me": False, "is_mine": True}, 0)],
+)
+def test_reposts_only_others_posts_on_a_server_that_knows_it(monkeypatch, post, asked):
+    monkeypatch.setattr(scenario, "REPOST", 1)
+    user = reader(monkeypatch)
+    user.repost({"id": 1, "title": "글"} | post, "00000000-0000-4000-8000-000000000001")
+    puts = [c.args[2] for c in user.client.call.call_args_list if c.args[1] == "PUT"]
+    assert puts == ["/api/posts/1/repost"] * asked

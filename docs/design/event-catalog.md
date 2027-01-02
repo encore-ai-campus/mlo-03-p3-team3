@@ -88,6 +88,8 @@ flowchart LR
 | `like.removed` | 좋아요 취소(실제 삭제된 경우만) | SNS [posts/service.py:366](../../services/sns/backend/tmi_sns/modules/posts/service.py#L366) | `user_id` | Mongo, 레이크, `abuse_watch`, `user_interest_live` | |
 | `bookmark.added` | 저장 | SNS [posts/bookmarks.py:26](../../services/sns/backend/tmi_sns/modules/posts/bookmarks.py#L26) | `user_id` | Mongo, 레이크 `reactions`, `user_interest_live` | ★ |
 | `bookmark.removed` | 저장 해제 | SNS [posts/bookmarks.py:38](../../services/sns/backend/tmi_sns/modules/posts/bookmarks.py#L38) | `user_id` | Mongo, 레이크, `user_interest_live` | |
+| `repost.added` | 리포스트 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo | |
+| `repost.removed` | 리포스트 취소 | SNS [posts/reposts.py](../../services/sns/backend/tmi_sns/modules/posts/reposts.py) | `user_id` | Mongo | |
 | `follow.created` | 팔로우(이미 팔로우면 기록 없음) | SNS [social/service.py:181](../../services/sns/backend/tmi_sns/modules/social/service.py#L181) | `follower_id` | Mongo, 레이크 `relations`, `abuse_watch`, `user_interest_live` | ★ |
 | `follow.removed` | 언팔로우 | SNS [social/service.py:209](../../services/sns/backend/tmi_sns/modules/social/service.py#L209) | `follower_id` | Mongo, 레이크, `abuse_watch`, `user_interest_live` | |
 
@@ -189,7 +191,7 @@ Kafka 업무·행동 이벤트가 아닌 메시지입니다. 계약(`contracts/e
 | --- | --- | --- | --- | --- |
 | `tmi-mongo-comments` | `tmi.comments.changed.v1` | `comment.*` 6종(v2) | `tmi.comments` | [comments.py:26](../../data-pipelines/ingestion/mongodb/comments.py#L26) |
 | `tmi-mongo-chat` | `tmi.chat.changed.v1` | `message.*` 4종 | `tmi.chat_messages` | [chat.py:27](../../data-pipelines/ingestion/mongodb/chat.py#L27) |
-| `tmi-mongo-activity` | `tmi.activity.recorded.v1` | 18종: `ad.*` 5, `bookmark.*` 2, `follow.*` 2, `like.*` 2, `post.exposed`, `post.viewed`, `search.*` 4, `video.watched` | `tmi.user_activities`(30일) | [activity.py:30](../../data-pipelines/ingestion/mongodb/activity.py#L30) |
+| `tmi-mongo-activity` | `tmi.activity.recorded.v1` | 20종: `ad.*` 5, `bookmark.*` 2, `repost.*` 2, `follow.*` 2, `like.*` 2, `post.exposed`, `post.viewed`, `search.*` 4, `video.watched` | `tmi.user_activities`(30일) | [activity.py:30](../../data-pipelines/ingestion/mongodb/activity.py#L30) |
 
 - 행동 토픽의 `feed.served`, `post.not_interested`, `post.interest_restored`는 Mongo 목록에 없어 **모르는 유형으로 무시**됩니다. 이 셋은 Spark(레이크)에서만 볼 수 있습니다.
 - `tmi.posts.changed.v1`과 `tmi.ops.recorded.v1`을 읽는 Mongo 컨슈머는 없습니다.

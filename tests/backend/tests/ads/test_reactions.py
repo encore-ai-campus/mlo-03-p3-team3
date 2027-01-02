@@ -50,6 +50,7 @@ def test_ad_without_a_post_keeps_reactions(auth_client, make_ad, engine, landing
         "liked_by_me": True,
         "bookmarked_by_me": True,
     }
+    assert auth_client.put(f"/api/posts/{post['id']}/repost").status_code == 409
     detail = auth_client.get(f"/api/posts/{post['id']}").json()
     assert (detail["status"], detail["title"]) == ("ad", "겨울 공모전")
 

@@ -44,6 +44,7 @@ DISLIKE = 0.02  # 넘긴 추천 글에 관심 없음을 누르는 비율. 가정
 LEAVE_TAB = 0.03  # 보던 중 다른 탭에 다녀오는 비율
 BOOKMARK = {"CURATOR": 0.05}  # 상세를 연 글을 저장하는 비율
 BOOKMARK_OTHER = 0.01
+REPOST = 0.2  # 좋아요를 누른 글을 리포스트까지 하는 비율. likes.json의 리포스트 평균 ÷ 좋아요 평균
 CARD_OPEN = 0.5  # 새 피드 카드에서도 읽으러 상세까지 가는 비율. 나머지는 피드에서 읽는다(가정값)
 CUT = 120  # 목록이 주는 본문 길이. 넘으면 끝이 …로 잘린다
 IDLE_MS = 60_000  # 화면은 입력이 없으면 60초까지만 센다
@@ -607,6 +608,7 @@ class Visitor(explore.Explorer):
         if rng.random() < like:
             if self.touch("like", post, impression):
                 self.tally("like", post)
+                self.repost(post, impression)
         elif (
             not opens
             and ms >= 5000
@@ -620,6 +622,13 @@ class Visitor(explore.Explorer):
             and self.undo_rng.random() < READ_DISLIKE
         ):
             self.dislike(post, impression)
+
+    def repost(self, post: dict, impression: str) -> None:
+        """리포스트를 아는 서버의 남의 글만. 다른 행동의 난수 순서를 바꾸지 않게 따로 뽑는다."""
+        if "reposted_by_me" not in post or post.get("is_mine"):
+            return
+        if random.Random(f"repost-{self.visit['account']}-{post['id']}").random() < REPOST:
+            self.touch("repost", post, impression)
 
     def dislike(self, post: dict, impression: str) -> None:
         if "not_interested" not in self.can or post["id"] in self.undone:
@@ -1131,7 +1140,9 @@ class Visitor(explore.Explorer):
         self, what: str, post: dict, impression: str | None = None, *, ad: bool = False
     ) -> bool:
         """이미 누른 반응과 취소한 글은 건드리지 않는다. 광고 성과는 취소하지 않는다."""
-        mark = {"like": "liked_by_me", "bookmark": "bookmarked_by_me"}[what]
+        mark = {
+            "like": "liked_by_me", "bookmark": "bookmarked_by_me", "repost": "reposted_by_me",
+        }[what]  # fmt: skip
         if post.get(mark) or post["id"] in self.undone or (what, post["id"]) in self.touched:
             return False
         if what == "like" and self.is_quiet(post):

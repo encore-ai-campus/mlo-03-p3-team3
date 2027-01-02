@@ -143,6 +143,7 @@
 | DELETE | /api/media/{id} | 업로더 | P0 | 첨부 전 이미지 삭제 |
 | PUT · DELETE | /api/posts/{id}/bookmark | 회원 | P1 | 북마크(U21) |
 | GET | /api/me/bookmarks | 회원 | P1 | 내 북마크 |
+| PUT · DELETE | /api/posts/{id}/repost | 회원 | P1 | 리포스트(#729) |
 
 ### POST /api/posts
 
@@ -206,6 +207,7 @@
 - `PUT·DELETE /api/posts/{id}/bookmark` → `204`. 반복해도 결과가 같습니다. 볼 수 없는 글에 PUT하면 404, DELETE는 원본이 지워졌어도 됩니다.
 - `GET /api/me/bookmarks?limit=&cursor=` → `PostPage`. 저장한 시각 최신순이고 본인만 봅니다. 지워진 글, 남의 숨김 글, 차단 관계 작성자의 글은 빠집니다.
 - `PostSummary`·`PostDetail`에 `bookmarked_by_me`가 더해졌습니다(필드 추가만).
+- `PUT·DELETE /api/posts/{id}/repost` → `204`. 반복해도 결과가 같습니다. 볼 수 없는 글에 PUT하면 404, 내 글과 광고 글은 409입니다. DELETE는 원본이 지워졌어도 됩니다. `PostSummary`·`PostDetail`의 `reposted_by_me`로 내가 리포스트했는지 알 수 있습니다.
 
 ### POST /api/media
 
