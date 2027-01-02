@@ -50,6 +50,8 @@ SLICE = 100  # 한 번에 계산하고 저장하는 회원 수
 CHUNKS = 16  # 묶음 하나를 드라이버가 나눠 받는 조각 수
 KEPT = 20  # 회원마다 태그와 글쓴이를 각각 이만큼만 둔다.
 MIN_SEEN = 3  # 이보다 적게 본 태그와 글쓴이는 저장하지 않는다.
+# 평소만큼 본 글을 이만큼 더한 것으로 친다. 서너 번 본 태그가 우연히 높은 점수를 받지 않게 한다.
+PULL = 20
 SEEN_DAYS = 7  # 본 글은 이만큼 기억한다. 추천의 인기 글 기간과 같다.
 # 이벤트 → (종류, 한 것인지 취소한 것인지)
 ACTS = {
@@ -111,6 +113,7 @@ RECENT = (
     "impression_count BIGINT, interested_count BIGINT, interest_points DOUBLE"
 )
 # 점수 = 이 태그(글쓴이)의 글 한 번에 준 평균 점수 - 그 회원이 평소 주는 평균 점수.
+# 적게 본 것일수록 0에 가깝게 당긴다(PULL).
 # 글쓴이는 글마다 한 명이라, 글쓴이 행을 모두 더하면 그 회원이 본 전체가 된다.
 SCORE_SQL = f"""
 WITH merged AS (
@@ -122,7 +125,8 @@ WITH merged AS (
   SELECT user_id, sum(interest_points) / sum(impression_count) AS rate
   FROM merged WHERE interest_type = 'author' GROUP BY user_id
 ), scored AS (
-  SELECT m.*, CAST(m.interest_points / m.impression_count - u.rate AS DECIMAL(5,4)) AS score
+  SELECT m.*, CAST((m.interest_points - u.rate * m.impression_count)
+                   / (m.impression_count + {PULL}) AS DECIMAL(5,4)) AS score
   FROM merged m JOIN usual u ON u.user_id = m.user_id
   WHERE m.impression_count >= {MIN_SEEN} OR m.interest_type = 'post'
 ), ranked AS (

@@ -26,6 +26,7 @@ from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_extra, decode_ids, en
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.feed import interest
+from tmi_sns.modules.feed.related import related_tags
 from tmi_sns.modules.posts.hidden import hidden_post_ids
 from tmi_sns.modules.posts.models import Post, PostHashtag
 from tmi_sns.modules.posts.schemas import PostPage
@@ -35,16 +36,19 @@ from tmi_sns.modules.social.service import blocked_user_ids
 
 logger = logging.getLogger(__name__)
 
-# 20자리: 인기(P) 8, 팔로우(F) 6, 발굴 6. 발굴의 절반(T)은 내 관심 태그의 글에서 찾는다.
-SLOTS = "PFTPFDPPFTPFDPPFTPFD"
-# 후보가 모자라면 다음 순서로 채운다. 관심을 모르면 T는 D와 똑같이 움직인다.
-FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF", "T": "TDPF"}
+# 20자리: 인기(P) 1, 팔로우(F) 6, 관심 태그(T, I) 12, 발굴(D) 1.
+SLOTS = "IFTPFTIIFTIFTIIFTIFD"
+# 첫 글은 내 관심 태그의 글이다. 관심을 모르면 I라서 전처럼 인기 글이 된다.
+# 후보가 모자라면 다음 순서로 채운다.
+# 관심 태그의 글이 모자라면 이어진 태그(R)의 글을 먼저 쓴다.
+# 관심을 모르면 T와 R이 비어, T는 D와, I는 P와 똑같이 움직인다.
+FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF", "T": "TRDPF", "I": "TRPDF"}
 SOURCES = {"P": "popular", "F": "following", "D": "discovery"}
 # 관심 태그 하나는 이어지는 20자리에 이만큼만 나온다. 같은 관심 태그의 글은 붙여 놓지 않는다.
 SAME_TAG_LIMIT = 4
 # 자리나 후보를 고르는 규칙을 바꾸면 숫자를 올린다. 기록을 규칙별로 나누는 기준이다.
 # 관심을 반영하지 않으면 slots-1과 결과가 같다. 관심 규칙은 뒤에 붙는 interest로 구분한다.
-RULES = "slots-1"
+RULES = "slots-3"
 
 POPULAR_DAYS = 7
 POPULAR_SIZE = 500
@@ -55,7 +59,9 @@ FOLLOWING_SIZE = 100
 TASTE_SIZE = 200
 TASTE_AGE_HOURS = 24  # 관심 태그의 글은 오래됐어도 하루 지난 글로 친다. 새 인기 글과 섞이는 정도다.
 DISCOVERY_DRAWS = 400
+TASTE_TAGS = 10  # 관심 자리는 점수가 높은 태그만 쓴다. 낮은 것은 우연히 걸린 태그가 많다.
 TASTE_NEW_PER_TAG = 50  # 글이 많은 태그가 후보를 다 차지하지 않게 태그마다 같은 수를 읽는다.
+RELATED_NEW_PER_TAG = 20  # 이어진 태그는 모자란 자리만 채우므로 적게 읽는다.
 HALF_LIFE_HOURS = 72
 AUTHOR_DECAY = 0.5
 AUTHOR_FLOOR = 0.25
@@ -251,9 +257,19 @@ def _popular_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
     ]
 
 
-def _new_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
-    """관심 태그마다 최근 글을 같은 수만큼. 발굴 자리에 쓰므로 반응 없는 글이 먼저다."""
-    tags = [tag for tag, score in taste.tags.items() if score > 0]
+def _taste_tags(db: Session, taste: interest.Taste) -> tuple[list[int], list[int]]:
+    """점수가 높은 관심 태그와, 그 태그와 자주 함께 달리는 태그. 관심 없다고 나온 태그는 뺀다."""
+    liked = [tag for tag, score in taste.tags.items() if score > 0]
+    tags = sorted(liked, key=taste.tags.get, reverse=True)[:TASTE_TAGS]
+    if not tags:
+        return [], []
+    related = related_tags.get(db)
+    near = {tag for mine in tags for tag in related.get(mine, ()) if taste.tags.get(tag, 1) > 0}
+    return tags, sorted(near - set(tags))
+
+
+def _new_in_tags(db: Session, tags: list[int], seen: set[int], size: int) -> list[Candidate]:
+    """태그마다 아직 보지 않은 최근 글을 같은 수만큼. 반응 없는 글이 먼저다."""
     if not tags:
         return []
     newest = func.row_number().over(
@@ -261,10 +277,10 @@ def _new_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
     )
     ranked = (
         select(PostHashtag.post_id, newest.label("place"))
-        .where(PostHashtag.hashtag_id.in_(tags))
+        .where(PostHashtag.hashtag_id.in_(tags), PostHashtag.post_id.not_in(seen))
         .subquery()
     )
-    picked = select(ranked.c.post_id).where(ranked.c.place <= TASTE_NEW_PER_TAG)
+    picked = select(ranked.c.post_id).where(ranked.c.place <= size)
     return _unknown_first(
         db.execute(select(*_COLUMNS).where(Post.id.in_(picked), Post.status == "active"))
     )
@@ -305,6 +321,14 @@ def _shuffle(items: list[Candidate], rng: random.Random) -> list[int]:
     return [post_id for _, post_id in sorted(ranked)]
 
 
+def _show_first(pool: list[int], tags: dict[int, set[int]], shown: frozenset[int]) -> None:
+    """화면의 "내 관심 태그"가 달린 글 가운데 가장 먼저 쓸 것을 맨 앞(목록의 끝)으로 옮긴다."""
+    for at in range(len(pool) - 1, -1, -1):
+        if not shown.isdisjoint(tags.get(pool[at], ())):
+            pool.append(pool.pop(at))
+            return
+
+
 def _take(pool: list[int], used: dict[int, str], tags: dict[int, set[int]], avoid: set[int]):
     """맨 뒤부터 보아 피할 태그가 없는 첫 글을 꺼낸다. 없으면 None."""
     while pool and pool[-1] in used:
@@ -338,7 +362,7 @@ def arrange(
             post_id = _take(pools.get(name, []), order, tags, skip)
             if post_id is not None:
                 # 관심 태그에서 찾은 새 글도 기록에는 발굴로 남긴다.
-                order[post_id] = "D" if name == "T" else name
+                order[post_id] = "D" if name in "TR" else name
                 recent.append(tags.get(post_id, set()))
                 break
         else:
@@ -432,21 +456,26 @@ def recommended(
         return _page(db, ids, _listing(cursor, len(ids)), viewer, hidden, unwanted, limit)
     rng = rng or random.Random()
     taste = interest.load(db, viewer)
+    tags, near = _taste_tags(db, taste)
     popular = popular_cache.get(db)
     shared = {c.id for c in popular}
     pools = {
         "P": popular + [c for c in _popular_in_my_tags(db, taste) if c.id not in shared],
         "F": _following(db, viewer),
         "D": _discovery(db, rng),
-        "T": _new_in_my_tags(db, taste),
+        "T": _new_in_tags(db, tags, taste.seen, TASTE_NEW_PER_TAG),
+        "R": _new_in_tags(db, near, taste.seen, RELATED_NEW_PER_TAG),
     }
     # 인기 후보는 모든 회원이 같이 쓰므로 회원마다 다른 값은 여기서 곱한다.
     authors = {c.id: c.author_id for items in pools.values() for c in items}
+    # 이어진 태그는 점수 없이(0) 넣는다. 글의 점수는 그대로 두고 쏠림만 센다.
+    taste = taste._replace(tags=dict.fromkeys(near, 0.0) | taste.tags)
     tagged = interest.tags_of(db, taste, authors)
     liked = interest.multipliers(taste, authors, tagged)
     # 관심 없는 태그는 점수로 이미 내려가므로 쏠림을 세지 않는다.
     mine_tags = {
-        post_id: {tag for tag in found if taste.tags[tag] > 0} for post_id, found in tagged.items()
+        post_id: {tag for tag in found if taste.tags[tag] > 0 or tag in near}
+        for post_id, found in tagged.items()
     }
     # 팔로우와 발굴 자리에도 다른 회원들이 본 시간을 쓴다. 인기 자리는 목록을 만들 때 이미 곱했다.
     dwell = popular_cache.dwell
@@ -468,6 +497,8 @@ def recommended(
             name: _shuffle([c for c in items if (c.id in taste.seen) is seen], rng)
             for name, items in pools.items()
         }
+        if not seen:
+            _show_first(chosen["T"], mine_tags, taste.shown)
         return arrange(chosen, size, mine_tags)
 
     # 이미 본 글은 지우지 않고, 보지 않은 글을 다 쓴 뒤에 놓는다.

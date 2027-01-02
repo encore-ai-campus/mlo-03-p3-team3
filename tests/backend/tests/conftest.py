@@ -41,6 +41,7 @@ from tmi_sns.modules.ads.models import AdPolicy
 from tmi_sns.modules.events import service as events_service
 from tmi_sns.modules.events.models import EventOutbox
 from tmi_sns.modules.feed.recommend import popular_cache
+from tmi_sns.modules.feed.related import related_tags
 
 
 def pytest_addoption(parser) -> None:
@@ -102,6 +103,7 @@ def engine(monkeypatch, tmp_path_factory) -> Iterator[Engine]:
     for rate_limiter in limiters:
         rate_limiter.reset()
     popular_cache.clear()
+    related_tags.clear()
     try:
         yield test_engine
     finally:
