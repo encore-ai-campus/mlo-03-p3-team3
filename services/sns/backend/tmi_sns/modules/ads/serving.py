@@ -20,7 +20,7 @@ from tmi_sns.core.config import settings
 from tmi_sns.core.errors import AppError, not_found
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import Profile, User
-from tmi_sns.modules.ads import token
+from tmi_sns.modules.ads import favorites, token
 from tmi_sns.modules.ads.models import (
     AdAccount,
     AdCampaign,
@@ -343,6 +343,7 @@ def _eligible(
     회원이 30분 안에 받은 광고는 맨 뒤로 보낸다. 쪽을 넘겨도 같은 광고가 이어지지 않는다.
     활동이 없는 새 회원에게도 광고가 나가도록 관심 태그가 맞지 않는 광고도 뒤에 붙인다.
     맞춤형 광고를 끈 회원과 비회원에게는 모두에게 내는 광고만 낸다(기획서 U28).
+    실험 중인 회원에게는 남보다 자주 좋아요한 주제의 광고를 그보다 앞에 둔다(favorites.py).
     """
     items = [
         c
@@ -357,6 +358,7 @@ def _eligible(
     if not items:
         return []
     interests: set[int] = set()
+    topics: set[frozenset[int]] = set()  # 실험 중인 회원만 채운다.
     recent: set[int] = set()
     if viewer_id is not None:
         away = blocked_user_ids(db, viewer_id) | {viewer_id}
@@ -368,8 +370,12 @@ def _eligible(
         items = [
             c for c in items if c.advertiser_user_id not in away and c.creative_id not in hidden
         ]
-        wanted = set().union(*(c.interest_tags or () for c in items))
-        interests = _interests(db, viewer_id, wanted, now) if wanted else set()
+        wanted = {c.interest_tags for c in items if c.interest_tags}
+        if wanted and favorites.in_trial(viewer_id):
+            since = now - timedelta(days=INTEREST_DAYS)
+            interests, topics = favorites.favorites(db, viewer_id, wanted, since)
+        elif wanted:
+            interests = _interests(db, viewer_id, set().union(*wanted), now)
         counted = {
             campaign_id: (served, last)
             for campaign_id, served, last in db.execute(
@@ -395,6 +401,7 @@ def _eligible(
         choices,
         key=lambda pair: (
             pair[0].campaign_id in recent,
+            pair[0].interest_tags not in topics,
             pair[1] is None,
             pair[0].interest_tags is not None,
         ),

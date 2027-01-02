@@ -30,6 +30,9 @@ from tmi_sns.modules.search.models import SearchKeyword
 @pytest.fixture(autouse=True)
 def ads_on(monkeypatch):
     monkeypatch.setattr(settings, "impression_signing_key", "k" * 32)
+    monkeypatch.setattr(
+        settings, "ad_like_ratio_percent", 0
+    )  # 새 규칙은 test_favorites.py에서 본다.
     serving.candidate_cache.clear()
     yield
     serving.candidate_cache.clear()
