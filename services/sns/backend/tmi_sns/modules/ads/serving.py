@@ -61,6 +61,10 @@ REPEAT_CLICK = timedelta(seconds=30)
 # 같은 회원에게 같은 광고를 이 시간 안에 다시 실으면 하루 횟수를 세지 않는다(#224). 새로 고침만으로
 # 광고를 보지도 못하고 횟수를 다 쓰는 일을 막는다.
 RECOUNT_AFTER = timedelta(minutes=30)
+# 클릭 광고는 누를 때만 지출이 생긴다. 얼마나 나갔는지 볼 때는 노출마다 이만큼 눌린다고 친다.
+CLICK_RATE = 0.006
+# 덜 나간 캠페인이 뽑힐 확률을 평균의 몇 배까지 올리고 내릴지. 한 캠페인으로 몰리지 않게 막는다.
+MOST_LAG = 4
 
 
 class Candidate(NamedTuple):
@@ -229,8 +233,10 @@ def _load_candidates(db: Session) -> list[Candidate]:
 # ---- 이 요청에 낼 수 있는지 ----
 
 
-def _within_budget(db: Session, items: list[Candidate], today: date, hour: int) -> list[Candidate]:
-    """총 예산과, 지금 시각까지 써도 되는 하루 예산을 모두 넘지 않은 광고만 남긴다.
+def _within_budget(
+    db: Session, items: list[Candidate], today: date, hour: int
+) -> tuple[list[Candidate], dict[int, int]]:
+    """총 예산과, 지금 시각까지 써도 되는 하루 예산을 모두 넘지 않은 광고와 캠페인별 오늘 노출 수.
     클릭 광고는 예산과 잔액이 클릭 한 번 값보다 적으면 뺀다."""
     balances = dict(
         db.execute(
@@ -239,20 +245,23 @@ def _within_budget(db: Session, items: list[Candidate], today: date, hour: int) 
             )
         ).all()
     )
-    spent = {
-        campaign_id: (total or 0, day or 0)
-        for campaign_id, total, day in db.execute(
-            select(
-                AdDailyDelivery.campaign_id,
-                func.sum(AdDailyDelivery.spend),
-                func.sum(
-                    case((AdDailyDelivery.delivery_date == today, AdDailyDelivery.spend), else_=0)
-                ),
-            )
-            .where(AdDailyDelivery.campaign_id.in_({c.campaign_id for c in items}))
-            .group_by(AdDailyDelivery.campaign_id)
+    spent, served = {}, {}
+    for campaign_id, total, day, count in db.execute(
+        select(
+            AdDailyDelivery.campaign_id,
+            func.sum(AdDailyDelivery.spend),
+            func.sum(
+                case((AdDailyDelivery.delivery_date == today, AdDailyDelivery.spend), else_=0)
+            ),
+            func.sum(
+                case((AdDailyDelivery.delivery_date == today, AdDailyDelivery.served), else_=0)
+            ),
         )
-    }
+        .where(AdDailyDelivery.campaign_id.in_({c.campaign_id for c in items}))
+        .group_by(AdDailyDelivery.campaign_id)
+    ):
+        spent[campaign_id] = (int(total or 0), int(day or 0))
+        served[campaign_id] = int(count or 0)
 
     def allowed(c: Candidate) -> bool:
         total, day = spent.get(c.campaign_id, (0, 0))
@@ -262,7 +271,26 @@ def _within_budget(db: Session, items: list[Candidate], today: date, hour: int) 
                 return False
         return total < c.total_budget and day < c.daily_budget * (hour + 1) / 24
 
-    return [c for c in items if allowed(c)]
+    return [c for c in items if allowed(c)], served
+
+
+def _behind_first(items: list[Candidate], served: dict[int, int]) -> list[Candidate]:
+    """하루 예산에 비해 오늘 덜 나간 캠페인일수록 앞에 올 확률이 높게 섞는다.
+
+    가장 덜 나간 것을 늘 먼저 내면 같은 때에 온 요청이 모두 한 캠페인에 몰려 무작위를 남긴다.
+    """
+    used = {}
+    for c in items:
+        price = c.bid_amount / 1000 if c.bid_type == "cpm" else c.bid_amount * CLICK_RATE
+        # 아직 나가지 않은 캠페인끼리도 견줄 수 있게 예산의 0.1%를 더한다.
+        used[c.campaign_id] = served.get(c.campaign_id, 0) * price / max(1, c.daily_budget) + 0.001
+    average = sum(used.values()) / max(1, len(used))
+    turn = {
+        campaign_id: random.expovariate(min(MOST_LAG, max(1 / MOST_LAG, average / share)))
+        for campaign_id, share in used.items()
+    }
+    random.shuffle(items)  # 한 캠페인의 소재끼리는 전처럼 무작위다.
+    return sorted(items, key=lambda c: turn[c.campaign_id])
 
 
 def _interests(db: Session, user_id: int, tags: set[int], now: datetime) -> set[int]:
@@ -311,6 +339,7 @@ def _eligible(
 ) -> list[tuple[Candidate, int | None]]:
     """(광고, 맞은 관심 태그) 목록. 관심 태그가 맞은 광고, 모두에게 내는 광고, 나머지 순서다.
 
+    같은 순위에서는 하루 예산에 비해 덜 나간 캠페인이 앞에 올 확률이 높다.
     회원이 30분 안에 받은 광고는 맨 뒤로 보낸다. 쪽을 넘겨도 같은 광고가 이어지지 않는다.
     활동이 없는 새 회원에게도 광고가 나가도록 관심 태그가 맞지 않는 광고도 뒤에 붙인다.
     맞춤형 광고를 끈 회원과 비회원에게는 모두에게 내는 광고만 낸다(기획서 U28).
@@ -357,8 +386,7 @@ def _eligible(
         items = [c for c in items if _has_turn(counted.get(c.campaign_id), c.frequency_cap, now)]
     if not items:
         return []
-    items = _within_budget(db, items, today, hour)
-    random.shuffle(items)
+    items = _behind_first(*_within_budget(db, items, today, hour))
     choices = [
         (c, min(c.interest_tags & interests, default=None) if c.interest_tags else None)
         for c in items
