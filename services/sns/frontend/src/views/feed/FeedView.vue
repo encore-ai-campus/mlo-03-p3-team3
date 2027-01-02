@@ -7,7 +7,7 @@ import { cameBack, postOrigin } from '../../stores/postOrigin'
 import { useEscape } from '../../composables/escape'
 import { useInfiniteScroll } from '../../composables/infinite'
 import { useKeepPlace } from '../../composables/place'
-import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, interestOf, placeAds, recall, rememberFeed } from './list'
+import { appendNew, countLabel, enterPage, forgetFeeds, forgetPost, interestOf, placeAds, recall, rememberFeed, shareReactions } from './list'
 import RequerySuggestions from '../search/RequerySuggestions.vue'
 import { confirmedEmpty } from '../search/requery'
 import LoadFailed from '../../components/common/LoadFailed.vue'
@@ -189,6 +189,7 @@ async function loadSingle() {
   gone.value = false
   try {
     single.value = await posts.get(props.param)
+    shareReactions(single.value)
   } catch (err) {
     error.value = err.message
     gone.value = err.status === 404

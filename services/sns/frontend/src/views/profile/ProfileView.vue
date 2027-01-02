@@ -22,6 +22,8 @@ const unreachable = ref(false)
 const mine = computed(() => props.handle === session.user.handle)
 const saved = ref(false)
 const list = ref([])
+// 글을 열어 저장을 취소하고 돌아오면 저장됨에서 바로 뺀다.
+const shown = computed(() => saved.value ? list.value.filter(item => item.bookmarked_by_me) : list.value)
 const cursor = ref(null)
 const panel = ref('')
 const zoomed = ref(false)
@@ -163,7 +165,7 @@ loadProfile()
     </div>
     <div v-if="loading && !list.length" class="tiles loading" role="status" aria-label="게시물을 불러오는 중"><i v-for="n in 9" :key="n" class="tile skeleton"></i></div>
     <div v-else class="tiles">
-      <a v-for="item in list" :key="item.id" :href="'#/post/' + item.id" :aria-label="item.title">
+      <a v-for="item in shown" :key="item.id" :href="'#/post/' + item.id" :aria-label="item.title">
         <PostMedia :post="item" thumbnail />
         <span><UserIcon name="heart" />{{ item.like_count }} <UserIcon name="comment" />{{ item.comment_count }}</span>
       </a>
@@ -173,7 +175,7 @@ loadProfile()
       <span v-else-if="loading" class="spinner" role="status" aria-label="불러오는 중"></span>
     </div>
     <LoadFailed v-if="failed && !list.length" what="게시물을" :detail="error" @retry="loadPosts()" />
-    <div v-if="!list.length && !loading && !failed" class="nothing">
+    <div v-if="!shown.length && !loading && !cursor && !failed" class="nothing">
       <i><UserIcon :name="user.blocked_by_me ? 'block' : saved ? 'saved' : 'photo'" /></i>
       <template v-if="mine && !saved">
         <h2>사진 공유</h2>
