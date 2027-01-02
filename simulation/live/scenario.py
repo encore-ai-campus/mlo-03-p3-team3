@@ -275,6 +275,16 @@ class Visitor(explore.Explorer):
         self.away = False  # 피드 밖의 목록에서 글을 여는 중인지
         if self.life:
             self.set_life(self.life)
+        # look을 켰을 때 오래 볼 글을 가리는 낱말. 비어 있으면 전처럼 self.words로 가린다
+        self.loved = []
+        if visit.get("look") and self.life:
+            self.loved = [
+                word
+                for name, by in self.life["pull"].items() if by > 1
+                for word in INTERESTS[name]["words"]
+            ]  # fmt: skip
+        elif visit.get("look") and self.taste:
+            self.loved = self.taste["words"]
 
     def set_life(self, life: dict) -> None:
         self.habit = self.habit._replace(
@@ -516,7 +526,8 @@ class Visitor(explore.Explorer):
     def appeal(self, post: dict) -> tuple[float, bool]:
         """이 글을 얼마나 오래 볼지의 배수와, 내 관심사인지. 끌리는 정도는 글마다 모두에게 같다."""
         text = " ".join([post["title"], post.get("excerpt") or "", *post.get("tags", [])])
-        mine = any(word in text for word in self.words)
+        loved = not post.get("ad") and self.loved or self.words
+        mine = any(word in text for word in loved)
         read = max(1.0, len(text) / 13) + 3 * (content_type(post) != "text")
         pull = math.exp(random.Random(f"appeal-{post['id']}").gauss(0, 0.5))
         if any(word in text for word in self.hot):
@@ -693,6 +704,7 @@ class Visitor(explore.Explorer):
                 "id": f"ad-{creative['id']}",
                 "title": creative["headline"],
                 "excerpt": creative["body"],
+                "ad": True,  # 광고를 보는 시간은 look을 켜도 전과 같다
             }
             ms = max(AD_VIEW_MS, self.dwell(card, stay, IDLE_MS))
             self.wait(AD_VIEW_MS)
@@ -745,9 +757,12 @@ class Visitor(explore.Explorer):
         to = creative["landing"]
         if to["type"] == "post" and not brief:
             self.detail(
-                {"id": to["post_id"], "title": creative["headline"], "excerpt": creative["body"]},
+                {
+                    "id": to["post_id"], "title": creative["headline"],
+                    "excerpt": creative["body"], "ad": True,
+                },
                 ad=True,
-            )
+            )  # fmt: skip
             self.won(to, appeal)
             return
         if to["type"] == "profile":
