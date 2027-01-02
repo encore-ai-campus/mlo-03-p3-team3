@@ -25,7 +25,7 @@
   "clean.search_refinements": {"row": "검색에서 탭이나 정렬을 한 번 바꾼 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.search_clicks": {"row": "검색 결과를 한 번 누른 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.ad_events": {"row": "광고 이벤트 한 건", "job": "lake_daily", "status": "built", "key": ["event_id"]},
-  "clean.reactions": {"row": "좋아요나 북마크를 한 번 켜거나 끈 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
+  "clean.reactions": {"row": "좋아요, 북마크, 리포스트를 한 번 켜거나 끈 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.relations": {"row": "팔로우나 차단을 한 번 하거나 푼 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.post_changes": {"row": "글이 한 번 바뀐 것", "job": "lake_daily", "status": "built", "key": ["event_id"]},
   "clean.post_change_tags": {"row": "글이 바뀔 때 달린 태그 하나", "job": "lake_daily", "status": "built", "key": ["event_id", "tag_name"]},

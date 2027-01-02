@@ -60,7 +60,7 @@ KNOWN: dict[tuple[str, int], list[str]] = {
     ("post.interest_restored", 1): ["user_id", "post_id"],
     **{
         (f"{kind}.{change}", 1): ["user_id", "post_id"]
-        for kind in ("like", "bookmark")
+        for kind in ("like", "bookmark", "repost")
         for change in ("added", "removed")
     },
     **{
@@ -200,7 +200,8 @@ TABLES: dict[str, tuple[tuple[str, ...], list[str]]] = {
         + ["p.slot_index", "p.match_reason", "p.is_personalized"],
     ),
     "reactions": (
-        ("like.added", "like.removed", "bookmark.added", "bookmark.removed"),
+        ("like.added", "like.removed", "bookmark.added", "bookmark.removed")
+        + ("repost.added", "repost.removed"),
         ["event_id", "event_seq", "occurred_at"]
         + ["split(event_type, '[.]')[0] AS reaction_type"]
         + ["event_type LIKE '%.added' AS is_added", "p.user_id", "p.post_id", "p.impression_id"],

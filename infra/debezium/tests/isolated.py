@@ -8,7 +8,7 @@ MariaDB 10.11.14(binlog ROW) → Java 17 + Kafka Connect 3.9.2 + Debezium MariaD
   DEBEZIUM_PLUGIN=<debezium-connector-mariadb 3.2.7.Final 플러그인 경로> \\
   tests/backend/.venv/bin/python infra/debezium/tests/isolated.py
 
-infra/debezium/target/outbox-wire-1.3.0.jar를 먼저 빌드한다(README). 기준 행은
+infra/debezium/target/outbox-wire-1.4.0.jar를 먼저 빌드한다(README). 기준 행은
 src/test/resources/tmi/wire-cases.json이며, 백엔드 ORM으로 저장한 뒤 다시 읽은 행에 Python 발행기의
 message()를 적용한 값과 Connect가 보낸 레코드를 토픽·키·헤더·값 바이트 단위로 비교한다.
 """
@@ -28,7 +28,7 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
-JAR = ROOT / "infra/debezium/target/outbox-wire-1.3.0.jar"
+JAR = ROOT / "infra/debezium/target/outbox-wire-1.4.0.jar"
 CASES = json.loads(
     (ROOT / "infra/debezium/src/test/resources/tmi/wire-cases.json").read_text(encoding="utf-8")
 )

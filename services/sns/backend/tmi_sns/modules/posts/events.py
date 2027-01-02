@@ -1,4 +1,4 @@
-"""글·댓글·북마크 이벤트 (docs/design/event-log.md).
+"""글·댓글·북마크·리포스트 이벤트 (docs/design/event-log.md).
 
 받는 쪽(검색 색인, MongoDB)이 MariaDB를 다시 읽지 않도록 바뀐 뒤의 내용 전체를 담는다.
 대상 행을 잠근 뒤에 호출해야 이벤트 번호 순서가 실제로 바뀐 순서와 같다.
@@ -64,6 +64,15 @@ class BookmarkAddedPayload(BookmarkPayload):
     impression_id: UUID | None = None
 
 
+class RepostPayload(Payload):
+    user_id: int
+    post_id: int
+
+
+class RepostAddedPayload(RepostPayload):
+    impression_id: UUID | None = None
+
+
 def seen(impression_id: UUID | None) -> dict[str, str]:
     """번호가 없으면 빈 값도 넣지 않는다. 형식이 바뀌기 전의 컨슈머가 격리한다."""
     return {"impression_id": str(impression_id)} if impression_id else {}
@@ -112,4 +121,11 @@ def record_bookmark(
     db: Session, event_type: str, user_id: int, post_id: int, impression_id: UUID | None = None
 ) -> None:
     payload = BookmarkPayload(user_id=user_id, post_id=post_id)
+    write_event(db, event_type, "post", post_id, payload.model_dump() | seen(impression_id))
+
+
+def record_repost(
+    db: Session, event_type: str, user_id: int, post_id: int, impression_id: UUID | None = None
+) -> None:
+    payload = RepostPayload(user_id=user_id, post_id=post_id)
     write_event(db, event_type, "post", post_id, payload.model_dump() | seen(impression_id))

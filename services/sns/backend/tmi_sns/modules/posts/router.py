@@ -4,7 +4,7 @@ from tmi_sns.common.deps import ActiveUser, CurrentUser, Db, OptionalUser
 from tmi_sns.common.ratelimit import limiter
 from tmi_sns.core.errors import AppError
 from tmi_sns.core.pagination import DEFAULT_LIMIT, Limit
-from tmi_sns.modules.posts import bookmarks, comments, hidden, service
+from tmi_sns.modules.posts import bookmarks, comments, hidden, reposts, service
 from tmi_sns.modules.posts.schemas import (
     CommentCreate,
     CommentPage,
@@ -90,6 +90,19 @@ def bookmark_post(post_id: int, user: CurrentUser, db: Db, seen: Reaction | None
 @router.delete("/{post_id}/bookmark", **NO_CONTENT)
 def unbookmark_post(post_id: int, user: CurrentUser, db: Db) -> None:
     bookmarks.remove(db, post_id, user)
+
+
+# ---- 리포스트 (#729) ----
+
+
+@router.put("/{post_id}/repost", **NO_CONTENT)
+def repost(post_id: int, user: ActiveUser, db: Db, seen: Reaction | None = None) -> None:
+    reposts.add(db, post_id, user, seen and seen.impression_id)
+
+
+@router.delete("/{post_id}/repost", **NO_CONTENT)
+def undo_repost(post_id: int, user: CurrentUser, db: Db) -> None:
+    reposts.remove(db, post_id, user)
 
 
 # ---- 관심 없음 (REC-F3) ----

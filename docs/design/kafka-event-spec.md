@@ -202,6 +202,7 @@ Kafka는 **한 파티션 안에서만** 순서를 지킵니다. 그래서 순서
 | `like.added`, `like.removed` | Outbox | `user_id`, `post_id` |
 | `follow.created`, `follow.removed` | Outbox | `follower_id`, `followee_id` |
 | `bookmark.added`, `bookmark.removed` | Outbox | `user_id`, `post_id`. 새로 추가 |
+| `repost.added`, `repost.removed` | Outbox | `user_id`, `post_id` |
 | [`feed.served`](../../contracts/events/feed.served.v1.json) | FastAPI | `user_id`, `feed_request_id`, `ranker_version`, `first_position`, `post_ids`, `candidate_sources` |
 | [`post.not_interested`](../../contracts/events/post.not_interested.v1.json), [`post.interest_restored`](../../contracts/events/post.interest_restored.v1.json) | [FastAPI](../../services/sns/backend/tmi_sns/modules/posts/hidden.py) | `user_id`, `post_id`. 관심 없음 표시에는 `impression_id`를 추가할 수 있습니다. |
 | `search.completed` | FastAPI | `user_id`, `search_id`, `keyword_id`, `scope`, `result_count`, `latency_ms` |

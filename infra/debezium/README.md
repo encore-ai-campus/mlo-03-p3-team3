@@ -19,6 +19,7 @@ MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환
 | --- | --- | --- | --- |
 | `tmi.activity.recorded.v1` | 화면 측정, 검색, 광고(`activity_event`로 저장한 원래 메시지) | `user_id`의 10진 문자열. 비회원은 Kafka null | 지정 |
 | `tmi.activity.recorded.v1` | 좋아요, 북마크 / 팔로우 | `user_id` / `follower_id` | 지정 |
+| `tmi.activity.recorded.v1` | 리포스트 | `user_id` | 전체 |
 | `tmi.comments.changed.v1` | `comment.*` v2 | `post_id` | 지정 |
 | `tmi.chat.changed.v1` | `message.*` | `room_id` | 지정(v1), 전체 |
 | `tmi.posts.changed.v1` | `post.*` v2 (`created`, `updated`, `deleted`, `hidden`, `restored`, `captured`) | `post_id` | 전체 |
@@ -40,10 +41,10 @@ MariaDB 커넥터는 `tmi.event_outbox`의 신규 INSERT만 읽습니다. 변환
 
 ```sh
 mvn -B -ntp -f infra/debezium/pom.xml clean package
-(cd infra/debezium/target && sha256sum outbox-wire-1.3.0.jar > outbox-wire-1.3.0.jar.sha256)
+(cd infra/debezium/target && sha256sum outbox-wire-1.4.0.jar > outbox-wire-1.4.0.jar.sha256)
 ```
 
-빌드 커밋, JAR과 SHA256 파일을 운영 담당자에게 함께 전달합니다. 운영 호스트의 설치 대기 디렉터리에서 `sha256sum -c outbox-wire-1.3.0.jar.sha256`을 실행합니다. 기존 `plugin.path`에서 **MariaDB 3.2.7.Final JAR과 같은 플러그인 디렉터리**에 이 JAR을 배치합니다. 같은 클래스의 이전 JAR은 `plugin.path` 밖으로 옮기고, 디렉터리와 JAR은 Connect 계정에 읽기 권한만 줍니다. 기존 Connect 설정과 플러그인 디렉터리는 배치 전에 백업합니다.
+빌드 커밋, JAR과 SHA256 파일을 운영 담당자에게 함께 전달합니다. 운영 호스트의 설치 대기 디렉터리에서 `sha256sum -c outbox-wire-1.4.0.jar.sha256`을 실행합니다. 기존 `plugin.path`에서 **MariaDB 3.2.7.Final JAR과 같은 플러그인 디렉터리**에 이 JAR을 배치합니다. 같은 클래스의 이전 JAR은 `plugin.path` 밖으로 옮기고, 디렉터리와 JAR은 Connect 계정에 읽기 권한만 줍니다. 기존 Connect 설정과 플러그인 디렉터리는 배치 전에 백업합니다.
 
 기존 systemd 유닛의 `LoadCredential`, Connect 워커에 등록된 FileConfigProvider의 별칭과 허용 경로를 확인합니다. 아래는 유닛 이름 `kafka-connect.service`, 별칭 `file`을 가정한 예입니다. 기존 credential 항목과 provider는 보존합니다.
 

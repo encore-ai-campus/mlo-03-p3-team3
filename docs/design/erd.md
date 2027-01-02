@@ -189,6 +189,8 @@ erDiagram
   posts ||--o{ media_assets : "attaches"
   users ||--o{ bookmarks : "saves"
   posts ||--o{ bookmarks : "saved"
+  users ||--o{ reposts : "reposts"
+  posts ||--o{ reposts : "reposted"
   users ||--o{ hidden_posts : "hides"
   posts ||--o{ hidden_posts : "hidden by"
 
@@ -255,6 +257,11 @@ erDiagram
     bigint post_id PK,FK
     datetime created_at
   }
+  reposts {
+    bigint user_id PK,FK
+    bigint post_id PK,FK
+    datetime created_at
+  }
   hidden_posts {
     bigint user_id PK,FK
     bigint post_id PK,FK
@@ -271,6 +278,7 @@ erDiagram
 | post_hashtags | U12 | PK(post_id, hashtag_id), IDX(hashtag_id, post_id) | 글을 수정하면 이 행들을 다시 계산합니다. 한 글에 최대 5개입니다. |
 | media_assets | U08·U22 | UK(storage_key), IDX(post_id, sort_order), IDX(owner_id, status) | 파일은 공유 저장소(NFS 또는 객체 저장소)에 두고 DB에는 키만 저장합니다. 한 글에 이미지 최대 4장입니다(앱 검사). |
 | bookmarks | U21 (P1) | PK(user_id, post_id), IDX(user_id, created_at) | 본인만 조회합니다. |
+| reposts | 추천 피드(#729) | PK(user_id, post_id), IDX(user_id, created_at), IDX(post_id) | 남의 글을 내 팔로워에게 다시 보여 줍니다. 내 글과 광고 글은 안 됩니다. 취소하면 행을 지웁니다. |
 | hidden_posts | 추천 피드 | PK(user_id, post_id), IDX(post_id) | 회원이 관심 없음을 누른 글입니다. 그 회원의 추천에서만 빼고, 취소하면 행을 지웁니다. 운영자가 숨긴 글(`posts.status = 'hidden'`)과 다릅니다. |
 
 신규 설치 시 `posts.author_id`는 필수이며 `users.id`를 참조한다. 작성자 없는 게시글은 저장할 수 없다.
