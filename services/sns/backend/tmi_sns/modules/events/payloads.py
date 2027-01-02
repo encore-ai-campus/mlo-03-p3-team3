@@ -104,7 +104,7 @@ class FeedServedPayload(Payload):
     ranker_version: str
     first_position: int
     post_ids: list[int]
-    candidate_sources: list[Literal["popular", "following", "discovery"]]
+    candidate_sources: list[Literal["popular", "following", "discovery", "repost"]]
 
 
 class AdHiddenPayload(Payload):

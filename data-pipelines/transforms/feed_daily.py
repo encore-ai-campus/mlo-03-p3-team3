@@ -9,6 +9,7 @@
 from collections.abc import Iterator
 from datetime import date, timedelta
 
+from ad_mart import widened
 from daily import FAKE_IDS, SIMULATED, fake, yesterday
 from db_daily import HASHTAGS, MEDIA, POSTS
 from lake import CLEAN, MART, Lake, run_days
@@ -23,8 +24,8 @@ REACT_MINUTES = 30  # 노출 뒤 이 안의 반응만 그 노출에 붙인다.
 INTEREST_DAYS = 28
 INTERESTED_MS = 5000
 SKIPPED_MS = 500
-# 노출 한 번에서 얻는 관심 점수. 5초 이상 보기, 좋아요, 더 큰 반응(북마크, 댓글, 팔로우)을 더하고
-# 1점을 넘지 않는다. 비율은 우리가 정한 값이다. 인스타그램은 반응마다 무게가 다르다고만 밝혔다.
+# 노출 한 번에서 얻는 관심 점수. 5초 이상 보기, 좋아요, 더 큰 반응(북마크, 댓글, 팔로우, 리포스트)을
+# 더하고 1점을 넘지 않는다. 비율은 우리가 정한 값이다. 인스타그램은 반응마다 무게가 다르다고만 밝혔다.
 WATCHED_POINT, LIKE_POINT, STRONG_POINT = 0.25, 0.5, 1
 SOURCE_TAG = "aihub한국어sns5000"  # 주제가 아니라 글을 가져온 곳을 적은 태그
 EXPOSURES = f"{CLEAN}/post_exposures"
@@ -41,6 +42,7 @@ ADDED = {
     "reactions": {"impression_id": "STRING"},
     "comment_changes": {"impression_id": "STRING"},
 }
+ADDED_FACT = {"is_reposted": "BOOLEAN"}
 NEW_TABLES = {
     "feed_served": "occurred_at TIMESTAMP, feed_request_id STRING, ranker_version STRING, "
     "post_id BIGINT, candidate_source STRING",
@@ -130,7 +132,8 @@ WITH kept AS (
 ), did AS (
   SELECT impression_id, bool_or(kind = 'detail') AS opened, bool_or(kind = 'like') AS liked,
          bool_or(kind = 'bookmark') AS bookmarked, bool_or(kind = 'comment') AS commented,
-         bool_or(kind = 'follow') AS followed, bool_or(kind = 'hide') AS hid
+         bool_or(kind = 'follow') AS followed, bool_or(kind = 'hide') AS hid,
+         bool_or(kind = 'repost') AS reposted
   FROM kept GROUP BY impression_id
 ), watched AS (
   SELECT impression_id, sum(covered_ms) / nullif(sum(duration_ms), 0) AS ratio
@@ -152,6 +155,7 @@ SELECT e.impression_id, e.feed_request_id, e.user_id, e.post_id, e.author_id, e.
             -- 보이기 시작한 시각을 보내는 화면부터 추천 피드에 관심 없음 버튼이 있다.
             WHEN e.user_id IS NOT NULL AND e.surface = 'home_recommended'
              AND e.recorded_at IS NOT NULL THEN false END AS is_not_interested,
+       {{added}},
        e.is_copied, e.dt
 FROM seen e
 LEFT JOIN did d ON d.impression_id = e.impression_id
@@ -169,15 +173,20 @@ WHERE e.reason IS NULL
             ("commented", "is_commented"),
             ("followed", "is_author_followed"),
         )
-    )
+    ),
+    # 나중에 더한 열은 맨 뒤에 둔다. 하이브 목록은 뒤에 더한 열만 따라간다.
+    added="CASE WHEN e.user_id IS NOT NULL AND e.is_feed THEN coalesce(d.reposted, false) END "
+    "AS is_reposted",
 )
 # 회원이 홈 피드에서 글을 본 한 번과 그 점수. user_interest_live도 이 규칙으로 센다.
 MINE_SQL = f"""
-  SELECT *, (is_interested OR is_liked OR is_bookmarked OR is_commented OR is_author_followed)
+  SELECT *, (is_interested OR is_liked OR is_bookmarked OR is_commented OR is_author_followed
+             OR coalesce(is_reposted, false))
             AND NOT coalesce(is_not_interested, false) AS liked_it,
          CASE WHEN is_not_interested THEN 0
               ELSE least(1, if(is_interested, {WATCHED_POINT}, 0) + if(is_liked, {LIKE_POINT}, 0)
-                + if(is_bookmarked OR is_commented OR is_author_followed, {STRONG_POINT}, 0))
+                + if(is_bookmarked OR is_commented OR is_author_followed
+                     OR coalesce(is_reposted, false), {STRONG_POINT}, 0))
          END AS points
   FROM recent WHERE user_id IS NOT NULL AND surface LIKE 'home%'
 """
@@ -360,7 +369,7 @@ def build_dims(spark, lake: Lake, engine: Engine, day: date, copied: date) -> di
 
 def build_interest(spark, lake: Lake, engine: Engine, day: date) -> int:
     span = days_between(day - timedelta(days=INTEREST_DAYS - 1), day)
-    lake.read(FACT, span).createOrReplaceTempView("recent")
+    widened(lake, FACT, span, ADDED_FACT).createOrReplaceTempView("recent")
     tags = day if lake.has(HASHTAGS, day) else latest(lake, HASHTAGS, yesterday())
     lake.read(HASHTAGS, [tags]).createOrReplaceTempView("post_tags")
     lake.write(spark.sql(INTEREST_SQL), INTEREST, day)

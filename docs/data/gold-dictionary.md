@@ -95,6 +95,7 @@
 | `max_visible_ratio`, `video_covered_ratio` | DECIMAL(5,4) | 가장 많이 보인 비율, 동영상에서 본 비율. 0~1 |
 | `is_interested`, `is_skipped` | BOOLEAN | 5초 이상 봤는지, 0.5초보다 짧은지 |
 | `is_detail_opened`, `is_liked`, `is_bookmarked`, `is_commented`, `is_author_followed`, `is_not_interested` | BOOLEAN | 노출 뒤 30분 안에 한 행동 |
+| `is_reposted` | BOOLEAN | 노출 뒤 30분 안에 리포스트했는지. 이 열이 생기기 전에 만든 날짜는 비어 있음 |
 
 ### `mart.user_interest_daily`
 

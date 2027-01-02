@@ -84,6 +84,17 @@ def reposted_post_ids(db: Session, viewer: User | None, post_ids: list[int]) -> 
     )
 
 
+def repost_counts(db: Session, post_ids: list[int]) -> dict[int, int]:
+    if not post_ids:
+        return {}
+    rows = db.execute(
+        select(Repost.post_id, func.count())
+        .where(Repost.post_id.in_(post_ids))
+        .group_by(Repost.post_id)
+    )
+    return {post_id: count for post_id, count in rows}
+
+
 def edited_post_ids(db: Session, posts: list[Post]) -> set[int]:
     versions = {post.id: post.version for post in posts if post.version > 1}
     if not versions:
@@ -121,6 +132,7 @@ def to_detail(db: Session, post: Post, viewer: User | None) -> PostDetail:
         liked_by_me=post.id in liked_post_ids(db, viewer, [post.id]),
         bookmarked_by_me=post.id in bookmarked_post_ids(db, viewer, [post.id]),
         reposted_by_me=post.id in reposted_post_ids(db, viewer, [post.id]),
+        repost_count=repost_counts(db, [post.id]).get(post.id, 0),
         is_mine=viewer is not None and post.author_id == viewer.id,
         status=post.status,
         is_edited=post.id in edited_post_ids(db, [post]),
@@ -135,6 +147,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
     liked = liked_post_ids(db, viewer, ids)
     bookmarked = bookmarked_post_ids(db, viewer, ids)
     reposted = reposted_post_ids(db, viewer, ids)
+    reposts = repost_counts(db, ids)
     edited = edited_post_ids(db, posts)
     thumbnails = media_service.thumbnails(
         db, ids, [post.id for post in posts if post.status == "ad"]
@@ -160,6 +173,7 @@ def to_summaries(db: Session, posts: list[Post], viewer: User | None) -> list[Po
                 liked_by_me=post.id in liked,
                 bookmarked_by_me=post.id in bookmarked,
                 reposted_by_me=post.id in reposted,
+                repost_count=reposts.get(post.id, 0),
                 status=post.status,
                 is_edited=post.id in edited,
                 created_at=post.created_at,
@@ -412,6 +426,32 @@ def posts_by_author(
         return PostPage(items=[], next_cursor=None)
     stmt = select(Post).where(Post.author_id == author.id, Post.status == "active")
     return page_of(db, stmt, viewer, limit, cursor)
+
+
+def reposts_by_user(
+    db: Session, user: User, viewer: User | None, limit: int, cursor: str | None
+) -> PostPage:
+    """프로필의 리포스트 탭. 최근에 리포스트한 순서이고 누구나 본다. 정지된 동안은 본인만 본다."""
+    mine = viewer is not None and viewer.id == user.id
+    hidden = blocked_user_ids(db, viewer.id if viewer else None)
+    if user.id in hidden or (user.is_suspended(utcnow()) and not mine):
+        return PostPage(items=[], next_cursor=None)
+    stmt = (
+        select(Post, Repost.created_at)
+        .join(Repost, Repost.post_id == Post.id)
+        .where(Repost.user_id == user.id, Post.status == "active", Post.author_id.not_in(hidden))
+    )
+    condition = older_than(Repost.created_at, Repost.post_id, cursor)
+    if condition is not None:
+        stmt = stmt.where(condition)
+    rows = list(
+        db.execute(
+            stmt.order_by(Repost.created_at.desc(), Repost.post_id.desc()).limit(limit + 1)
+        ).unique()
+    )
+    page, next_cursor = split_page(rows, limit, key=lambda row: (row[1], row[0].id))
+    posts = [row[0] for row in page]
+    return PostPage(items=to_summaries(db, posts, viewer), next_cursor=next_cursor)
 
 
 def count_newer(db: Session, viewer: User | None, since_id: int, author_ids=None) -> int:

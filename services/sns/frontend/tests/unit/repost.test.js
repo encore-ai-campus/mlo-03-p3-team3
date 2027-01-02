@@ -121,9 +121,25 @@ it('리포스트한 사람을 글 위에 적고 글쓴이는 그대로 둔다', 
   expect(html).toContain('href="#/profile/writer"')
 })
 
+it('프로필의 리포스트 탭은 그 회원의 목록을 읽고, 내 탭에서는 취소한 글을 바로 뺀다', async () => {
+  const view = () => import('../../src/views/profile/ProfileView.vue')
+  for (const [handle, left] of [['me', [4]], ['friend', [3, 4]]]) {
+    const { state } = await open(view, { handle })
+    state.show('reposts')
+    await vi.waitFor(() => expect(state.loading.value).toBe(false))
+    expect(calls.at(-1)).toEqual(['GET', `/api/users/${handle}/reposts`])
+    state.list.value = [post({ reposted_by_me: true }), post({ id: 4, reposted_by_me: true })]
+    state.list.value[0].reposted_by_me = false
+    expect(state.shown.value.map(item => item.id)).toEqual(left)
+    // 저장에 실패해 되돌아오면 제자리에 다시 나온다.
+    state.list.value[0].reposted_by_me = true
+    expect(state.shown.value.map(item => item.id)).toEqual([3, 4])
+  }
+})
+
 it('내 저장됨 탭에서는 저장을 취소한 글을 바로 빼고, 실패하면 제자리에 되돌린다', async () => {
   const { state } = await open(() => import('../../src/views/profile/ProfileView.vue'), { handle: 'me' })
-  state.show(true)
+  state.show('saved')
   await vi.waitFor(() => expect(state.loading.value).toBe(false))
   state.list.value = [post({ bookmarked_by_me: true }), post({ id: 4, bookmarked_by_me: true })]
   state.list.value[0].bookmarked_by_me = false

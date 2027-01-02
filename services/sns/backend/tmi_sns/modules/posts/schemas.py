@@ -79,6 +79,7 @@ class PostDetail(PostResponse):
     liked_by_me: bool = False
     bookmarked_by_me: bool = False
     reposted_by_me: bool = False
+    repost_count: int = 0
     is_mine: bool
     status: str
     is_edited: bool
@@ -105,6 +106,9 @@ class PostSummary(BaseModel):
     liked_by_me: bool = False
     bookmarked_by_me: bool = False
     reposted_by_me: bool = False
+    repost_count: int = 0
+    # 내가 팔로우한 회원 가운데 가장 최근에 리포스트한 사람. 추천 피드에서만 채운다.
+    reposted_by: UserSummary | None = None
     # 작성 글 목록에서 본인에게만 hidden이 보인다. 그 밖의 목록은 항상 active.
     status: str = "active"
     is_edited: bool

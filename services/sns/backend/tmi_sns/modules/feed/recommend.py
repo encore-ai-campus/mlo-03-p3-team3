@@ -16,11 +16,12 @@ from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any, NamedTuple
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tmi_sns.common.event_log import log_event
+from tmi_sns.common.schemas import UserSummary
 from tmi_sns.core.config import settings
 from tmi_sns.core.pagination import MAX_CURSOR_IDS, decode_extra, decode_ids, encode_ids
 from tmi_sns.db.base import utcnow
@@ -28,11 +29,11 @@ from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.feed import interest
 from tmi_sns.modules.feed.related import related_tags
 from tmi_sns.modules.posts.hidden import hidden_post_ids
-from tmi_sns.modules.posts.models import Post, PostHashtag
+from tmi_sns.modules.posts.models import Post, PostHashtag, Repost
 from tmi_sns.modules.posts.schemas import PostPage
 from tmi_sns.modules.posts.service import ranked_page
 from tmi_sns.modules.social.models import Follow
-from tmi_sns.modules.social.service import blocked_user_ids
+from tmi_sns.modules.social.service import blocked_user_ids, summary
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +43,14 @@ SLOTS = "IFTPFTIIFTIFTIIFTIFD"
 # 후보가 모자라면 다음 순서로 채운다.
 # 관심 태그의 글이 모자라면 이어진 태그(R)의 글을 먼저 쓴다.
 # 관심을 모르면 T와 R이 비어, T는 D와, I는 P와 똑같이 움직인다.
-FALLBACK = {"P": "PDF", "F": "FPD", "D": "DPF", "T": "TRDPF", "I": "TRPDF"}
-SOURCES = {"P": "popular", "F": "following", "D": "discovery"}
+# 팔로우 자리는 팔로우한 사람이 쓴 글이 먼저고, 남는 자리에만 그 사람이 리포스트한 글(S)을 쓴다.
+FALLBACK = {"P": "PDF", "F": "FSPD", "D": "DPF", "T": "TRDPF", "I": "TRPDF"}
+SOURCES = {"P": "popular", "F": "following", "D": "discovery", "S": "repost"}
 # 관심 태그 하나는 이어지는 20자리에 이만큼만 나온다. 같은 관심 태그의 글은 붙여 놓지 않는다.
 SAME_TAG_LIMIT = 4
 # 자리나 후보를 고르는 규칙을 바꾸면 숫자를 올린다. 기록을 규칙별로 나누는 기준이다.
 # 관심을 반영하지 않으면 slots-1과 결과가 같다. 관심 규칙은 뒤에 붙는 interest로 구분한다.
-RULES = "slots-3"
+RULES = "slots-4"
 
 POPULAR_DAYS = 7
 POPULAR_SIZE = 500
@@ -82,7 +84,7 @@ class Listing(NamedTuple):
     request_id: str
     version: str
     position: int  # 이 쪽 첫 글의 순서. 1부터
-    sources: str  # 남은 글마다 실제로 꺼낸 후보(P, F, D)
+    sources: str  # 남은 글마다 실제로 꺼낸 후보(P, F, D, S)
 
 
 class Recommended(NamedTuple):
@@ -230,6 +232,63 @@ def _following(db: Session, viewer: User | None) -> list[Candidate]:
     )
 
 
+def _from_followees(viewer: User, hidden: set[int]):
+    """내가 팔로우한 회원의 리포스트만 남기는 조건. 차단 관계와 탈퇴·정지된 회원은 뺀다."""
+    # 정지 기간이 지난 회원은 활성으로 본다(User.is_suspended와 같다).
+    allowed = or_(
+        User.status == "active",
+        and_(User.status == "suspended", User.suspended_until <= utcnow()),
+    )
+    return (
+        Repost.user_id.in_(select(Follow.followee_id).where(Follow.follower_id == viewer.id)),
+        Repost.user_id.in_(select(User.id).where(allowed)),
+        Repost.user_id.not_in(hidden),
+    )
+
+
+def _reposted(db: Session, viewer: User | None, hidden: set[int]) -> list[Candidate]:
+    """팔로우한 회원이 리포스트한 글. 새로움은 가장 최근에 리포스트한 시각으로 센다."""
+    if viewer is None:
+        return []
+    reposted_at = func.max(Repost.created_at).label("reposted_at")
+    newest = (
+        select(Repost.post_id, reposted_at)
+        .join(Post, Post.id == Repost.post_id)
+        .where(
+            *_from_followees(viewer, hidden),
+            Post.status == "active",
+            Post.author_id.not_in(hidden | {viewer.id}),
+        )
+        .group_by(Repost.post_id)
+        .order_by(reposted_at.desc(), Repost.post_id.desc())
+        .limit(FOLLOWING_SIZE)
+        .subquery()
+    )
+    return _candidates(
+        db.execute(
+            select(*_COLUMNS[:-1], newest.c.reposted_at.label("created_at")).join(
+                newest, newest.c.post_id == Post.id
+            )
+        )
+    )
+
+
+def _reposters(
+    db: Session, viewer: User | None, hidden: set[int], ids: list[int]
+) -> dict[int, UserSummary]:
+    """글마다 가장 최근에 리포스트한, 내가 팔로우한 회원."""
+    if viewer is None or not ids:
+        return {}
+    rows = db.execute(
+        select(Repost.post_id, User)
+        .join(User, User.id == Repost.user_id)
+        .where(Repost.post_id.in_(ids), *_from_followees(viewer, hidden))
+        .order_by(Repost.created_at, Repost.user_id)
+    )
+    latest = {post_id: user for post_id, user in rows}
+    return {post_id: summary(user) for post_id, user in latest.items()}
+
+
 def _popular_in_my_tags(db: Session, taste: interest.Taste) -> list[Candidate]:
     """평소보다 관심 있게 본 태그의 글 가운데 반응이 많고 아직 보지 않은 글."""
     tags = [tag for tag, score in taste.tags.items() if score > 0]
@@ -358,7 +417,9 @@ def arrange(
         if recent:
             avoid |= recent[-1]
         names = FALLBACK[SLOTS[len(order) % len(SLOTS)]]
-        for name, skip in [(n, avoid) for n in names] + [(n, set()) for n in names if avoid]:
+        tries = [(n, avoid) for n in names] + [(n, set()) for n in names if avoid]
+        # 다른 글이 하나도 없으면 어느 자리든 리포스트를 쓴다. 목록이 비거나 일찍 끝나지 않게 한다.
+        for name, skip in [*tries, ("S", set())]:
             post_id = _take(pools.get(name, []), order, tags, skip)
             if post_id is not None:
                 # 관심 태그에서 찾은 새 글도 기록에는 발굴로 남긴다.
@@ -404,10 +465,15 @@ def _page(
     page = ranked_page(db, ids, viewer, hidden, limit)
     # 목록을 받은 뒤 다른 화면에서 관심 없음을 눌렀을 수 있다.
     page.items = [item for item in page.items if item.id not in unwanted]
+    reposters = _reposters(db, viewer, hidden, [item.id for item in page.items])
+    for item in page.items:
+        item.reposted_by = reposters.get(item.id)
     if listing is None:
         return Recommended(page, None)
     request_id, version, position, sources = listing
     source_of = dict(zip(ids[:limit], sources, strict=False))
+    # 리포스트 때문에 나온 글은 그 사이 리포스트를 취소했으면 나올 까닭이 없다.
+    page.items = [i for i in page.items if source_of[i.id] != "S" or i.reposted_by]
     # 그 사이 지워지거나 숨은 글은 빠진다. 화면에 보이는 순서대로 센다.
     shown = [item.id for item in page.items]
     page.next_cursor = encode_ids(
@@ -459,12 +525,17 @@ def recommended(
     tags, near = _taste_tags(db, taste)
     popular = popular_cache.get(db)
     shared = {c.id for c in popular}
+    following = _following(db, viewer)
+    followed = {c.id for c in following}
+    reposts = {c.id: c for c in _reposted(db, viewer, hidden)}
     pools = {
         "P": popular + [c for c in _popular_in_my_tags(db, taste) if c.id not in shared],
-        "F": _following(db, viewer),
+        # 리포스트도 된 글은 리포스트한 시각으로 새로움을 센다.
+        "F": [reposts.get(c.id, c) for c in following],
         "D": _discovery(db, rng),
         "T": _new_in_tags(db, tags, taste.seen, TASTE_NEW_PER_TAG),
         "R": _new_in_tags(db, near, taste.seen, RELATED_NEW_PER_TAG),
+        "S": [c for c in reposts.values() if c.id not in followed],
     }
     # 인기 후보는 모든 회원이 같이 쓰므로 회원마다 다른 값은 여기서 곱한다.
     authors = {c.id: c.author_id for items in pools.values() for c in items}

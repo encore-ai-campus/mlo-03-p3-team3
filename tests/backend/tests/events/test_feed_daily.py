@@ -60,6 +60,10 @@ def like(at: datetime, added: bool = True, **payload) -> dict:
     return message(f"like.{'added' if added else 'removed'}", at, **{"post_id": 1} | payload)
 
 
+def repost(at: datetime, added: bool = True, **payload) -> dict:
+    return message(f"repost.{'added' if added else 'removed'}", at, **{"post_id": 1} | payload)
+
+
 class Feed:
     def __init__(self, spark, root, monkeypatch):
         self.spark, self.store = spark, lake.Lake(spark, root)
@@ -364,6 +368,60 @@ def test_stronger_reactions_give_more_points(feed):
     feed.run()
     rows = feed.store.read(job.INTEREST, [DAY]).where("interest_type = 'author'").collect()
     assert [float(r.interest_points) for r in rows] == [2.0]
+
+
+def test_a_repost_gives_one_point_like_a_bookmark(feed):
+    hours = [NOON + timedelta(hours=n) for n in range(4)]
+    feed.events(
+        shown("only", hours[0], ms=900),
+        repost(hours[0] + seconds(1)),  # 리포스트만: 1점
+        shown("all", hours[1]),
+        like(hours[1] + seconds(1)),
+        repost(hours[1] + seconds(2)),
+        message("bookmark.added", hours[1] + seconds(3), post_id=1),  # 모두 더해도 1점
+        shown("undone", hours[2], ms=900),
+        repost(hours[2] + seconds(1), event_seq=9001),
+        repost(hours[2] + seconds(2), added=False, event_seq=9002),  # 취소했으면 0점
+        shown("none", hours[3], ms=900),
+        shown("guest", hours[3], user_id=None),
+    )
+    feed.run()
+    fact = feed.fact()
+
+    assert {name: row["is_reposted"] for name, row in fact.items()} == {
+        "only": True,
+        "all": True,
+        "undone": False,
+        "none": False,
+        "guest": None,
+    }
+    feed.spark.createDataFrame(
+        feed.store.read(job.FACT, [DAY]).collect(), feed.store.read(job.FACT, [DAY]).schema
+    ).createOrReplaceTempView("recent")
+    rows = feed.spark.sql(job.MINE_SQL).collect()
+    assert {r.impression_id: (float(r.points), r.liked_it) for r in rows} == {
+        "only": (1.0, True),
+        "all": (1.0, True),
+        "undone": (0.0, False),
+        "none": (0.0, False),
+    }
+
+
+def test_days_saved_before_reposts_are_still_counted(feed):
+    """리포스트 열이 없는 날도 28일 관심에 전과 같이 들어간다."""
+    feed.events(shown("a"), like(NOON + seconds(1)), shown("b", NOON + timedelta(days=1)))
+    feed.run()
+    old = feed.store.read(job.FACT, [DAY]).drop("is_reposted", "dt").localCheckpoint()
+    feed.store.write(old, job.FACT, DAY)
+
+    def points():
+        rows = feed.store.read(job.INTEREST, [NEXT]).where("interest_type = 'author'").collect()
+        return [(r.impression_count, float(r.interest_points)) for r in rows]
+
+    before = points()
+    job.build_interest(feed.spark, feed.store, None, NEXT)
+    assert points() == before == [(2, 1.0)]
+    job.build_interest(feed.spark, feed.store, None, DAY)  # 그 열이 있는 날이 하나도 없다.
 
 
 def test_dimensions_hold_the_current_values(feed):

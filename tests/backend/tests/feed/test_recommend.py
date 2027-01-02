@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import event, select, text, update
+from sqlalchemy import delete, event, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,8 @@ from tmi_sns.core.pagination import encode_ids
 from tmi_sns.db.base import utcnow
 from tmi_sns.modules.accounts.models import User
 from tmi_sns.modules.feed import recommend
-from tmi_sns.modules.posts.models import Post
+from tmi_sns.modules.posts.models import Post, Repost
+from tmi_sns.modules.social.models import Block
 
 DWELL_SQL = Path(__file__).resolve().parents[4] / "database/migrations/017_post_dwell_daily.sql"
 
@@ -245,7 +246,7 @@ def test_every_page_records_what_was_shown_and_why(
         assert payload["post_ids"] == [item["id"] for item in page["items"]]
         assert payload["first_position"] == start
         assert payload["feed_request_id"] == page["feed_request_id"]
-        assert payload["ranker_version"] == "slots-3/dwell-0"
+        assert payload["ranker_version"] == "slots-4/dwell-0"
     # 이어 받은 쪽도 같은 목록이다. 새로 들어오면 번호가 바뀐다.
     assert pages[0]["feed_request_id"] == pages[1]["feed_request_id"]
     assert read(auth_client)["feed_request_id"] != pages[0]["feed_request_id"]
@@ -451,3 +452,208 @@ def test_percent_is_checked_at_start(monkeypatch, value, ok):
     else:
         with pytest.raises(RuntimeError, match="FEED_DWELL_PERCENT"):
             load_settings()
+
+
+# ---- 팔로우한 사람의 리포스트 (#729) ----
+
+
+def user_id(session: Session, handle: str) -> int:
+    return session.scalar(select(User.id).where(User.handle == handle))
+
+
+def repost(engine, handle: str, post_id: int, hours_ago: float = 0) -> None:
+    with Session(engine) as session:
+        when = utcnow() - timedelta(hours=hours_ago)
+        session.add(Repost(user_id=user_id(session, handle), post_id=post_id, created_at=when))
+        session.commit()
+
+
+def cancel(engine, post_id: int) -> None:
+    with Session(engine) as session:
+        session.execute(delete(Repost).where(Repost.post_id == post_id))
+        session.commit()
+
+
+@pytest.fixture
+def friends(auth_client, other_client, new_client, monkeypatch):
+    """tester1이 나, tester2는 내가 팔로우한 사람, writer는 내가 모르는 글쓴이다.
+
+    무작위 발굴은 꺼서, 나온 글이 리포스트 때문인지 분명하게 한다.
+    """
+    signed_up(new_client(), "writer")
+    auth_client.put("/api/users/tester2/follow")
+    monkeypatch.setattr(recommend, "_discovery", lambda *_: [])
+    return auth_client
+
+
+def test_an_old_post_comes_in_when_a_followed_member_reposts_it(friends, client, engine, sent):
+    old, other = add_posts(engine, "writer", 2, days_old=300)
+    repost(engine, "tester2", old)
+
+    [item] = read(friends)["items"]
+
+    assert item["id"] == old and item["author"]["handle"] == "writer"
+    assert item["reposted_by"].keys() == {"handle", "nickname", "avatar_url"}
+    assert item["reposted_by"]["handle"] == "tester2"
+    assert sent[0]["payload"]["candidate_sources"] == ["repost"]
+    assert read(client)["items"] == []  # 비회원에게는 팔로우가 없다.
+
+
+def test_reposts_by_strangers_do_not_come_in(friends, engine, new_client):
+    signed_up(new_client(), "stranger")
+    [post] = add_posts(engine, "writer", 1, days_old=300)
+    repost(engine, "stranger", post)
+    assert read(friends)["items"] == []
+
+
+def test_a_post_reposted_by_many_comes_once_with_the_latest_name(friends, engine, new_client):
+    signed_up(new_client(), "tester3")
+    friends.put("/api/users/tester3/follow")
+    friends.put("/api/users/writer/follow")  # 팔로우 후보에도 있는 글이다.
+    [post] = add_posts(engine, "writer", 1, likes=3)  # 인기 후보에도 있다.
+    repost(engine, "tester2", post, hours_ago=5)
+    repost(engine, "tester3", post, hours_ago=1)
+
+    [item] = read(friends)["items"]
+
+    assert item["id"] == post and item["reposted_by"]["handle"] == "tester3"
+
+
+def test_posts_of_followed_authors_stay_following(friends, engine, sent):
+    friends.put("/api/users/writer/follow")
+    [post] = add_posts(engine, "writer", 1)
+    repost(engine, "tester2", post)
+    read(friends)
+    assert sent[0]["payload"]["candidate_sources"] == ["following"]
+
+
+def test_the_newest_reposts_are_read_first(friends, engine, monkeypatch):
+    monkeypatch.setattr(recommend, "FOLLOWING_SIZE", 2)
+    posts = add_posts(engine, "writer", 3, days_old=300)
+    for post, hours in zip(posts, (1, 9, 5), strict=True):
+        repost(engine, "tester2", post, hours_ago=hours)
+    assert set(all_ids(friends)) == {posts[0], posts[2]}
+
+
+@pytest.mark.parametrize("who", ["writer", "tester2"])
+@pytest.mark.parametrize("blocked_by_me", [True, False])
+def test_blocked_writers_and_reposters_are_left_out(friends, engine, who, blocked_by_me):
+    """팔로우가 남아 있어도 차단 관계면 글쓴이와 리포스트한 사람 모두 뺀다."""
+    [post] = add_posts(engine, "writer", 1, days_old=300)
+    repost(engine, "tester2", post)
+    with Session(engine) as session:
+        pair = [user_id(session, "tester1"), user_id(session, who)]
+        blocker, blocked = pair if blocked_by_me else pair[::-1]
+        session.add(Block(blocker_id=blocker, blocked_id=blocked))
+        session.commit()
+    assert read(friends)["items"] == []
+
+
+@pytest.mark.parametrize("status", ["hidden", "deleted", "ad"])
+def test_hidden_deleted_and_ad_posts_are_left_out(friends, engine, status):
+    [post] = add_posts(engine, "writer", 1, days_old=300)
+    repost(engine, "tester2", post)
+    with Session(engine) as session:
+        session.execute(update(Post).where(Post.id == post).values(status=status))
+        session.commit()
+    assert read(friends)["items"] == []
+
+
+def test_my_post_and_posts_i_do_not_want_are_left_out(friends, engine):
+    [mine] = add_posts(engine, "tester1", 1, days_old=300)
+    [unwanted] = add_posts(engine, "writer", 1, days_old=300)
+    repost(engine, "tester2", mine)
+    repost(engine, "tester2", unwanted)
+    friends.put(f"/api/posts/{unwanted}/hide")
+    assert read(friends)["items"] == []
+
+
+@pytest.mark.parametrize(
+    "status,days_left,shown",
+    [
+        ("withdrawn", None, False),
+        ("suspended", None, False),
+        ("suspended", 1, False),
+        ("suspended", -1, True),
+    ],
+)
+def test_withdrawn_and_suspended_reposters_are_left_out(friends, engine, status, days_left, shown):
+    """정지 기간이 지난 회원은 다시 활성으로 본다. 새 목록과 이미 받은 목록의 다음 쪽이 같다."""
+    posts = add_posts(engine, "writer", 2, days_old=300)
+    for post in posts:
+        repost(engine, "tester2", post)
+    first = read(friends, limit=1)
+    with Session(engine) as session:
+        until = None if days_left is None else utcnow() + timedelta(days=days_left)
+        session.execute(
+            update(User)
+            .where(User.handle == "tester2")
+            .values(status=status, suspended_until=until)
+        )
+        session.commit()
+    assert len(read(friends, first["next_cursor"])["items"]) == int(shown)
+    assert len(read(friends)["items"]) == 2 * int(shown)
+
+
+def test_followed_writers_come_before_reposts_and_reposts_before_the_rest(
+    friends, engine, sent, monkeypatch
+):
+    """팔로우 자리 6개: 친구가 쓴 글 2개가 먼저고, 남는 4개를 인기 글보다 리포스트로 먼저 채운다."""
+    monkeypatch.setattr(recommend, "POPULAR_PER_AUTHOR", 40)
+    written = add_posts(engine, "tester2", 2, days_old=5)
+    reposts = add_posts(engine, "writer", 9, days_old=300, likes=50)
+    add_posts(engine, "writer", 40, likes=9)
+    for post in reposts:
+        repost(engine, "tester2", post)  # 방금 리포스트해서 점수는 친구의 글보다 높다.
+
+    page = read(friends)
+
+    sources = sent[0]["payload"]["candidate_sources"]
+    places = [n for n, slot in enumerate(recommend.SLOTS) if slot == "F"]
+    assert [sources[n] for n in places] == ["following"] * 2 + ["repost"] * 4
+    assert {page["items"][n]["id"] for n in places[:2]} == set(written)
+    # 리포스트는 팔로우 자리 밖으로 나가지 않는다.
+    assert Counter(sources) == {"popular": 14, "following": 2, "repost": 4}
+
+
+def test_reposts_take_no_place_while_followed_writers_have_posts(friends, engine, sent):
+    add_posts(engine, "tester2", 30)
+    add_posts(engine, "writer", 40, likes=9)
+    for post in add_posts(engine, "writer", 9, days_old=300):
+        repost(engine, "tester2", post)
+    read(friends)
+    assert "repost" not in sent[0]["payload"]["candidate_sources"]
+
+
+def test_a_canceled_repost_goes_away(friends, engine, sent):
+    """새 목록에서도, 이미 받은 목록의 다음 쪽에서도 빠진다."""
+    posts = add_posts(engine, "writer", 3, days_old=300)
+    for post in posts:
+        repost(engine, "tester2", post)
+    first = read(friends, limit=1)
+    gone = next(post for post in posts if post != first["items"][0]["id"])
+    cancel(engine, gone)
+
+    rest = read(friends, first["next_cursor"])
+
+    left = [item["id"] for item in rest["items"]]
+    assert len(left) == 1 and gone not in left
+    assert sent[1]["payload"]["post_ids"] == left and sent[1]["payload"]["first_position"] == 2
+    assert gone not in all_ids(friends)
+
+
+def test_seen_reposts_come_after_new_ones(friends, engine, monkeypatch):
+    seen, *new = add_posts(engine, "writer", 4, days_old=300)
+    for post in (seen, *new):
+        repost(engine, "tester2", post)
+    load = recommend.interest.load
+    monkeypatch.setattr(recommend.interest, "load", lambda *args: load(*args)._replace(seen={seen}))
+    assert all_ids(friends)[-1] == seen
+
+
+def test_a_cursor_made_before_reposts_is_still_recorded(friends, engine, sent):
+    """배포 중에는 전 서버가 준 커서도 온다."""
+    ids = add_posts(engine, "writer", 2)
+    extra = {"r": str(uuid.uuid4()), "v": "slots-3/dwell-0", "n": 1, "s": "FD"}
+    assert [item["id"] for item in read(friends, encode_ids(ids, extra))["items"]] == ids
+    assert sent[0]["payload"]["candidate_sources"] == ["following", "discovery"]

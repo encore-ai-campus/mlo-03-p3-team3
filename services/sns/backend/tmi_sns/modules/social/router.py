@@ -49,6 +49,18 @@ def list_user_posts(
     return posts_service.posts_by_author(db, author, viewer, limit, cursor)
 
 
+@router.get("/users/{handle}/reposts", response_model=PostPage)
+def list_user_reposts(
+    handle: str,
+    viewer: OptionalUser,
+    db: Db,
+    limit: Limit = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> PostPage:
+    user = service.visible_user(db, handle, viewer)
+    return posts_service.reposts_by_user(db, user, viewer, limit, cursor)
+
+
 @router.get("/users/{handle}/followers", response_model=UserPage)
 def list_followers(
     handle: str,

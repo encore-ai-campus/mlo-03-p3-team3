@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 AUTHOR, DAY, ME, NEXT, NOON = batch.AUTHOR, batch.DAY, batch.ME, batch.NEXT, batch.NOON
 like, message, seconds, shown = batch.like, batch.message, batch.seconds, batch.shown
+repost = batch.repost
 feed = batch.feed  # 배치 시험의 준비를 그대로 쓴다.
 TODAY = NOON + timedelta(days=1)
 TAGS = ((1, 10, "여행"), (1, 12, feed_daily.SOURCE_TAG), (2, 10, "여행"), (2, 11, "바다"))
@@ -103,10 +104,16 @@ def test_live_counts_equal_the_batch(feed, spark, db):
         message(
             "follow.created", TODAY + timedelta(hours=5, seconds=9), follower_id=ME, followee_id=8
         ),
-        shown("hidden", TODAY + timedelta(hours=6)),
+        shown("reposted", TODAY + timedelta(hours=5, minutes=30), post_id=2),
+        like(TODAY + timedelta(hours=5, minutes=30, seconds=8), post_id=2),
+        repost(TODAY + timedelta(hours=5, minutes=30, seconds=9), post_id=2),
+        shown("canceled", TODAY + timedelta(hours=5, minutes=40), ms=900),
+        repost(TODAY + timedelta(hours=5, minutes=40, seconds=5), event_seq=9004),
+        repost(TODAY + timedelta(hours=5, minutes=40, seconds=6), added=False, event_seq=9005),
+        shown("hidden", TODAY + timedelta(hours=7)),
         message(
             "post.not_interested",
-            TODAY + timedelta(hours=6, seconds=9),
+            TODAY + timedelta(hours=7, seconds=9),
             post_id=1,
             impression_id="hidden",
         ),
@@ -143,6 +150,30 @@ def test_live_counts_equal_the_batch(feed, spark, db):
         before = total.get(tuple(key), (0, 0, 0))
         total[tuple(key)] = (before[0] + seen, before[1] + liked, before[2] + points)
     assert total == gold(NEXT)
+
+
+@pytest.mark.parametrize(
+    "kinds, visible_ms, point",
+    [
+        ({"repost"}, 300, 1),
+        ({"repost", "like", "bookmark", "comment", "follow"}, 9000, 1),
+        ({"repost", "hide"}, 9000, 0),
+    ],
+)
+def test_a_repost_is_one_point_and_never_more(kinds, visible_ms, point):
+    assert job.points(kinds, visible_ms) == point
+
+
+def test_seen_posts_can_be_read_from_days_before_reposts(feed, spark, db, monkeypatch):
+    monkeypatch.setattr(job, "utcnow", lambda: TODAY.replace(tzinfo=None))
+    feed.events(shown("a"), like(NOON + seconds(5)))
+    feed.run()
+    for day in (DAY, NEXT):
+        if feed.store.has(feed_daily.FACT, day):
+            old = feed.store.read(feed_daily.FACT, [day]).drop("is_reposted", "dt")
+            feed.store.write(old.localCheckpoint(), feed_daily.FACT, day)
+    job.Live(spark, feed.store, db).refresh()
+    assert saved(db)[ME, "post", 1]["interested_count"] == 1
 
 
 @pytest.fixture

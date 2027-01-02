@@ -223,7 +223,7 @@ def test_the_ratio_is_recorded_only_when_it_is_used(
     monkeypatch.setattr(settings, "feed_interest_percent", 0)
     read(auth_client)
     versions = [row["ranker_version"] for row in sent]
-    assert versions == ["slots-3/dwell-0/interest-50", "slots-3/dwell-0"]
+    assert versions == ["slots-4/dwell-0/interest-50", "slots-4/dwell-0"]
 
 
 def test_turned_off_or_a_guest_reads_nothing(auth_client, client, engine, like, monkeypatch):
