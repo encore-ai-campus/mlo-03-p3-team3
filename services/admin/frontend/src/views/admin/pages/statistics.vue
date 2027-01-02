@@ -4,7 +4,6 @@ defineOptions({name:"ConsoleMembers"})
 import RequestStatus from "../../../components/admin/RequestStatus.vue"
 import {useReport} from "../../../api/admin/reports"
 import MetricCards from "../../../components/admin/MetricCards.vue"
-import ActivityGrid from '../../../components/admin/ActivityGrid.vue'
 import ActivityChart from '../../../components/admin/ActivityChart.vue'
 import {label} from '../format'
 const {data,busy,error,reload}=useReport("members", { refreshOnSameQuery: true })
@@ -27,6 +26,5 @@ const {data,busy,error,reload}=useReport("members", { refreshOnSameQuery: true }
         <a href="#traffic" class="with-icon">이용자 트래픽 보기<ConsoleIcon name="next" :size="16" /></a>
       </section>
     </div>
-    <ActivityGrid :rows="data.heat" />
   </section>
 </template>

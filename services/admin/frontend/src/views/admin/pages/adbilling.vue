@@ -51,7 +51,7 @@ function done(message) {
 </script>
 <template>
   <section class="stack">
-    <p class="muted">실제 결제가 아닌 시험용 가상 금액입니다. 크레딧은 광고주 화면에서 지급합니다.</p>
+    <p class="muted">실제 결제가 아닌 시험용 가상 금액입니다. 크레딧은 <a href="#advertisers">광고주</a>에서 지급합니다.</p>
     <RequestStatus :busy="total.busy.value" :error="total.error.value" @retry="total.reload" />
     <template v-if="total.data.value">
       <MetricCards :items="cards" />
